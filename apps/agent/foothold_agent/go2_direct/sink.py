@@ -565,10 +565,11 @@ class Go2Sink:
         def hand_free():
             # final9b _movement_rpc 처럼 영점 SDK 송신 바로 앞에서 손 리모컨 (활동 · 자세 조합키 보호) 을 다시 본다
             # (Codex ROBOT3E 막음 1: 바깥 판단 뒤 · 송신 전 손 입력에 Move(0) 1 건).
+            # 자세 조회를 먼저 하고 손 · 조합키 확인을 SDK 호출 바로 앞 마지막에 둔다 (Codex ROBOT3G 막음 1: 재시도 자세 조회 중
+            # 들어온 손 입력). 이 확인이 끝난 뒤 · SDK 진입 전 창은 _call 안 한 줄 (로컬 측정 중앙값 0.07 µs · 99 % 0.1 µs) 로 없앨 수 없다.
             with self._lock:
-                free = not self._remote_active() and not self._hand_yield()
-                if free and retrying:   # 다시 보내기 전에 RPC 중 새로 본 쉬는 자세 (엎드림 · 앉음) 면 보내지 않음
-                    free = not self._resting_for_stop(self._posture_sample())
+                free = not (retrying and self._resting_for_stop(self._posture_sample()))   # RPC 중 새로 본 쉬는 자세
+                free = free and not self._remote_active() and not self._hand_yield()
             if not free:
                 yielded.append(True)
             return free
@@ -585,7 +586,7 @@ class Go2Sink:
             code = None
             try:
                 code = self._call(client, 'Move', *ZERO, guard=hand_free)
-            except (OSError, RuntimeError) as error:
+            except Exception as error:   # 어떤 SDK 예외든 Move(0) 재시도로 (Codex ROBOT3G: ValueError 에서 재시도 없이 끝남)
                 code = getattr(error, 'sdk_code', None)
                 logging.getLogger(__name__).warning('GO2_QUIET_ZERO_FAILED code=%s', code)
             if yielded:
@@ -1647,6 +1648,9 @@ class Go2Sink:
             self._runner_stop_now()
         with self._lock:
             quiet = self._quiet_now()
+            # 관문 닫힘 (앱 STOP 을 기억하는 중이어도) · 사람 STOP 아닌 출력 고장 (3201 등) 은 에이전트가 새로 거는 STOP 을 내지 않고 Move(0) 만
+            # (팀장 12/06 22:42 · Codex ROBOT3G 막음 2 · 3). 앱 STOP 잠금 자체는 그대로 남는다.
+            quiet = quiet or self._closed.is_set() or (self.error is not None and not self._human_stop)
         if quiet:
             return self._quiet_zero(client)
         if releasing:

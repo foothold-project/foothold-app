@@ -99,11 +99,12 @@ def test_close_during_remote_walk_sends_no_stop():
     assert not any(m == 'Move' for m, _ in normal.calls + emergency.calls)
 
 
-def test_close_without_remote_still_stops():
+def test_close_without_remote_still_zeroes():
     now, sink, normal, emergency, session, client, _, frame = rig()
     emergency.calls.clear()
     sink.close()
-    assert emergency.calls[-1] == ('StopMove', ())
+    assert emergency.calls[-1] == ('Move', (0., 0., 0.))  # 팀장 12/06 22:42 · ROBOT3G: 관문 닫힘 · 사람 STOP 아닌 출력 고장은 Move(0) 만
+    assert ('StopMove', ()) not in emergency.calls
 
 
 def test_after_remote_release_no_stop_for_remote_motion_until_unexplained_motion():

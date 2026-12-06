@@ -4814,9 +4814,9 @@ class Realtime:
 
     async def close_archive_source(self, rid, peer):
         try:
+            # 조종권 해제만 보낸다 (에이전트는 그것으로 속도 0). 사람 입력 없는 stop 프레임은 보내지 않는다
+            # (팀장 12/06 22:42 · 서버가 스스로 거는 STOP 없음 · Codex ROBOT3G 막음 4).
             await self.send_body(peer, {'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'archive_blocked'})
-            await self.send_body(peer, {'t': 'stop', 'by_user_id': None,
-                                       'stop_ref': self.arbiter.robot(rid).stop_ref, 'cause': 'archive_blocked'})
         except (Exception, asyncio.CancelledError):
             pass  # the close reason is also an explicit storage-stop signal
         finally:

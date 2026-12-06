@@ -431,7 +431,7 @@ def test_explicit_stop_wakes_emergency_worker_while_normal_move_is_blocked():
         release.set()
         sink.close()
     assert not any(worker.is_alive() for worker in sink._threads)
-    assert normal.calls[-2:] == [('Move', (0., 0., 0.)), ('StopMove', ())]
+    assert normal.calls[-1] == ('Move', (0., 0., 0.))  # 팀장 12/06 22:42 · ROBOT3G: 관문 닫힘 · 사람 STOP 아닌 출력 고장은 Move(0) 만
 
 
 @pytest.mark.parametrize('trigger', ['stop', 'deadline'])
@@ -480,7 +480,7 @@ def test_dead_emergency_worker_still_attempts_normal_stop(trigger, fallback_fail
         release.set()
         sink._threads[0].join(1)
         assert not sink._threads[0].is_alive()
-        assert normal.calls[before:] == [('Move', (0., 0., 0.)), ('StopMove', ())]
+        assert normal.calls[before:] == [('Move', (0., 0., 0.))]  # 팀장 12/06 22:42 · ROBOT3G: 관문 닫힘 · 사람 STOP 아닌 출력 고장은 Move(0) 만
         assert sink.latched and sink.pending == (0., 0., 0.)
         assert sink.error is first_error
         with pytest.raises(OutputError):
@@ -513,8 +513,8 @@ def test_sdk_failure_still_attempts_both_stop_operations(bad_code):
     sink.apply(command('stop'), source='phone')
     with pytest.raises(OutputError):
         sink.drain()
-    assert [x[0] for x in normal.calls[-2:]] == ['Move', 'StopMove']
-    assert [x[0] for x in emergency.calls[-2:]] == ['Move', 'StopMove']
+    assert [x[0] for x in normal.calls[-2:]] == ['Move', 'StopMove']   # 요청받은 STOP 자체
+    assert [x[0] for x in emergency.calls] == ['Move']  # 팀장 12/06 22:42 · ROBOT3G: 관문 닫힘 · 사람 STOP 아닌 출력 고장은 Move(0) 만 (고장 뒤 새 StopMove 없음)
     assert sink.error is not None and sink.latched
     with pytest.raises(OutputError):
         sink.apply(command(), source='phone')
@@ -558,6 +558,6 @@ def test_closed_output_and_same_client_are_rejected():
     sink.close()
     before = list(normal.calls)
     sink.drain()
-    assert normal.calls == before and emergency.calls[-1][0] == 'StopMove'
+    assert normal.calls == before and emergency.calls[-1] == ('Move', (0., 0., 0.))  # 팀장 12/06 22:42 · ROBOT3G: 관문 닫힘 · 사람 STOP 아닌 출력 고장은 Move(0) 만
     with pytest.raises(OutputError):
         sink.apply(command(), source='phone')

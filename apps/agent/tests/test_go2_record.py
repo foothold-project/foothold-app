@@ -368,5 +368,6 @@ def test_setup_approval_starts_shared_observations_and_failure_does_not_affect_s
             stop.set(); await asyncio.wait_for(task, 2)
         if media_failure == 'worker':
             assert publishers[0]['closed']
-        assert recorder.stopped.is_set() and motion[0][1].calls[-1] == ('StopMove', ())
+        # 앱 STOP 의 StopMove 는 위에서 한 번 · 승인 끝 닫힘은 Move(0) 만 (팀장 12/06 22:42 · ROBOT3G)
+        assert recorder.stopped.is_set() and motion[0][1].calls[-1] == ('Move', (0., 0., 0.))
     asyncio.run(scenario())
