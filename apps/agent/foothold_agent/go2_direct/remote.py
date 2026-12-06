@@ -72,12 +72,13 @@ class RemoteActivity:
             self._apply(*self._inbox.popleft())
 
     def send_if_idle(self, call):
-        """손 리모컨이 활성이 아닐 때만 call() 을 부르고 그 값을 돌려준다 (활성이면 None). 확인과 송신을 송신 관문 안에서
-        함께 해 확인 뒤 · 송신 전에 끝난 손 입력이 없게 한다. 송신 중 온 표본은 기다리지 않고 _inbox 로 간다."""
+        """손 리모컨이 활성이 아닐 때만 call(idle) 을 부르고 그 값을 돌려준다 (활성이면 None). 확인과 송신을 송신 관문 안에서
+        함께 하고, call 은 SDK 송신 바로 앞에서 idle() 로 inbox 까지 다시 읽는다 (Codex ROBOT3D: 확인 뒤 · 송신 전 틈 줄임).
+        송신 중 온 표본은 기다리지 않고 _inbox 로 간다."""
         with self._send_gate:
             if self.snapshot()[0] is True:
                 return None
-            return call()
+            return call(lambda: self.snapshot()[0] is not True)
 
     def _apply(self, mask, axes, received):
         # Caller owns self._lock.

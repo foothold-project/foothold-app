@@ -573,7 +573,9 @@ class Go2Sink:
             with self._lock:
                 # Codex ROBOT3B 막음 둘: 영점 RPC 도중 잡은 손 리모컨이 이기고 (실패 뒤 다시 읽음), 앱이 비영 속도를 내지 않던
                 # 몸 (서 있는 Classic 등) 에는 StopMove 를 내지 않는다 (자발 STOP 없음 · StopMove 는 Classic 을 Sports 로 되돌림).
-                fallback = (self._closed.is_set() and not self._remote_active() and not self._hand_yield()
+                # 링크 · 소켓 닫힘 (4403 등 재연결 금지 포함, _link_closing) 은 final9b 처럼 영점 Move(0) 만 (Codex ROBOT3D 막음).
+                fallback = (self._closed.is_set() and not self._link_closing
+                            and not self._remote_active() and not self._hand_yield()
                             and self._app_motion_count > self._app_settled_count)
             if fallback:
                 # 관문 닫힘 (승인 회수 · 만료 · NIC · 신원) 은 워커가 끝나 위 재시도를 돌릴 길이 없다. 0 이 실패하면 이 길에서
@@ -584,7 +586,7 @@ class Go2Sink:
                     if self.remote is None:
                         code = self._call(client, 'StopMove')
                     else:
-                        code = self.remote.send_if_idle(lambda: self._call(client, 'StopMove'))
+                        code = self.remote.send_if_idle(lambda idle: self._call(client, 'StopMove', guard=idle))
                 except (OSError, RuntimeError) as error:
                     logging.getLogger(__name__).warning('GO2_CLOSE_STOP_FAILED code=%s', getattr(error, 'sdk_code', None))
 
@@ -1285,10 +1287,14 @@ class Go2Sink:
         failures = self._stop_failures(lane)
         return failures <= STOP_BACKOFF_AFTER or failures % 10 == 0
 
-    def _call(self, client, method, *args):
+    def _call(self, client, method, *args, guard=None):
+        # guard: SDK 송신 바로 앞의 마지막 확인 (거짓이면 보내지 않고 None). 관문 닫힘 비상 StopMove 의 손 리모컨 확인용.
         started = time.monotonic()
         try:
-            code = getattr(client, method)(*args)
+            sdk = getattr(client, method)
+            if guard is not None and not guard():
+                return None
+            code = sdk(*args)
         except BaseException as error:
             # SDK exception text (and arbitrary class names) can contain private
             # values. Keep the diagnostic vocabulary fixed and never print args.
