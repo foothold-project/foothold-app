@@ -265,3 +265,77 @@ def test_fresh_resting_posture_seen_when_zero_returns(monkeypatch):
     assert rig.gate.active is None
     print(f"phase=fresh_lying_during_zero sdk={calls}")
     assert calls == [("Move", "STANDING")]
+
+
+# Codex ROBOT3F (VERIFY-ROBOT3F-CODEX.md) final9b 대조 그대로 (probe_last_posture_read.py): 마지막 자세 조회 직전에
+# 반영한 막대 · 놓은 자세 조합키. final9b 는 자세 조회 뒤 손 · 조합키를 봐 StopMove 0.
+
+
+@pytest.mark.parametrize("hand_input", ["stick", "released_posture_key"])
+def test_handset_published_when_last_posture_read_begins(monkeypatch, hand_input):
+    rig, sink = prepare(monkeypatch)
+    newer = hasattr(RemoteActivity, "send_if_idle")
+    sdk, checkpoint, received = [], [], []
+    start_callback, callback_done = Event(), Event()
+    function = Go2Sink._quiet_zero if newer else Go2Sink._stop_output
+    marker = ("and not self._resting_for_stop(self._posture_sample()))" if newer
+              else "current = self._posture_sample()")
+    source, first = inspect.getsourcelines(function)
+    # 표식만 줄 모양에 맞춤: 고친 stop_ok 의 마지막 자세 조회 줄 (없으면 92e9ca83a 의 Codex 표식 줄).
+    line = next((first + i for i, text in enumerate(source)
+                 if "resting = self._resting_for_stop(self._posture_sample())" in text), None)
+    if line is None:
+        line = next(first + i for i, text in enumerate(source) if marker in text)
+    if not newer:
+        line = next(first + i for i, text in enumerate(source)
+                    if "current = self._posture_sample()" in text and i > source.index(
+                        next(item for item in source if "Move(0) can block" in item)))
+
+    def callback():
+        if start_callback.wait(3.0):
+            if hand_input == "stick":
+                publish(rig, packet(ly=0.8))
+            else:
+                rig.clock.value += 0.01
+                publish(rig, packet(keys=(1 << 5) | (1 << 8)))
+                rig.clock.value += 0.60
+                publish(rig, packet())
+            received.append((sink.remote.snapshot()[0], sink._hand_yield()))
+            callback_done.set()
+
+    def move(*axes):
+        assert not any(axes)
+        sdk.append(("Move", sink.remote.snapshot()[0], sink._hand_yield()))
+        return 3102
+
+    def stop():
+        sdk.append(("StopMove", sink.remote.snapshot()[0], sink._hand_yield()))
+        return 0
+
+    for client in (sink.client, sink.emergency_client):
+        client.Move, client.StopMove = move, stop
+
+    def trace(frame, event, _arg):
+        expected_function = "stop_ok" if newer else "_stop_output"
+        if (event == "line" and frame.f_code.co_name == expected_function
+                and frame.f_lineno == line and not checkpoint):
+            assert sdk == [("Move", False, False)], sdk
+            checkpoint.append((expected_function, line))
+            start_callback.set()
+            assert callback_done.wait(1), "LowState must be consumed before posture lookup"
+        return trace
+
+    reader = Thread(target=callback)
+    reader.start()
+    old = sys.gettrace()
+    try:
+        sys.settrace(trace)
+        rig.frame("field_approval", expires_at=None)
+    finally:
+        sys.settrace(old)
+        start_callback.set()
+        reader.join(3)
+    assert not reader.is_alive() and len(checkpoint) == 1 and sink._closed.is_set()
+    assert received == [(hand_input == "stick", True)]
+    print(f"hand={hand_input} before_last_posture_read={checkpoint} remote_and_yield={received} sdk={sdk}")
+    assert sdk == [("Move", False, False)]

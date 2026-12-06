@@ -601,12 +601,15 @@ class Go2Sink:
                 # 리모컨 송신 관문 안에서 함께 한다 (Codex ROBOT3C 막음: 확인 직후 · SDK 호출 전 손 입력에도 StopMove 1 건).
                 # 추가 정지 호출 직전에도 final9b 처럼 자세 조합키 보호 (_hand_yield) · 쉬는 자세 (영점 RPC 중 새로 본 엎드림) 를
                 # 다시 본다 (Codex ROBOT3E 막음 2 · 3).
+                # 순서는 final9b 와 같이 자세 조회 → 손 · 조합키 확인 → SDK (Codex ROBOT3F 막음: 자세 조회 중 들어온 손 입력).
                 def stop_ok(idle=None):
-                    if idle is not None and not idle():
-                        return False
                     with self._lock:
-                        return (not self._remote_active() and not self._hand_yield() and not self._posture_stop_only
-                                and not self._resting_for_stop(self._posture_sample()))
+                        resting = self._resting_for_stop(self._posture_sample())
+                        if resting or self._posture_stop_only:
+                            return False
+                        if idle is not None and not idle():
+                            return False
+                        return not self._remote_active() and not self._hand_yield()
 
                 try:
                     if self.remote is None:
