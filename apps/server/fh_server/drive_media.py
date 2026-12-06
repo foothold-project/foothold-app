@@ -63,6 +63,8 @@ SIM_PIECE_WAIT = .5   # one simulated front render on a depth_v2 viewer socket a
 UPLINK_HEADER = 32768
 UPLINK_FRAME = UPLINK_HEADER + MAX_POINTS * 12
 MESH_INBOX_S = .5   # 실시간 메시 작업자 키프레임 2 Hz 와 같게
+GS_INBOX_S = .5     # 실시간 3DGS 작업자 (tools/gs_live.py --live) 키프레임 2 Hz
+GS_POSE_GAP_S = .2  # 앞 카메라 한 장과 라이다 오돔 자세의 찍힌 때 차이가 이보다 크면 그 장은 넘기지 않음 (팀장 12/06 15:27 · 실기 3DGS)
 LOG = logging.getLogger(__name__)
 
 
@@ -143,6 +145,8 @@ class Relay:
     def __init__(self, rt):
         self.rt = rt
         self.mesh_written = {}   # 로봇 → (실시간 메시 inbox 에 마지막으로 쓴 때 (monotonic), 그 판 epoch)
+        self.gs_pose = {}        # 로봇 → (찍힌 때, 오돔 자세 {x,y,z,yaw}, 라이다 epoch): 마지막 실기 라이다 오돔 판 (3DGS 키프레임 자세)
+        self.gs_written = {}     # 로봇 → 실시간 3DGS inbox 에 마지막으로 키프레임을 쓴 때 (monotonic)
         self.engine = create_engine(rt.settings.database_url, pool_size=2, max_overflow=0, pool_timeout=.2,
             connect_args={'options':'-c default_transaction_read_only=on -c statement_timeout=1500', 'connect_timeout':1})
         self.factory = sessionmaker(self.engine, expire_on_commit=False)
@@ -396,7 +400,10 @@ class Relay:
                 self.capture_fences[key] = msg.epoch, msg.seq, fence
         self.publish(key, header, payload)
         if channel == 'lidar' and payload and getattr(msg, 'frame', None) == 'odom':
+            self.gs_pose[rid] = msg.captured_at, msg.pose.model_dump(), msg.epoch
             self.mesh_inbox(rid, msg, payload)
+        elif channel == 'rgb' and msg.t == 'media.video':
+            self.gs_inbox(rid, msg)
         incidents = self.rt.incidents
         if channel == 'rgb' and incidents is not None:
             peer = self.rt.agents.get(rid)
@@ -420,6 +427,30 @@ class Relay:
             tmp.replace(inbox / f'{rid}.pts')
         except OSError as error:
             LOG.warning('live mesh inbox %s: %s', rid, error)
+
+    def gs_inbox(self, rid, msg):
+        """실기 앞 카메라 한 장 + 같은 때 라이다 오돔 자세 = 3DGS 키프레임을 실시간 3DGS 작업자 (tools/gs_live.py --live) 에 넘긴다 (팀장 12/06 15:27).
+        mesh_inbox 와 같은 <files_root>/live-splat/inbox/ (작업자가 돌 때만 있음) 에 로봇마다 마지막 한 장 (GS_INBOX_S 마다) 을 <robot>.kf 로 갈아 끼운다.
+        꼴: u32 LE 머리 길이 · JSON {captured_at, pose_at, pose{x,y,z,yaw}, epoch (라이다 오돔 출처), source, width, height} · JPEG.
+        자세가 없거나 GS_POSE_GAP_S 보다 멀면 쓰지 않는다 (자세 없는 장을 지도에 넣으면 엉뚱한 자리에 붙음). 깊이는 작업자가 같은 inbox 의 라이다 판 (.pts) 으로 만든다."""
+        got = self.gs_pose.get(rid)
+        if got is None or time.monotonic() - self.gs_written.get(rid, 0.) < GS_INBOX_S:
+            return
+        at, pose, epoch = got
+        if abs((msg.captured_at - at).total_seconds()) > GS_POSE_GAP_S:
+            return
+        inbox = Path(self.rt.settings.files_root) / 'live-splat' / 'inbox'
+        if not inbox.is_dir():
+            return
+        self.gs_written[rid] = time.monotonic()
+        head = json.dumps({'captured_at': msg.captured_at.isoformat(), 'pose_at': at.isoformat(), 'pose': pose, 'epoch': epoch,
+                           'source': msg.source, 'width': msg.width, 'height': msg.height}).encode()
+        tmp = inbox / f'.{rid}.kf.tmp'
+        try:
+            tmp.write_bytes(struct.pack('<I', len(head)) + head + base64.b64decode(msg.jpeg))
+            tmp.replace(inbox / f'{rid}.kf')
+        except OSError as error:
+            LOG.warning('live 3dgs inbox %s: %s', rid, error)
 
     async def uplink_identity(self, ws, rid):
         while True:

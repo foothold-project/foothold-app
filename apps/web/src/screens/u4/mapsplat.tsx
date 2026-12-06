@@ -11,9 +11,10 @@ export function splatKey(v: MapVersion | null) {
 
 type Status = 'off' | 'loading' | 'ready' | 'failed';
 
-export function MapSplat({ version }: { version: string }) {
+/** start = 처음부터 켬: 로봇 탭 조종 「지도」 칸은 스캔 지도에 3DGS 가 있으면 그것이 기본 배경(팀장 12/06 15:27 · 실제 디지털 트윈). 지도 탭은 지금처럼 단추로 */
+export function MapSplat({ version, start = false }: { version: string; start?: boolean }) {
   const en = useLang() === 'en', canvas = useRef<HTMLCanvasElement>(null);
-  const [status, setStatus] = useState<Status>('off');
+  const [status, setStatus] = useState<Status>(start ? 'loading' : 'off');
   const on = status === 'loading' || status === 'ready';
   useEffect(() => {
     if (!on || !canvas.current) return;

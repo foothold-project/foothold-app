@@ -565,7 +565,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(text($('[data-u4-loc]'))).toBe('위치 추정 켜짐');
   });
 
-  it('A18 · 3DGS가 게시된 판에서 지도 크게 열고 3DGS 켜기', async () => {
+  it('A18 · 3DGS가 게시된 판에서 지도 크게 열면 3DGS 가 기본 배경 (팀장 12/06 15:27 실제 디지털 트윈) · 단추로 끔', async () => {
     const version = { ...V, splat_sha256: 'a'.repeat(64) };
     const bytes = new ArrayBuffer(32), get = vi.spyOn(api, 'splat').mockResolvedValue(bytes);
     spies.push(get);
@@ -576,10 +576,6 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect($('[data-u4-splat-toggle]')).toBeNull();
     toMain('map');
     expect($('[data-u4-map="v1"]')).not.toBeNull();
-    const toggle = $('[data-u4-splat-toggle]');
-    expect(toggle?.getAttribute('aria-pressed')).toBe('false');
-    expect(get).not.toHaveBeenCalled();
-    click(toggle!);
     expect($('[data-u4-splat-toggle]')?.getAttribute('aria-pressed')).toBe('true');
     expect($('canvas[data-u4-splat="loading"]')).not.toBeNull();
     await act(async () => { await import('../screens/u4/splatview'); });
@@ -588,8 +584,11 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(get).toHaveBeenCalledWith('v1', signal);
     expect(canvas).not.toBeNull();
     expect(mountSplat).toHaveBeenCalledWith(canvas, bytes, signal, expect.any(Function));
-    toMain('rgb');
+    click($('[data-u4-splat-toggle]')!);   // 끄기: 지도만
     expect(signal?.aborted).toBe(true);
+    expect($('canvas[data-u4-splat]')).toBeNull();
+    expect($('[data-u4-splat-toggle]')?.getAttribute('aria-pressed')).toBe('false');
+    toMain('rgb');
     expect($('canvas[data-u4-splat], [data-u4-splat-toggle]')).toBeNull();
   });
 
@@ -619,10 +618,9 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     mount('u-park', withRun()); serve('r7');   // 지도 보기는 임무 중에만(W48 팀장 11:02)
     act(() => { push('r7', { location: LOC }); });
     await flush();
-    toMain('map');
-    const toggle = $('[data-u4-splat-toggle]')!;
-    click(toggle);
+    toMain('map');   // 3DGS 기본 켬 → 받기 실패
     await flush();
+    const toggle = $('[data-u4-splat-toggle]')!;
     expect($('[data-u4-map="v1"]')).not.toBeNull();
     expect($('canvas[data-u4-splat]')).toBeNull();
     expect(text($('.u4-splat-status'))).toBe('실사 표면을 열 수 없어 지도를 표시합니다.');
