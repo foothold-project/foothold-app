@@ -1477,6 +1477,9 @@ class Realtime:
         peer.revoked_robots.add(rid)
         peer.state_keys.pop(rid, None)  # 아래에서 그 로봇의 큐 state 도 버린다
         peer.state_dirty.pop(rid, None)
+        # 아래에서 버리는 사본 (_state_snap) 의 짝도 지운다. 남으면 다시 구독해도 표 차례가 이 로봇을 영영 고르지 않는다
+        # (Claude 6 차 검증 12/06: 다시 구독 뒤 11 초 A 1 프레임 · B 38 프레임).
+        peer.state_snapped.discard(rid)
         retained = []
         while not peer.queue.empty():
             item = peer.queue.get_nowait()

@@ -31,6 +31,8 @@ async def _clock(rt):
 # (화면 보내기 지연 초, A 사건 Hz, 로봇 수, A state 간격 상한 초)
 # 16 대 · 0.05 초 화면은 초당 20 프레임 중 사건이 10 을 쓰고 남은 10 을 16 대가 나눠, 어떤 순서로도 로봇마다 1.6 초
 # 간격이 바닥이다 (보내기 대역 한계). 그래서 상한을 2.5 초로 둔다. 0.2 초 화면 16 대는 한 바퀴만 3.2 초라 넣지 않는다.
+# 0.2 초 화면 · 2 대 · 2 Hz 는 1 초 다섯 칸을 서버 ping 1 · 사건 2 · A 1 · B 1 이 꽉 채워 간격 1.0 초가 바닥이다 (6 차 고침
+# 12/06 측정). 부하로 한 칸이 0.2 초보다 길어지면 그만큼 늘어난다 (칸 0.28 초면 1.4 초): 순서로 줄일 수 없는 대역 한계.
 CASES = [(0.05, 10, 2, 1.2), (0.2, 2, 2, 1.2), (0.05, 10, 16, 2.5)]
 
 
@@ -123,3 +125,95 @@ def test_robot_with_steady_events_still_gets_state(client, seeded, rt, send_dela
     assert a_gap <= limit, a_gap
     assert max(others) <= limit, max(others)
     assert events >= DURATION * event_hz * 0.6  # 사건도 굶지 않는다
+
+
+def test_state_flows_again_after_revoke_and_resubscribe(client, seeded, rt):
+    """사본 (_state_snap) 이 큐에 있을 때 권한을 회수하고 같은 연결로 다시 구독해도 그 로봇 state 가 다시 흐른다.
+
+    Claude 6 차 검증 12/06 (VERIFY-SENDQUEUE6.md 1 절): 회수는 큐의 사본을 버리면서 state_snapped 에서 그 로봇을 지우지
+    않아, 다시 구독한 뒤 11 초 동안 A 1 프레임 · B 38 프레임이었다.
+    """
+    engine = create_engine(seeded['urls']['migrate'])
+    b = uuid4()
+    with DBSession(engine) as db:
+        db.add(Robot(id=b, org_id=seeded['org'], name='snap-b', model='unitree_go2', owner_user_id=seeded['users']['one'],
+                     simulation=True, agent_token_hash=digest('fake-test-' + str(b))))
+        db.commit()
+    engine.dispose()
+    a = str(seeded['robots']['mine'])
+    fleet = [a, str(b)]
+    assert login(client).status_code == 200
+    log = []
+    with ExitStack() as stack:
+        ags = {}
+        for rid in fleet:
+            ag = stack.enter_context(client.websocket_connect('wss://testserver/api/v1/agent/ws',
+                headers={'authorization': 'Bearer fake-test-' + rid}))
+            ag.send_json(hello())
+            receive(ag, 'lease')
+            receive(ag, 'stop')
+            ag.send_json(dict(state(20, stop_ref=ag.stop_ref), latched=False, speed=0, battery={'soc': 0.0}))
+            ags[rid] = ag
+        ws = stack.enter_context(screen(client, {'origin': 'https://testserver'}))
+        assert reply(ws, send(ws, 'sub', robots=fleet, streams=['state']))['ok']
+        for _ in fleet:
+            receive(ws, 'state', timeout=5)
+        peer = next(p for p in rt.screens.values() if p.actor.client == 'web')
+        sock = peer.socket
+        real_json, real_text = sock.send_json, sock.send_text
+        st = {'revoked': False}
+
+        def record(body):
+            if body.get('t') == 'state':
+                log.append((rt.clock(), body.get('robot')))
+
+        async def send_json(body, *args, **kw):
+            await asyncio.sleep(0.2)
+            record(body)
+            return await real_json(body, *args, **kw)
+
+        async def send_text(text, *args, **kw):
+            await asyncio.sleep(0.2)
+            record(json.loads(text))
+            return await real_text(text, *args, **kw)
+
+        async def install():
+            sock.send_json, sock.send_text = send_json, send_text
+
+            async def events():
+                n = 0
+                while True:  # 2 Hz 사건으로 A 의 사본을 큐에 넣고, 사본이 큐에 있는 순간 회수한다
+                    n += 1
+                    rt.apply([Effect('screens', a, {'t': 'event', 'code': 'RUN_HANDOVER_FAILED', 'data': {'probe': n}})])
+                    if a in peer.state_snapped and any(i.get('_state_snap') == a for i in list(peer.queue._queue)):
+                        rt.revoke_robot_peer(peer, a, force=True)
+                        st['revoked'] = True
+                        return
+                    await asyncio.sleep(0.5)
+            st['task'] = asyncio.get_running_loop().create_task(events())
+
+        run(client, install)
+        tick = 0
+        resub_at = None
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
+            tick += 1
+            for rid in fleet:
+                ags[rid].send_json(dict(state(20, stop_ref=ags[rid].stop_ref), latched=False, speed=0,
+                                        battery={'soc': round(tick * 0.01, 2)}))
+            if st['revoked'] and resub_at is None:
+                send(ws, 'sub', robots=fleet, streams=['state'])  # 웹이 같은 연결로 다시 구독
+                resub_at = time.monotonic()
+                end = resub_at + 6
+            time.sleep(0.1)
+        assert st['revoked'], 'A 의 사본이 큐에 있는 순간을 잡지 못함'
+
+        async def finish():
+            st['task'].cancel()
+            return rt.clock(), sorted(peer.state_snapped), a in peer.subscriptions
+        t_end, snapped, subscribed = run(client, finish)
+        assert not peer.closing and peer.close_reason is None
+    assert subscribed, '다시 구독이 받아들여지지 않음'
+    later = [r for t, r in log if t >= t_end - 4.5]  # 다시 구독하고 1 초 넘게 지난 뒤
+    print('SNAPREVOKE ' + json.dumps({'A': later.count(a), 'B': later.count(str(b)), 'snapped': snapped}), flush=True)
+    assert later.count(a) >= 3, (later.count(a), later.count(str(b)), snapped)
