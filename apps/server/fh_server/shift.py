@@ -1154,7 +1154,8 @@ FIXED_MEMO = '상시 시뮬 · 걷기'
 FIXED_COOLDOWN = SEAT_COOLDOWN  # 실패한 걷기 칸 뒤 새 칸까지
 # 쉼을 거는 끝: 실패만이 아니라 건너뜀 · 놓침도. 8830 12/06 09:15 무너진 집 칸이 SKIPPED · SAFETY_STOP (에이전트
 # safety_reason sim_stale) 로 닫히자 쉼 없이 30 초 뒤 새 칸이 열려 약 1 분마다 쌓였다.
-FIXED_REST = frozenset({'FAILED', 'SKIPPED', 'MISSED', 'ABORTED'})
+FIXED_REST = ('FAILED', 'SKIPPED', 'MISSED', 'ABORTED')
+FIXED_OPEN = ('STARTING', 'STARTED')
 
 
 def fixed_resting(state, ended_at, at):
@@ -1188,17 +1189,23 @@ def fixed_rows(factory, org_id, at, seen=None):
                     ScheduleSlot.kind, ScheduleSlot.run_state, ScheduleSlot.run_at, ScheduleSlot.end_at, Run.ended_at)
                     .outerjoin(Run, (Run.org_id == ScheduleSlot.org_id) & (Run.id == ScheduleSlot.run_id)).where(
                     ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_([r.id for r in robots]),
-                    # 끝난 칸은 창 (end_at) 을 넘겨 끝났을 수도 있어 걷기 칸 한 번 길이만큼 더 본다
+                    # 끝난 칸은 창 (end_at) 을 넘겨 끝났을 수도 있어 걷기 칸 한 번 길이만큼 더 보고, 실행이 최근에
+                    # 끝난 칸은 창이 얼마나 지났든 본다 (Codex 2 차 12/06 10:31: 예정 끝 76 분 뒤 실패면 240 초만 쉼)
                     ScheduleSlot.start_at <= at + RETRY * 6, (ScheduleSlot.end_at > at - FIXED_COOLDOWN)
-                    | (ScheduleSlot.run_state.in_(FIXED_REST) & (ScheduleSlot.end_at > at - FIXED_WALK)))):
+                    | (ScheduleSlot.run_state.in_(FIXED_REST + FIXED_OPEN) & (ScheduleSlot.end_at > at - FIXED_WALK))
+                    | (Run.ended_at > at - FIXED_COOLDOWN))):
                 # 실패 (시작 실패 · 경로 실패 NO_PATH 등) 뒤 쉼: 격리 12/06 06:41 K-10 경로 실패 칸이 30 초마다 새로 열렸다
                 live.add(sid)
                 if state in FIXED_REST:
                     seen.setdefault(sid, at)
                 if fixed_resting(state, fixed_end(run_at, ended, seen.get(sid)), at):
                     kinds.setdefault(str(rid), set()).add('cooldown')
-                elif end_at > at and (state is None or state in ('STARTING', 'STARTED')):
+                elif end_at > at and (state is None or state in FIXED_OPEN):
                     kinds.setdefault(str(rid), set()).add(kind)
+                elif state in FIXED_OPEN:
+                    # 예정 끝을 넘긴 실행이 아직 닫히지 않음: Scheduler.tick 은 shift.tick 뒤에 끝 (FAILED 등) 을
+                    # 쓰므로 그 틱에 새 칸을 열면 쉼 없이 STARTING 이 된다 (Codex 2 차 12/06 10:31). 닫힌 뒤 판단한다.
+                    kinds.setdefault(str(rid), set()).add('closing')
         for sid in set(seen) - live:  # 창이 지난 칸은 잊는다
             seen.pop(sid, None)
         return [(str(r.id), r.owner_user_id, kinds.get(str(r.id), set())) for r in robots]

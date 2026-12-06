@@ -65,3 +65,115 @@ def test_tile_after_real_terminal(demo, seeded, terminal, code, run_age, safety)
     finally:
         sched.rt.agents.pop(rid, None)
 
+
+
+# Codex 2 차 검증 (VERIFY-HOUSEWALK2-CODEX.md, 12/06 10:31) 재현: 예정 끝을 넘겨 실패한 칸도 실제 끝부터 5 분 쉼
+from uuid import uuid4
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from apps.server.fh_server.models import Run
+
+
+@pytest.mark.parametrize("overdue_minutes", [0, 76, 80])
+def test_failed_run_rests_five_minutes_even_after_slot_end(demo, seeded, overdue_minutes):
+    client, sched, clock = demo
+    rid = str(seeded['robots']['mine'])
+    good = synthetic_assignment(seeded)
+    set_robots(seeded, mine=dict(simulation=True, demo=False, sim_state='ACTIVE', shift_crew=None))
+    end = T0 + timedelta(minutes=80 + overdue_minutes)
+    clock[0] = end
+    sched.settings = scheduler.org_settings(sched.factory, seeded['org'])
+    slot_id = add_slot(seeded, good, start=T0, minutes=80)
+    run_id = scheduler.run_id_for(slot_id)
+    with sched.factory.begin() as db:
+        row = db.get(ScheduleSlot, slot_id)
+        row.run_id, row.run_at, row.run_state, row.memo = run_id, T0, 'STARTED', shift.FIXED_MEMO
+        db.add(Run(id=run_id, org_id=seeded['org'], robot_id=seeded['robots']['mine'], simulation=True,
+                   started_by=seeded['users']['one'], device_id=uuid4(), surface='pc',
+                   screen_id=uuid4(), agent_instance_id=uuid4(), status='MOVING', started_at=T0, plan={}))
+    peer = SimpleNamespace(state=dict(latched=False, battery=dict(soc=95)), closing=False)
+    sched.rt.agents[rid] = peer
+    def auto_opened():
+        with sched.factory() as db:
+            return db.scalars(select(ScheduleSlot.start_at).where(
+                ScheduleSlot.memo == shift.FIXED_MEMO, ScheduleSlot.id != slot_id)).all()
+    before = sched.rt.arbiter.robot(rid).stop_gen
+    try:
+        item, = scheduler.started(sched.factory, seeded['org'], end)
+        peer.state['reported_run'] = {'run_id': str(run_id), 'status': 'MOVING'}
+        assert sched.watch(item, end) == []
+        with sched.factory.begin() as db:
+            run = db.get(Run, run_id)
+            run.status, run.ended_at = 'FAILED', end
+        peer.state['reported_run'] = dict(run_id=str(run_id), status='FAILED', fail_code='NAV_GOAL_REJECTED')
+        outcome = sched.watch(item, end)
+        assert outcome == [(slot_id, 'FAILED', 'NAV_GOAL_REJECTED')]
+        scheduler.write(sched.factory, seeded['org'], outcome)
+        assert slot_row(seeded, slot_id)['state'] == 'FAILED'
+        snapshots = []
+        for seconds in (0, 239, 240, 299, 300):
+            at = end + timedelta(seconds=seconds)
+            clock[0] = at
+            client.portal.call(shift.fixed_walk, sched, at)
+            snapshots.append((seconds, [int((s-end).total_seconds()) for s in auto_opened()]))
+        print(f'overdue_min={overdue_minutes} slot_end={T0 + timedelta(minutes=80)} ended_at={end} retries={snapshots}')
+        assert sched.rt.arbiter.robot(rid).stop_gen == before
+        assert peer.state['latched'] is False
+        assert snapshots == [(0, []), (239, []), (240, []), (299, []), (300, [300])]
+    finally:
+        sched.rt.agents.pop(rid, None)
+
+
+
+@pytest.mark.parametrize("after_end_seconds", [-1, 1, 4560])
+def test_scheduler_tick_applies_rest_before_creating_next_walk(demo, seeded, after_end_seconds):
+    from .test_mission_handover import store_run, tick
+    from .test_realtime import hello
+    from .test_run_scheduler import agent_ws
+    from .test_shift_rotation import Worker
+
+    client, sched, clock = demo
+    good = synthetic_assignment(seeded)
+    set_robots(seeded, mine=dict(simulation=True, demo=False, sim_state='ACTIVE', shift_crew=None))
+    starts = T0 + timedelta(minutes=1)
+    first = add_slot(seeded, good, start=starts, minutes=80)
+    deadline = starts + timedelta(minutes=80)
+    clock[0] = starts + timedelta(seconds=1)
+    with agent_ws(client, seeded, 'mine') as ws:
+        ws.send_json(hello())
+        agent = Worker(ws, soc=95., floor=(good['floor_id'], good['map_version_id']))
+        for i in range(25):
+            tick(client, sched, agent)
+            if slot_row(seeded, first)['state'] == 'STARTED':
+                break
+        assert slot_row(seeded, first)['state'] == 'STARTED'
+        run_id = scheduler.run_id_for(first)
+        assert agent.run['run_id'] == str(run_id)
+        store_run(seeded, good, str(run_id))
+        engine = create_engine(seeded['urls']['migrate'])
+        try:
+            with Session(engine) as db, db.begin():
+                db.get(Run, run_id).started_at = starts
+        finally:
+            engine.dispose()
+        clock[0] = deadline + timedelta(seconds=after_end_seconds)
+        tick(client, sched, agent)
+        assert slot_row(seeded, first)['state'] == 'STARTED'
+        with sched.factory.begin() as db:
+            run = db.get(Run, run_id)
+            run.status, run.ended_at = 'FAILED', clock[0]
+        agent.run = {**agent.run, 'status': 'FAILED', 'fail_code': 'NAV_GOAL_REJECTED'}
+        tick(client, sched, agent)
+        assert slot_row(seeded, first)['state'] == 'FAILED'
+        with sched.factory() as db:
+            opened = db.execute(select(ScheduleSlot.id, ScheduleSlot.start_at)
+                                .where(ScheduleSlot.memo == shift.FIXED_MEMO)).all()
+        seconds_from_failure = [(stamp - clock[0]).total_seconds() for _, stamp in opened]
+        next_states = []
+        if opened:
+            clock[0] += timedelta(seconds=5)
+            tick(client, sched, agent)
+            next_states = [slot_row(seeded, new_id)['state'] for new_id, _ in opened]
+        print(f'scheduler_tick slot_end={deadline} overdue_s={after_end_seconds} '
+              f'new_walk_delay_s={seconds_from_failure} next_tick_states={next_states}')
+        assert opened == []
