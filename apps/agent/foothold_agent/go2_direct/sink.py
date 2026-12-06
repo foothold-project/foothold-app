@@ -578,9 +578,13 @@ class Go2Sink:
             if fallback:
                 # 관문 닫힘 (승인 회수 · 만료 · NIC · 신원) 은 워커가 끝나 위 재시도를 돌릴 길이 없다. 0 이 실패하면 이 길에서
                 # 바로 StopMove 로 정지 송신 성공 경로를 지킨다 (final9b 와 같음 · Codex ROBOT3 막음: 3102 뒤 0.60 초 동안
-                # 성공한 정지가 없고 앞 앱 속도가 남음). 리모컨을 쥔 때는 위에서 이미 나갔다.
+                # 성공한 정지가 없고 앞 앱 속도가 남음). 리모컨을 쥔 때는 위에서 이미 나갔다. 마지막 손 리모컨 확인과 송신은
+                # 리모컨 송신 관문 안에서 함께 한다 (Codex ROBOT3C 막음: 확인 직후 · SDK 호출 전 손 입력에도 StopMove 1 건).
                 try:
-                    code = self._call(client, 'StopMove')
+                    if self.remote is None:
+                        code = self._call(client, 'StopMove')
+                    else:
+                        code = self.remote.send_if_idle(lambda: self._call(client, 'StopMove'))
                 except (OSError, RuntimeError) as error:
                     logging.getLogger(__name__).warning('GO2_CLOSE_STOP_FAILED code=%s', getattr(error, 'sdk_code', None))
 
