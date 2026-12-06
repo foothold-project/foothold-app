@@ -2442,6 +2442,10 @@ class Realtime:
             with suppress(Exception):
                 await peer.socket.close(code=1013)
         except (RuntimeError, asyncio.TimeoutError) as exc:
+            if isinstance(exc, RuntimeError) and peer.close_reason is None:
+                # 8830 12/06 15:00~16:06: 시뮬 에이전트 링크 156 번이 1013 send_failed 로 닫혀 실행이 LINK_LOST 로 멈췄는데
+                # 어떤 RuntimeError 인지 기록이 없었다 (SIM-REAL-1556). 닫기 전에 한 번 남긴다.
+                log.warning('Realtime send failed before 1013 close: %s', self.peer_label(peer), exc_info=exc)
             await self.close_retry(peer, 'send_timeout' if isinstance(exc, asyncio.TimeoutError) else 'send_failed')
 
     async def receive(self, ws, *, agent=False):
@@ -3006,8 +3010,10 @@ class Realtime:
             sent = code is None and await self.send_body(peer, body, start_guard=guard)
         except LeaseError as exc:
             sent, code = False, exc.code
-        except (WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
-            peer.closing = True
+        except (WebSocketDisconnect, RuntimeError, asyncio.TimeoutError) as exc:
+            # SIM-REAL-1556: 이 닫기가 까닭 없이 1013 을 보내면 보내기 줄의 다음 send 가 RuntimeError 로 「send_failed」 로만
+            # 남았다 (8830 12/06 156 번). 먼저 닫는 자리의 까닭을 남긴다.
+            self.mark_retry(peer, 'run_start_send_timeout' if isinstance(exc, asyncio.TimeoutError) else 'run_start_send_failed')
             with suppress(Exception):
                 await peer.socket.close(code=1013)
             sent, code = False, 'ROBOT_OFFLINE'
@@ -3804,9 +3810,11 @@ class Realtime:
                         # arbiter before it queues its frame, even if this send is waiting.
                         try:
                             delivered = await self.send_body(peer, receipt, start_receipt=proof)
-                        except (WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
+                        except (WebSocketDisconnect, RuntimeError, asyncio.TimeoutError) as exc:
                             # The first ACK may have reached the transport. Revoke
                             # the link before any retry can satisfy it a second time.
+                            self.mark_retry(peer, 'receipt_send_timeout' if isinstance(exc, asyncio.TimeoutError)
+                                            else 'receipt_send_failed')  # SIM-REAL-1556: 먼저 닫는 자리의 까닭
                             self.retire_agent(rid, peer)
                             with suppress(Exception):
                                 await peer.socket.close(code=1013)

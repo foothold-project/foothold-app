@@ -57,6 +57,14 @@ export const WEAK = {
   caution: { heatKps: 8.7e-3, tauS: 240 },
 };
 export const TEMP_MIN_C = 1, TEMP_MAX_C = 150; // apps/contracts/models.py Go2TemperatureReading 범위
+
+// 과열 보호 (팀장 12/06 15:52 「Go2 X 는 안전상 로봇 자체에서 80 도 정도면 주저앉아. 퍼져서. 일부러」 · 11/30 12:54 실기 Go2 X 가
+//   79 °C 에서 과열 보호로 엎드림). 시뮬 몸도 가장 뜨거운 관절이 sitC 에 닿으면 스스로 엎드려 힘을 빼고 (child.mjs heatDown),
+//   standC 아래로 식으면 스스로 다시 선다. 이 보호가 없어 무너진 집 · K-10 이 150 °C (표현 상한) 까지 올랐다 (12/06 15:27 관제).
+//   sitC 80: [팀장 확정]. standC 50: [팀장 11/30 12:54 앱 글 「50 도 아래까지 세우지 마세요」 (u5.tsx HEAT_SAY guard)] · 실기 펌웨어가
+//   다시 서게 두는 온도는 [미확인]. 공개 Unitree 자료에서 Go2 관절 보호 온도 값을 찾지 못했다 (12/06 검색).
+//   maxC 85: [가정] 엎드리는 몇 초 사이 오름까지 둔 모형 상한. 보호가 힘을 빼므로 실제로는 sitC 바로 위에서 멈춘다.
+export const HEAT_GUARD = { sitC: 80, standC: 50, maxC: 85 };
 export const AMBIENT_C = 25; // 주변 온도 기본값 (시뮬 시작 설정)
 
 // 개체 차이 (팀장 11/29 02:00 「약간 랜덤성」): 같은 계수 · 같은 주변 온도면 같은 걸음의 시뮬 로봇이 모두 같은 온도로 모인다.
@@ -113,7 +121,8 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale =
   if (jointStartC !== null) {
     SDK_FROM_MJ.forEach((mj, sdk) => {
       const c = jointStartC[sdk];
-      if (c !== null) temp[mj] = ambientC + (c - ambientC) * Math.exp(-restS / P[mj].tauS);
+      // 옛 판 (보호 없음) 이 남긴 150 °C 같은 값도 모형 상한 안에서 이어 간다
+      if (c !== null) temp[mj] = ambientC + (Math.min(HEAT_GUARD.maxC, c) - ambientC) * Math.exp(-restS / P[mj].tauS);
     });
   }
   return {
@@ -125,7 +134,7 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale =
         const t = tau[i], w = omega[i];
         if (!Number.isFinite(t) || !Number.isFinite(w)) throw new Error('vitals.add 유한값 아님');
         mech += Math.abs(t * w);
-        temp[i] += (P[i].heatKps * t * t - (temp[i] - ambientC) / P[i].tauS) * dt;
+        temp[i] = Math.min(HEAT_GUARD.maxC, temp[i] + (P[i].heatKps * t * t - (temp[i] - ambientC) / P[i].tauS) * dt);
       }
       powerW = (resting ? BATTERY.restingW : BATTERY.standbyW) + BATTERY.mechToElec * mech;
       meanW = meanW === null ? powerW : meanW + (powerW - meanW) * (dt / POWER_WINDOW_S);
@@ -145,7 +154,7 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale =
     heatTo(c) {
       if (!(Number.isFinite(c) && c >= TEMP_MIN_C && c <= TEMP_MAX_C)) throw new Error('heatTo 1~150');
       const i = temp.indexOf(Math.max(...temp));
-      temp[i] = Math.max(temp[i], c);
+      temp[i] = Math.max(temp[i], Math.min(HEAT_GUARD.maxC, c));
     },
     /** 남은 에너지 0: 움직일 수 없다 (child.mjs 가 명령 0 · 엎드림) */
     empty() { return energyWh <= 0; },
@@ -158,5 +167,7 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale =
     /** 관절 모터 온도 °C, SDK 순서 12 개. 계약 Go2TemperatureReading (1~150 °C 정수, 밖이면 null) 에서 관절이 사라지지 않게
      *  내보내는 값만 그 범위로 자른다 (표현 한계). 모형 안의 값 (temp) 은 자르지 않아 식히기도 모형 값에서 이어진다. */
     jointTempsC() { return sdkOrder(temp).map((c) => Math.min(TEMP_MAX_C, Math.max(TEMP_MIN_C, c))); },
+    /** 가장 뜨거운 관절 °C (과열 보호 판정, child.mjs) */
+    hottestC() { return Math.max(...temp); },
   };
 }

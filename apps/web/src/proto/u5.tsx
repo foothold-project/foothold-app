@@ -84,8 +84,8 @@ export type HeatStage = 'warn' | 'crit' | 'guard';
 /** 관절 온도 단계(주의 · 위험 · 보호 동작). 로봇 탭 칩 · 3D 꼬리표 · 말풍선 · 전체 조종 카드 · 관제 타일 · 최근 경고 · 폰 띠가 이 하나를 씀 */
 export const heatStage = (t: number | null, lying = false): HeatStage | null => (heatGuard(t, lying) ? 'guard' : tempLevel(t) === 'crit' ? 'crit' : tempLevel(t) === 'warn' ? 'warn' : null);
 export const HEAT_WORD: Record<HeatStage, string> = { warn: '주의', crit: '위험', guard: '과열로 멈춤' };
-/** 단계마다 할 일 한 줄(팀장 12:54 글 그대로 · 짧게) */
-export const HEAT_SAY: Record<HeatStage, string> = { warn: '70 °C 넘으면 주저앉습니다', crit: '곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요', guard: '과열로 멈춤 · 50 도 아래까지 세우지 마세요' };
+/** 단계마다 할 일 한 줄(팀장 12:54 글 그대로 · 짧게). 주의 글: 팀장 12/06 15:52 「80 도 정도면 주저앉아」(시뮬 몸도 80 °C 에서 엎드림, simagent/vitals.mjs HEAT_GUARD) */
+export const HEAT_SAY: Record<HeatStage, string> = { warn: '80 °C 가까이 되면 스스로 주저앉습니다', crit: '곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요', guard: '과열로 멈춤 · 50 도 아래까지 세우지 마세요' };
 /** 빨강(위험 · 보호 동작) · 노랑(주의) */
 export const heatRed = (h: HeatStage | null) => h === 'crit' || h === 'guard';
 /** 로봇의 엎드림 보고(state.posture LYING) · heatStage 의 lying 값 */

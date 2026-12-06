@@ -820,8 +820,11 @@ class Scheduler:
             marks.pop(rid, None)
             rt.__dict__.get('relink_resumed', set()).discard(str(item['run_id']))  # 원본이 못 이어 감: 대기조가 맡을 수 있다
             return
+        fixed = (str(rid) in rt.__dict__.get('fixed_sim_ids', set())   # 대신 맡기 없는 고정 시뮬 (SIM-REAL-1556)
+                 # Codex VERIFY-SIMREAL: 받을 로봇이 없어 다시 건 실행도 60 초 뒤 다시 거두지 않는다 (run_paused STOP · RUN 조종권 한 번)
+                 or str(item['run_id']) in rt.__dict__.get('relink_rearmed', set()))
         if (str(item['run_id']) in rt.__dict__.get('relink_refused', set())
-                or (rt.clock() - mark[1] > RESUME_GRACE.total_seconds() and (not run or run.get('status') == 'PAUSED'))):
+                or (not fixed and rt.clock() - mark[1] > RESUME_GRACE.total_seconds() and (not run or run.get('status') == 'PAUSED'))):
             # Codex 1203p 3 차 · 팀장 12/04 00:48: 60 초 안에 resume 이 확인되지 않았거나 (아직 PAUSED) 계획된 끊김이면
             # 원본은 이어 가지 않는다. 표시를 지우고 다시 잡지 않게 적어 두면 shift.tick 이 LINK_LOST 인계를 연다.
             marks.pop(rid, None)
@@ -880,6 +883,36 @@ class Scheduler:
         else:
             return
         marks[rid] = (mark[0], mark[1], at)
+
+
+def rearm_relink(rt, rid, run_id):
+    """대신 맡을 로봇이 없는 LINK_LOST 실행을 다시 붙은 원래 로봇이 이어 가게 다시 건다 (SIM-REAL-1556).
+
+    relink 가 60 초 안에 못 이어 가 relink_refused 로 적은 실행은 대기조만 기다리다 10 분 뒤 PAUSE_TIMEOUT 으로 끝났다
+    (8830 12/06: 받을 로봇 없음 14 번 · PAUSE_TIMEOUT 20 칸). 받을 로봇이 없을 때만 부른다 (shift.tick): 대기조가 출발하지
+    않았으니 한 임무에 몸은 하나다. 연결된 시뮬이고, 넘어짐 · 대기조에 넘긴 실행이 아니고, 조종권이 비었거나 RUN 일 때만
+    거절 표시 · STOP 재전송 표를 지우고 재접속 때와 같은 0 확인 예약 (Transfer hold) · relinked_runs 표시를 다시 만든다.
+    이어 가기 (자동 잠금 풀기 · resume) 는 relink 그대로라 사람 STOP 잠금 (latch_kind 가 AUTO 아님) 은 풀지 않는다."""
+    raw, run_id = run_id, str(run_id)
+    peer = rt.agents.get(rid)
+    if (peer is None or peer.closing or not peer.simulation
+            or any(run_id in rt.__dict__.get(name, set()) for name in ('fallen_runs', 'handed_over_runs', 'relink_rearmed'))):
+        return False
+    r = rt.arbiter.robot(rid)
+    run_holder = r.holder is not None and r.holder.holder_type == 'RUN' and r.holder.actor is None
+    if not (run_holder or (r.holder is None and r.transfer is None)):
+        return False   # 사람이 쥐었거나 넘김 중
+    rt.__dict__.setdefault('relink_refused', set()).discard(run_id)
+    rt.__dict__.get('relink_resumed', set()).discard(run_id)
+    if (rt.__dict__.get('relink_stopping', {}).get(rid) or (None,))[0] == run_id:
+        rt.relink_stopping.pop(rid, None)
+    rt.__dict__.get('source_gates', {}).pop(run_id, None)
+    if r.holder is None:
+        from .leases import Transfer
+        r.transfer = Transfer(None, rt.clock() + 2, r.stop_ref, hold=True)
+    rt.__dict__.setdefault('relinked_runs', {})[rid] = (raw, rt.clock())   # relink 은 item run_id 와 그대로 견줌
+    rt.__dict__.setdefault('relink_rearmed', set()).add(run_id)   # 한 실행에 한 번 (Codex VERIFY-SIMREAL 2)
+    return True
 
 
 async def watch(app):

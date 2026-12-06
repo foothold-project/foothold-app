@@ -278,7 +278,7 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
     act(() => push('r7', { robot_info: info(62) }));
     // 팀장 11/30 12:54 · 12:58: 단계 글 + 넘은 관절 묶음(heatGroup). 옛: b 「관절 온도 62 °C · 경고」 · p 「왼쪽 앞다리 무릎 · 걷기는 계속됩니다」
     expect($('[data-temp-band] b').textContent).toBe('관절 온도 62 °C · 주의');   // 시안 u3_2 배치(GATE 208d5a68 · W94)
-    expect($('[data-temp-band] p').textContent).toBe('앞 왼 종아리 · 70 °C 넘으면 주저앉습니다');
+    expect($('[data-temp-band] p').textContent).toBe('앞 왼 종아리 · 80 °C 가까이 되면 스스로 주저앉습니다');
     expect(chipText()).not.toBe('과열');
     click(btn('닫기'));
     expect($('[data-temp-band]')).toBeNull();

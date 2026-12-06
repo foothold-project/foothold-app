@@ -254,7 +254,10 @@ def test_standby_takes_over_when_the_original_does_not_resume_in_a_minute(demo, 
                                                'moved_then_paused': 'CONFIRMED', 'no_link': 'NO_LINK',
                                                'still_moving': 'CONFIRMED'}[case], data
             resumes = [f for f in a.seen if f.get('t') == 'run.control' and f.get('op') == 'resume']
-            assert len(resumes) == (1 if lost else 0)
+            # 같은 resume (같은 request_id) 을 UNLOCK_EVERY 마다 다시 보내는 것은 한 지시다. 뜻: 원본에 이어 가기 지시는 하나뿐
+            assert len({f['request_id'] for f in resumes}) == (1 if lost else 0)
+            # Codex VERIFY-SIMREAL 4: 같은 지시를 다시 낸 조종권도 하나뿐 (회수 · 재발급이 두 번 돌지 않음)
+            assert len({f['lease_id'] for f in resumes}) == (1 if lost else 0)
             # Codex 1203p 4 차: 대기조 출발과 같은 틱에 원본 RUN 조종권을 거뒀다 (lease null 다음 stop). 인계 전에 보낸
             # resume 이 늦게 닿아도 에이전트에는 그 lease 가 없다 (에이전트 시험 test_run_relay ... [revoked])
             assert rt.arbiter.robot(mine).holder is None and rt.arbiter.robot(mine).transfer is None

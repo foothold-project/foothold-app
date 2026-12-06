@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline';
 import { POLICY_DT } from '../../mobile/sim/sim.js';
 import { carryBody, loadWorld } from './world.mjs';
-import { AMBIENT_C, createVitals, individualThermal, sdkOrder } from './vitals.mjs';
+import { AMBIENT_C, HEAT_GUARD, createVitals, individualThermal, sdkOrder } from './vitals.mjs';
 import { createPosture, isStockAction, reportedCmd, wirePosture } from './posture.mjs';
 import { createRate } from './rate.mjs';
 import { createPeers } from './peers.mjs';
@@ -79,7 +79,10 @@ const warn = (code, detail) => process.stderr.write(JSON.stringify({ error: code
 const stop = () => { stopRequested = true; cmd = Z; goal = null; sim.cmd = world.command(Z); posture.cancelAction('STOPPED'); };
 // 빈 배터리 · 충전 중 (S16, vitals.mjs CHARGER): 움직이지 않는다. 이동 명령 0 · 서 있으면 엎드리기 · 일어서기 받지 않음.
 // 실기 Go2 X 도 켠 채 충전되지 않고 (배터리를 빼서 충전), 다 쓰면 꺼진다. 실행 거절 (BATTERY_EMPTY · BATTERY_CHARGING) 은 부모.
-const powerless = () => vitals.charging() || vitals.empty();
+// 과열 보호 (vitals.mjs HEAT_GUARD, 팀장 12/06 15:52): 가장 뜨거운 관절이 sitC 에 닿으면 배터리 없음과 같은 길로 스스로 엎드려
+// 힘을 빼고 (poweredDown), standC 아래로 식으면 STOP 이 아닐 때 스스로 다시 선다. 넘겨받기 · 쉬는 칸은 서버 (shift.py OVERHEAT).
+let heatDown = false;
+const powerless = () => vitals.charging() || vitals.empty() || heatDown;
 // 충전 끝 시각 (벽시계 초): on 줄의 for_s (서버 칸 끝까지). 놓친 off 줄이 충전을 늘리지 않게 스스로 끈다.
 // poweredDown: 배터리 때문에 스스로 엎드렸음. 충전이 끝나고 STOP 이 아니면 스스로 다시 선다 (다음 임무가 바로 돌게).
 // STOP (stop_requested) 동안은 엎드린 채 기다린다. 사람이 자세 줄을 보내면 그 뜻이 이긴다 (poweredDown 지움).
@@ -246,6 +249,9 @@ const loop = setInterval(async () => {
     const due = Math.min(Math.floor((now() - start) / POLICY_DT), steps + 10);
     for (; steps < due; steps++) {
       if (vitals.charging() && now() >= chargeUntil) vitals.setCharging(false);
+      const hot = vitals.hottestC();
+      if (!heatDown && hot >= HEAT_GUARD.sitC) heatDown = true;
+      else if (heatDown && hot < HEAT_GUARD.standC) heatDown = false;
       const off = powerless();
       if (off && !resetting) {
         const interrupted = posture.actionBusy;

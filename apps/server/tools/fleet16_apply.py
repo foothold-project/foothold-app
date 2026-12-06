@@ -110,7 +110,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--org', default=F.ORG)
     ap.add_argument('--hold', nargs=2, default=['K-08', 'K-16'])
-    ap.add_argument('--house-name', default='무너진 집')
+    ap.add_argument('--house-name', help='무너진 집 시뮬 로봇 이름 (기본: fleet16.house_name · K-nn)')
     ap.add_argument('--course', default=F.COURSE, help='장애물 경기장으로 옮길 지형 시뮬 (기본 K-10)')
     ap.add_argument('--base', default='http://127.0.0.1:8830')
     ap.add_argument('--accounts', default='/home/jay/data/foothold/demo-day-8820/accounts.env')
@@ -126,6 +126,9 @@ def main(argv=None):
         if not a.apply:
             print('dry-run: --apply 로 되돌림')
             return
+        if not a.house_name:
+            with F.connect() as conn, conn.cursor() as cur:
+                a.house_name = F.house_name(cur, a.org)
         api = Api(a.base, a.accounts, a.role)
         if sim.get('house_up'):
             print('무너진 집 내림:', down(api, a.org, a.house_name))
@@ -139,6 +142,7 @@ def main(argv=None):
 
     # 1) DB 계획 (fleet16 dry-run 과 같은 출력)
     with F.connect() as conn, conn.cursor() as cur:
+        a.house_name = a.house_name or F.house_name(cur, a.org)
         p = F.plan(cur, a.org, a.hold, a.house_name)
         F.show(p)
         conn.rollback()

@@ -50,3 +50,23 @@ test('방전 · 과열 · 넘어짐 줄은 몸으로 일어나고 잘못된 값�
     assert.equal(c.p.exitCode, null);  // 잘못된 줄로 자식이 죽지 않는다
   } finally { c.p.kill(); }
 });
+
+// 팀장 12/06 15:52 「Go2 X 는 안전상 로봇 자체에서 80 도 정도면 주저앉아. 퍼져서. 일부러」: 시뮬 몸도 가장 뜨거운 관절이
+// 80 °C (HEAT_GUARD.sitC) 에 닿으면 스스로 엎드려 힘을 빼고, 걷기 명령을 받지 않으며, 모형 상한 85 °C 를 넘지 않는다.
+test('과열 보호: 80 °C 에 닿으면 스스로 엎드리고 걷기 명령을 받지 않는다 · 85 °C 위로 오르지 않는다', { skip, timeout: 90000 }, async () => {
+  const c = startChild();
+  try {
+    await c.until(() => true);
+    c.send({ t: 'resume' });
+    await c.until((s) => !s.stop_requested && s.sim_t > 2 && s.body_still && s.posture === 'STANDING', 20000);
+    c.send({ t: 'event', kind: 'OVERHEAT', value: 120 });
+    const hot = await c.until((s) => Math.max(...s.joint_temp_c) >= 80);
+    assert.ok(Math.max(...hot.joint_temp_c) <= 85.01, `${Math.max(...hot.joint_temp_c)}`);
+    const lying = await c.until((s) => s.posture === 'LYING', 20000);
+    assert.ok(Math.max(...lying.joint_temp_c) <= 85.01);
+    c.send({ t: 'cmd', v: [0.5, 0, 0] });
+    const still = await c.until((s) => s._rx > lying._rx + 1500, 8000);
+    assert.equal(still.posture, 'LYING');
+    assert.deepEqual(still.cmd_applied, [0, 0, 0]);
+  } finally { c.p.kill(); }
+});

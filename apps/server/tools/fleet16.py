@@ -13,8 +13,11 @@
      그 로봇의 ACTIVE 배정은 남는 로봇이 같은 시나리오를 이미 맡았으면 REMOVED, 아니면 같은 조 (없으면 주간 · 야간 차례) 데모 가운데
      ACTIVE 배정이 가장 적은 로봇에 새 배정을 만들고 원래 것은 REMOVED. 아직 시작 안 한 앞으로의 일정 칸은 새 배정 로봇으로 옮긴다
      (그 시간에 겹치는 칸이 있으면 옮기지 않고 출력만).
-  3. 무너진 집 시뮬 로봇 하나 (이름 --house-name, 기본 「무너진 집」): sim_world_id collapsed_house_v2 · 실기 아님 · 데모 아님 ·
-     조 없음 · ON_DUTY. 휴지통의 붕괴 주택 건물 · 1층을 꺼내 이름을 「무너진 집」 으로.
+  3. 무너진 집 시뮬 로봇 하나: sim_world_id collapsed_house_v2 · 실기 아님 · 데모 아님 · 조 없음 · ON_DUTY.
+     휴지통의 붕괴 주택 건물 · 1층을 꺼내 이름을 「무너진 집」 으로.
+  4. 로봇 이름은 다른 로봇과 같은 꼴 (K-nn). 팀장 12/06 15:52 「로봇 이름이 '무너진 집' 이냐?」: 「무너진 집」 은 장소 (지도 ·
+     임무 줄) 이름이고 로봇 이름이 아니다. --house-name 을 주지 않으면 그 로봇이 이미 K-nn 이면 그대로, 아니면 (예: 「무너진 집」)
+     조직의 모든 로봇 (보관 · 기록 전용 포함) 이 쓰지 않은 다음 K 번호로 바꾼다 (house_name). 되돌리기 파일에 옛 이름을 남긴다.
 
 쓰기:
   python -m apps.server.tools.fleet16                 # dry-run
@@ -26,6 +29,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
 import sys
 import uuid
@@ -54,6 +58,20 @@ def robots(cur, org):
     return cur.fetchall()
 
 
+K_NAME = re.compile(r'^K-(\d+)$')
+
+
+def house_name(cur, org):
+    """무너진 집 시뮬 로봇의 이름: 이미 K-nn 이면 그대로, 아니면 조직 로봇 (보관 · 기록 전용 포함) 이 쓰지 않은 다음 K 번호."""
+    cur.execute('select name, sim_world_id, archived_at from robots where org_id = %s', (org,))
+    rows = cur.fetchall()
+    house = next((r for r in rows if r['archived_at'] is None and r['sim_world_id'] == HOUSE_WORLD), None)
+    if house is not None and K_NAME.match(house['name']):
+        return house['name']
+    used = [int(m.group(1)) for r in rows if (m := K_NAME.match(r['name']))]
+    return f'K-{max(used, default=0) + 1:02d}'
+
+
 def live(rows, name):
     hit = [r for r in rows if r['name'] == name and r['archived_at'] is None]
     return hit[0] if len(hit) == 1 else None
@@ -62,7 +80,7 @@ def live(rows, name):
 def plan(cur, org, hold, house_name):
     """바꿀 것 목록 (아무것도 쓰지 않음)."""
     rows = robots(cur, org)
-    p = dict(groups=[], hold=[], assign=[], slots=[], house=None, free=None, building=None, warn=[])
+    p = dict(groups=[], hold=[], assign=[], slots=[], house=None, free=None, building=None, rename=None, warn=[])
     by = {r['name']: r for r in rows if r['archived_at'] is None}
     house = next((r for r in rows if r['archived_at'] is None and r['sim_world_id'] == HOUSE_WORLD), None)
     want = [(REAL_DUTY, 'ON_DUTY'), (REAL_REST, 'STANDBY'), (COURSE, 'STANDBY')]
@@ -76,6 +94,8 @@ def plan(cur, org, hold, house_name):
     if house is None:
         p['house'] = dict(name=house_name)
     else:
+        if house['name'] != house_name:
+            p['rename'] = dict(id=str(house['id']), old=house['name'], new=house_name)
         if house['shift_group'] != 'ON_DUTY' or house['shift_crew'] is not None:
             p['groups'].append(dict(id=str(house['id']), name=house['name'], group='ON_DUTY'))
         if house['sim_state'] == 'IDLE' and house['owner_user_id'] is not None:
@@ -152,6 +172,8 @@ def show(p):
         print(f'일정 칸  {s["id"][:8]} → 새 배정 로봇으로')
     if p['house']:
         print(f'새 로봇  {p["house"]["name"]} (시뮬 · {HOUSE_WORLD} · 근무조 · 조 없음 · 쉬는 슬롯이라 담당 없음 · 띄운 사람이 담당)')
+    if p.get('rename'):
+        print(f'이름     {p["rename"]["old"]} → {p["rename"]["new"]} (로봇 이름은 K-nn · 「무너진 집」 은 장소 이름)')
     if p['free']:
         print(f'슬롯     {p["free"]["name"]} 쉬는 시뮬 슬롯의 담당을 비움 (담당 있는 IDLE 은 시작이 SIM_SLOT_BUSY)')
     if p['building'] and (p['building']['archived'] or p['building']['floors'] or p['building']['name'] != '무너진 집'):
@@ -187,6 +209,10 @@ def apply(cur, org, p, house_name, now):
     if p['free']:
         cur.execute("update robots set owner_user_id = null where id = %s and sim_state = 'IDLE'", (uuid.UUID(p['free']['id']),))
         undo['freed_owner'] = dict(id=p['free']['id'], owner=p['free']['owner'])
+    if p.get('rename'):
+        r = p['rename']
+        cur.execute('update robots set name = %s where id = %s and name = %s', (r['new'], uuid.UUID(r['id']), r['old']))
+        undo['renamed'] = r
     if p['house']:
         rid = uuid.uuid4()   # v4: 시뮬 관리자의 동적 슬롯 (simulation.start dynamic_robot)
         token = hashlib.sha256(secrets.token_bytes(32)).digest()   # 아무도 모르는 토큰: 시뮬 관리자가 띄울 때 새로 줌
@@ -206,6 +232,9 @@ def apply(cur, org, p, house_name, now):
 
 
 def revert(cur, undo, now):
+    named = undo.get('renamed')
+    if named:
+        cur.execute('update robots set name = %s where id = %s and name = %s', (named['old'], uuid.UUID(named['id']), named['new']))
     freed = undo.get('freed_owner')
     if freed:
         cur.execute("update robots set owner_user_id = %s where id = %s and sim_state = 'IDLE' and owner_user_id is null",
@@ -240,7 +269,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--org', default=ORG)
     ap.add_argument('--hold', nargs=2, default=['K-08', 'K-16'], help='보관할 데모 둘')
-    ap.add_argument('--house-name', default='무너진 집')
+    ap.add_argument('--house-name', help='무너진 집 시뮬 로봇 이름 (기본: 지금 K-nn 이름 또는 쓰지 않은 다음 K 번호)')
     ap.add_argument('--apply', action='store_true')
     ap.add_argument('--backup', help='--apply 때 되돌리기 파일 (필수)')
     ap.add_argument('--revert', help='되돌리기 파일로 되돌림 (--apply 없으면 내용만 출력)')
@@ -258,6 +287,7 @@ def main(argv=None):
                 conn.rollback()
                 print('dry-run: --apply 로 되돌림')
             return
+        a.house_name = a.house_name or house_name(cur, a.org)
         p = plan(cur, a.org, a.hold, a.house_name)
         show(p)
         if not a.apply:
