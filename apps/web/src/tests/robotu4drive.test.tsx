@@ -1306,7 +1306,7 @@ describe('W67 정지 풀기 · 임무 이어 가기', () => {
     expect(txt()).not.toContain('정지 풀기'); expect(txt()).not.toContain('임무 이어 가기'); expect(txt()).not.toMatch(/(^|[^임무 ])재개/);
     expect($('[data-u4-drive-unlock]')).toBeNull(); expect($('[data-u4-resume]')).toBeNull();
     act(() => push('r7', { latched: true, stop_gen: 5, stop_applied: true, applied: [0, 0, 0], speed: 0 }));
-    expect($('[data-u4-drive-unlock]')!.textContent).toBe('조종 시작');   // W95: 「정지 풀기」 없앰 · 「조종 시작」 이 풂
+    expect($('[data-u4-drive-unlock]')!.textContent).toBe('잠금 풀기');   // W95: 「정지 풀기」 없앰 · 내 조종 · 잠김 섬 단추는 「잠금 풀기」(팀장 12/06 15:35 326)
     expect($('[data-u4-resume]')).toBeNull();
   });
   it('임무 멈춤(PAUSED · 잠김 풀림): 카드 안 「임무 이어 가기」 · 정지 풀기 없음', () => {
