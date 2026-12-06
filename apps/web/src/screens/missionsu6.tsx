@@ -223,6 +223,8 @@ function useVers(maps: Place[], cancel?: AbortSignal) {
 }
 /** 할 일 지점(시안 s1 목록 · 지도 번호 칩): 이름이 있고 할 일 단계가 있는 지점. 하나도 없으면 모든 지점 */
 export const isStop = (w: { name?: string | null; mission_id: string }, jobs: Record<string, Mission>) => !!w.name && (jobs[w.mission_id]?.steps.length ?? 1) > 0;
+/** 이 사람이 풀 수 없는 배정(남의 로봇 · 서버 403). 하나라도 있으면 「배정 풀고 삭제」 는 아무것도 풀지 않음 (img14 Codex) */
+export const othersHeld = <A extends { robot_id: string }>(all: A[], mayFree: (robot: string) => boolean) => all.filter((a) => !mayFree(a.robot_id));
 export function stopsOf<W extends { name?: string | null; mission_id: string }>(ws: W[], jobs: Record<string, Mission>) { const st = ws.filter((w) => isStop(w, jobs)); return st.length ? st : ws; }
 /** 시안 아이콘(lucide 그대로) */
 export const IC = {
@@ -481,6 +483,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
   }, [preflightTarget, setStopTarget]);
   return <>
     <List x={x} m={m} p={p} mi={mi} picking={picking} togglePick={() => setPicking((k) => !k)} select={select}
+      mayFree={(rid) => c.user.role === 'ORG_ADMIN' || c.robots.find((r) => r.id === rid)?.owner === c.user.id} botName={(rid) => c.robots.find((r) => r.id === rid)?.name ?? '로봇'}
       edit={(id) => go({ at: 'plan', id, floor: route.floor, robot: p.rid, gait: p.gait })} add={() => go({ at: 'setup' })} />
     <div className="map" style={{ left: '388px', top: '80px', width: '1112px', height: '608px' }} aria-label="임무 지도">
       {picking ? <MapPick maps={mi.maps} cur={mi.floor} vers={mi.vers} count={mi.count} pick={(f) => { mi.pick(f); setPicking(false); setCam(pick3); }} close={() => setPicking(false)} /> : <>
@@ -563,7 +566,7 @@ function Stat({ x, route, est, jobs, gait }: { x: Scenario; route: Route; est: E
 export const sameSpot = (job: string, spot?: string | null) => !!spot && (job === spot || job.endsWith(` ${spot}`));
 /** 왼쪽 임무 목록(B4 s1 · 화면 높이 전체 열): 지도 카드(누르면 지도 고르기) · 임무 · 지점 찾기 · 고른 임무는 .mcard(할 일 번호 · 끝 동작 · 편집), 나머지는 .mrow(표지 · 자리 · 약 분 · 오늘 번).
  *  줄은 끌어서 오늘 일정 로봇 줄에 놓을 수 있다(s4 새로 넣기). 칸에 다 안 들어가면 쪽으로 넘김(스크롤 없음) */
-function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Scenario; m: List; p: Plan; mi: MapInfo; picking: boolean; togglePick: () => void; select: (id: string) => void; edit: (id: string) => void; add: () => void }) {
+function List({ x, m, p, mi, picking, togglePick, select, edit, add, mayFree, botName }: { botName: (robot: string) => string; /** 이 사람이 풀 수 있는 배정의 로봇(서버 규칙: 총괄 또는 그 로봇 담당 · 아니면 403) */ mayFree: (robot: string) => boolean; x?: Scenario; m: List; p: Plan; mi: MapInfo; picking: boolean; togglePick: () => void; select: (id: string) => void; edit: (id: string) => void; add: () => void }) {
   const [page, setPage] = useState(0), [q, setQ] = useState(''), box = useRef<HTMLDivElement>(null), [h, setH] = useState(1096);
   useEffect(() => { const el = box.current; if (!el || typeof ResizeObserver === 'undefined') return; const ro = new ResizeObserver(() => setH(el.clientHeight || 1096)); ro.observe(el); return () => ro.disconnect(); }, []);
   const ql = q.trim().toLowerCase();
@@ -588,10 +591,13 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
     api.archivePlan('scenarios', id).then(() => { setDropping(false); setAsk(''); setGone({ id, text: '휴지통으로 옮겼습니다.', ok: true }); m.again(); },
       async (e: ApiFail) => { setDropping(false); setAsk(''); if (e.code === 'CANCELED') return;
         // 로봇 배정이 남아 서버가 거절(격리 DB 임무 123 중 45): 몇 개인지 세어 「배정 풀고 삭제」 를 같은 줄에 둠(실행 중 임무가 있으면 그대로 거절)
-        const held = /배정/.test(e.message) ? (await api.assignments(null).catch(() => [] as Assignment[])).filter((a) => a.scenario_id === id && (a.status === 'ACTIVE' || a.status === 'PENDING')).length : 0;
-        setGone({ id, text: held ? `이 임무에 로봇 배정 ${held} 개가 있어 바로 지울 수 없습니다.` : `삭제하지 못했습니다. ${e.message}`, ok: false, held }); }); };
+        const all = /배정/.test(e.message) ? (await api.assignments(null).catch(() => [] as Assignment[])).filter((a) => a.scenario_id === id && (a.status === 'ACTIVE' || a.status === 'PENDING')) : [];
+        setGone({ id, text: all.length ? `이 임무에 로봇 배정 ${all.length} 개가 있어 바로 지울 수 없습니다.${heldBy(all)}` : `삭제하지 못했습니다. ${e.message}`, ok: false, held: othersHeld(all, mayFree).length ? 0 : all.length }); }); };
+  // 남의 로봇 배정은 풀 수 없음(서버 403): 하나라도 있으면 아무것도 풀지 않고 까닭만(Codex 20:25 img14 · 일부만 풀리고 삭제는 실패하던 것)
+  const heldBy = (all: Assignment[]) => { const other = othersHeld(all, mayFree); return other.length ? ` 그중 ${other.length} 개는 다른 담당 로봇(${[...new Set(other.map((a) => botName(a.robot_id)))].join(' · ')})이라 그 담당이나 총괄만 풀 수 있습니다.` : ''; };
   const freeDrop = async (id: string) => { setDropping(true);
     try { const mine = (await api.assignments(null)).filter((a) => a.scenario_id === id && (a.status === 'ACTIVE' || a.status === 'PENDING'));
+      if (othersHeld(mine, mayFree).length) { setDropping(false); setGone({ id, text: `풀지 않았습니다.${heldBy(mine)}`, ok: false }); return; }
       for (const a of mine) await api.unassign(a.id);
     } catch (e) { setDropping(false); if ((e as ApiFail).code !== 'CANCELED') setGone({ id, text: `배정을 풀지 못했습니다. ${(e as ApiFail).message}`, ok: false }); return; }
     drop(id); };
