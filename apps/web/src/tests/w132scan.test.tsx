@@ -328,7 +328,8 @@ describe('W132 실시간 · 저장 · GLIM · 실패', () => {
     expect($('[data-step="start"]')!.dataset.state).toBe('fail');
     expect($('[data-step="start"] small')).toBeNull();
     expect(btn('스캔 끝내기', dlg())).toBeUndefined();
-    expect(btn('다시 시작', dlg())).toBeTruthy();
+    expect(btn('스캔 시작', dlg())).toBeTruthy();   // 팀장 12/06 16:11: 시작 안 된 스캔은 「스캔 시작」 하나
+    expect(btn('잠시 멈춤', dlg())).toBeUndefined();
     expect(btn('취소', dlg())).toBeTruthy();
     expect($('[data-scan-walk="time"]')).toBeNull();
   };
@@ -341,7 +342,7 @@ describe('W132 실시간 · 저장 · GLIM · 실패', () => {
       now = prog('CANCELLED', { times: { start_requested_at: 't' }, error_code: code, reason, elapsed_s: 30, distance_m: 0, point_count: 0 });
       await wait(1100); await flush();
       onlyIsle(reason);
-      await click(btn('다시 시작', dlg()));
+      await click(btn('스캔 시작', dlg()));
       expect(posts()).toEqual(['/start']);
       expect(isle()).toBeNull();
     });
