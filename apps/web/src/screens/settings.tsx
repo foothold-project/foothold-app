@@ -612,7 +612,7 @@ const when = (at: string) => new Date(at).toLocaleString('ko-KR', { dateStyle: '
 /** 로그인 기기(세션) — 지금 쓰는 것만. 끝난 것은 기록 탭에 남는다 */
 function Devices({ u, cancel }: { u: ApiUser } & Cancel) {
   const [list, setList] = useState<Session[] | null>(null), [msg, setMsg] = useState<Msg>(null), [busy, setBusy] = useState(''), [ask, setAsk] = useState<Session | null>(null);
-  const load = () => api.sessions(u.id, cancel, true).then((l) => setList(l.filter((s) => !s.revoked_at && new Date(s.expires_at) > new Date())), (e: ApiFail) => setMsg({ text: e.message }));
+  const load = () => api.sessions(u.id, cancel, true).then((l) => setList(l.filter((s) => !s.revoked_at)), (e: ApiFail) => setMsg({ text: e.message }));
   useEffect(() => { load(); }, []);
   const end = (s: Session) => {
     if (busy) return;

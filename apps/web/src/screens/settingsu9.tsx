@@ -166,12 +166,12 @@ function Devices({ cancel, pc, phone }: { cancel?: AbortSignal; pc: ReactNode; p
   const [n, setN] = useState(0), [at, setAt] = useState(0), [msg, setMsg] = useState('');
   // 사람마다 받은 대로 바로 그림(팀장 12/03 07:25 그림 177: 세션 기록이 수천 건인 계정을 다 받을 때까지 칸이 비어 있었음). 다 받으면 done
   const [rows, setRows] = useState<{ v?: DevRow[]; err?: string; done?: boolean }>({});
+  // 살아 있음은 서버 판정(active=true · 앱은 갱신 기한) 그대로. 브라우저 시계로 다시 거르지 않음(Codex 12/06 A2: 시계가 2 시간 빠르면 0 행)
   useEffect(() => {
     let live = true; const got: DevRow[][] = [];
     const show = (done: boolean) => live && setRows({ v: got.flat().sort((p, q) => Date.parse(q.x.last_seen_at) - Date.parse(p.x.last_seen_at)), done });
     api.users(cancel).then(async (users) => {
-      const now = Date.now();
-      await Promise.all(users.map(async (u, i) => { got[i] = (await api.sessions(u.id, cancel, true)).filter((x) => !x.revoked_at && Date.parse(x.expires_at) > now).map((x) => ({ u, x })); show(false); }));
+      await Promise.all(users.map(async (u, i) => { got[i] = (await api.sessions(u.id, cancel, true)).filter((x) => !x.revoked_at).map((x) => ({ u, x })); show(false); }));
       show(true);
     }).catch((e) => live && setRows({ err: (e as ApiFail).message ?? String(e) }));
     return () => { live = false; };

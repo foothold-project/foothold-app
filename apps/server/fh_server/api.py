@@ -22,7 +22,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import ValidationError
-from sqlalchemy import create_engine, func, or_, select, text, tuple_, update
+from sqlalchemy import case, create_engine, func, or_, select, text, tuple_, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session as DBSession, sessionmaker
@@ -956,7 +956,9 @@ def create_app(settings: Settings | None = None):
         user = find_user(db, auth[0], user_id)
         query = select(Session).where(Session.org_id == user.org_id, Session.user_id == user.id)
         if active:   # 설정 › 로그인 기기: 끝난 세션 수천 건을 쪽마다 받지 않게 살아 있는 것만 (N7 · 12/06)
-            query = query.where(Session.revoked_at.is_(None), Session.expires_at > now())
+            # 앱 세션은 갱신 기한까지 살아 있음 (access 만 지나도 refresh 200 · 푸시 active_sessions 와 같은 판정 · Codex 12/06 A1)
+            expiry = case((Session.client == 'app', func.coalesce(Session.refresh_expires_at, Session.expires_at)), else_=Session.expires_at)
+            query = query.where(Session.revoked_at.is_(None), expiry > now())
         return page(db, query, Session, limit, cursor, lambda db, row: C.Session.model_validate(row, from_attributes=True))
 
     @app.delete(prefix + '/users/{user_id}/sessions/{session_id}', status_code=204)

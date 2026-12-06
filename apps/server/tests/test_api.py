@@ -348,6 +348,22 @@ def test_sessions_active_lists_only_live_sessions(client):
     assert len(client.get(P + f'/users/{one}/sessions').json()['items']) == len(every)
 
 
+def test_sessions_active_keeps_app_session_until_refresh_expiry(client, seeded):
+    # Codex 12/06 A1: 앱 세션은 access 기한(15 분)만 지나도 refresh 가 200 이라 로그인 기기에 남아야 한다
+    app = login(client, client='app').json()
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        row = db.scalar(select(Session).where(Session.client == 'app'))
+        row.expires_at = now() - timedelta(minutes=5)
+        db.commit()
+        sid = str(row.id)
+    engine.dispose()
+    csrf(client, 'admin')
+    one = {u['username']: u for u in client.get(P + '/users').json()['items']}['one']['id']
+    assert sid in {s['id'] for s in client.get(P + f'/users/{one}/sessions?active=true').json()['items']}
+    assert client.post(P + '/auth/refresh', json={'refresh_token': app['refresh_token']}).status_code == 200
+
+
 def test_me_returns_own_notify_prefs_but_user_list_does_not(client):
     headers = csrf(client, 'one')
     assert client.get(P + '/me').json()['notify_prefs'] == {}
