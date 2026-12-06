@@ -47,6 +47,8 @@ export const LIMIT_WHY: Record<string, string> = {
   SIM_NATIVE_SINGLE_ONLY: '시뮬 서버 자리가 모두 차 지금은 더 만들 수 없습니다.',
 };
 export const LIMIT_ACTION = '내 시뮬 로봇 정리';
+/** 상한인데 정리할 내 담당 시뮬이 없음 = 단추는 회색 잠금으로 남김(승인 시안 · 숨기지 않음) */
+export const TIDY_NONE = '정리할 내 담당 시뮬 로봇이 없습니다.';
 /** 빈 공간 미리 보기(근거 없음 · 제안 12/07): 로봇 탭 점 바닥 결 위 우리 Go2 그림. 출발점은 바닥 가운데 */
 /** 빈 공간 「지도」 칸(팀장 12/03 13:30): 지도 스캔 오른쪽 아래 라이다 칸의 빈 화면 그대로 = 점 없는 라이다 3D 격자(같은 LidarMap) */
 const NO_POINTS: DriveFeed = { state: 'off', why: '', at: 0, seq: 0, img: '', xyz: new Float32Array(0), n: 0, frame: '', truncated: false, ver: 0, range: null, pose: null };
@@ -142,7 +144,7 @@ function SimMapThumb({ id, load, world }: { id?: string; load: (id: string) => P
 
 export function SimAdd({ close, done, cancel, names = [], tidy }: {
   close: () => void; done: (id: string) => void; cancel?: AbortSignal; /** 지금 보이는 로봇 이름(빈 이름 칸의 흐린 K-## 글) */ names?: string[];
-  /** 상한에 걸렸을 때 할 일: 내 시뮬 로봇으로 가기(창을 닫고 로봇 목록) */ tidy?: () => void;
+  /** 상한에 걸렸을 때 할 일: 내 담당 시뮬의 로봇 설정으로. 없으면 넘기지 않음 = 단추 회색 잠금(다른 담당 시뮬은 고르지 않음) */ tidy?: () => void;
 }) {
   const [name, setName] = useState('');
   // 빈 이름 칸의 제안 K-## 는 서버가 실제로 붙일 번호와 같아야 한다(FIX-LIST 23 · RB42): 서버는 보관(지운) 로봇 이름까지 세므로 그 이름도 함께 센다. 못 읽으면 보이는 이름만
@@ -404,7 +406,7 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
         {reason && <div className="addf-make-why" data-sim-make-why>
           <small id={makeWhy} role={uncertain || limitWhy || (!data && message) ? 'alert' : 'status'} data-sim-map-why={reason === NO_MAPS ? '' : undefined}>{reason}</small>
           {!data && message && <button type="button" className="addf-link" onClick={() => setRead((i) => i + 1)}>다시 불러오기</button>}
-          {limitWhy && reason === limitWhy && <button type="button" className="addf-link" data-sim-tidy onClick={() => (tidy ?? close)()}>{LIMIT_ACTION}</button>}
+          {limitWhy && reason === limitWhy && <button type="button" className="addf-link" data-sim-tidy disabled={!tidy} title={tidy ? undefined : TIDY_NONE} onClick={tidy}>{LIMIT_ACTION}</button>}
         </div>}
         <button type="submit" className="addf-big" data-sim-make disabled={locked || !!reason || !canCreate}
           aria-busy={busy} aria-describedby={reason ? makeWhy : undefined}>{'만들기'}</button>

@@ -732,6 +732,16 @@ export function Stick({ side, put, show, sim }: { side: 'L' | 'R'; put: (p: numb
 }
 
 type Tab = 'drive' | 'check' | 'settings';
+/** 다음에 그려질 로봇 화면이 처음 열 탭(한 번 읽고 비움). 시뮬 상한 「내 시뮬 로봇 정리」 = 내 시뮬 로봇의 로봇 설정(로봇 삭제 · 확인 한 번 · 시뮬 몸도 내려감).
+ *  옛 #/sim 화면으로 보내지 않는다(BUTTON-SWEEP-1547 F6 · 승인 시안 u4_5 로봇 설정 자리) */
+let firstTab: Tab | null = null;
+export const takeFirstTab = (): Tab => { const t = firstTab ?? 'drive'; firstTab = null; return t; };
+/** 정리할 내 시뮬 로봇(데모 아님 · 내 담당만): 시뮬 자리를 쥔 것(연결됨)을 먼저 · 없으면 null */
+export const tidyTarget = (robots: readonly Robot[], me: string): Robot | null => {
+  // 내 담당 시뮬만(Codex VERIFY-SWEEP-F3F6 · 총괄이 다른 담당 시뮬을 보관하던 일). 자리를 쥔(연결된) 것 먼저 · 없으면 null = 정리 단추 회색 잠금
+  const sims = robots.filter((x) => x.sim && x.demo !== true && x.owner === me);
+  return sims.find((x) => x.online) ?? sims[0] ?? null;
+};
 type View = 'map' | 'rgb' | 'lidar' | 'depth';
 /** 보기 고르개 차례 = 숫자 키(W114 팀장 23:03 「1 카메라 · 2 라이다 · 3 깊이 · 4 지도」 · 옛 D10 「2 지도」 를 대신함) */
 /** D11 조종권 단추 글(서버 lease_actions → 글). none 은 단추 없음 */
@@ -1382,7 +1392,8 @@ function Measure({ m }: { m: NonNullable<D['measure']> }) {
 }
 function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: boolean; see?: boolean; o: Look }) {
   const { l, s, mine } = d;
-  const [tab, setTab] = useState<Tab>('drive');
+  const [tab, setTab] = useState<Tab>(takeFirstTab);
+  useEffect(() => { const on = (e: Event) => { const t = (e as CustomEvent<Tab>).detail; if (t) setTab(t); }; addEventListener('fh:u4-tab', on); return () => removeEventListener('fh:u4-tab', on); }, []);
   const [cameraLive, setCameraLive] = useState(false);
   const { view, fs, zoom, setZoom, go, setGo } = o;
   const [recallRear, setRecallRear] = useState(false);
@@ -2355,7 +2366,9 @@ export function RobotTab({ c, user, refresh, cancel }: { c: Ctx | null; user: Ct
       : <EmptyCard kind="robots" title="담당 로봇이 없습니다" why="연결 코드로 실기를 등록하거나 총괄에게 담당을 요청하세요"><button type="button" className="btn pri" onClick={add} data-pair-start>+ 새 로봇 추가</button><a className="btn" href="#/sim">시뮬 탭 열기</a></EmptyCard>} />}
     {adding === 'real' && <PairFlow user={user} mine={(c?.robots ?? []).filter((x) => x.owner === user.id).map((x) => x.id)} names={(c?.robots ?? []).map((x) => x.name)} close={() => setAdding(null)} cancel={cancel}
       done={done} />}
-    {adding === 'sim' && <SimAdd close={() => setAdding(null)} cancel={cancel} done={done} names={(c?.robots ?? []).map((x) => x.name)} tidy={() => { setAdding(null); location.hash = '#/sim'; }} />}
+    {adding === 'sim' && <SimAdd close={() => setAdding(null)} cancel={cancel} done={done} names={(c?.robots ?? []).map((x) => x.name)} tidy={c && tidyTarget(c.robots, user.id) ? () => {
+      setAdding(null); const t = c && tidyTarget(c.robots, user.id); if (!t) return;
+      firstTab = 'settings'; if (t.id === c.robot.id) { firstTab = null; window.dispatchEvent(new CustomEvent('fh:u4-tab', { detail: 'settings' })); } else { c.pick(t.id); setTimeout(() => { firstTab = null; }, 3000); } } : undefined} />}
     {adding === 'pick' && <><div className="veil" onClick={() => setAdding(null)} /><div className="g modal" style={{ width: '680px' }} role="dialog" aria-label="로봇 추가" data-u4-adding={adding}>
       {<>
         <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">로봇 추가</span>

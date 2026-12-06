@@ -170,7 +170,8 @@ describe('W33 시뮬 로봇 만들기', () => {
     expect(start).toHaveBeenCalledWith({ world_id: OTHER.id, robot_id: 's2', spawn_floor_id: 'l1', auto_name: true }, undefined);
     expect(find<HTMLButtonElement>(make)?.disabled).toBe(true);
     expect(find('[data-sim-make-why]')?.textContent).toContain('상한(4 대)');
-    expect(find('[data-sim-tidy]')?.textContent).toBe('내 시뮬 로봇 정리');
+    expect(find('[data-sim-tidy]')?.textContent).toBe('내 시뮬 로봇 정리');   // tidy 를 넘기지 않으면(정리할 내 시뮬 없음) 회색 잠금 · Codex VERIFY-SWEEP-F3F6 2 차
+    expect(find<HTMLButtonElement>('[data-sim-tidy]')?.disabled).toBe(true);
     expect(done).not.toHaveBeenCalled();
   });
 
