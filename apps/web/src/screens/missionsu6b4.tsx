@@ -190,7 +190,7 @@ export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [
   return <><div className="pane u6-schedule-side" style={{ left: '1524px', top: '80px', width: '372px', height: '608px', padding: '20px' }} aria-label="시작 전 점검" data-preflight-box>
     {/* 오른쪽 위 작은 「‹」 닫기는 뺌(팀장 12/06 img2 「오류처럼 보임」) · 닫기는 아래 「닫기」 단추 하나. 그 자리는 「다른 로봇에게 넘기기」(X9) */}
     <div className="row" style={{ justifyContent: 'space-between' }}><div className="lab">{giving ? '임무 넘기기' : '시작 전 점검 · 시뮬 · 데모 · 실기 같음'}</div>
-      {!started && !g.on && <button type="button" className="lab u6-link" onClick={() => setGiving((v) => !v)} data-handover-open>{giving ? '‹ 점검으로' : '다른 로봇에게 넘기기 ›'}</button>}</div>
+      {!started && !g.on && Date.parse(slot.end) > Date.now() && <button type="button" className="lab u6-link" onClick={() => setGiving((v) => !v)} data-handover-open>{giving ? '‹ 점검으로' : '다른 로봇에게 넘기기 ›'}</button>}</div>
     {giving ? <Handover robot={robot} scen={scen} slot={slot} cancel={cancel} done={(to) => { setGiving(false); onHanded?.(`${robot.name} 의 「${name}」 ${hm(slot.start)}~${hm(slot.end)} 을 ${to} 에게 넘겼습니다.`); close(); }} /> : <>
     <div className="ttl u6-schedule-name row" style={{ marginTop: '4px', gap: '8px' }}><Code c={code} /><span translate="no">{title} · <span data-scheduled-robot={robot.id}>{robot.name}</span></span></div>
     <div className="lab num" style={{ marginTop: '4px' }}>{hm(slot.start)} ~ {hm(slot.end)}{slot.gait ? ` · ${({ classic: 'Classic', sport: 'Sports', start: 'START', ame2: 'AME-2' } as Record<string, string>)[slot.gait]}` : ''}</div>
@@ -252,7 +252,7 @@ function Handover({ robot, scen, slot, cancel, done }: { robot: Robot; scen: Sce
     <div className="u6-whyslot"><p className={`lab u6-why${err ? ' bad' : ''}`} role={err ? 'alert' : 'status'} data-handover-why>{err}</p></div>
     <div className="row u6-schedule-actions">
       <button type="button" className="btnp" style={{ flex: '1', height: '52px', fontSize: '15.5px' }} disabled={!to || busy} onClick={() => void give()} data-handover-go>
-        {busy ? '넘기는 중…' : `${list.find((a) => a.robot_id === to)?.robot_name ?? '로봇'} 에게 넘기기`}</button></div>
+        {busy ? '넘기는 중…' : to ? `${list.find((a) => a.robot_id === to)?.robot_name ?? '로봇'} 에게 넘기기` : '넘길 로봇을 고르세요'}</button></div>
   </div>;
 }
 
