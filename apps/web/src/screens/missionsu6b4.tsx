@@ -323,7 +323,8 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   // (팀장 12/05 19:46 · 조정 20:25: 창을 열기만 해서는 저장하지 않음 · 다른 탭으로 가도 결과가 기록 탭에 남음). 창은 재생이 끝나거나 「결과 바로 보기」 때 연다
   const d0 = new Date(day0), dayKey = `${d0.getFullYear()}-${two(d0.getMonth() + 1)}-${two(d0.getDate())}`;   // 운영일 시작(07:00) 날 · 이 브라우저 시각
   useEffect(() => {   // 이어 온 모의 실행: 같은 id 의 보고서(같은 계산)를 다시 그림 · 다시 저장하지 않음
-    if (!can || report || !back0?.reportId) return;
+    // 저장본이 있으면 지금 일정으로 돌릴 수 없어도(오른쪽 입력만 예행 · 복귀 때 입력 없음) 그 보고서를 씀(재검수 막음 2)
+    if (report || !back0?.reportId || (!can && !back0.report)) return;
     // 저장한 보고서 그대로(본문 · 위험 수치 · 배정 범위가 한 곳 · 재검수 막음 2). 옛 진행 기록(본문 없음)만 다시 계산
     setReport(back0.report ?? rehearsalReport(res, { id: back0.reportId, day: dayKey, floor, speed: back0.speed, names: name })); setSaved('server');
   }, [can]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -401,7 +402,7 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
         <Pager n={rows.length} per={LOAD_PER} at={pg} go={setPg} label="로봇마다 맡은 양" box /></div>
       <div className="row" style={{ gap: '8px', marginTop: 'auto' }}>
         <button type="button" className="btns" style={{ width: '120px', height: '52px', fontSize: '14.5px' }} disabled={!can || done} onClick={() => { if (!started) { begin(); setRun(true); } else setRun((r) => !r); }} aria-pressed={started && !run} data-day-pause><Ic d={run ? IC.pause : IC.play} />{!started ? '시작' : run ? '일시정지' : '이어 가기'}</button>
-        <button type="button" className="btns" style={{ flex: '1', height: '52px', fontSize: '14.5px' }} disabled={!can} onClick={() => { begin(); put(end); setRun(false); }} data-day-result>결과 바로 보기</button></div>
+        <button type="button" className="btns" style={{ flex: '1', height: '52px', fontSize: '14.5px' }} disabled={!can && !report} onClick={() => { if (!can) { setWin(true); return; } begin(); put(end); setRun(false); }} data-day-result>결과 바로 보기</button></div>
     </div>
     <div className="pane" style={{ left: '24px', top: '848px', right: '24px', bottom: '24px', padding: '16px 22px' }} aria-label="모의 실행 시각" data-day-time>
       <div className="row" style={{ gap: '18px' }}><span className="ttl" style={{ fontSize: '18px' }}>모의 실행 시각</span><b className="num" style={{ fontSize: '24px', color: '#4c9bff' }} data-day-clock>{clock(t)}</b>

@@ -2077,7 +2077,8 @@ const riskEn = (t: string) => t.split(' · ').map((x) => { let g = /^겹침 (\d+
   g = /^충전소 입구 몰림 (\d+) 번$/.exec(x); if (g) return `${g[1]} dock entrance crowding`;
   g = /^끝 배터리 (\d+) % 아래 (\d+) 번$/.exec(x); if (g) return `${g[2]} end battery below ${g[1]} %`; return x; }).join(' · ');
 /** 서버 까닭 글: 사전 → 규칙(앞 규칙부터 · 부를 때 EN_RULES 가 이미 있음) · 없으면 그대로 */
-const whyEn = (t: string): string => { if (EN[t] != null) return EN[t]; for (const [re, f] of EN_RULES) { const g = re.exec(t); if (g) return f(g); } return t; };
+// 규칙이 null 을 돌려주면(N8 이름 규칙 등) 다음 규칙 · 끝까지 없으면 원문(Codex 재검수 N8 합침 막음 1)
+const whyEn = (t: string): string => { if (EN[t] != null) return EN[t]; for (const [re, f] of EN_RULES) { const g = re.exec(t); if (g) { const o = f(g) as string | null; if (o != null) return o; } } return t; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 예행 「이대로 배정」(팀장 12/07 01:52 · Codex VERIFY-UIOWNER 막음 3)
   [/^이대로 배정 · (\d+) 건$/, (m) => `Assign as rehearsed · ${m[1]}`],

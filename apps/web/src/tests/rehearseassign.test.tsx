@@ -148,3 +148,11 @@ describe('Codex VERIFY-UIOWNER2 재검수(같은 보고서)', () => {
     expect(again).toHaveBeenCalledTimes(1); expect(go).not.toHaveBeenCalled();
   });
 });
+
+describe('N8 합침 재검수', () => {
+  it('막음 1: 규칙이 null 을 돌려줘도 결과 글에 null 이 나오지 않음', () => {
+    const t = en('0 건 배정 · 1 건 못 함 · 일정을 찾을 수 없습니다.')!;
+    expect(t.startsWith('0 assigned · 1 failed · ')).toBe(true);
+    expect(t).not.toContain('null');
+  });
+});
