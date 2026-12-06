@@ -19,7 +19,7 @@ import { leaving, scanHash } from '../../menu';
 import { useSimLidar } from '../u4/simsense';
 import { busyRun, scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
 import { SCAN_BUSY_BEAT, scanBusy, scanTrip } from '../../scanbusy';
-import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine, ROBOT_CUT, KEEPS_REC, LINK_LOST, SETTLING, SETTLING_LINE, useSettling } from '../mapmake';
+import { CANCEL_LABEL, CANCEL_YES, actFail, devPlain, makers, POST_BACKOFF_MS, POST_GAVE_UP, postStop, POST_DONE, NOT_STARTED, notStarted, notStartedLine, ROBOT_CUT, KEEPS_REC, LINK_LOST, SETTLING, SETTLING_LINE, useSettling } from '../mapmake';
 import { demoSlamApi } from '../demoscan';
 import { api, ApiFail } from '../../api';
 import { GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postDiverged, POST_DIVERGED, postUnpublished, postLine, postPct, upPct, splatNone, Sources, LIO_RESTART, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useLioRestart, useMakeMap } from '../mapmake';
@@ -592,17 +592,17 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
 export type FloorScanKind = 'live' | 'processing' | 'failed' | 'notstarted' | 'done' | 'none';
 const POST_STAGES = ['GLIM', 'TOPVIEW', 'POINTS', 'SPLAT'] as const;
 const STAGE_NAME: Record<string, string> = { GLIM: '지도 다듬기', TOPVIEW: '2D 지도', POINTS: '3D 점 지도', SPLAT: '실사 표면' };
-type FloorScanGot = { rid: string; p: MappingProgress; j: MappingPostJob | null | undefined } | null | undefined;
+type FloorScanGot = { rid: string; p: MappingProgress; j: MappingPostJob | null | undefined; e?: string } | null | undefined;   // e = 후처리 조회를 멈춘 까닭(hold 만)
 /** 그 층 스캔 세션 읽기(층 화면 FloorScan · 지도 탭 목록 오른쪽 칸 FloorFlow 가 같이 씀 · W158). off = 읽지 않음(지도 있는 층).
  *  undefined = 읽는 중 · null = 없음. 살아 있거나 처리 중이면 2 초마다 다시 읽음 */
 export function useFloorScan(floor: string, user: User, robots: Robot[], demo = false, off = false, again = 0, hold = false): FloorScanGot {
-  const [got, setGot] = useState<{ rid: string; p: MappingProgress; j: MappingPostJob | null | undefined } | null | undefined>();
+  const [got, setGot] = useState<FloorScanGot>();
   const ids = useMemo(() => makers(user, robots, demo).map((r) => r.id).join(','), [user, robots, demo]);
   useEffect(() => {
     if (off) { setGot(undefined); return; }
-    const ac = new AbortController(); let t: ReturnType<typeof setTimeout> | undefined;
+    const ac = new AbortController(); let t: ReturnType<typeof setTimeout> | undefined, bad = 0;   // bad = 잇달아 실패한 5xx · 끊김 수(hold · mapmake 와 같은 셈)
     const go = async () => {
-      let hit: { rid: string; p: MappingProgress; j: MappingPostJob | null | undefined } | null = null;
+      let hit: { rid: string; p: MappingProgress; j: MappingPostJob | null | undefined; e?: string } | null = null, wait: number | null = null;
       for (const rid of ids ? ids.split(',') : []) {
         const src = demo ? demoSlamApi(rid, () => null) : api;
         try {
@@ -610,8 +610,22 @@ export function useFloorScan(floor: string, user: User, robots: Robot[], demo = 
           if (ac.signal.aborted) return;
           if (!p || p.floor_id !== floor || (p.status === 'CANCELLED' && !notStarted(p))) continue;
           let j: MappingPostJob | null | undefined;
-          if (p.status === 'SAVED' || p.status === 'RECEIVED_ONLY') { try { j = (await src.slamPost(rid, p.session_id, ac.signal)) ?? null; } catch { j = undefined; } }
-          hit = { rid, p, j }; break;
+          let e: string | undefined;
+          if (p.status === 'SAVED' || p.status === 'RECEIVED_ONLY') {
+            try { j = (await src.slamPost(rid, p.session_id, ac.signal)) ?? null; bad = 0; }
+            catch (x) {
+              j = undefined; const f = x as ApiFail;
+              if (ac.signal.aborted) return;
+              // hold(FloorPost) = final9 u7_8 과 같게: 404 · 409 = 후처리 없음 · 4xx(권한 등) = 바로 멈추고 글 · 5xx · 끊김 = 1 · 2 · 4 s 뒤 세 번만, 그래도 안 되면 멈추고 글 (Codex 12/06 20:19 VERIFY-GO2X-SCAN6)
+              if (hold && f.code !== 'CANCELED') {
+                if (f.status === 404 || f.status === 409) j = null;
+                else if (f.status > 0 && f.status < 500) e = postStop(actFail(f));
+                else if (bad >= POST_BACKOFF_MS.length) e = POST_GAVE_UP;
+                else wait = POST_BACKOFF_MS[bad++];
+              }
+            }
+          }
+          hit = { rid, p, j, e }; break;
         } catch { /* 이 로봇은 모름 · 다음 로봇 */ }
       }
       if (ac.signal.aborted) return;
@@ -619,7 +633,9 @@ export function useFloorScan(floor: string, user: User, robots: Robot[], demo = 
       const k = hit ? kindOf(hit.p, hit.j) : 'none';
       // hold = 이 화면에서 막 저장한 층(FloorPost): 후처리가 아직 없으면(post null) 늦게 생길 수 있어 계속 묻는다(final9 u7_8 과 같음 · Codex 12/06 19:31)
       const late = hold && !!hit && hit.j === null && (hit.p.status === 'SAVED' || hit.p.status === 'RECEIVED_ONLY');
-      if (k === 'live' || k === 'processing' || late) t = setTimeout(go, 2000);
+      if (hit?.e) return;   // 멈춤 = 다시 묻지 않음(다시 처리 · 다시 열기로만)
+      if (wait !== null) t = setTimeout(go, wait);
+      else if (k === 'live' || k === 'processing' || late) t = setTimeout(go, 2000);
     };
     go();
     return () => { ac.abort(); clearTimeout(t); };
@@ -673,7 +689,7 @@ export function FloorPost({ floor, user, robots, demo = false }: { floor: string
   const got = useFloorScan(floor, user, robots, demo, false, n, true);
   const k = got ? kindOf(got.p, got.j) : 'none', j = got?.j;
   const post = got && (got.p.status === 'SAVED' || got.p.status === 'RECEIVED_ONLY');
-  if (!got || !post || (k !== 'processing' && k !== 'failed' && j !== null)) return null;   // post 없음(null) = 후처리를 기다리는 중으로 보임
+  if (!got || !post || (k !== 'processing' && k !== 'failed' && j !== null && !got.e)) return null;   // post 없음(null) = 후처리를 기다리는 중으로 보임
   const retry = async () => {
     if (busy) return; setBusy(true); setMsg('');
     try { await api.slamPostRetry(got.rid, got.p.session_id); setN((x) => x + 1); }
@@ -681,9 +697,10 @@ export function FloorPost({ floor, user, robots, demo = false }: { floor: string
     finally { setBusy(false); }
   };
   return <div className="g dk" style={{ position: 'absolute', left: '24px', bottom: '24px', zIndex: 3, maxWidth: '460px', padding: '16px 18px', borderRadius: '14px', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '10px' }} data-floor-post={k}>
-    <span style={{ fontSize: '13.5px', fontWeight: 700 }}>새 지도 처리 중 · {j ? postLine(j) : POST_WAIT}</span>
+    {(!got.e || j) && <span style={{ fontSize: '13.5px', fontWeight: 700 }}>새 지도 처리 중 · {j ? postLine(j) : POST_WAIT}</span>}
     {(j?.state === 'FAILED' || postUnpublished(j)) && <span role="alert" style={{ fontSize: '12.5px', color: '#ff4d4f', textAlign: 'right' }} data-post-fail>{postFail(j!)}</span>}
     {j?.state === 'FAILED' && <div className="btnp" style={{ height: '42px', padding: '0 18px', fontSize: '14px' }} role="button" tabIndex={0} aria-disabled={busy || undefined} data-post-retry onClick={retry}>다시 처리</div>}
+    {!!got.e && <span role="alert" style={{ fontSize: '12.5px', color: '#ff4d4f' }} data-post-stop>{got.e}</span>}
     {!!msg && <span role="alert" style={{ fontSize: '12.5px', color: '#ff4d4f' }} data-post-msg>{msg}</span>}
   </div>;
 }

@@ -9,7 +9,7 @@ import '../App';
 import { clearPlans, keptPlan } from '../screens/missions';
 import { kept } from '../screens/mapedit';
 import { DEMO_DONE, NOT_CLASSIC, POST_WAIT } from '../screens/u7/scan';
-import { NOT_STARTED, plainReason } from '../screens/mapmake';
+import { NOT_STARTED, plainReason, postStop } from '../screens/mapmake';
 import { SCAN_GAIT_LOCK, gaitWhy } from '../gait';
 import { NO_SIGNAL } from '../drivemedia';
 import { DEMO, demoReset } from '../screens/demoscan';
@@ -645,4 +645,28 @@ it('PC 저장 뒤 지도 탭: RECEIVED_ONLY 뒤 후처리가 늦게 생겨 실�
   await wait(2100); await flush(); await flush();
   expect($('[data-post-fail]')?.textContent).toBeTruthy();   // 4f2fd39f5: 조회가 끊겨 없음
   expect($('[data-post-retry]')?.textContent).toBe('다시 처리');
+});
+
+it('PC 저장 뒤 지도 탭: 후처리 조회 403 = 한 번만 묻고 권한 글로 멈춤(원본 대기로 보이지 않음 · Codex 12/06 20:19 VERIFY-GO2X-SCAN6)', async () => {
+  gait = { gait: 'classic', available: ['classic'] };
+  const S = '99999999-9999-4999-8999-999999999999';
+  let now: MappingProgress | null = prog('RUNNING', { session_id: S }), saved = false;
+  serve(() => now, {
+    'POST /robots/r-a/slam/save': () => { now = prog('SAVING', { session_id: S }); return { status: 202, body: now }; },
+    [`GET /robots/r-a/slam/${S}/post`]: () => err(403, 'FORBIDDEN', '권한이 없습니다'),
+    'GET /sites': () => ({ status: 200, body: tree(saved ? 'v3' : 'v2') }),
+    'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [V3, { ...V2, status: 'SUPERSEDED' }] : [V2], next_cursor: null } }),
+  });
+  await open();
+  await click(btn('스캔 끝내기', dlg()));
+  saved = true; now = prog('SAVED', { map_version_id: 'v3', session_id: S });
+  await wait(1100); await flush(); await flush(); await flush();
+  expect(location.hash).toBe('#/map');
+  const posts = () => calls.filter((c) => c.method === 'GET' && c.path === `/robots/r-a/slam/${S}/post`).length;
+  await wait(300); await flush(); await flush();
+  const n = posts();
+  await wait(4500); await flush(); await flush();
+  expect(posts()).toBe(n);                                   // 367bdc456: 2 초마다 다시 물음
+  expect($('[data-post-stop]')?.textContent).toBe(postStop('권한이 없습니다'));
+  expect($('[data-floor-post]')!.textContent).not.toContain(POST_WAIT);
 });
