@@ -5,8 +5,7 @@
   python3 tools/live3dgs_replay.py <frames_dir> <server> <robot_id> <token_file> [--loop] [--rate 10]
 
 frames_dir = gs_live.py 녹화 꼴 (frames.json · rgb/NNNNNN.jpg · depth/NNNNNN.npy, 11/19 Go2 X D435i 컬러 · 컬러에 맞춘 깊이 · 오돔).
-보내는 것: rgb = D435i 컬러 (640×480 → 480×360 · 계약 상한 640×360). 서버 업링크는 rgb 출처로 go2_front 만 받아 그 이름표로 보낸다
-(작업자는 FH_GS_K 에 D435i 내부값 604.28,603.53,326.51,249.52,640,480 을 주고 띄움 · 실기 go2_front 내부값은 따로 재야 함), lidar = frame 'odom' 점 + 자세 {x,y,z,yaw}.
+보내는 것: rgb = D435i 컬러 (640×480 → 480×360 · 계약 상한 640×360). 실기 에이전트와 같은 d435i_rgb 이름표 (D435iColor), lidar = frame 'odom' 점 + 자세 {x,y,z,yaw}.
 주의: 녹화 L2 판 대신 같은 장의 D435i 깊이를 오돔 틀 점 POINTS 개로 줄여 lidar 로 보낸다 (실기 라이다보다 고르고 촘촘할 수 있음).
 토큰은 파일에서만 읽고 출력하지 않는다. 8830 · 공개 서버에 대지 않는다 (127.0.0.1 만 받음).
 """
@@ -94,7 +93,7 @@ def main():
             counts[f'lidar {c}'] = counts.get(f'lidar {c}', 0) + 1
             buf = io.BytesIO()
             Image.open(root / 'rgb' / f"{f['i']:06d}.jpg").convert('RGB').resize(SIZE, Image.BILINEAR).save(buf, 'JPEG', quality=80)
-            rgb = dict(base, t='media.video', channel='rgb', source='go2_front', frame='go2_front_camera', mime='image/jpeg',
+            rgb = dict(base, t='media.video', channel='rgb', source='d435i_rgb', frame='d435i_color', mime='image/jpeg',
                        width=SIZE[0], height=SIZE[1], jpeg=base64.b64encode(buf.getvalue()).decode())
             c = post(a.server, 'rgb', token, rgb, None)
             counts[f'rgb {c}'] = counts.get(f'rgb {c}', 0) + 1

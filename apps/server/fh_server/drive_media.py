@@ -381,7 +381,8 @@ class Relay:
                     raise MediaReject('points', 422) from None
             elif msg.t != 'media.slam_pose':
                 try:
-                    if body is not None or msg.source != ('go2_depth' if channel == 'depth' else 'go2_front'):
+                    # rgb = D435i 컬러가 먼저, 끊기면 go2_front (에이전트 D435iColor · 팀장 12/06 17:04)
+                    if body is not None or msg.source not in (('go2_depth',) if channel == 'depth' else ('go2_front', 'd435i_rgb')):
                         raise ValueError('camera source')
                     if jpeg_dimensions(base64.b64decode(msg.jpeg, validate=True)) != (msg.width, msg.height):
                         raise ValueError('JPEG dimensions')

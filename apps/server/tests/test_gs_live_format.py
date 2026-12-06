@@ -104,3 +104,30 @@ def test_lidar_depth_projects_odom_points_into_camera():
     v, u = int(K[1, 2]), int(K[0, 2])
     assert abs(D[v, u] - 1.0) < 1e-6                                    # 가운데 칸은 1 m 점이 이김
     assert D[5, 5] == 0                                                 # 점이 없는 귀퉁이는 비움
+
+
+def test_rgb_uplink_accepts_d435i_colour_and_go2_front_but_not_depth_source(tmp_path):
+    """에이전트 D435iColor: rgb 는 D435i 컬러가 먼저, 끊기면 go2_front (팀장 12/06 17:04). 둘 다 받고 다른 출처는 막음"""
+    import base64
+    import pytest
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from apps.server.fh_server.drive_media import MediaReject, Relay
+    sent = []
+    me = SimpleNamespace(rt=SimpleNamespace(settings=SimpleNamespace(files_root=tmp_path), incidents=None, agents={}),
+                         publishers={}, capture_fences={}, mesh_written={}, gs_pose={}, gs_written={},
+                         publish=lambda key, header, payload=None: sent.append(header['source']))
+    me.gs_inbox = lambda rid, msg: Relay.gs_inbox(me, rid, msg)
+    rid = '6a3d0000-0000-4000-8000-000000000159'
+    jp = jpeg_bytes()
+    for seq, source in enumerate(('d435i_rgb', 'go2_front', 'go2_depth'), 1):
+        header = dict(version='media/1', robot=rid, epoch=1, episode_id=None, channel='rgb', seq=seq,
+                      captured_at=datetime.now(timezone.utc).isoformat(), t='media.video', source=source, frame='cam',
+                      mime='image/jpeg', width=64, height=48, jpeg=base64.b64encode(jp).decode())
+        if source == 'go2_depth':
+            with pytest.raises(MediaReject):
+                Relay.accept_frame(me, rid, 'rgb', header, None)
+        else:
+            me.publishers.clear()
+            Relay.accept_frame(me, rid, 'rgb', header, None)
+    assert sent == ['d435i_rgb', 'go2_front']

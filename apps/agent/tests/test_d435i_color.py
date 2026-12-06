@@ -1,0 +1,57 @@
+"""앞 카메라 업로드 = D435i 컬러가 먼저, 끊기면 go2_front (팀장 12/06 17:04 · 실시간 3DGS 는 D435i RGB 진짜 자료)."""
+import io
+from types import SimpleNamespace
+
+from PIL import Image
+
+from foothold_agent.go2_direct.media import D435I_FRESH_S, D435iColor, Source
+
+
+def jpeg(size, colour):
+    b = io.BytesIO()
+    Image.new('RGB', size, colour).save(b, 'JPEG')
+    return b.getvalue()
+
+
+class Reader:
+    def __init__(self):
+        self.queue = []
+
+    def take(self):
+        out, self.queue = self.queue, []
+        return out
+
+
+def source(color):
+    s = object.__new__(Source)
+    s.fast_camera, s.follow_capture, s.d435i = False, None, color
+    s.recorder = SimpleNamespace(rgb=lambda data: None)
+    s.sent = []
+    s.publish = lambda channel, received, frame: s.sent.append(frame[0])
+    return s
+
+
+def test_fresh_d435i_colour_replaces_go2_front_and_stale_falls_back():
+    clock = [100.]
+    reader = Reader()
+    color = D435iColor(participant=lambda: None, images=lambda p, sel: reader, now=lambda: clock[0])
+    s = source(color)
+    go2 = jpeg((1280, 720), (0, 0, 255))
+    reader.queue.append(SimpleNamespace(data=list(jpeg((640, 480), (255, 0, 0)))))
+    s.convert_camera(clock[0], go2, record=True)
+    assert s.sent[-1]['source'] == 'd435i_rgb' and s.sent[-1]['frame'] == 'd435i_color'
+    assert (s.sent[-1]['width'], s.sent[-1]['height']) == (480, 360)          # 4:3 그대로 계약 상한 안
+    clock[0] += D435I_FRESH_S + .1                                           # D435i 끊김
+    s.convert_camera(clock[0], go2, record=True)
+    assert s.sent[-1]['source'] == 'go2_front'
+
+
+def test_reader_failure_never_blocks_go2_front():
+    def broken():
+        raise RuntimeError('no participant')
+    s = source(D435iColor(participant=broken, now=lambda: 0.))
+    s.convert_camera(0., jpeg((640, 360), (0, 255, 0)), record=False)
+    assert s.sent[-1]['source'] == 'go2_front'
+    s2 = source(None)                                                        # FH_GO2_RGB_SOURCE=go2
+    s2.convert_camera(0., jpeg((640, 360), (0, 255, 0)), record=False)
+    assert s2.sent[-1]['source'] == 'go2_front'
