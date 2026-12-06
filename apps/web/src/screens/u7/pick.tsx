@@ -17,7 +17,7 @@ import { CloudPreview, CloudTop, readCloud, useVoxelCloud, type CloudFile } from
 import { mapName, mapText } from './map-names';
 import { EmptyArt as Art } from '../../emptyart';
 import { AddFloor, FloorFlow } from './floorflow';
-import { PERSP_CAM, useRender } from './renders';
+import { PERSP_CAM, fieldScan, useDarkBg, useRender } from './renders';
 import type { Robot, User } from '../../fake';
 
 import '../../proto/ui.pv.css';
@@ -104,7 +104,8 @@ const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; 
 export function RenderThumb({ id, v }: { id: string; v?: MapVersion }) {
   const persp = useRender(id, 'persp', v?.copied_from_id), full = useRender(id, 'top', v?.copied_from_id);   // 되돌린 판 = 되돌린 대상 판 렌더
   // 층 줄은 위에 얹는 표시가 없어 목록 전용 자른 그림(thumb · 지형 범위로 칸 꽉)을 먼저. 없으면 판 사각 그대로인 top(00:15 조정)
-  const cut = useRender(full ? id : undefined, 'thumb', v?.copied_from_id), top = full && cut !== null ? cut ?? full : full === undefined ? undefined : null;
+  const cut = useRender(full ? id : undefined, 'thumb', v?.copied_from_id), topRaw = full && cut !== null ? cut ?? full : full === undefined ? undefined : null;
+  const topDark = useDarkBg(topRaw, !!v && fieldScan(v)), top = topRaw && topDark === null ? null : topDark;   // 실측 판 Top 둘레 흰 바탕 = 카드 톤(새 임무 카드와 같은 useDarkBg · thumb 이 이미 어두우면 그대로)
   // 렌더가 없는 3D 지도 파일 판(voxel_map) = 서버 칸으로 위에서 본 높이색 점(지도 다듬기 29 · 평면 점유 그림 대신) · 받는 동안 · 실패면 판 썸네일
   const cells = useVoxelCloud(persp === undefined && top === undefined && v && voxelOf(v) ? v.id : undefined);
   return persp === null || top === null ? null : top ? <img className="u7-render" src={top} alt="" data-render="top" />
