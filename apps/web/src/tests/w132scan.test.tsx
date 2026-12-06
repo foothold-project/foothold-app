@@ -593,3 +593,31 @@ describe('PC 스캔 저장 뒤 지도 탭 자동 (Codex VERIFY-GO2X-SCAN4 막음
     });
   }
 });
+
+// Codex 12/06 18:57 VERIFY-GO2X-SCAN5 막음 재현: PC 저장 뒤 #/map 으로 바로 옮기면서 후처리 실패 안내 · 「다시 처리」 가 사라졌다(final9 u7_8 에는 있음).
+// 자동 이동은 그대로, 저장한 층 지도 위에 u7_8 과 같은 글 · 단추
+it('PC 저장 뒤 지도 탭: 후처리 실패면 저장한 층 지도 위에 실패 안내와 「다시 처리」(POST retry 한 번)', async () => {
+  gait = { gait: 'classic', available: ['classic'] };
+  const S = '77777777-7777-4777-8777-777777777777';
+  let now: MappingProgress | null = prog('RUNNING', { session_id: S }), saved = false;
+  const failed = job({ session_id: S, state: 'FAILED', stage: null, stages: { GLIM: 'FAILED', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' }, error_code: 'GLIM_FAILED', reason: null });
+  serve(() => now, {
+    'POST /robots/r-a/slam/save': () => { now = prog('SAVING', { session_id: S }); return { status: 202, body: now }; },
+    [`GET /robots/r-a/slam/${S}/post`]: () => ({ status: 200, body: saved ? failed : null }),
+    [`POST /robots/r-a/slam/${S}/post/retry`]: () => ({ status: 202, body: job({ session_id: S }) }),
+    'GET /sites': () => ({ status: 200, body: tree(saved ? 'v3' : 'v2') }),
+    'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [V3, { ...V2, status: 'SUPERSEDED' }] : [V2], next_cursor: null } }),
+  });
+  await open();
+  await click(btn('스캔 끝내기', dlg()));
+  saved = true; now = prog('SAVED', { map_version_id: 'v3', session_id: S });
+  await wait(1100); await flush(); await flush(); await flush();
+  expect(location.hash).toBe('#/map');                       // 자동 이동은 그대로
+  expect($('[data-u7="u7_8_process"]')).toBeNull();
+  await wait(2100); await flush(); await flush();
+  expect($('[data-post-fail]')?.textContent).toBeTruthy();   // 옛 판: 없음
+  const r = $('[data-post-retry]');
+  expect(r?.textContent).toBe('다시 처리');
+  await click(r);
+  expect(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/post/retry')).length).toBe(1);
+});

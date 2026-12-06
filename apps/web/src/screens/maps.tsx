@@ -28,7 +28,7 @@ import { TrashLink, trashFail, type TrashKind } from './trash';
 import { TerrainLink, VoxelView, voxelOf } from './voxelmap';
 import { makers } from './mapmake';
 import { UploadScreen } from './u7/upload';
-import { FloorScan, ScanScreen } from './u7/scan';
+import { FloorPost, FloorScan, ScanScreen } from './u7/scan';
 import { SCAN } from './u7/floorflow';
 import { CUBE, EDIT as PEN, HIST, LAYERS, FloorPick, PickU7, framesText, ic, light, pointsText, tagOf } from './u7/pick';
 import { SlamSavedView } from './slammap';
@@ -599,6 +599,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
           : v ? <>
             <MapView key={v.id} v={v} fill terrain={!!p.floor.terrain_id} show={left ? lay : undefined}>{left && trail && trails?.id === v.id && trails.list && <Trails v={v} list={trails.list} />}{hov && <Route v={v} x={hov} floor={p.floor.id} />}</MapView>
             {left && splat && <MapSplat key={splat} version={v.id} />}
+            {left && !sim && <FloorPost floor={p.floor.id} user={user} robots={robots} demo={demoOf(p.site)} />}
           </>
           : list && !err && left && !sim ? <FloorScan floor={p.floor.id} user={user} robots={robots} demo={demoOf(p.site)} scan={own ? () => mkBtn() : null}
             upload={real && toFlow ? () => toFlow() : null} open={(id) => { setSel(id); reload(); }} />   /* 지도 없는 층 = 그 층 스캔 세션 상태(W132) · 빈 상태 글 없음 */
