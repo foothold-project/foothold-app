@@ -14,7 +14,7 @@ import '../proto/dark.pv.css';
 import '../proto/light.pv.css';
 import './missionsu6.css';
 import './missionsu6.app.css';
-import type { BusyHour, Estimate, MapSite, MapVersion, Mission, RobotAvailability, Scenario, ScheduleSlot } from '../../../contracts/ts';
+import type { Assignment, BusyHour, Estimate, MapSite, MapVersion, Mission, RobotAvailability, Scenario, ScheduleSlot } from '../../../contracts/ts';
 import { dateOf, tagOf } from './u7/pick';
 import { api, type ApiFail } from '../api';
 import { robotStatus, runOn, type Robot, batPct } from '../fake';
@@ -583,10 +583,18 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
   useEffect(() => setPage(0), [ql, mi.floor]);
   const drag = (id: string) => (e: React.DragEvent) => { e.dataTransfer.setData('text/x-fh-scenario', id); e.dataTransfer.effectAllowed = 'copy'; };
   // 임무 삭제(팀장 12/06 img14 「삭제를 못 함」): 고른 카드의 「삭제」 → 한 줄 확인 → 휴지통으로(DELETE /scenarios/{id}) · 알림 줄 「되돌리기」 로 복원
-  const [ask, setAsk] = useState(''), [gone, setGone] = useState<{ id: string; text: string; ok: boolean } | null>(null), [dropping, setDropping] = useState(false);
+  const [ask, setAsk] = useState(''), [gone, setGone] = useState<{ id: string; text: string; ok: boolean; held?: number } | null>(null), [dropping, setDropping] = useState(false);
   const drop = (id: string) => { setDropping(true);
     api.archivePlan('scenarios', id).then(() => { setDropping(false); setAsk(''); setGone({ id, text: '휴지통으로 옮겼습니다.', ok: true }); m.again(); },
-      (e: ApiFail) => { setDropping(false); setAsk(''); if (e.code !== 'CANCELED') setGone({ id, text: `삭제하지 못했습니다. ${e.message}`, ok: false }); }); };
+      async (e: ApiFail) => { setDropping(false); setAsk(''); if (e.code === 'CANCELED') return;
+        // 로봇 배정이 남아 서버가 거절(격리 DB 임무 123 중 45): 몇 개인지 세어 「배정 풀고 삭제」 를 같은 줄에 둠(실행 중 임무가 있으면 그대로 거절)
+        const held = /배정/.test(e.message) ? (await api.assignments(null).catch(() => [] as Assignment[])).filter((a) => a.scenario_id === id && (a.status === 'ACTIVE' || a.status === 'PENDING')).length : 0;
+        setGone({ id, text: held ? `이 임무에 로봇 배정 ${held} 개가 있어 바로 지울 수 없습니다.` : `삭제하지 못했습니다. ${e.message}`, ok: false, held }); }); };
+  const freeDrop = async (id: string) => { setDropping(true);
+    try { const mine = (await api.assignments(null)).filter((a) => a.scenario_id === id && (a.status === 'ACTIVE' || a.status === 'PENDING'));
+      for (const a of mine) await api.unassign(a.id);
+    } catch (e) { setDropping(false); if ((e as ApiFail).code !== 'CANCELED') setGone({ id, text: `배정을 풀지 못했습니다. ${(e as ApiFail).message}`, ok: false }); return; }
+    drop(id); };
   const undrop = (id: string) => api.restore('scenario', id).then(() => { setGone({ id, text: '임무를 되돌렸습니다.', ok: true }); m.again(); },
     (e: ApiFail) => setGone({ id, text: `되돌리지 못했습니다. ${e.message}`, ok: false }));
   const n = mi.count(mi.floor);
@@ -622,7 +630,8 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
             <div className="mmeta num row" style={{ gap: '8px' }}><span className="u6-mtxt">{[cd.tail, cd.area || `${y.waypoints.length} 지점${y.est_distance_m > 0 ? ` · ${d} ${u}` : ''}`].filter(Boolean).join(' · ')}</span>{bd && <span className="u6-bundle" data-bundle>{bd}</span>}</div></div>
           <span className="mu2 num u6-mrow-r" data-dur>{dm != null && <span>{dm} 분</span>}{k > 0 && <span>오늘 {k}</span>}</span></button>; })}
     {gone && <p className={`lab u6-why${gone.ok ? '' : ' bad'}`} role={gone.ok ? 'status' : 'alert'} data-drop-note>{gone.text}
-      {gone.ok && gone.text.startsWith('휴지통') && <button type="button" className="btns" style={{ marginLeft: '8px', height: '30px', padding: '0 10px' }} onClick={() => undrop(gone.id)} data-drop-undo>되돌리기</button>}</p>}
+      {gone.ok && gone.text.startsWith('휴지통') && <button type="button" className="btns" style={{ marginLeft: '8px', height: '30px', padding: '0 10px' }} onClick={() => undrop(gone.id)} data-drop-undo>되돌리기</button>}
+      {!gone.ok && !!gone.held && <button type="button" className="btns" style={{ marginLeft: '8px', height: '30px', padding: '0 10px' }} disabled={dropping} onClick={() => freeDrop(gone.id)} data-drop-free>{dropping ? '푸는 중…' : '배정 풀고 삭제'}</button>}</p>}
     {ql && <Why data-find-why>{list.length ? `「${q.trim()}」 이 있는 임무 ${list.length} · 지점 이름 · 할 일로도 찾습니다` : `「${q.trim()}」 이 있는 임무 0 · 다른 말로 찾기`}</Why>}
     {m.ready && !m.list.length && !m.err && <div className="u6-empty" data-empty="mission"><EmptyArt kind="mission" w={240} /><b>{mi.place ? `${floorName(mi.place.floor.name)} 첫 임무 만들기` : '첫 임무 만들기'}</b><Why>새 임무를 눌러 만드세요</Why></div>}
     {!m.ready && !m.err && <Why>임무 목록을 불러오는 중…</Why>}
