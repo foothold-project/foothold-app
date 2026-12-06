@@ -402,3 +402,36 @@ def test_availability_active_run_beats_maintenance_slot():
     assert active_slot([maint, swap], run) == (None, '순찰 A')
     assert active_slot([duty, maint], None) == maint    # 실행이 없으면 예전대로 끝이 가장 늦은 칸
     assert active_slot([], None) == (None, None)
+
+
+def test_handover_patch_moves_one_slot_with_its_memo_and_unchosen_gait(maps, seeded):
+    """X9 · Codex 2차: 넘기기는 PATCH robot_id + 받는 로봇 배정 한 번 = 한 거래. 칸은 늘 하나 · 메모와 고르지 않은 걷기(null)는 그대로.
+    예약 실행이 걸린 칸은 409 로 아무것도 바뀌지 않음 · 다른 로봇 · 다른 임무 배정은 422"""
+    http, admin, _ = maps
+    value = scenario(http, admin)
+    mine, theirs = seeded['robots']['mine'], seeded['robots']['theirs']
+    assign = lambda robot: http.post(P + '/assignments', headers=admin, json={'robot_id': str(robot),
+        'scenario_id': value['id'], 'scenario_version': value['number']}).json()['id']
+    a_mine, a_theirs = assign(mine), assign(theirs)
+    old = slot(http, admin, mine, '2026-12-01T01:00:00Z', '2026-12-01T02:00:00Z', value, assignment_id=a_mine, memo='밸브 둘 더').json()
+    path = P + '/schedule/slots/' + old['id']
+    assert http.patch(path, headers=admin, json={'robot_id': str(theirs), 'assignment_id': a_mine}).status_code == 422
+    moved = http.patch(path, headers=admin, json={'robot_id': str(theirs), 'assignment_id': a_theirs})
+    assert moved.status_code == 200, moved.text
+    got = moved.json()
+    assert (got['id'], got['robot_id'], got['assignment_id'], got['memo'], got['gait_chosen']) == (old['id'], str(theirs), a_theirs, '밸브 둘 더', False)
+    assert [s['id'] for s in day(http, admin, '2026-12-01', 'UTC')['slots']] == [old['id']]
+    # Codex 3차: 응답을 잃고 같은 PATCH 를 다시 보내도 칸 · 배정이 그대로 (멱등)
+    again = http.patch(path, headers=admin, json={'robot_id': str(theirs), 'assignment_id': a_theirs})
+    assert again.status_code == 200 and again.json()['assignment_id'] == a_theirs
+    with Session(http.app.state.engine) as db:
+        from apps.server.fh_server.models import Assignment
+        assert db.get(Assignment, __import__('uuid').UUID(a_theirs)).status == 'ACTIVE'
+    engine = create_engine(seeded['urls']['migrate'])
+    with engine.begin() as conn:
+        from sqlalchemy import text
+        conn.execute(text("UPDATE schedule_slots SET run_state='STARTED', run_at=now() WHERE id=:id"), {'id': old['id']})
+    engine.dispose()
+    refused = http.patch(path, headers=admin, json={'robot_id': str(mine), 'assignment_id': a_mine})
+    assert refused.status_code == 409 and refused.json()['error']['code'] == 'SCHEDULE_SLOT_RUN'
+    assert [(s['id'], s['robot_id']) for s in day(http, admin, '2026-12-01', 'UTC')['slots']] == [(old['id'], str(theirs))]

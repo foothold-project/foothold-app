@@ -169,3 +169,27 @@ def test_sim_world_hides_archived_floor_and_refuses_restart(simulation_context):
     assert http.get(P + '/simulation/worlds', headers=headers).json()['worlds'] == []
     response = http.post(P + '/simulation/robots', headers=headers, json={'world_id': 'test', 'robot_id': rid})
     assert response.status_code == 409 and response.json()['error']['code'] == 'RESOURCE_ARCHIVED'
+
+
+def test_delete_with_release_is_all_or_nothing_and_restore_revives(maps, seeded):
+    """팀장 12/06 img14 · Codex 2차: 「배정 풀고 삭제」 는 한 거래. 남의 로봇 배정이 섞이면 아무것도 풀지 않고 403,
+    총괄은 모두 풀고 휴지통 · 되돌리기는 함께 푼 배정을 되살림"""
+    http, headers, _ = maps
+    body, _, _, _ = setup_scenario(http, headers)
+    result = http.post(P + '/scenarios', headers=headers, json=body).json()
+    made = [http.post(P + '/assignments', headers=headers, json={'robot_id': str(seeded['robots'][k]),
+        'scenario_id': result['id'], 'scenario_version': 1}) for k in ('mine', 'theirs')]
+    assert [r.status_code for r in made] == [201, 201], [r.text for r in made]
+    ids = [UUID(r.json()['id']) for r in made]
+    def status():
+        with Session(http.app.state.engine) as db:
+            return [db.get(Assignment, i).status for i in ids]
+    path = '/scenarios/' + result['id'] + '?release_assignments=true'
+    response = delete(http, auth(http, 'one'), path)              # 'theirs' 는 담당 아님
+    assert response.status_code == 403
+    assert status() == ['ACTIVE', 'ACTIVE']
+    assert http.get(P + '/scenarios/' + result['id'], headers=headers).json()['archived_at'] is None
+    assert delete(http, headers, path).status_code == 204         # 총괄
+    assert status() == ['REMOVED', 'REMOVED']
+    assert http.post(P + f'/trash/scenario/{result["id"]}/restore', headers=headers).status_code == 204
+    assert status() == ['ACTIVE', 'ACTIVE']
