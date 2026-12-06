@@ -92,7 +92,7 @@ def own_services(rt):
     rt.services.pointlio_active=True
 
 
-def finish_dump(rt,points, *, z=.3, translation=(0,0,0), confirm_stopped=True):
+def finish_dump(rt,points, *, z=.3, translation=(0,0,0), confirm_stopped=True, xy=(0,0)):
     from foothold_agent.mapping.glim_dump import write_json
     path=rt.dump.path
     dump=path/'dump';dump.mkdir()
@@ -100,7 +100,7 @@ def finish_dump(rt,points, *, z=.3, translation=(0,0,0), confirm_stopped=True):
     (dump/'graph.txt').write_text('num_submaps: 1\nnum_all_frames: 1\nnum_matching_cost_factors: 0\n')
     for name in ('graph.bin','values.bin'):(dump/name).write_bytes(b'fake serialized graph')
     for name in ('traj_imu.txt','traj_lidar.txt','odom_imu.txt','odom_lidar.txt'):
-        (dump/name).write_text(f'4.000000000 0 0 {z} 0 0 0 1\n')
+        (dump/name).write_text(f'4.000000000 {xy[0]} {xy[1]} {z} 0 0 0 1\n')
     sub=dump/'000000';sub.mkdir()
     x,y,tz=translation
     identity='1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n'
@@ -1024,7 +1024,8 @@ def restart_services(*, still=lambda: True, init_after=.05, env=None):
         return 0
     def fresh_since(at):
         return init_after is not None and bool(restarted) and time.monotonic() - restarted[-1] >= init_after
-    services = Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED': 'true', **(env or {})}, lambda: True, run=service_fake(run),
+    # 다시 켜기 시험은 옛 길 (FH_MAPPING_POINTLIO_RESTART=true) 을 켜서 본다. 기본은 꺼짐 (팀장 12/06 스캔 20 초 안)
+    services = Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED': 'true', 'FH_MAPPING_POINTLIO_RESTART': 'true', **(env or {})}, lambda: True, run=service_fake(run),
                         fresh=lambda: True, fresh_since=fresh_since, still=still)
     return services, calls
 
@@ -1091,6 +1092,30 @@ def test_pointlio_restart_off_keeps_the_old_start():
         services.close(); services.thread.join(2)
 
 
+def test_pointlio_restart_is_off_by_default_so_scan_start_does_not_wait():
+    from foothold_agent.mapping.services import Services
+    services = Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED': 'true'}, lambda: True, run=lambda *a: 0,
+                        fresh=lambda: True, fresh_since=lambda at: True)
+    assert not services.restart_on_start()
+    assert services.start_budget() == 10.
+
+
+def test_scan_cloud_is_anchored_at_the_first_pose_without_a_pointlio_restart():
+    import math
+    from foothold_agent.mapping.core import Accumulator
+    acc = Accumulator()
+    sid, fid = '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'
+    assert acc.command({'t': 'slam', 'op': 'start', 'session_id': sid, 'floor_id': fid})
+    half = math.pi / 4   # 90 도 돈 채 (10, 5) 에 선 몸: 상시 Point-LIO 기준
+    q = (math.cos(half), 0., 0., math.sin(half))
+    acc.add([[1., 0., 0.]], (10., 5., 0.), q, stamp=1, frame='lidar_link')
+    assert acc.robot[0] == 0 and acc.robot[1] == 0 and abs(acc.robot[2]) < 1e-9
+    (x, y, z), = acc.cells.values()
+    assert abs(x - 1) < 1e-9 and abs(y) < 1e-9   # 몸 앞 1 m 점이 스캔 원점 앞 +x 1 m
+    acc.add([[1., 0., 0.]], (10., 6., 0.), q, stamp=2, frame='lidar_link')
+    assert abs(acc.robot[0] - 1) < 1e-9 and abs(acc.robot[1]) < 1e-9   # 몸 기준 앞으로 1 m
+
+
 def test_fresh_since_needs_a_pair_received_after_the_restart(tmp_path):
     rt = runtime(tmp_path, real_health=True)
     try:
@@ -1141,7 +1166,7 @@ def test_pointlio_restart_failure_starts_pointlio_again():
     def run(action, name):
         calls.append((action, name))
         return 1 if action == 'restart' else 3 if action == 'is-active' else 0
-    services = Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED': 'true'}, lambda: True, run=service_fake(run),
+    services = Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED': 'true', 'FH_MAPPING_POINTLIO_RESTART': 'true'}, lambda: True, run=service_fake(run),
                         fresh=lambda: True, fresh_since=lambda at: True, still=lambda: True)
     try:
         assert services.start()
@@ -1196,7 +1221,7 @@ def test_pointlio_restart_systemctl_is_spawned_inside_the_lock_and_awaited_outsi
             seen['wait_locked'] = services.lock._is_owned()
             return 0
     monkeypatch.setattr(S.subprocess, 'Popen', Process)
-    services = S.Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED': 'true'}, lambda: True)
+    services = S.Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED': 'true', 'FH_MAPPING_POINTLIO_RESTART': 'true'}, lambda: True)
     with services.lock:
         finish = services.begin_restart()
     assert finish() == 0

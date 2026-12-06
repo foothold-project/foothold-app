@@ -9,8 +9,9 @@ from datetime import datetime,timezone
 
 LOG=logging.getLogger(__name__)
 POINTLIO_START_WAIT_SECONDS=10.  # a start pressed during a Point-LIO restart waits, bounded
-# 스캔 시작마다 Point-LIO 를 새로 켜 원점을 다시 잡는다 (팀장 12/04 위치 밀림 · LIST 08). 가만히 선 몸에서 IMU 초기화가 끝나
-# 새 위치 · 점이 들어올 때까지 기다린 뒤 지도 · 녹화를 연다. 스캔 밖 (상시 위치) 은 건드리지 않는다.
+# Point-LIO 는 늘 켜져 있다 (팀장 12/03 23:37). 스캔 시작에 다시 켜고 IMU 초기화를 기다리면 최대 30 초 걸려
+# 「스캔 시작 하나로 20 초 안 기다리게」 (팀장 12/06 05:59 · 16:13) 와 어긋난다. 그래서 기본은 다시 켜지 않고, 원점은
+# 쌓기 (core.Accumulator.anchor) 가 스캔 첫 위치로 다시 잡는다. FH_MAPPING_POINTLIO_RESTART=true 일 때만 옛 다시 켜기.
 STILL_WAIT_S=10.   # 다시 켜기 전 몸이 멈추기를 기다리는 한도
 INIT_WAIT_S=20.    # 다시 켠 뒤 첫 새 위치 · 점 (IMU 초기화 끝) 을 기다리는 한도
 SETTLE_S=1.        # 다시 켠 뒤 새 표본이 이만큼 이어서 정지여야 시작 (한 건 · 공백으로는 시작하지 않음)
@@ -78,7 +79,7 @@ class Services:
         return self.env.get('FH_MAPPING_SERVICE_CONTROL_ENABLED','').lower()=='true'
 
     def restart_on_start(self):
-        return self.fresh_since is not None and self.env.get('FH_MAPPING_POINTLIO_RESTART','true').strip().lower()!='false'
+        return self.fresh_since is not None and self.env.get('FH_MAPPING_POINTLIO_RESTART','false').strip().lower()=='true'
 
     def start_budget(self):
         """시작 확인 한도 (onboard 의 시작 시간 초과): 다시 켜기 · IMU 초기화 기다림만큼 늘린다."""

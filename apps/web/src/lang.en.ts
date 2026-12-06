@@ -1889,7 +1889,7 @@ export const EN: Record<string, string> = {
   '하루': 'Day', '일정 폭': 'Schedule span', '임무 · 지점 찾기': 'Search missions · points', '가스': 'Gas', '온도': 'Temperature',
 
   // Codex 재검증 02:34 영어 화면 남은 앱 문구(지도 편집 · 로봇 점검 · 설정 · 임무 지도 · 새 임무 · 예행 · 임무 보고서 · 설정 System)
-  '고른 것 ·': 'Selected ·', '크기': 'Size', '무엇을 왜 바꿨는지': 'What changed and why', '시뮬 물체 놓는 중': 'Placing sim object',
+  '고른 것 ·': 'Selected ·', '크기': 'Size', '시뮬 물체 놓는 중': 'Placing sim object',
   '3D 는 보기만 · 편집 도구를 고르면 2D 로 돌아갑니다': '3D is view only · picking an edit tool returns to 2D', '빈 곳에 떠 있는 작은 점을 지웁니다': 'Removes small points floating in empty space',
   '시뮬에만 있는 상자를 지도에 놓습니다 · 실측 그림은 그대로': 'Places a sim-only box on the map · the measured map stays as is',
   '점선은 시뮬에만 있는 것 · 실측 점은 그대로 둡니다': 'Dashed boxes exist only in sim · measured points stay as they are',

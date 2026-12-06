@@ -115,11 +115,12 @@ def test_odom_accumulator_never_rotates_translates_or_applies_mount():
     q = [math.cos(math.pi/4), 0., 0., math.sin(math.pi/4)]
     points = [[1.1, 0., 0.], [3., 2., 1.], [0., 0., 0.]]
     core.add(points, [1., 0., 0.], q, stamp=1, frame='odom')
-    values = set(core.cells.values())
-    assert values == {(3., 2., 1.), (0., 0., 0.)}  # body exclusion is robot-relative
+    # 장착 · 자세를 다시 곱하지 않는다. 스캔 첫 자세 (1, 0, 90°) 원점으로만 옮긴다 (core.py anchor)
+    values = [v for cell in sorted(core.cells.values()) for v in cell]
+    assert values == pytest.approx([0., 1., 0., 2., -2., 1.])  # body exclusion is robot-relative
     core.add(points, [1.5, 0., 0.], q, stamp=2, frame='odom')
-    assert core.distance == .5 and core.robot == pytest.approx([1.5, 0., math.pi/2])
-    assert len(core.path) == 2 and (3., 2., 1.) in core.cells.values()
+    assert core.distance == pytest.approx(.5) and core.robot == pytest.approx([0., -.5, 0.])
+    assert len(core.path) == 2 and any(c == pytest.approx((2., -2., 1.)) for c in core.cells.values())
 
 
 @pytest.mark.parametrize('fallback', [False, True])
@@ -135,8 +136,11 @@ def test_mapping_runtime_accumulates_deskewed_in_odom(tmp_path, fallback):
             runtime.odom(odom())
         runtime.cloud(scan([[3., 2., 1.], [1.1, 0., 0.]])); runtime.step()
         assert runtime.core.status == 'RUNNING' and runtime.core.cells
-        assert set(runtime.core.cells.values()) == {(3., 2., 1.)}
-        assert runtime.core.robot == pytest.approx([1., 0., 0. if fallback else math.pi/2])
+        # 스캔 첫 자세 (1, 0, 0° · odom 이면 90°) 가 원점 (core.py anchor): odom 점 (3, 2, 1) 은 몸 기준 (2, 2) · (2, -2)
+        (cell,) = runtime.core.cells.values()
+        assert cell == pytest.approx((2., 2., 1.) if fallback else (2., -2., 1.))
+        assert runtime.core.anchor == pytest.approx((1., 0., 0. if fallback else math.pi/2))
+        assert runtime.core.robot == pytest.approx([0., 0., 0.])
     finally:
         runtime.close(); runtime.io.shutdown(wait=True)
 

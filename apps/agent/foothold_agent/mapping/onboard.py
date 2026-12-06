@@ -517,17 +517,36 @@ class OnboardRuntime(MappingRuntime):
             self.live_sample=None
             self.reloc.clear('ODOM_REJECTED')
             return
-        x,y,yaw=body['x'],body['y'],body['yaw']
-        z=body['z']
-        legtilt=getattr(self.core,'legtilt',None)
-        if legtilt is not None and self.core.session_id is not None:
-            x,y,z=legtilt.position((x,y,z))   # 다리 odom 기울기로 바로잡은 지도와 같은 자리 (legtilt.py)
-        leveler=getattr(self.core,'leveler',None)
-        if leveler is not None and self.core.session_id is not None and leveler.r is not None:
-            x,y,yaw=leveler.apply_pose(x,y,z,yaw)   # 스캔 지도와 같은 바닥 좌표 (level.py)
+        x,y,yaw=self.scan_pose(body)
         self.live_sample=received,x,y,yaw
         self.live_z=body['z']
         self.reloc.observe(*self.live_sample)
+
+    def scan_pose(self,body):
+        """위치 자료 한 장 → 스캔 지도와 같은 자리 (x, y, yaw): 다리 기울기 · 바닥 맞춤 · 스캔 첫 자세 원점.
+        실시간 위치 (live_sample) 와 진행 보고 odom 이 같은 변환을 쓴다 (Codex VERIFY-MAPTAB2 막음 1)"""
+        x,y,yaw=body['x'],body['y'],body['yaw']
+        z=body['z']
+        if self.core.session_id is None:
+            return x,y,yaw
+        if self.final_received:   # GLIM 최종 판은 바닥 맞춤 · 다리 기울기 없이 원점만 (rebuild_step 누적기, Codex VERIFY-MAPTAB3)
+            return self.core.anchor_pose(x,y,yaw) if hasattr(self.core,'anchor_pose') else (x,y,yaw)
+        legtilt=getattr(self.core,'legtilt',None)
+        if legtilt is not None:
+            x,y,z=legtilt.position((x,y,z))   # 다리 odom 기울기로 바로잡은 지도와 같은 자리 (legtilt.py)
+        leveler=getattr(self.core,'leveler',None)
+        if leveler is not None and leveler.r is not None:
+            x,y,yaw=leveler.apply_pose(x,y,z,yaw)   # 스캔 지도와 같은 바닥 좌표 (level.py)
+        if hasattr(self.core,'anchor_pose'):
+            x,y,yaw=self.core.anchor_pose(x,y,yaw)   # 스캔 첫 자세 원점 (world.py)
+        return x,y,yaw
+
+    def scan_odom(self,body):
+        """진행 보고 · 저장 묶음의 odom: 지도 점 · 2D 격자와 같은 자리 (웹 slammap 화살표가 이 값으로 그림)"""
+        if not isinstance(body,dict) or not {'x','y','z','yaw'}<=body.keys():
+            return body
+        x,y,yaw=self.scan_pose(body)
+        return {**body,'x':x,'y':y,'yaw':yaw}
 
     def refine_alignment(self,samples):
         """Scan refinement (reloc_scan): at most every REFINE_SECONDS while aligned with a raster.
@@ -709,6 +728,7 @@ class OnboardRuntime(MappingRuntime):
             self.core.frame=self.frame
             self.last_odom=pose[2]
             self.core.last_pose, self.core.robot = core.last_pose, core.robot
+            self.core.anchor = core.anchor   # 최종 판 점 · 로봇과 같은 원점으로 위치 보고 (world.py anchor)
             self.core.floor_z = core.floor_z
             self.core.last_cloud_stamp = pose[3]
             self.core.truncated = core.truncated
@@ -825,7 +845,7 @@ class OnboardRuntime(MappingRuntime):
             pipeline='point_lio+glim',final_source='glim',
             status=self.core.status, phase=self.phase, command_id=self.command_id, revision=self.revision,
             update_seq=self.update_seq, point_count=len(self.core.cells), elapsed_s=max(0,self.now()-self.core.started),
-            times=dict(self.times), odom=self.last_odom, sources=self.sources_body(),
+            times=dict(self.times), odom=self.scan_odom(self.last_odom), sources=self.sources_body(),
             error_code=self.core.error_code,reason=self.core.reason,
             voxels=dict(revision=self.revision, seq=self.voxel_seq, reset=self.reset, resolution=.05,
                         frame_id=self.frame, added=added, removed=removed))
@@ -1042,7 +1062,7 @@ class OnboardRuntime(MappingRuntime):
             if self.frozen is None:
                 body = dict(session_id=self.core.session_id, revision=self.revision, frame_id=self.frame,
                     resolution=.05, voxels=list(self.core.cells), grid=self.grid_body(),
-                    source=self.source.source,odom=self.last_odom,slam_save=('SLAM_SAVED' if self.final_received
+                    source=self.source.source,odom=self.scan_odom(self.last_odom),slam_save=('SLAM_SAVED' if self.final_received
                                 and not self.core.truncated else 'UNKNOWN'), times=dict(self.times))
                 self.frozen = encode(body)
                 if len(self.frozen) > 50 * 1024 * 1024:

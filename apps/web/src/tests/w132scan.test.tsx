@@ -328,7 +328,8 @@ describe('W132 실시간 · 저장 · GLIM · 실패', () => {
     expect($('[data-step="start"]')!.dataset.state).toBe('fail');
     expect($('[data-step="start"] small')).toBeNull();
     expect(btn('스캔 끝내기', dlg())).toBeUndefined();
-    expect(btn('다시 시작', dlg())).toBeTruthy();
+    expect(btn('스캔 시작', dlg())).toBeTruthy();   // 팀장 12/06 16:11: 시작 안 된 스캔은 「스캔 시작」 하나
+    expect(btn('잠시 멈춤', dlg())).toBeUndefined();
     expect(btn('취소', dlg())).toBeTruthy();
     expect($('[data-scan-walk="time"]')).toBeNull();
   };
@@ -341,11 +342,26 @@ describe('W132 실시간 · 저장 · GLIM · 실패', () => {
       now = prog('CANCELLED', { times: { start_requested_at: 't' }, error_code: code, reason, elapsed_s: 30, distance_m: 0, point_count: 0 });
       await wait(1100); await flush();
       onlyIsle(reason);
-      await click(btn('다시 시작', dlg()));
+      await click(btn('스캔 시작', dlg()));
       expect(posts()).toEqual(['/start']);
       expect(isle()).toBeNull();
     });
   }
+  it('시작 실패 FAILED(MAPPING_SERVICES_FAILED · 점 0) 의 「스캔 시작」 = 그 세션을 먼저 닫고 새 slam/start (서버는 FAILED 를 열린 세션으로 409 · Codex VERIFY-MAPTAB 막음 2)', async () => {
+    gait = { gait: 'classic', available: ['classic'] };
+    let now: MappingProgress | null = prog('STARTING', { times: { start_requested_at: 't' } });
+    serve(() => now, {
+      'POST /robots/r-a/slam/cancel': () => { now = prog('CANCELLED', { times: { start_requested_at: 't' } }); return { status: 202, body: now }; },
+      'POST /robots/r-a/slam/start': () => { if (now?.status === 'FAILED') return { status: 409, body: { error: { code: 'MAPPING_ACTIVE', message: '이미 지도를 만들고 있습니다.', detail: {} } } };
+        now = prog('STARTING', { session_id: 'new-session', times: { start_requested_at: 't2' } }); return { status: 202, body: now }; } });
+    await open();
+    now = prog('FAILED', { times: { start_requested_at: 't' }, error_code: 'MAPPING_SERVICES_FAILED', reason: '지도 서비스를 켜지 못했습니다.', elapsed_s: 12, distance_m: 0, point_count: 0 });
+    await wait(1100); await flush();
+    onlyIsle('지도 서비스를 켜지 못했습니다.');
+    await click(btn('스캔 시작', dlg()));
+    expect(posts()).toEqual(['/cancel', '/start']);
+    expect(isle()).toBeNull();
+  });
   it('대체 길(옛 서버 8830): UNKNOWN · start_ack_at 없음 · 저장 전 → 같은 화면 · 할 일 글 = reason · reason 없으면 앞말만 · 시작 확인 전 시계 없음', async () => {
     gait = { gait: 'classic', available: ['classic'] };
     let now: MappingProgress | null = prog('STARTING', { times: { start_requested_at: 't' }, elapsed_s: 12 });
