@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from statistics import median
 from foothold_agent.go2_direct.remote import REMOTE_SHOW_S
 from foothold_agent.go2_direct.actions import settled
+from foothold_agent.go2_direct.gait import CLASSIC_STATE
 
 ZERO = (0., 0., 0.)
 DEADLINE_S = .30
@@ -1302,7 +1303,8 @@ class Go2Sink:
                          or sample.get('standing_locked', False) or
                          (sample['state'] == 'STANDING' and not self._walkable(sample)))
             methods = [('StopMove', ())] if stop_only else [('Move', ZERO), ('StopMove', ())]
-            if not stop_only and sample['state'] == 'STANDING' and settled(sample):
+            if (not stop_only and sample['state'] == 'STANDING' and sample.get('motion_state') == CLASSIC_STATE
+                    and settled(sample)):
                 methods = [('Move', ZERO)]   # 풀어 주기: 멈춰 선 몸에 StopMove 를 내면 Classic 이 Sports 로 돌아감 (12/06 19:50:03 실기)
             with self._lock:
                 zero_only = self._zero_only()
@@ -1525,10 +1527,12 @@ class Go2Sink:
             failed = self._stop_failures('normal') + self._stop_failures('emergency')
             if not app_motion and self._lying_or_sitting(sample) and sample.get('body_still', False):
                 stop_blocked = True
-            elif not app_motion and not inflight and not acting and sample['state'] == 'STANDING' and settled(sample):
+            elif (not app_motion and not inflight and not acting and sample['state'] == 'STANDING'
+                  and sample.get('motion_state') == CLASSIC_STATE and settled(sample)):
                 # 12/06 19:57 실기 (GO2X-INPLACE-1922 8-2): 동작 · 자세 요청 앞의 정지 묶음 (action_requested) 과 모드 요청 뒤
                 # StopMove 가 순정 Classic (2010) 을 기본값 Sports (100) 로 되돌렸다 (StopMove = 움직임 멈춤 + 기본 설정).
-                # 사람 STOP 이 아닌 잠금에서 앱 움직임 없이 멈춰 서 있는 몸이면 Move(0) 만 보내고 StopMove 는 내지 않는다.
+                # 사람 STOP 이 아닌 잠금에서 앱 움직임 없이 Classic 으로 멈춰 서 있는 몸이면 Move(0) 만, StopMove 는 내지 않는다.
+                # Sports (100) 는 되돌릴 것이 없어 지금 규칙 그대로.
                 # 사람 STOP (앱 STOP · 음성 정지) 은 지금처럼 StopMove.
                 stop_blocked = True
             elif mine >= 1 and ((mine >= NONHUMAN_STOP_MAX and not inflight) or failed >= 1
