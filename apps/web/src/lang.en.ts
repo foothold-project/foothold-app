@@ -1903,7 +1903,7 @@ export const EN: Record<string, string> = {
   '출동 · 걸린 시간 합': 'Runs · total time', '겹침 · 같은 길 2 m 안': 'Overlap · same path within 2 m', '충전소 입구 몰림 · 1 분 안': 'Dock entrance crowding · within 1 min',
   '횟수': 'Runs', '한 번': 'Per run', '처음 ~ 끝': 'First ~ last', '끝 모름': 'End unknown', '임무별 예행': 'Rehearsal by mission', '지점별 예행과 실제': 'Rehearsal and actual per point',
   '실제 임무가 끝나면': 'When the real mission ends', '같은 양식으로 실제 임무 보고서가 생기고, 지점마다 이 예행과 맞대어 기록 탭에서 봅니다.': 'A real mission report in the same format is made and compared with this rehearsal point by point in the History tab.',
-  '그래도 배정': 'Assign anyway', '모두 배정되어 있습니다': 'Everything is already assigned',   // 예행 「이대로 배정」(팀장 12/07 01:52)
+  '배정 확인': 'Confirm assignment', '그래도 배정': 'Assign anyway', '모두 배정되어 있습니다': 'Everything is already assigned',   // 예행 「이대로 배정」(팀장 12/07 01:52)
   '이 예행의 근거': 'Basis of this rehearsal', '기록 탭에서 보기': 'View in History', '실제 임무가 끝나면 고를 수 있습니다': 'Available once a real mission ends',
   '서버에 저장 자리가 아직 없어 이 브라우저에만 두었습니다. 같은 브라우저 기록 탭에서 봅니다.': 'The server has no place to save this yet, so it is kept in this browser only. View it in the History tab of the same browser.',
   '저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.': 'Could not save. Check the browser storage.',
@@ -2038,7 +2038,19 @@ const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(
 const P4_VIEW: Record<string, string> = { 카메라: 'Camera', 라이다: 'Lidar', 깊이: 'Depth', 지도: 'Map', '3D': '3D' };
 const P4_STREAM: Record<string, string> = { '앞 카메라': 'Front camera', 라이다: 'Lidar', 깊이: 'Depth', IMU: 'IMU' };
 const durEn = (t: string) => t.replace(/(\d+) 시간/g, '$1 h').replace(/(\d+) 분/g, '$1 min').replace(/(\d+) 초/g, '$1 s');
+/** 예행 「이대로 배정」 문제 예상 한 줄(missionreport riskLine) 조각을 영어로 */
+const riskEn = (t: string) => t.split(' · ').map((x) => { let g = /^겹침 (\d+) 곳$/.exec(x); if (g) return `${g[1]} overlaps`;
+  g = /^충전소 입구 몰림 (\d+) 번$/.exec(x); if (g) return `${g[1]} dock entrance crowding`;
+  g = /^끝 배터리 (\d+) % 아래 (\d+) 번$/.exec(x); if (g) return `${g[2]} end battery below ${g[1]} %`; return x; }).join(' · ');
+const whyEn = (t: string) => EN[t] ?? t;
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 예행 「이대로 배정」(팀장 12/07 01:52 · Codex VERIFY-UIOWNER 막음 3)
+  [/^이대로 배정 · (\d+) 건$/, (m) => `Assign as rehearsed · ${m[1]}`],
+  [/^예행에서 (.+) 예상$/, (m) => `Rehearsal expects ${riskEn(m[1])}`],
+  [/^예행에서 (.+) 이 예상됩니다\. 그래도 (\d+) 건을 이대로 배정할까요\?$/, (m) => `Rehearsal expects ${riskEn(m[1])}. Assign ${m[2]} as rehearsed anyway?`],
+  [/^(\d+) 건을 실제 배정으로 확정했습니다\.$/, (m) => `Confirmed ${m[1]} as real assignments.`],
+  [/^(\d+) 건 배정 · (\d+) 건 못 함 · ([\s\S]*)$/, (m) => `${m[1]} assigned · ${m[2]} failed · ${whyEn(m[3])}`],
+  [/^배정하지 못했습니다\. ([\s\S]*)$/, (m) => `Could not assign. ${whyEn(m[1])}`],
   // Codex 재검증 06:51 · 조각으로 나뉘던 글을 한 마디로 묶은 문장들
   [/^방향 (-?\d+)°$/, (m) => `Heading ${m[1]}°`],
   [/^방향 (-?\d+)° · 지도 모름$/, (m) => `Heading ${m[1]}° · map unknown`],

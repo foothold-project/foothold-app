@@ -445,8 +445,9 @@ export async function activeAssignment(rid: string, scen: string, ver: number, c
   return made.id;
 }
 /** 예행 「이대로 배정」 할 칸: 아직 확정 · 배정이 안 된 것(DRAFT · 배정 없는 칸 · 오른쪽 칸에서 고르던 칸) · 시작 전 · 실행 전 */
-export const toConfirm = (slots: ScheduleSlot[], now = Date.now()) => slots.filter((s) => s.scenario_id && s.scenario_version != null && !s.run_state && Date.parse(s.start) > now
-  && (s.kind === 'DRAFT' || !s.assignment_id));
+/** only = 예행 보고서에 든 칸 id(scope.slot_ids): 보고서를 연 뒤 새로 생긴 칸은 예행하지 않았으므로 뺌(Codex VERIFY-UIOWNER 막음 1) · skip = 이미 확정한 칸 */
+export const toConfirm = (slots: ScheduleSlot[], now = Date.now(), only?: readonly string[], skip: readonly string[] = []) => slots.filter((s) => s.scenario_id && s.scenario_version != null && !s.run_state && Date.parse(s.start) > now
+  && (s.kind === 'DRAFT' || !s.assignment_id) && (!only || only.includes(s.id)) && !skip.includes(s.id));
 /** 예행 결과대로 그날 일정을 실제 배정으로 확정(임무 탭 「일정에 추가」 와 같은 API: 배정 찾기 · 만들기 → 칸 확정).
  *  draft = 서버에 없는 칸(오른쪽 칸 고르던 것)은 POST /schedule/slots · 서버 칸은 PATCH kind CONFIRMED + assignment_id. 칸마다 결과(하나가 실패해도 나머지는 감) */
 export async function confirmDay(slots: ScheduleSlot[], draftId: string | null, cancel?: AbortSignal) {

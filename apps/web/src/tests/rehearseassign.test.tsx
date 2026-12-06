@@ -10,6 +10,7 @@ import { api } from '../api';
 import { confirmDay, toConfirm } from '../screens/missiontab';
 import { REPORT_FORMAT, type MissionReport } from '../screens/rehearsereport';
 import { RehearsalWin, riskLine } from '../screens/missionreport';
+import { en } from '../lang';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLElement;
@@ -24,6 +25,11 @@ describe('이대로 배정 · 칸 고르기와 확정', () => {
     const l = [slot('ok'), slot('dr', { kind: 'DRAFT' }), slot('na', { assignment_id: null }), slot('draft', { kind: 'DRAFT', assignment_id: null }),
       slot('past', { kind: 'DRAFT', start: '2026-12-06T20:00:00Z' }), slot('ran', { kind: 'DRAFT', run_state: 'DONE' }), slot('swap', { kind: 'DRAFT', scenario_id: null })];
     expect(toConfirm(l, NOW).map((s) => s.id)).toEqual(['dr', 'na', 'draft']);
+  });
+  it('보고서에 든 칸만(Codex VERIFY-UIOWNER 막음 1): 보고서를 연 뒤 다시 받은 일정에 새로 생긴 DRAFT 는 세지 않음 · 이미 확정한 칸도 뺌', () => {
+    const l = [slot('dr', { kind: 'DRAFT' }), slot('draft', { kind: 'DRAFT', assignment_id: null }), slot('k06-new', { robot_id: 'K6', kind: 'DRAFT' })];
+    expect(toConfirm(l, NOW, ['dr', 'draft']).map((s) => s.id)).toEqual(['dr', 'draft']);
+    expect(toConfirm(l, NOW, ['dr', 'draft'], ['draft']).map((s) => s.id)).toEqual(['dr']);
   });
   it('confirmDay: 있는 배정은 다시 만들지 않음 · 없으면 만듦 · draft 는 POST · 서버 칸은 PATCH · 하나 실패해도 나머지', async () => {
     vi.spyOn(api, 'assignments').mockImplementation(async (r) => (r === 'K1' ? [asg('as-1', 'K1')] : []) as never);
@@ -79,5 +85,17 @@ describe('이대로 배정 · 창', () => {
     show(rep(0, 0), go, 0);
     const b = box.querySelector('[data-rep-assign-btn]') as HTMLButtonElement;
     expect(b.disabled).toBe(true); expect(b.textContent).toBe('모두 배정되어 있습니다');
+  });
+});
+
+describe('이대로 배정 · 영어(Codex VERIFY-UIOWNER 막음 3)', () => {
+  it('숫자가 든 문구가 모두 영어로', () => {
+    expect(en('이대로 배정 · 4 건')).toBe('Assign as rehearsed · 4');
+    expect(en('예행에서 겹침 137 곳 · 충전소 입구 몰림 27 번 · 끝 배터리 35 % 아래 2 번 예상')).toBe('Rehearsal expects 137 overlaps · 27 dock entrance crowding · 2 end battery below 35 %');
+    expect(en('예행에서 겹침 1 곳 이 예상됩니다. 그래도 2 건을 이대로 배정할까요?')).toBe('Rehearsal expects 1 overlaps. Assign 2 as rehearsed anyway?');
+    expect(en('2 건을 실제 배정으로 확정했습니다.')).toBe('Confirmed 2 as real assignments.');
+    expect(en('1 건 배정 · 1 건 못 함 · 겹칩니다')).toBe('1 assigned · 1 failed · 겹칩니다');
+    expect(en('배정 확인')).toBe('Confirm assignment');
+    expect(en('모두 배정되어 있습니다')).toBe('Everything is already assigned');
   });
 });
