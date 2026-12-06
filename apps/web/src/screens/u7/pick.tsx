@@ -102,7 +102,9 @@ const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; 
 /** 층 줄 썸네일: 컬러 렌더 위 그림이 있으면 그것(renders.ts), 없으면 판 썸네일 */
 // 층 줄 썸네일 = 위에서 내려다본 컬러 탑(top.mini · 팀장 12/03 22:30 owner-2230/257 · 258 「모든 현장 · 층 컬러 탑뷰」). 탑이 없을 때만 퍼스펙 → 판 썸네일.
 export function RenderThumb({ id, v }: { id: string; v?: MapVersion }) {
-  const persp = useRender(id, 'persp', v?.copied_from_id), top = useRender(id, 'top', v?.copied_from_id);   // 되돌린 판 = 되돌린 대상 판 렌더
+  const persp = useRender(id, 'persp', v?.copied_from_id), full = useRender(id, 'top', v?.copied_from_id);   // 되돌린 판 = 되돌린 대상 판 렌더
+  // 층 줄은 위에 얹는 표시가 없어 목록 전용 자른 그림(thumb · 지형 범위로 칸 꽉)을 먼저. 없으면 판 사각 그대로인 top(00:15 조정)
+  const cut = useRender(full ? id : undefined, 'thumb', v?.copied_from_id), top = full && cut !== null ? cut ?? full : full === undefined ? undefined : null;
   // 렌더가 없는 3D 지도 파일 판(voxel_map) = 서버 칸으로 위에서 본 높이색 점(지도 다듬기 29 · 평면 점유 그림 대신) · 받는 동안 · 실패면 판 썸네일
   const cells = useVoxelCloud(persp === undefined && top === undefined && v && voxelOf(v) ? v.id : undefined);
   return persp === null || top === null ? null : top ? <img className="u7-render" src={top} alt="" data-render="top" />

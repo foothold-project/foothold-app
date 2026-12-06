@@ -45,4 +45,10 @@ describe('층 썸네일 그림', () => {
     expect(await show('f1')).toEqual(['top', expect.stringMatching(/map-renders\/factory_kr__l1\.top\.mini\.webp$/)]);
     expect(await show('f9')).toEqual(['persp', expect.stringMatching(/map-renders\/x\.persp\.webp$/)]);
   }, 20000);
+  it('층 줄은 목록 전용 자른 그림(thumb)을 먼저 · 없으면 top (조정 12/07 00:15 · 임무 2D 는 top 그대로)', async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal('fetch', reply({ m1: { glb: 'm.glb', top: 'm.top.mini.webp', thumb: 'm.thumb.mini.webp' }, m2: { top: 'n.top.mini.webp' } }));
+    expect(await show('m1')).toEqual(['top', expect.stringMatching(/map-renders\/m\.thumb\.mini\.webp$/)]);
+    expect(await show('m2')).toEqual(['top', expect.stringMatching(/map-renders\/n\.top\.mini\.webp$/)]);
+  }, 20000);
 });
