@@ -133,6 +133,7 @@ EVENT_MESSAGE_PARAMS = {
     'SHIFT_SOURCE_STILL_MOVING': ('time', 'reason', 'robot'),  # 서버가 남김: 인계할 원본이 회수 뒤에도 서지 않아 STOP 을 다시 보내며 대기조 출발을 미룸 (Codex 1203p 6 차)
     'SIM_EVENT_INJECTED': ('time', 'action', 'reason', 'robot'),  # 서버가 남김: 현실 사건 모의를 시뮬 순찰에 넣음 (sim_events.py)
     'SIM_EVENT_LINK_RESTORED': ('time', 'robot', 'seconds', 'seconds_text'),  # 서버가 남김: 모의 통신 끊김 뒤 다시 붙음
+    'SIM_EVENT_FORCE_EXPIRED': ('time', 'action', 'reason', 'robot'),  # 서버가 남김: 운영자 지정 사건이 15 분 안에 걷는 임무를 못 만나거나 보내지 못해 넣지 않음
     'SIM_ROBOT_START_STALE': ('time', 'compensation', 'person'),
     'SIM_ROBOT_START_REJECTED': ('time', 'person'),
     'SIM_ROBOT_REMOVE_STALE': ('time', 'person'),

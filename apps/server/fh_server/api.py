@@ -1501,6 +1501,8 @@ def create_app(settings: Settings | None = None):
                                               low_battery_pairs=settings.sim_low_battery_pairs)
     from . import handover
     handover.install(app, DB, Identity, fail)
+    from . import sim_events
+    sim_events.install(app, DB, Identity, fail)
     from . import route_recovery
     route_recovery.install(app, DB, Identity, fail, authorize)
     from . import mapping

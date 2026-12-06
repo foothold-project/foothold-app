@@ -115,6 +115,7 @@ TEMPLATES = {
     # 현실 사건 모의 (팀장 12/02 14:52 · 04:20, sim_events.py)
     'SIM_EVENT_INJECTED': '{robot} 순찰 중 현실 사건 모의 · {action} ({reason}).',
     'SIM_EVENT_LINK_RESTORED': '{robot} 통신이 다시 이어졌습니다. 끊긴 {seconds}초 동안의 상태 · 영상은 미확보입니다.',
+    'SIM_EVENT_FORCE_EXPIRED': '{robot} 에 넣으려던 사건 ({action}) 을 15 분 안에 넣지 못했습니다 ({reason}).',
     'SIM_ROBOT_START_STALE': '{person}님의 이전 시뮬 시작 응답을 거부했습니다. {compensation}',
     'SIM_ROBOT_START_REJECTED': '{person}님의 시뮬 시작 요청이 생성 전에 거부되어 슬롯을 해제했습니다.',
     'SIM_ROBOT_REMOVE_STALE': '{person}님의 이전 시뮬 종료 요청을 현재 세대에서 거부했습니다.',
