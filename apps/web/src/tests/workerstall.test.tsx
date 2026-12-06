@@ -54,6 +54,8 @@ function serve(...ids: string[]) {
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const btn = (t: string) => [...box.querySelectorAll('button')].find((b) => b.textContent === t)!;
 const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+/** 팀장 12/06 19:38 「조종 시작」 한 번: 받은 뒤 정지 확인이면 바로 풀려 섬 「조종 시작」 이 없을 수 있음. 있으면 누름 */
+const unlockIf = () => { const b = box.querySelector<HTMLElement>('[data-u4-drive-unlock]'); if (b) click(b); };
 const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const key = (type: 'keydown' | 'keyup', code: string) => act(() => { window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true })); });
 const cmds = () => w.of('cmd').map((m) => m.axes as number[]);
@@ -114,7 +116,7 @@ describe('워커 멈춤 · 누른 채', () => {
     mount(false, '#/fleet', ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r)));
     serve('r3', 'r7');
     click($('[data-u4-drive]')!);
-    click($('[data-u4-drive-unlock]')!); const go = $('[data-u4-restart-go]'); if (go) click(go);
+    unlockIf(); const go = $('[data-u4-restart-go]'); if (go) click(go);
     tick(200);
     const after = stallWhileHeld('ArrowUp');
     expect(after.length).toBeGreaterThan(0);
