@@ -186,8 +186,8 @@ export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [
     { key: 'lease', ok: g.lease ? true : null, label: '조종권', text: g.lease ? '나만 조종' : `${(g.rows.find((r) => r.key === 'lease')?.text ?? '').replace(' · 잡아야 시작', '')} · 시작을 누르면 이 실행이 잡음` },
   ];
   return <><div className="pane u6-schedule-side" style={{ left: '1524px', top: '80px', width: '372px', height: '608px', padding: '20px' }} aria-label="시작 전 점검" data-preflight-box>
-    <div className="row" style={{ justifyContent: 'space-between' }}><div className="lab">시작 전 점검 · 시뮬 · 데모 · 실기 같음</div>
-      <button type="button" className="lab u6-link" aria-label="점검 닫기" onClick={close} data-preflight-x>‹</button></div>
+    {/* 오른쪽 위 작은 「‹」 닫기는 뺌(팀장 12/06 img2 「오류처럼 보임」) · 닫기는 아래 「닫기」 단추 하나 */}
+    <div className="row" style={{ justifyContent: 'space-between' }}><div className="lab">시작 전 점검 · 시뮬 · 데모 · 실기 같음</div></div>
     <div className="ttl u6-schedule-name row" style={{ marginTop: '4px', gap: '8px' }}><Code c={code} /><span translate="no">{title} · <span data-scheduled-robot={robot.id}>{robot.name}</span></span></div>
     <div className="lab num" style={{ marginTop: '4px' }}>{hm(slot.start)} ~ {hm(slot.end)}{slot.gait ? ` · ${({ classic: 'Classic', sport: 'Sports', start: 'START', ame2: 'AME-2' } as Record<string, string>)[slot.gait]}` : ''}</div>
     <div style={{ marginTop: '10px' }}>{rows.map((r, i) => <div key={r.key} className="ck u6-ck2" data-ck={r.key} data-ok={r.ok ?? 'wait'}>

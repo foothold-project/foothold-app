@@ -365,6 +365,8 @@ export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
     }
   }, []);   // 다른 탭으로 감 = 비움 · 임무 탭 안 다시 그리기 = 남김
   const [avail, setAvail] = useState<RobotAvailability[] | null>(null), [availErr, setAvailErr] = useState('');
+  // 로봇 후보는 임무 층(새 임무 고르기는 고른 지도)을 돌릴 수 있는 로봇만(서버 floor_id · 팀장 12/06 img3)
+  const [pickFloor, setFloor] = useState(''), availFloor = pickFloor || x?.floor_ids?.[0] || x?.waypoints[0]?.floor_id || '';
   // 로봇 탭 «임무 추가» 로 고른 로봇은 그대로 둔다. 그 로봇이 고른 시간에 바쁘면 비는 가장 가까운 시간으로 옮긴다(안 됨을 보이지 않음 · 12/02 A2 검증).
   //  처음 들어올 때 한 번만(사용자가 시각을 바꾼 뒤에는 옛 규칙: 바쁜 로봇이면 고름을 푼다). 서버가 또 바쁘다고 하면 그 칸을 배워 다시 찾는다(6 번까지)
   const seek = useRef({ on: !!keptMission.robot, n: 0, learned: [] as [number, number][] }), [moved, setMoved] = useState('');
@@ -377,7 +379,7 @@ export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
     if (!ok) return;
     let live = true;
     setAvailErr('');
-    api.availability(isoAt(start), isoAt(end), cancel).then((r) => { if (!live) return; setAvail(r.items);
+    api.availability(isoAt(start), isoAt(end), cancel, availFloor || undefined).then((r) => { if (!live) return; setAvail(r.items);
       const me = r.items.find((a) => a.robot_id === rid), sk = seek.current;
       if (sk.on && rid) {
         if (me?.state === 'BUSY' && sk.n < 6) {
@@ -394,7 +396,7 @@ export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
       if (rid && (!me || !(me.state === 'FREE' || me.state === 'CHARGING'))) setRid(''); },
       (e: ApiFail) => { if (live && e.code !== 'CANCELED') setAvailErr(e.message); });
     return () => { live = false; };
-  }, [start, end, dn]);
+  }, [start, end, dn, availFloor]);
   useEffect(() => {
     let live = true;
     setDayErr('');
@@ -437,7 +439,7 @@ export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
   // 손으로 바꾼 시각은 자리 찾기를 끈다(A2) · 앞 값을 함수로 받아 연달아 바꿔도 덮지 않는다(B4)
   const byHand = (f: (t: string[]) => string[]) => { seek.current.on = false; setMoved(''); setTimes(f); };
   return { start, end, ok, past, nowM, late, setStart: (v: string) => byHand(([, e]) => [v, e]), setEnd: (v: string) => byHand(([st]) => [st, v]), rid, setRid, gait, setGait, moved,
-    avail, availErr, est, estErr, slots, dayErr, clash, msg, busy, add, again: () => setDn((k) => k + 1), made: made?.id ?? null };
+    avail, availErr, est, estErr, slots, dayErr, clash, msg, busy, add, again: () => setDn((k) => k + 1), made: made?.id ?? null, setFloor };
 }
 export type Plan = ReturnType<typeof usePlan>;
 

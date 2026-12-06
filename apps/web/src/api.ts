@@ -410,7 +410,8 @@ export const api = {
   schedule: (day: string, tz: string, cancel?: AbortSignal) => call<ScheduleDay>('GET', `/schedule?day=${encodeURIComponent(day)}&tz=${encodeURIComponent(tz)}`, undefined, { cancel }),
   addSlot: (p: ScheduleSlotCreate, key: string, cancel?: AbortSignal) => call<ScheduleSlot>('POST', '/schedule/slots', p, { cancel, key }),
   dropSlot: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/schedule/slots/${encodeURIComponent(id)}`, undefined, { cancel }),
-  availability: (start: string, end: string, cancel?: AbortSignal) => call<RobotAvailabilityList>('GET', `/robots/availability?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`, undefined, { cancel }),
+  // floor = 임무 층: 그 지도를 돌릴 수 없는 다른 세계 시뮬 로봇은 서버가 뺀다(팀장 12/06 img3 MAP_PROOF_UNAVAILABLE)
+  availability: (start: string, end: string, cancel?: AbortSignal, floor?: string) => call<RobotAvailabilityList>('GET', `/robots/availability?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}${floor ? `&floor_id=${encodeURIComponent(floor)}` : ''}`, undefined, { cancel }),
   estimate: (p: EstimateRequest, cancel?: AbortSignal) => call<Estimate>('POST', '/estimates', p, { cancel }),
   /** 예행 · 실제 임무 보고서(fh.mission-report/1). 같은 id 다시 = 409 MISSION_REPORT_EXISTS. 옛 서버(칸 없음)는 404 → 부른 쪽이 이 브라우저에만 둠 */
   missionReports: (q: URLSearchParams, cancel?: AbortSignal) => call<MissionReportList>('GET', `/mission-reports?${q}`, undefined, { cancel }),
