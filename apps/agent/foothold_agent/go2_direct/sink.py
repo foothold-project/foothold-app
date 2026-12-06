@@ -4,7 +4,6 @@ Not a deployed motion service. SDK return=0 means request submission/response,
 never physical stopping. No fabricated Core feedback is emitted by this module.
 """
 
-import contextlib
 import math
 import logging
 import sys
@@ -208,6 +207,7 @@ class Go2Sink:
         # StopMove 없음 (팀장 「STOP 은 음성 · 앱 둘뿐」 · Codex 12/06 4 차 막음 2). quiet_release 한 함수로 켜고, 새 조종권 ·
         # 사람 STOP 에서 끈다.
         self._quiet_output = False
+        self._quiet_retry_at = {}   # 길 → 실패한 Move(0) 의 다음 재시도 시각
         self._quiet_sent = {}   # 길 (normal · emergency) → Move(0) 을 낸 앱 움직임 수
         self._quiet_stop = False   # 지금 정지 세대가 조종권 회수 · 피드백 끊김 (QUIET_STOP_CAUSES) 이다
         # 사람 STOP (앱 · 음성) 이 새 정지 세대로 들어온 때. 이보다 뒤의 리모컨 입력만 기존 잠금 정지를 양보받는다.
@@ -421,11 +421,6 @@ class Go2Sink:
         inputs = getattr(self.remote, 'inputs', None)
         return bool((inputs is not None and inputs()[0]) or self.remote.snapshot()[0] is True)
 
-    def _remote_gate(self):
-        # 자세 RPC 를 리모컨 표본과 한 줄로 세우는 관문 (RemoteActivity.gate). 모의 리모컨에는 없다.
-        gate = getattr(self.remote, 'gate', None)
-        return gate if gate is not None else contextlib.nullcontext()
-
     def _body_stop_needed(self):
         # Caller owns the memory lock. 스스로 _operator_stop 을 올린 잠금 (실행기 잠김 · 출력 닫힘, Go2 X 12/03 18:11 · 18:13)
         # 은 끝나지 않은 앱 움직임 (받은 목표 · 보낸 Move · 특수 동작) 이 있을 때만 순정 몸에 정지 RPC 를 낸다. 앱 움직임은
@@ -510,12 +505,24 @@ class Go2Sink:
             key = (self.generation, self._app_motion_count)
             if self._quiet_sent.get(lane) == key:
                 return
+            if self.now() < self._quiet_retry_at.get(lane, float('-inf')):
+                self._stop_requested.set()   # 재시도 시각 전: 다음 워커 차례에 다시 본다
+                return
             self._quiet_sent[lane] = key
             self.pending = self._ramp_velocity = ZERO
+        code = None
         try:
-            self._call(client, 'Move', *ZERO)
+            code = self._call(client, 'Move', *ZERO)
         except (OSError, RuntimeError) as error:
-            logging.getLogger(__name__).warning('GO2_QUIET_ZERO_FAILED code=%s', getattr(error, 'sdk_code', None))
+            code = getattr(error, 'sdk_code', None)
+            logging.getLogger(__name__).warning('GO2_QUIET_ZERO_FAILED code=%s', code)
+        if type(code) is not int or code != 0:
+            # 0 송신 실패 (3102 등): 성공할 때까지 STOP_RETRY_S 간격으로 다시 보낸다. StopMove 로 올리지 않는다 (Codex 12/06 5 차 막음 2)
+            with self._lock:
+                if self._quiet_sent.get(lane) == key:
+                    del self._quiet_sent[lane]
+                self._quiet_retry_at[lane] = self.now() + STOP_RETRY_S
+                self._stop_requested.set()
 
     def button_neutral(self):
         """앱 동작 · 자세 단추 = 막대를 놓고 누른 것. 사람 STOP 이 아니고 리모컨을 쓰지 않으며 몸이 멈췄으면, 안쪽 잠금
@@ -782,14 +789,14 @@ class Go2Sink:
         # Recheck after every RPC. A concurrent STOP prevents later stages.
         if method == 'StandDown':
             try:
-                with self._remote_gate():
-                    with self._lock:
-                        # 호출 직전 · 리모컨 관문 안에서 한 번 더 (Codex 12/06 4 차 막음 1): 이 확인 뒤 들어온 표본은 호출 뒤에 적힌다
-                        if self._posture is not job or self._remote_holding():
-                            if self._posture is job:
-                                self._posture_finish('REJECTED', 'REMOTE_HELD', None)
-                            return
-                    code = self._call(self.client, 'StopMove')
+                with self._lock:
+                    # 호출 직전에 한 번 더 (Codex 12/06 4 차 막음 1). 리모컨 표본과 묶는 잠금은 두지 않는다: LowState · STOP 길을
+                    # 기다리게 해 교착했다 (Codex 12/06 5 차 막음 1 · 팀장 「앱 STOP 은 어떤 잠금도 기다리지 않음」)
+                    if self._posture is not job or self._remote_holding():
+                        if self._posture is job:
+                            self._posture_finish('REJECTED', 'REMOTE_HELD', None)
+                        return
+                code = self._call(self.client, 'StopMove')
                 with self._lock:
                     if self._posture is job and self._remote_holding():
                         # 앞 StopMove 와 겹쳐 잡은 리모컨: 이미 나간 RPC 는 거둘 수 없으니 StandDown 을 내지 않고 바로 양보
@@ -807,28 +814,27 @@ class Go2Sink:
                 raise  # standing stop rejection remains a fatal output fault
         try:
             rpc = getattr(self.client, method)
-            with self._remote_gate():   # 확인과 호출을 리모컨 표본과 한 줄로 (Codex 12/06 4 차 막음 1)
-                with self._lock:
-                    if self._posture is not job or not self.posture_authorized(job['lease']):
+            with self._lock:
+                if self._posture is not job or not self.posture_authorized(job['lease']):
+                    return
+                if self._remote_holding():   # StandDown 앞 StopMove 와 자세 RPC 사이에 잡은 리모컨도 이긴다
+                    self._posture_finish('REJECTED', 'REMOTE_HELD', None)
+                    return
+                if method == 'StandDown':
+                    current = self._posture_sample()
+                    if current['state'] == 'UNKNOWN' and not current.get('standing_locked', False):
+                        return  # wait, then recheck StopMove before any StandDown
+                    if not self._standing(current) or not current['still']:
+                        self._posture_finish('FAILED', 'POSTURE_CHANGED', None)
                         return
-                    if self._remote_holding():   # StandDown 앞 StopMove 와 자세 RPC 사이에 잡은 리모컨도 이긴다
-                        self._posture_finish('REJECTED', 'REMOTE_HELD', None)
-                        return
-                    if method == 'StandDown':
-                        current = self._posture_sample()
-                        if current['state'] == 'UNKNOWN' and not current.get('standing_locked', False):
-                            return  # wait, then recheck StopMove before any StandDown
-                        if not self._standing(current) or not current['still']:
-                            self._posture_finish('FAILED', 'POSTURE_CHANGED', None)
-                            return
-                    self._motion_inflight = True
-                started = time.monotonic()
-                code = None
-                try:
-                    code = rpc()
-                finally:
-                    self._motion_returned()
-                    self._rpc_diagnostic(method, time.monotonic()-started, code)
+                self._motion_inflight = True
+            started = time.monotonic()
+            code = None
+            try:
+                code = rpc()
+            finally:
+                self._motion_returned()
+                self._rpc_diagnostic(method, time.monotonic()-started, code)
         except Exception:
             code = None
         with self._lock:

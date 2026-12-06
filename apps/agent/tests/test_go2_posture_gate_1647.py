@@ -325,26 +325,36 @@ def _inject_after_check(sink, clock, nth):
     return remote, threads
 
 
-def test_remote_input_after_last_check_waits_behind_stand_up_call():
-    """4 차 막음 1: 확인과 StandUp 호출을 리모컨 관문 한 잠금 안에서. 확인 뒤 들어온 입력은 호출 앞에 적히지 않고,
-    호출 바로 뒤 REMOTE_HELD 로 끝나 BalanceStand 는 없다."""
+def test_lowstate_remote_during_posture_rpc_never_blocks_app_stop():
+    """5 차 막음 1 (교착): 자세 SDK 호출 중 LowState 콜백 (Feedback 잠금을 쥔 채 리모컨 표본 적기) 이 돌아도 자세 워커 ·
+    LowState · 앱 STOP 이 모두 곧 끝난다. 앱 STOP 은 어떤 잠금도 기다리지 않는다 (팀장 최상위 규칙)."""
+    import threading
+    from foothold_agent.go2_direct.remote import RemoteActivity
     clock, sink, normal, emergency, session, client, measured, frame = rig()
+    remote = RemoteActivity(clock, deadband=.15, hold_s=.5)
+    sink.remote = remote
     request(frame, 'stand_up')
-    remote, threads = _inject_after_check(sink, clock, 2)
-    at_call = []
+    lowstate = []
 
     def stand_up():
-        at_call.append(remote.inputs()[0])
+        def callback():
+            with session.feedback._lock:   # 실제 LowState 처리처럼 Feedback 잠금을 쥔 채 리모컨 표본을 적는다
+                remote.observe(_press_packet(), clock())
+        t = threading.Thread(target=callback, daemon=True)
+        t.start(); t.join(.3); lowstate.append(t)
         normal.calls.append(('StandUp', ()))
         return 0
     normal.StandUp = stand_up
-    sink.drain()
-    for t in threads:
-        t.join(1)
-    assert at_call in ([], [False]), at_call   # 입력이 이미 적힌 뒤의 호출은 없다
-    measured(0); sink.drain()   # 호출 뒤에 적힌 입력: 다음 단계 관문에서 양보
-    assert 'BalanceStand' not in _calls(normal, emergency)
-    assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'REMOTE_HELD')
+    worker = threading.Thread(target=sink.drain, daemon=True)
+    worker.start(); worker.join(1)
+    assert lowstate and not lowstate[0].is_alive(), 'LowState 콜백이 자세 호출에 막힘'
+    assert not worker.is_alive(), '자세 워커 교착'
+    stop = threading.Thread(target=lambda: frame('stop', stop_ref=51, cause='user_stop'), daemon=True)
+    stop.start(); stop.join(.5)
+    assert not stop.is_alive(), '앱 STOP 이 막힘'
+    assert sink._human_stop and session.core.latch   # STOP 접수 (리모컨을 쥔 동안 몸 출력은 리모컨에 양보)
+    measured(0); sink.drain()
+    assert 'BalanceStand' not in _calls(normal, emergency)   # 호출 뒤 적힌 리모컨 입력에 다음 단계에서 양보
 
 
 def test_remote_input_after_check_sends_no_pre_stand_down_stop():
@@ -431,3 +441,31 @@ def test_no_stop_move_after_accepted_sit_on_automatic_stop(how):
     assert 'StopMove' not in _calls(normal, emergency), (how, normal.calls, emergency.calls)
     if how != 'feedback_lost':
         assert session.core.stop_gen == gen
+
+
+@pytest.mark.parametrize('cause', ['access_revoked', 'agent_connected'])
+def test_revoke_zero_move_send_failure_retries_until_sent(cause):
+    """5 차 막음 2: 회수 뒤 첫 Move(0) 이 3102 로 실패하면 짧게 다시 보내 0 을 받는다. StopMove 는 여전히 없음."""
+    from test_policy_stale_hold import go2_moving
+    clock, sink, normal, emergency, session, client, measured, frame = go2_moving()
+    normal.calls.clear(); emergency.calls.clear()
+    for lane in (normal, emergency):
+        def move(*args, lane=lane, first=[True]):
+            lane.calls.append(('Move', tuple(args)))
+            if first[0]:
+                first[0] = False
+                return 3102
+            return 0
+        lane.Move = move
+    frame('lease', lease_id=None, holder_type=None, cause=cause)
+    for _ in range(2):
+        clock.value += .05
+        measured(); sink.drain(); sink.check_watchdog()
+    frame('stop', stop_ref=52, cause=cause)
+    for _ in range(9):
+        clock.value += .1
+        measured(); sink.drain(); sink.check_watchdog()
+    for lane in (normal, emergency):
+        zeros = [a for m, a in lane.calls if m == 'Move' and a == (0., 0., 0.)]
+        assert len(zeros) >= 2, (cause, lane.calls)
+    assert 'StopMove' not in _calls(normal, emergency)
