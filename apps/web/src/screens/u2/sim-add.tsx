@@ -398,10 +398,13 @@ export function SimAdd({ close, done, cancel, names = [], tidy }: {
               <div className="addf-maps" role="group" aria-label="지도">{cards.slice(at * MAP_PER, at * MAP_PER + MAP_PER)}</div>
               {pages > 1 && <Turn at={at} pages={pages} go={setMapPage} label="지도 목록" box />}</div>; })()}
           {lockedMaps.length > 0 && <small id={mapLockedWhy} data-sim-map-locked-why>{MAP_LOCKED}</small>}</div>}
+        {/* 이름 칸은 만들기 단추 위 같은 자리(팀장 18:47 R18 img18 「빈 공간 · 장애물 · 지도를 바꿔도 이름 칸 위치 그대로」): 위 지도 칸 높이와 상관없이 빈 칸(fill)을 이름 앞에 둠 */}
+        <span className="addf-fill" />
         <label className="addf-field" data-sim-name><span className="addf-lab">이름</span>
           <input className="addf-inp addf-name" name="name" maxLength={NAME_MAX} value={name} placeholder={nextK([...names, ...gone])} autoComplete="off" disabled={locked} onChange={(e) => { setName(e.target.value); setMessage(''); }} />
         </label>
-        <span className="addf-fill" />
+        {/* 까닭 한 줄 자리는 늘 잡아 둠(글이 생겨도 이름 칸이 밀리지 않게) */}
+        {!(message && !reason && !busy) && !reason && <span className="addf-why-slot" aria-hidden="true" />}
         {message && !reason && !busy && <p className="addf-msg" role="alert">{message}</p>}
         {reason && <div className="addf-make-why" data-sim-make-why>
           <small id={makeWhy} role={uncertain || limitWhy || (!data && message) ? 'alert' : 'status'} data-sim-map-why={reason === NO_MAPS ? '' : undefined}>{reason}</small>

@@ -239,6 +239,9 @@
 .u4 .addf-map[aria-pressed="true"]{border-color:var(--pr);outline:1px solid var(--pr);outline-offset:-2px}
 .u4 .addf-map:disabled{cursor:default;opacity:.6}
 .u4 .addf-sim .addf-make-why{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;color:var(--af-ink)}
+.u4 .addf-sim .addf-why-slot{display:block;flex:none;height:27px}   /* 까닭 줄(19) + 아래 띄움(8) 자리 · 이름 칸 고정(R18) */
+.u4 .addf-sim .addf-msg{min-height:19px;margin:0 0 8px}
+.u4 .addf-sim .addf-make-why{min-height:19px}
 .u4 .addf-sim .addf-make-why small{font-size:12px;line-height:1.45}
 .u4 .addf-sim .addf-make-why .addf-link{align-self:center;flex:none}
 .u4 .addf-chip:disabled{opacity:.38;border-style:dashed}
