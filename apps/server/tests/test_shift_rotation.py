@@ -491,7 +491,9 @@ def test_charging_standby_is_called_out_and_else_the_next_free_robot(demo, seede
             tick(client, sched, a, b)
             if any(r[1].startswith('대신 맡기') and r[2] == 'STARTED' for r in slots(seeded)):
                 break
-        if case == 'charging_low':
+        if case in ('charging_low', 'charging_standby'):
+            # charging_standby: 충전 중인 조 시뮬이 theirs 하나뿐이라 부르지 않는다 (Codex 4 차: 충전 자리 0 대 막기).
+            # 충전 로봇이 둘 이상일 때 불려 나가 칸이 잘리는 것은 test_shift_round3 (충전 로봇 둘) 이 본다
             assert 'run.start' not in b.kinds() and len(events(seeded, 'SHIFT_SUBSTITUTE_NONE')) == 1
             return
         assert slot_row(seeded, sub)['state'] == 'STARTED'

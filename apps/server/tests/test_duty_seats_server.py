@@ -329,5 +329,10 @@ def test_a_crew_robot_whose_camera_is_not_ok_gets_no_new_patrol(demo, seeded):
             assert [b.role for b in shift.seat_bots(sched, [(*row, kinds)], kst(3, 9, 0))] == [role]
         cam['state'] = 'OK'
         assert [b.role for b in shift.seat_bots(sched, [(*row, set())], kst(3, 9, 0))] == ['idle']
+        # Codex 4 차: 기능을 광고한 몸이 장치 보고가 비면 실행 검사처럼 photo.rgb 불가 → 새 일 없음, 진행 중은 유지
+        agent.state.update(devices=[], execution_capabilities=dict(contract='scenario/2', revision=1,
+            actions=[dict(key='photo.rgb', state='SUPPORTED', reason=None)]))
+        assert [b.role for b in shift.seat_bots(sched, [(*row, set())], kst(3, 9, 0))] == ['down']
+        assert [b.role for b in shift.seat_bots(sched, [(*row, {'run'})], kst(3, 9, 0))] == ['run']
     finally:
         sched.rt.agents.pop(rid, None)

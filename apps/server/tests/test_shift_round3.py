@@ -11,7 +11,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session as DBSession, sessionmaker
 
 from apps.server.fh_server import scheduler, shift
-from apps.server.fh_server.models import Assignment, ScheduleSlot
+from apps.server.fh_server.models import Assignment, Robot, ScheduleSlot
 from .test_maps import auth
 from .test_mission_handover import tick
 from .test_realtime import hello, reply, send
@@ -41,6 +41,14 @@ def shifts(seeded):
                             scenario_id=UUID(good['scenario_id']), scenario_version=1, assignment_id=assignment.id,
                             created_by=owner, confirmed_by=owner, start_at=start, end_at=start + timedelta(minutes=30),
                             memo=''))
+        # 충전 중인 다른 조 시뮬 하나 (third): 하나뿐인 충전 로봇은 대신 맡기로 부르지 않으므로 (Codex 4 차) 자른 충전 칸을
+        # 되살리는 이 시험들은 충전 로봇이 둘인 경우를 본다
+        third = Robot(org_id=org, name='third', model='unitree_go2', owner_user_id=owner, agent_token_hash=b'',
+                      simulation=True, shift_group='STANDBY', shift_crew='NIGHT')
+        db.add(third)
+        db.flush()
+        db.add(ScheduleSlot(org_id=org, robot_id=third.id, kind='BATTERY_SWAP', created_by=owner,
+                            start_at=start - timedelta(minutes=30), end_at=start + timedelta(hours=2), memo='other charge'))
     yield factory, org, target, slot_id, good, owner, start + timedelta(minutes=1)
     engine.dispose()
 
