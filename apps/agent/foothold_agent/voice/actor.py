@@ -195,10 +195,27 @@ def gait_cues(session):
             'posture_result': _result(getattr(sink, 'posture_result', None))}
 
 
+def follow_aware(session, forward):
+    """서버로 보내는 음성 몸 명령을 세션에 알린다 (따라와 9 차 막음 1 · link.session.voice_follow_request).
+    「따라와」 가 전달되지 않았으면 창을 닫는다. 보내다 오류가 나면 서버가 시작했을 수 있어 창을 둔다."""
+    if forward is None:
+        return None
+    from foothold_agent.link.session import voice_follow_request
+
+    def call(command, transcript, **amount):
+        voice_follow_request(session, command)
+        reply = forward(command, transcript, **amount)
+        if command == 'follow' and not (isinstance(reply, dict) and reply.get('delivered')):
+            voice_follow_request(session, None)
+        return reply
+    call.__wrapped__ = forward   # 서버로 보내는 원래 함수 (Relay.command)
+    return call
+
+
 class Actor:
     def __init__(self, hub, *, sleep=asyncio.sleep, forward=None):
         self.hub, self.sleep = hub, sleep
-        self.forward = forward
+        self.forward = follow_aware(hub.session, forward)
         self.device = str(uuid5(NAMESPACE_URL, 'fh-robot-voice:' + str(hub.robot)))
         self.n = 0
         self.key = None
@@ -434,7 +451,8 @@ class SessionActor(Actor):
     """
 
     def __init__(self, session, client, gate, *, ready=lambda: False, forward=None):
-        self.session, self.client, self.gate, self.ready, self.forward = session, client, gate, ready, forward
+        self.session, self.client, self.gate, self.ready = session, client, gate, ready
+        self.forward = follow_aware(session, forward)
 
     def busy_reason(self):
         if not self.gate.allowed():

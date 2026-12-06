@@ -507,6 +507,72 @@ def test_temporary_discovery_gap_keeps_reader_and_persistent_loss_clears_selecti
     assert '선택할 영상이 아직 없습니다' in states[-1][1]['depth_notice']
 
 
+WALL = time.time() - 1.   # 시험의 가짜 단조 시계 0 이 벽시계로 이때
+
+
+def stamp(message, at, wall=WALL):
+    shot = wall + at
+    message.header.stamp.sec, message.header.stamp.nanosec = int(shot), int(shot % 1 * 1e9)
+
+
+def late_dds(plan):
+    """표식 9 차: plan 의 (종류, 센서 시각 함수) 대로 읽힌다. 표식 뒤 표본들의 follow_fence 를 돌려준다."""
+    clock = [10.]
+    token = [None]
+    rows = image_topics(endpoints(('rt/custom/depth', IMAGE)))
+    seen = []
+    plan = iter(plan)
+
+    def take():
+        kind, shot = next(plan, ('end', None))
+        if kind == 'fence':
+            token[0] = (str(uuid4()), clock[0])
+        if kind != 'sample':
+            return []
+        message = raw()
+        if shot is None:
+            message.header.stamp.sec = message.header.stamp.nanosec = 0
+        else:
+            stamp(message, shot(clock[0], token[0]))
+        return [message]
+
+    source = Source(NS(robot=str(uuid4())), now=lambda: clock[0], participant=lambda: 'shared',
+                    discovery=lambda _: NS(poll=lambda: rows, close=lambda: None),
+                    images=lambda *_: NS(take=take, close=lambda: None))
+    source.follow_capture = lambda: token[0]
+    source.wall = lambda: WALL + clock[0]
+
+    def advance(seconds):
+        if source.seq > len(seen):
+            seen.append(source.sample('depth')[1].get('follow_fence'))
+        if clock[0] > 13:
+            source.close()
+        clock[0] += seconds
+
+    source.closing.wait = advance
+    source.run()
+    return token[0][0], seen
+
+
+def test_dds_depth_with_zero_sensor_time_never_gets_the_fence():
+    # 9 차: ROS Header 시각 0 표본이 두 번째 읽기에 오면 표식을 받아 앞 2.41 m 목표가 났다
+    fence, seen = late_dds([('sample', None), ('sample', None), ('fence', None), ('empty', None),
+                            ('sample', None), ('sample', None)])
+    assert fence not in seen
+
+
+def test_dds_depth_with_steady_delay_is_judged_by_capture_time():
+    # 9 차: 전달 지연이 늘 0.42 초면 최소 지연과의 차가 0 이라 표식 20 ms 전 표본이 표식을 받았다
+    steady = lambda now, token: now - .42
+    before = lambda now, token: token[1] - .02
+    fence, seen = late_dds([('sample', steady), ('sample', steady), ('fence', None), ('empty', None),
+                            ('sample', before)])
+    assert fence not in seen
+    fence, seen = late_dds([('sample', steady), ('sample', steady), ('fence', None), ('empty', None),
+                            ('sample', steady), ('sample', steady), ('sample', steady)])
+    assert seen[-1] == fence   # 표식 뒤에 찍힌 표본은 같은 지연이어도 표식을 받는다
+
+
 def test_dds_depth_proof_excludes_cached_sample_and_read_being_replaced():
     clock = [1.]
     token = [(str(uuid4()), 1.)]
@@ -520,13 +586,14 @@ def test_dds_depth_proof_excludes_cached_sample_and_read_being_replaced():
         if len(reads) == 3:
             token[0] = (replacement, clock[0])
         message = raw()
-        message.header.stamp.sec = len(reads)
+        stamp(message, clock[0])   # 센서 시각은 촬영 때의 벽시계 (표식 비교는 벽시계로 한다)
         return [message]
 
     source = Source(NS(robot=str(uuid4())), now=lambda: clock[0], participant=lambda: 'shared',
                     discovery=lambda _: NS(poll=lambda: rows, close=lambda: None),
                     images=lambda *_: NS(take=take, close=lambda: None))
     source.follow_capture = lambda: token[0]
+    source.wall = lambda: WALL + clock[0]
 
     def advance(seconds):
         if source.seq > len(seen):
@@ -577,13 +644,14 @@ def test_dds_depth_delivered_late_after_the_fence_is_not_marked():
             return []
         shot = token[0][1] - .1 if offset == 'stale' else clock[0] + offset
         message = raw()
-        message.header.stamp.sec, message.header.stamp.nanosec = int(shot), int(shot % 1 * 1e9)
+        stamp(message, shot)
         return [message]
 
     source = Source(NS(robot=str(uuid4())), now=lambda: clock[0], participant=lambda: 'shared',
                     discovery=lambda _: NS(poll=lambda: rows, close=lambda: None),
                     images=lambda *_: NS(take=take, close=lambda: None))
     source.follow_capture = lambda: token[0]
+    source.wall = lambda: WALL + clock[0]
 
     def advance(seconds):
         if source.seq > len(seen):

@@ -33,6 +33,41 @@ RESUME_ANY_CAUSES = (frozenset({'agent_connected', 'agent_disconnected', 'agent_
 REPORT_INTERVAL = 0.1
 MAX_SEQ = 2**53 - 1
 VOICE_USER_ID = 'b3346b00-d070-5bcc-9973-d1e3700825b0'  # 서버 agent_voice.VOICE_USER_ID 와 같은 값
+VOICE_FOLLOW_MAX_S = 600.   # 에이전트가 보낸 「따라와」 창의 상한 (조종권이 바뀌거나 다른 음성 명령이면 더 일찍 닫힌다)
+
+
+def voice_follow_request(session, command, now=time.monotonic):
+    """이 에이전트가 음성 몸 명령을 서버로 보낼 때 (따라와 9 차 막음 1). 「따라와」 면 창을 열고 다른 명령이면 닫는다.
+
+    출처 표시가 없는 옛 서버의 cmd 는 따라가기 회전과 「돌아」 · 앱 조종이 같은 꼴이다. 구별할 수 있는 것은
+    이 에이전트가 방금 「따라와」 를 보냈다는 사실뿐이다. 창은 그 뒤 처음 바뀐 조종권 하나에 묶인다."""
+    session.voice_follow = (dict(at=now(), before=getattr(session, 'lease_id', None), lease=None)
+                            if command == 'follow' else None)
+
+
+def voice_follow_unmarked(session, frame, *, by_user=False, now=time.monotonic):
+    """표시 없는 이 비영 cmd 가 에이전트가 보낸 「따라와」 의 이동일 수 있으면 True (움직이지 않음).
+
+    by_user: 시뮬 Hub 처럼 cmd 의 조종권이 에이전트 조종권과 다른 판이면 서버가 적은 음성 주인만 본다."""
+    window = getattr(session, 'voice_follow', None)
+    if window is None:
+        return False
+    if now() - window['at'] > VOICE_FOLLOW_MAX_S:
+        session.voice_follow = None
+        return False
+    if frame.get('user_id') == VOICE_USER_ID:
+        return True
+    if by_user:
+        return False
+    lease = frame.get('lease_id')
+    if window['lease'] is None:
+        if lease == window['before']:
+            return False   # 「따라와」 전부터 쥔 사람의 조종 (음성은 새 조종권을 받는다)
+        window['lease'] = lease
+    if lease != window['lease']:
+        session.voice_follow = None   # 따라가기 뒤 다른 사람이 조종권을 쥠: 창을 닫고 그 조종은 그대로
+        return False
+    return True
 MAX_BUFFER = 256
 SAFETY_EVENTS = {"SERVER_LINK_LOST", "LINK_LOSS_TIMEOUT", "EXECUTOR_STALLED",
                  "PROTOCOL_MISMATCH", "TRANSPORT_BACKPRESSURE", "STOP_GEN_EXHAUSTED",
@@ -1072,8 +1107,8 @@ class Session:
         voice='follow' 이면서 지금 따라가기 표식과 같은 follow_fence 를 실어야 한다. 표시 없는 옛 서버의
         음성 회전 · 오래된 그림으로 정한 제자리 돌기는 받지 않는다. 사람 화면 · 앱 · 리모컨 cmd 는 그대로."""
         mark = frame.get("voice")
-        if mark is None and frame.get("user_id") != VOICE_USER_ID:
-            return True
+        if mark is None:
+            return not voice_follow_unmarked(self, frame)
         if mark == "drive":
             return True
         if mark == "follow":

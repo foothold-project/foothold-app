@@ -43,6 +43,7 @@ class Source:
         self.thread = None
         self.recorder, self.recording_allowed = recorder, recording_allowed
         self.follow_capture = lambda: None
+        self.wall = time.time   # 센서 시각 (벽시계) 과 표식 때를 견주는 이 기계의 벽시계
 
     def bind(self, config):
         with self.lock:
@@ -188,10 +189,13 @@ class Source:
                                         frame.update(version='media/1', robot=self.config.robot,
                                             epoch=self.epoch, episode_id=None, channel='depth', seq=self.seq,
                                             captured_at=captured_at)
-                                        # 표식은 표식 뒤에 찍혔다고 볼 수 있는 표본에만: 센서 시각이 있고, 앞 표본과
-                                        # 견준 늦음을 빼도 표식을 낸 때보다 뒤여야 한다. 견줄 앞 표본이 없으면 다음 것을 기다린다.
-                                        if (fenced is not None and self.follow_capture() == fenced
-                                                and (not marker or (late is not None and received - late > fenced[1]))):
+                                        # 표식은 표식 뒤에 찍힌 표본에만 (따라와 8 · 9 차): 센서 시각이 있어야 하고 (0 이면
+                                        # 따라가기에 쓰지 않음), 센서 시각 자체가 표식을 낸 때 (벽시계) 보다 뒤여야 하며 (일정한
+                                        # 전달 지연도 막음), 앞 표본과 견준 늦음을 빼도 뒤여야 한다. 견줄 앞 표본이 없으면 기다린다.
+                                        fence_wall = self.wall() - (self.now() - fenced[1]) if fenced is not None else None
+                                        if (fenced is not None and self.follow_capture() == fenced and marker
+                                                and marker / 1e9 > fence_wall
+                                                and late is not None and received - late > fenced[1]):
                                             frame['follow_fence'] = fenced[0]
                                         self.latest = received, frame, payload
                                         last_displayed = received

@@ -1070,25 +1070,58 @@ def next_seq(g):
     return g.seq
 
 
-def voice_turns(g, n=14, **mark):
-    """6 차 서버가 따라가기 제자리 돌기로 보낸 cmd 모양 (VERIFY-FOLLOWME8-CODEX 막음 1 · 표시 없음)."""
+def voice_turns(g, n=14, voice_user=True, **mark):
+    """6 차 서버가 따라가기 제자리 돌기로 보낸 cmd 모양 (시뮬 틀은 음성 주인 ID, 실기 틀은 주인 · 표시 없음)."""
     from foothold_agent.link.session import VOICE_USER_ID
 
+    before = len(g.sink.client.calls)
+    owner = {'user_id': VOICE_USER_ID, 'display_name': '음성'} if voice_user else {}
     for i in range(n):
         g.now.value += .05
         g.measured()
         g.client._emit(g.session.receive({'t': 'cmd', 'lease_id': g.session.lease_id, 'seq': next_seq(g),
-                                          'axes': [0, 0, -.5], 'user_id': VOICE_USER_ID, 'display_name': '음성',
-                                          't_server': '2026-12-06T01:16:25.284262Z', **mark}))
+                                          'axes': [0, 0, -.5], 't_server': '2026-12-06T01:16:25.284262Z',
+                                          **owner, **mark}))
         g.sink.drain()
-    return [args for name, args in g.sink.client.calls if name == 'Move' and abs(args[2]) > 0]
+    return [args for name, args in g.sink.client.calls[before:] if name == 'Move' and abs(args[2]) > 0]
 
 
-def test_old_server_voice_turn_without_mark_never_moves(g):
-    # 따라와 8 차 막음 2: 옛 서버 + 새 에이전트에서 오래된 RGB 로 정한 −0.50 rad/s 돌기가 실행됐다.
-    assert g.session.follow_rgb_fence() is None
-    assert voice_turns(g) == []
+def neutral(g):
+    g.client._emit(g.session.receive({'t': 'cmd', 'lease_id': g.session.lease_id, 'seq': next_seq(g), 'axes': [0, 0, 0],
+                                      't_server': '2026-12-06T01:16:25.284262Z'}))
+
+
+def asked_follow(g, before='lease-held-before-follow'):
+    """에이전트가 「따라와」 를 서버로 보냈고, 음성이 새 조종권을 받은 뒤 (시험 세션의 조종권이 그 새 것)."""
+    from foothold_agent.link.session import voice_follow_request
+
+    voice_follow_request(g.session, 'follow')
+    g.session.voice_follow['before'] = before
+
+
+@pytest.mark.parametrize('voice_user', [True, False])
+def test_old_server_follow_turn_after_agent_follow_never_moves(g, voice_user):
+    # 9 차 막음 1: 6 차 서버의 시뮬 틀 (음성 주인 ID) · 실기 틀 (주인 · 표시 없음) 모두 −0.50 rad/s 로 돌았다
+    asked_follow(g)
+    assert voice_turns(g, voice_user=voice_user) == []
     assert g.session.core.out == (0., 0., 0.)
+
+
+@pytest.mark.parametrize('voice_user', [True, False])
+def test_unmarked_voice_drive_and_app_teleop_still_move(g, voice_user):
+    # 표시 없는 「돌아」 (옛 서버) · 앱 조종: 에이전트가 「따라와」 를 보내지 않았으면 그대로 움직인다
+    assert voice_turns(g, voice_user=voice_user)
+
+
+def test_other_voice_command_or_new_holder_closes_the_follow_window(g):
+    from foothold_agent.link import session as link
+
+    asked_follow(g)
+    link.voice_follow_request(g.session, 'turn_left')            # 다음 말 「돌아」 가 따라가기를 바꿈
+    assert voice_turns(g, voice_user=False)
+    asked_follow(g, before=g.session.lease_id)                    # 「따라와」 전부터 쥔 사람의 조종은 그대로
+    neutral(g)
+    assert voice_turns(g, voice_user=False)
 
 
 def test_voice_follow_turn_needs_the_live_fence(g):
@@ -1098,8 +1131,7 @@ def test_voice_follow_turn_needs_the_live_fence(g):
     fence = arm_follow_goal(g)
     assert voice_turns(g, voice='follow') == []
     # 버린 뒤 다음 비영은 새 손 뗌(0) 뒤에만 (서버 따라가기도 0 cmd 로 시작한다)
-    g.client._emit(g.session.receive({'t': 'cmd', 'lease_id': g.session.lease_id, 'seq': next_seq(g), 'axes': [0, 0, 0],
-                                      't_server': '2026-12-06T01:16:25.284262Z'}))
+    neutral(g)
     assert voice_turns(g, voice='follow', follow_fence=fence)
 
 
