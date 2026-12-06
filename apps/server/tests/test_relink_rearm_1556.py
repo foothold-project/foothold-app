@@ -82,3 +82,15 @@ def test_fixed_sim_keeps_resuming_after_the_minute_but_a_crew_robot_is_refused()
 def test_fixed_sim_never_clears_a_person_stop():
     rt = relink_after(Rt(), 61, fixed=True, latched=True, reason='USER_STOP')
     assert rt.sent == [] and rt.applied == []
+
+
+def test_a_rearmed_crew_run_is_not_revoked_or_rearmed_again():
+    # Codex VERIFY-SIMREAL 2: 받을 로봇 없는 근무조가 run_paused STOP 2 회 · RUN 조종권 2 개 (회수 · 재발급 두 바퀴) 였다.
+    # 다시 건 실행은 60 초가 또 지나도 거두지 않고 (resume 을 계속 같은 조종권으로), 두 번째 rearm 도 없다.
+    rt = Rt()
+    assert rearm_relink(rt, 'r1', RUN) is True
+    assert rearm_relink(rt, 'r1', RUN) is False   # 한 실행에 한 번
+    rt.relink_rearmed = {RUN}
+    relink_after(rt, 61, fixed=False)
+    assert [b['op'] for b in rt.sent] == ['resume'] and RUN not in rt.relink_refused
+    assert rt.applied == []   # revoke (run_paused STOP) 없음

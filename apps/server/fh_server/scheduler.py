@@ -820,7 +820,9 @@ class Scheduler:
             marks.pop(rid, None)
             rt.__dict__.get('relink_resumed', set()).discard(str(item['run_id']))  # 원본이 못 이어 감: 대기조가 맡을 수 있다
             return
-        fixed = str(rid) in rt.__dict__.get('fixed_sim_ids', set())   # 대신 맡기 없는 고정 시뮬 (SIM-REAL-1556)
+        fixed = (str(rid) in rt.__dict__.get('fixed_sim_ids', set())   # 대신 맡기 없는 고정 시뮬 (SIM-REAL-1556)
+                 # Codex VERIFY-SIMREAL: 받을 로봇이 없어 다시 건 실행도 60 초 뒤 다시 거두지 않는다 (run_paused STOP · RUN 조종권 한 번)
+                 or str(item['run_id']) in rt.__dict__.get('relink_rearmed', set()))
         if (str(item['run_id']) in rt.__dict__.get('relink_refused', set())
                 or (not fixed and rt.clock() - mark[1] > RESUME_GRACE.total_seconds() and (not run or run.get('status') == 'PAUSED'))):
             # Codex 1203p 3 차 · 팀장 12/04 00:48: 60 초 안에 resume 이 확인되지 않았거나 (아직 PAUSED) 계획된 끊김이면
@@ -894,7 +896,7 @@ def rearm_relink(rt, rid, run_id):
     raw, run_id = run_id, str(run_id)
     peer = rt.agents.get(rid)
     if (peer is None or peer.closing or not peer.simulation
-            or any(run_id in rt.__dict__.get(name, set()) for name in ('fallen_runs', 'handed_over_runs'))):
+            or any(run_id in rt.__dict__.get(name, set()) for name in ('fallen_runs', 'handed_over_runs', 'relink_rearmed'))):
         return False
     r = rt.arbiter.robot(rid)
     run_holder = r.holder is not None and r.holder.holder_type == 'RUN' and r.holder.actor is None
@@ -909,6 +911,7 @@ def rearm_relink(rt, rid, run_id):
         from .leases import Transfer
         r.transfer = Transfer(None, rt.clock() + 2, r.stop_ref, hold=True)
     rt.__dict__.setdefault('relinked_runs', {})[rid] = (raw, rt.clock())   # relink 은 item run_id 와 그대로 견줌
+    rt.__dict__.setdefault('relink_rearmed', set()).add(run_id)   # 한 실행에 한 번 (Codex VERIFY-SIMREAL 2)
     return True
 
 

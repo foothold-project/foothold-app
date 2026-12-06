@@ -325,7 +325,7 @@ class Observer:
 
     def _server_lease(self, f):
         # USER: a person's server lease. 'RUN:<run_id>': a schedule slot's RUN lease (11/28), good only
-        # for starting that run and a simulator-only low-battery return (see _relay_run).
+        # for starting that run, a simulator-only low-battery return and a simulator relink resume (see _relay_run).
         kind = f.get('holder_type')
         run = kind[4:] if isinstance(kind, str) and kind.startswith('RUN:') else None
         lease = f.get('lease_id') if kind == 'USER' or run else None
@@ -528,8 +528,12 @@ class Observer:
         # The server's low-battery policy is the only RUN-lease exception.
         scheduled_return = (h.simulation is True and op == 'return'
                             and request_id == f"sim-low-battery-return:{f.get('run_id')}")
+        # SIM-REAL-1556 (Codex VERIFY-SIMREAL): 시뮬이 끊겼다 다시 붙으면 서버는 같은 실행의 RUN 조종권으로 resume 을
+        # 보낸다 (scheduler.relink). 그 실행의 resume 만 받는다. 사람 STOP 잠금은 아래 실행 관문이 그대로 막는다.
+        scheduled_resume = h.simulation is True and op == 'resume'
         self.relay.verified = f['lease_id'] == self.server_lease and (
-            self.server_run is None or ((op == 'start' or scheduled_return) and f.get('run_id') == self.server_run))
+            self.server_run is None
+            or ((op == 'start' or scheduled_return or scheduled_resume) and f.get('run_id') == self.server_run))
         if not self.relay.verified:
             return done('NOT_CONTROLLER')  # not the server's current USER lease
         # the session's safety-aware path: a watchdog trip beats a due timer (Codex A7 r3 P2)
