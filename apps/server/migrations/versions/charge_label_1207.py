@@ -10,7 +10,7 @@
 import json
 import math
 
-from alembic import op
+from alembic import context, op
 import sqlalchemy as sa
 
 revision = 'charge_label_1207'
@@ -19,6 +19,35 @@ branch_labels = None
 depends_on = None
 
 LIMIT_M = 15.0
+
+# 오프라인 (alembic upgrade --sql) 은 SELECT 결과를 읽을 수 없어 같은 규칙을 SQL 한 문장으로 낸다 (Codex VERIFY-CHARGE2 1 절).
+# numeric 으로 재서 아주 큰 유한 좌표도 넘치지 않는다. 형 검사는 CASE 안에서 먼저 해 캐스트가 숫자 아닌 값에 닿지 않는다.
+# 같은 거리면 이름을 코드 포인트 순 (COLLATE "C") 으로 골라 파이썬 (d, name) 순서와 맞춘다. 온라인 경로는 이 SQL 을 쓰지 않는다.
+OFFLINE_SQL = """
+UPDATE robots r SET charge_pose = r.charge_pose || jsonb_build_object('label', left(n.name, 128))
+FROM (
+  SELECT DISTINCT ON (c.id) c.id, c.name
+  FROM (
+    SELECT r2.id, w->>'name' AS name,
+           CASE WHEN jsonb_typeof(w->'x') = 'number' AND jsonb_typeof(r2.charge_pose->'x') = 'number'
+                THEN abs((w->>'x')::numeric - (r2.charge_pose->>'x')::numeric) END AS dx,
+           CASE WHEN jsonb_typeof(w->'y') = 'number' AND jsonb_typeof(r2.charge_pose->'y') = 'number'
+                THEN abs((w->>'y')::numeric - (r2.charge_pose->>'y')::numeric) END AS dy
+    FROM robots r2
+    JOIN scenario_versions sv ON sv.org_id = r2.org_id
+    CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(sv.waypoints) = 'array' THEN sv.waypoints ELSE '[]'::jsonb END) w
+    WHERE jsonb_typeof(r2.charge_pose) = 'object' AND r2.charge_pose ? 'map_version_id'
+      AND jsonb_typeof(r2.charge_pose->'x') = 'number' AND jsonb_typeof(r2.charge_pose->'y') = 'number'
+      AND NOT r2.charge_pose ? 'label'
+      AND w->>'map_version_id' = r2.charge_pose->>'map_version_id'
+      AND strpos(w->>'name', '충전') > 0
+  ) c
+  WHERE c.dx <= 15 AND c.dy <= 15 AND sqrt(c.dx * c.dx + c.dy * c.dy) <= 15
+  ORDER BY c.id, sqrt(c.dx * c.dx + c.dy * c.dy), c.name COLLATE "C"
+) n
+WHERE r.id = n.id
+"""
 
 
 def nearest(points, x, y):
@@ -37,6 +66,9 @@ def nearest(points, x, y):
 
 
 def upgrade():
+    if context.is_offline_mode():
+        op.execute(OFFLINE_SQL)
+        return
     conn = op.get_bind()
     robots = conn.execute(sa.text("""
         SELECT id, org_id, charge_pose FROM robots

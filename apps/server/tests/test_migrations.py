@@ -438,3 +438,16 @@ def test_charge_label_names_near_points_and_skips_huge_coordinates(monkeypatch):
                 assert labels(conn) == {near: None, huge: None, low: None}
         finally:
             engine.dispose()
+
+
+def test_charge_label_offline_sql_generation(monkeypatch):
+    """alembic upgrade --sql (오프라인) 도 charge_label_1207 을 SQL 로 낸다 (Codex VERIFY-CHARGE2 1 절: SELECT 결과 None 으로 AttributeError)."""
+    import io
+    buf = io.StringIO()
+    config = Config(str(CONFIG), output_buffer=buf)
+    monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', 'postgresql+psycopg://test@/offline_only')
+    command.upgrade(config, 'merge_duty_rehearsal_1203:charge_label_1207', sql=True)
+    out = buf.getvalue()
+    assert "UPDATE robots r SET charge_pose = r.charge_pose || jsonb_build_object('label'" in out
+    assert "::numeric" in out and '%%' not in out
+    assert "version_num='charge_label_1207'" in out
