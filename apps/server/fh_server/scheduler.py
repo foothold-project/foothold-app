@@ -293,7 +293,7 @@ def started(factory, org_id, at):
     """STARTED slots, plus RUN_REPORT_LOST slots of the last day whose late report may still arrive."""
     with factory() as db:
         return [dict(slot_id=r.id, robot_id=str(r.robot_id), run_id=str(r.run_id), end_at=r.end_at, user_id=r.confirmed_by,
-                     run_at=r.run_at,
+                     run_at=r.run_at, fixed=r.memo == shift.FIXED_MEMO,
                      lost=r.run_state == 'FAILED') for r in db.scalars(
             select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, (ScheduleSlot.run_state == 'STARTED') | (
                 (ScheduleSlot.run_state == 'FAILED') & (ScheduleSlot.run_code == 'RUN_REPORT_LOST')
@@ -955,6 +955,10 @@ class Scheduler:
             marks.pop(rid, None)
             return
         rt.scheduled_runs[rid] = {'run_id': item['run_id'], 'slot_id': str(item['slot_id']), 'preempt': True}
+        if item.get('fixed'):
+            # Codex 10 차 12/06: 다시 붙어 이어 가는 고정 시뮬 상시 걷기도 사용자 칸에 비켜 준다 (yield_fixed 가 이 표지를 본다).
+            # 예전에는 이 줄이 표지를 지워 사용자 칸이 finish 없이 SKIPPED RUN_ACTIVE 가 됐다.
+            rt.scheduled_runs[rid].update(fixed=True, user_id=str(item['user_id']))
         at = rt.clock()
         fresh = 0 <= at - peer.state_received_at <= .5
         if not fresh or (len(mark) > 2 and at - mark[2] < UNLOCK_EVERY.total_seconds()):
