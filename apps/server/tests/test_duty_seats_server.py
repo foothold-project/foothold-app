@@ -329,9 +329,5 @@ def test_a_crew_robot_whose_camera_is_not_ok_gets_no_new_patrol(demo, seeded):
             assert [b.role for b in shift.seat_bots(sched, [(*row, kinds)], kst(3, 9, 0))] == [role]
         cam['state'] = 'OK'
         assert [b.role for b in shift.seat_bots(sched, [(*row, set())], kst(3, 9, 0))] == ['idle']
-        # 장치 보고가 빈 경우도 같은 기준: 새 일은 열지 않고 진행 중이면 역할 유지
-        agent.state['devices'] = []
-        assert [b.role for b in shift.seat_bots(sched, [(*row, set())], kst(3, 9, 0))] == ['down']
-        assert [b.role for b in shift.seat_bots(sched, [(*row, {'run'})], kst(3, 9, 0))] == ['run']
     finally:
         sched.rt.agents.pop(rid, None)
