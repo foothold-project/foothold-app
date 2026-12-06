@@ -217,7 +217,7 @@ export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [
 
 /** 임무 넘기기(장부 X9 · 팀장 12/06 18:47): 이 칸의 시간에 비어 있고 이 임무 지도를 돌릴 수 있는 다른 로봇(서버 floor_id)을 골라
  *  그 로봇의 ACTIVE 배정(없으면 새로)으로 같은 시간 새 칸을 넣고 옛 칸을 뺀다. 이미 시작한 임무는 넘기지 않는다(멈춤은 사람이 · 앱이 스스로 STOP 하지 않음) */
-function Handover({ robot, scen, slot, cancel, done }: { robot: Robot; scen: Scenario; slot: ScheduleSlot; cancel?: AbortSignal; done: (to: string) => void }) {
+export function Handover({ robot, scen, slot, cancel, done }: { robot: Robot; scen: Scenario; slot: ScheduleSlot; cancel?: AbortSignal; done: (to: string) => void }) {
   const [free, setFree] = useState<RobotAvailability[] | null>(null), [to, setTo] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [pg, setPg] = useState(0);
   useEffect(() => { let live = true;
     api.availability(slot.start, slot.end, cancel, scen.floor_ids[0]).then((r) => { if (!live) return; const l = r.items.filter((a) => a.robot_id !== robot.id && (a.state === 'FREE' || a.state === 'CHARGING')); setFree(l); setTo(l[0]?.robot_id ?? ''); },
@@ -231,8 +231,11 @@ function Handover({ robot, scen, slot, cancel, done }: { robot: Robot; scen: Sce
       const found = (await api.assignments(to, cancel)).find(same);
       const made = found ?? await api.assign({ scenario_id: scen.id, scenario_version: slot.scenario_version, robot_id: to }, crypto.randomUUID(), cancel);
       if (!same(made)) throw Object.assign(new Error('받을 로봇의 배정이 결재를 기다립니다. 결재가 끝난 뒤 넘기세요.'), { code: 'ASSIGNMENT_PENDING' });
-      await api.addSlot({ robot_id: to, scenario_id: scen.id, scenario_version: slot.scenario_version, ...(slot.gait ? { gait: slot.gait } : {}), start: slot.start, end: slot.end, kind: slot.kind, assignment_id: made.id }, crypto.randomUUID(), cancel);
-      await api.dropSlot(slot.id, cancel);
+      // 걷기는 고른 칸만 그대로(고르지 않은 칸은 받는 로봇 기본 걷기를 따름) · 메모도 옮김(Codex 20:25 X9)
+      const put = await api.addSlot({ robot_id: to, scenario_id: scen.id, scenario_version: slot.scenario_version, ...(slot.gait && slot.gait_chosen ? { gait: slot.gait } : {}), ...(slot.memo ? { memo: slot.memo } : {}), start: slot.start, end: slot.end, kind: slot.kind, assignment_id: made.id }, crypto.randomUUID(), cancel);
+      // 옛 칸 빼기가 거절되면(이미 실행 SCHEDULE_SLOT_RUN 등) 새 칸을 되돌려 일정이 둘이 되지 않게 함(Codex 20:25 X9)
+      try { await api.dropSlot(slot.id, cancel); }
+      catch (e) { await api.dropSlot(put.id).catch(() => {}); if (!found) await api.unassign(made.id).catch(() => {}); throw e; }
       setBusy(false); done(a.robot_name);
     } catch (e) { setBusy(false); if ((e as ApiFail).code !== 'CANCELED') setErr(`넘기지 못했습니다. ${(e as Error).message}`); }
   };
