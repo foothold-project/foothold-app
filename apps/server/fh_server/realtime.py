@@ -1824,6 +1824,14 @@ class Realtime:
             self.finish_effects()
         return accepted
 
+    def note_button_dropped(self, rid, body, reason):
+        """보내기 직전 버린 단추 프레임 하나를 로그 한 줄과 기록으로 남긴다. 기록 코드는 이미 있는 CMD_DROPPED
+        (「연결 확인이 끝나지 않아 조종 입력을 보내지 않았습니다」) 에 kind 를 붙여 쓴다 (계약 코드 표는 그대로)."""
+        log.warning('BUTTON_DROPPED robot=%s kind=%s request_id=%s reason=%s', rid, body.get('t'),
+                    body.get('request_id'), reason)
+        self.note_audit(rid, {'op': 'CMD_DROPPED', 'data': {'kind': body.get('t'), 'reason': reason,
+                                                               'request_id': body.get('request_id')}})
+
     def note_audit(self, rid, body):
         if (isinstance(self.audit, FairAuditQueue) and not self.audit.admission_open(rid)
                 and body['op'] not in self.audit.RESERVED):
@@ -2064,6 +2072,8 @@ class Realtime:
                     if peer:
                         # DB provenance plus explicit per-robot manual trial only.
                         if self.blocked_agent_control(peer, body):
+                            if body['t'] in BUTTON_FRAMES:   # 단추도 기록 없이 버리지 않는다 (실기 12/06 20:23)
+                                self.note_button_dropped(rid, body, 'BLOCKED')
                             continue
                         if body['t'] == 'lease' and body['holder_type'] == 'RUN':
                             # A schedule slot's RUN holder names the slot's run; otherwise the paused run.
@@ -2072,11 +2082,15 @@ class Realtime:
                             body['holder_type'] = 'RUN:' + run['run_id']
                         if body['t'] in ('cmd', 'unlock', 'posture', 'action', 'gait', 'goal') or (body['t'] == 'lease' and body['lease_id'] is not None):
                             if self.owner_uncertain or self.clock() - peer.auth_checked > control_fresh_s(body):
+                                reason = 'OWNER_UNCERTAIN' if self.owner_uncertain else 'AUTH_STALE'
                                 if body['t'] == 'cmd':
                                     # Still dropped, now visible: note_audit groups (robot, code) to the first
                                     # record plus a count summary at most once a second.
-                                    self.note_audit(rid, {'op': 'CMD_DROPPED', 'data': {
-                                        'reason': 'OWNER_UNCERTAIN' if self.owner_uncertain else 'AUTH_STALE'}})
+                                    self.note_audit(rid, {'op': 'CMD_DROPPED', 'data': {'reason': reason}})
+                                elif body['t'] in BUTTON_FRAMES:
+                                    # 단추 (풀기 · 자세 · 동작 · 걷기) 도 기록 없이 버리지 않는다 (실기 12/06 20:23 Sports · START 가
+                                    # 서버 GO2_GAIT 만 남고 에이전트에 안 감).
+                                    self.note_button_dropped(rid, body, reason)
                                 continue
                         if body['t'] == 'cmd':
                             body['t_server'] = now().isoformat().replace('+00:00', 'Z')
@@ -2308,9 +2322,14 @@ class Realtime:
             holder = record.holder if record else None
             scheduled = self.__dict__.get('scheduled_runs', {}).get(rid) or {}
             from .scheduler import gait_request_id_for
-            return not (peer.actor is None and (peer.simulation or (peer.server_drive and self.field_approved(rid)))
+            # 에이전트 인증 나이: 걷기 · 자세 · 동작 단추는 2 초 (control_fresh_s), goal 은 0.5 초 그대로 (실기 12/06 20:23)
+            fresh = control_fresh_s(body)
+            # 현장 승인은 그대로인데 에이전트 인증 읽기만 늦은 때 (field_auth_pending) 단추는 그 문턱 안이면 지나간다
+            approved = self.field_approved(rid) or (fresh > .5 and 'field_approvals' in self.__dict__ and self.field_auth_pending(rid)
+                                                    and self.clock() - peer.auth_checked <= fresh)
+            return not (peer.actor is None and (peer.simulation or (peer.server_drive and approved))
                 and rid not in self.robot_changes
-                and not self.owner_uncertain and self.clock()-peer.auth_checked <= .5
+                and not self.owner_uncertain and self.clock()-peer.auth_checked <= fresh
                 and holder and holder.lease_id == body.get('lease_id') and (holder.holder_type == 'USER' or (
                     # 예약 실행 (12/02): 칸이 잡은 RUN lease 로 그 칸의 run.start 앞 걷기 전환만 (scheduler.gait_first).
                     holder.holder_type == 'RUN' and holder.actor is None and body.get('t') == 'gait'
@@ -3461,10 +3480,7 @@ class Realtime:
         body = C.AgentGait(request_id=msg.id, lease_id=msg.lease_id, gait=msg.gait).model_dump(mode='json')
         if self.blocked_agent_control(peer, body):
             raise LeaseError('GAIT_NOT_ALLOWED', '실기 조종 승인과 조종권을 확인하세요.', 403)
-        # START · AME-2 (LOWLEVEL) 에서 순정 Classic · Sports 로 나가는 넘김은 정지 잠김 중에도 보낸다 (팀장 12/06 19:33): 실행기가
-        # 멈춤 1 초를 다시 보고 앉힌 뒤 순정으로 넘기며 (runner.cpp gait_under_stop_) 잠금은 그대로 남는다. 다른 전환은 풀기 뒤.
-        exit_lowlevel = peer.state.get('control') == 'LOWLEVEL' and not peer.simulation and msg.gait in ('classic', 'sport')
-        if peer.state.get('latched') is not False and not exit_lowlevel:
+        if peer.state.get('latched') is not False:
             raise LeaseError('GAIT_LATCHED', '정지 잠김을 푼 뒤 다시 누르세요.')
         self.button_still(peer, 'GAIT_MOVING')
         if not self.queue_audit(Effect('audit', rid, dict(op='GO2_GAIT', at=now(), user_id=actor.user,

@@ -67,7 +67,7 @@ def test_posture_rechecks_all_server_gates(relay, gate):
     if gate == 'approval': realtime.field_approved = lambda rid: False
     if gate == 'changed': realtime.robot_changes.add(rid)
     if gate == 'switch': peer.server_drive = False
-    if gate == 'auth': peer.auth_checked = -1
+    if gate == 'auth': peer.auth_checked = realtime.clock() - 10   # 단추 문턱 (2 초) 보다 낡음
     if gate == 'owner': realtime.owner_uncertain = True
     if gate == 'stale': peer.state_received_at = -10   # BUTTON_STATE_MAX_S (2 s) 를 넘는 낡은 상태
     if gate == 'applied': peer.state['applied'] = [.1, 0, 0]

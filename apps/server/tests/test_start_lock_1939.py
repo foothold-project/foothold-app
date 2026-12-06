@@ -43,3 +43,33 @@ def test_unlock_passes_a_screen_policy_0_6_s_old_but_cmd_does_not(trial, seeded,
             frame = receive_open(ag, 'unlock')
             assert frame['lease_id'] == lease and frame['stop_gen'] == 3
             delay.clear()
+
+
+def test_gait_reaches_agent_with_agent_auth_0_8_s_old_and_a_late_drop_is_recorded(trial, seeded, monkeypatch):
+    """실기 12/06 20:23 (8830 final9): 엎드린 채 Sports · START 가 서버 GO2_GAIT 만 남고 에이전트에 안 감. 보내기 고리가
+    에이전트 인증 (auth_checked, 부하에서 DB 배치가 늦음) 0.5 초 넘음이면 단추를 기록 없이 버렸다. 단추는 2 초, 버리면 기록."""
+    from apps.server.fh_server.leases import Effect
+    rid = str(seeded['robots']['mine'])
+    rt = trial.app.state.realtime
+    with agent(trial, seeded) as ag:
+        receive_open(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
+        with screen(trial, app_token(trial, 'admin')) as ws:
+            lease = take(ws, ag, rid)
+            queued = []
+            original = rt.queue_audit
+            monkeypatch.setattr(rt, 'queue_audit', lambda effect: (queued.append(effect), original(effect))[1])
+
+            async def push(age):
+                peer = rt.agents[rid]
+                while not peer.queue.empty():
+                    peer.queue.get_nowait()
+                peer.auth_checked = rt.clock() - age
+                rt.apply([Effect('agent', rid, {'t': 'gait', 'request_id': f'g{age}', 'lease_id': lease, 'gait': 'sport'})])
+                return [peer.queue.get_nowait() for _ in range(peer.queue.qsize())]
+
+            sent = run(trial, lambda: push(.8))
+            assert any(item.get('t') == 'gait' and item['gait'] == 'sport' for item in sent), sent   # 예전: 버림 (0.5 초)
+            dropped = run(trial, lambda: push(2.5))
+            assert not any(item.get('t') == 'gait' for item in dropped)
+            drops = [e.body['data'] for e in queued if e.body.get('op') == 'CMD_DROPPED']
+            assert drops and drops[-1]['kind'] == 'gait' and drops[-1]['reason'] in ('BLOCKED', 'AUTH_STALE')   # 예전: 기록 없음

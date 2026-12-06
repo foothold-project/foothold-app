@@ -165,7 +165,7 @@ def test_gait_rechecks_all_server_gates(relay, gate, code):
     if gate == 'approval': realtime.field_approved = lambda rid: False
     if gate == 'changed': realtime.robot_changes.add(rid)
     if gate == 'switch': peer.server_drive = False
-    if gate == 'auth': peer.auth_checked = -1
+    if gate == 'auth': peer.auth_checked = realtime.clock() - 10   # 단추 문턱 (2 초) 보다 낡음
     if gate == 'owner': realtime.owner_uncertain = True
     if gate == 'latched': peer.state['latched'] = True
     if gate == 'stale': peer.state_received_at = -10   # BUTTON_STATE_MAX_S (2 s) 를 넘는 낡은 상태
@@ -257,19 +257,16 @@ def test_full_agent_queue_rejects_gait_instead_of_ok(relay, monkeypatch):
     assert error.value.code == 'ROBOT_OFFLINE'
 
 
-@pytest.mark.parametrize('gait, admitted', [('classic', True), ('sport', True), ('start', False), ('ame2', False)])
-def test_lowlevel_exit_to_factory_is_admitted_while_latched(relay, gait, admitted):
-    # Go2 X 12/06 19:37 · 19:38: START 엎드림 · 정지 잠김에서 Shift+1/2 가 GAIT_LATCHED. 실행기가 잠금 중 순정 넘김을 받는다
-    # (runner.cpp gait_under_stop_) · 잠금은 그대로. START · AME-2 로 가는 것은 풀기 뒤 그대로.
+@pytest.mark.parametrize('gait', ['classic', 'sport', 'start', 'ame2'])
+def test_lowlevel_gait_refused_while_latched(relay, gait):
+    # Codex 12/06 20:21 막음 1: 실행기의 순정 넘김은 순정으로 돌아온 뒤 RecoveryStand (일어서기) 를 낸다. 정지 잠금 중에는
+    # START 에서도 어떤 전환도 보내지 않는다 (「조종 시작」 으로 푼 뒤).
     realtime, rid, peer, actor, msg = prepare(relay, gait)
     peer.state.update(latched=True, control='LOWLEVEL')
-    if admitted:
+    with pytest.raises(LeaseError) as exc:
         realtime.send_gait(rid, actor, msg)
-        assert peer.queue._queue[0]['gait'] == gait
-    else:
-        with pytest.raises(LeaseError) as exc:
-            realtime.send_gait(rid, actor, msg)
-        assert exc.value.code == 'GAIT_LATCHED'
+    assert exc.value.code == 'GAIT_LATCHED'
+    assert not peer.queue._queue
 
 
 def test_factory_gait_still_refused_while_latched(relay):
