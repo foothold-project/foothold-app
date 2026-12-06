@@ -4,7 +4,9 @@
 import pytest
 
 from test_go2_reconnect_resume import GatedRig
-from test_go2_feedback import low
+from test_go2_feedback import low, sport
+from test_go2_remote_priority import packet
+from test_setup_pairing import rig as idle_rig
 
 
 @pytest.mark.parametrize("reason", ["revoke", "expiry", "nic", "identity"])
@@ -55,3 +57,116 @@ def test_active_revocation_gets_a_successful_zero(monkeypatch, first_zero_code, 
     print(f"reason={reason} gate_cause={rig.gate.closed_by} pre_revoke={motion} first_zero_code={first_zero_code} "
           f"after_600ms_fake_target={target} calls={calls}")
     assert tuple(target) == (0.0, 0.0, 0.0)
+
+
+# Codex ROBOT3B 막음 둘 재현 그대로 (VERIFY-ROBOT3B-CODEX.md · probe_close_boundaries.py): 영점 RPC 도중 잡은 손 리모컨,
+# 앱 이동 없는 Classic 의 닫힘. 영점 실패 뒤 StopMove 는 앱이 비영 속도를 내던 때만, 리모컨이 활성이 아닐 때만.
+
+
+def handset(grabbed, seq, inputs, sink):
+    message = low(seq)
+    message.wireless_remote = packet(ly=0.8 if grabbed else 0.0)
+    inputs.lowstate(message)
+    assert sink.remote.snapshot()[0] is grabbed
+
+
+@pytest.mark.parametrize("grab_at", ["before_move", "during_move"])
+def test_close_yields_to_handset_even_if_zero_fails(monkeypatch, grab_at):
+    rig = GatedRig(monkeypatch)
+    sink = rig.gate.active.sink
+    calls = []
+
+    def move(*axes):
+        assert axes == (0.0, 0.0, 0.0)
+        calls.append(("Move", axes, sink.remote.snapshot()[0]))
+        if grab_at == "during_move":
+            handset(True, rig.seq + 2, rig.inputs, sink)
+        return 3102
+
+    def stop():
+        calls.append(("StopMove", (), sink.remote.snapshot()[0]))
+        return 0
+
+    for sdk in (sink.client, sink.emergency_client):
+        sdk.Move, sdk.StopMove = move, stop
+    handset(grab_at == "before_move", rig.seq + 1, rig.inputs, sink)
+    rig.frame("field_approval", expires_at=None)
+    assert rig.gate.active is None
+    print(f"grab_at={grab_at} active={sink.remote.snapshot()[0]} calls={calls}")
+    assert not any(name == "StopMove" for name, _, _ in calls)
+
+
+@pytest.mark.parametrize("cause", ["revoke", "transport", "disconnect"])
+def test_idle_connection_close_never_sends_stopmove(cause):
+    gate, session, client, inputs, _, _, _, made, activate = idle_rig()
+    inputs.lowstate(low(2))
+    inputs.sportmodestate(sport(2, error_code=2010))
+    session.receive({"t": "field_approval", "expires_at": 1100})
+    activate()
+    sink = gate.active.sink
+    assert all(not sdk.calls for sdk in made[0])
+    assert sink._app_motion_count == 0
+    assert sink._posture_sample()["motion_state"] == 2010
+    calls = []
+    mode = 2010
+
+    def move(*axes):
+        calls.append(("Move", axes))
+        return 3102
+
+    def stop():
+        nonlocal mode
+        calls.append(("StopMove", ()))
+        mode = 100  # Same fake Classic side effect as prior stock-action replay.
+        return 0
+
+    for sdk in made[0]:
+        sdk.Move, sdk.StopMove = move, stop
+    if cause == "revoke":
+        session.receive({"t": "field_approval", "expires_at": None})
+    elif cause == "transport":
+        client._emit(session.transport_closed(1006, retry=True))
+    else:
+        client._emit(session.disconnect())
+    assert gate.active is None
+    print(f"idle cause={cause} app_motion_count={sink._app_motion_count} calls={calls} fake_mode={mode}")
+    assert mode == 2010 and all(name == "Move" and not any(axes) for name, axes in calls)
+
+
+def test_failed_zero_before_closed_flag_still_gets_final_stop(monkeypatch):
+    rig = GatedRig(monkeypatch)
+    sink = rig.gate.active.sink
+    target = tuple(sink.client.calls[-1][1])
+    assert target[0] > 0
+    calls = []
+    original_close = sink.close
+
+    def move(*axes):
+        nonlocal target
+        first = not calls
+        code = 3102 if first else 0
+        calls.append(("Move", axes, sink._closed.is_set(), code))
+        if code == 0:
+            target = axes
+        return code
+
+    def stop():
+        nonlocal target
+        calls.append(("StopMove", (), sink._closed.is_set(), 0))
+        target = (0.0, 0.0, 0.0)
+        return 0
+
+    def interleaved_close():
+        assert not sink._closed.is_set()
+        sink.check_watchdog()
+        assert calls == [("Move", (0.0, 0.0, 0.0), False, 3102)]
+        original_close()
+
+    for sdk in (sink.client, sink.emergency_client):
+        sdk.Move, sdk.StopMove = move, stop
+    monkeypatch.setattr(sink, "close", interleaved_close)
+    rig.frame("field_approval", expires_at=None)
+    rig.run(12)
+    assert rig.gate.active is None and sink._closed.is_set()
+    print(f"pre-closed first failure calls={calls} after_600ms_fake_target={target}")
+    assert not any(target)

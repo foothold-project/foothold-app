@@ -570,7 +570,12 @@ class Go2Sink:
                 previous = self._quiet_retry_at.get(lane)
                 count = previous[2] + 1 if previous is not None and previous[0] == key else 1
                 self._quiet_retry_at[lane] = (key, self.now() + STOP_RETRY_S, count)
-            if self._closed.is_set():
+            with self._lock:
+                # Codex ROBOT3B 막음 둘: 영점 RPC 도중 잡은 손 리모컨이 이기고 (실패 뒤 다시 읽음), 앱이 비영 속도를 내지 않던
+                # 몸 (서 있는 Classic 등) 에는 StopMove 를 내지 않는다 (자발 STOP 없음 · StopMove 는 Classic 을 Sports 로 되돌림).
+                fallback = (self._closed.is_set() and not self._remote_active() and not self._hand_yield()
+                            and self._app_motion_count > self._app_settled_count)
+            if fallback:
                 # 관문 닫힘 (승인 회수 · 만료 · NIC · 신원) 은 워커가 끝나 위 재시도를 돌릴 길이 없다. 0 이 실패하면 이 길에서
                 # 바로 StopMove 로 정지 송신 성공 경로를 지킨다 (final9b 와 같음 · Codex ROBOT3 막음: 3102 뒤 0.60 초 동안
                 # 성공한 정지가 없고 앞 앱 속도가 남음). 리모컨을 쥔 때는 위에서 이미 나갔다.
