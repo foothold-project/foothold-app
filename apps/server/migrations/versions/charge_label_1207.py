@@ -36,6 +36,14 @@ def _axis(a):
                     THEN abs({w}::float8 - {r}::float8) END END END"""
 
 
+def _sq(v):
+    # PostgreSQL float8 곱은 0 이 아닌 두 수의 곱이 0 으로 떨어지면 22003 underflow 를 낸다 (파이썬은 조용히 0).
+    # 1e-154 아래면 제곱이 1e-308 아래라 거리 판정 · 순서에 의미가 없으므로 0 으로 둔다 (Codex VERIFY-CHARGE3 5 절).
+    return f"(CASE WHEN {v} < 1e-154 THEN 0::float8 ELSE {v} * {v} END)"
+
+
+D2 = f"{_sq('c.dx')} + {_sq('c.dy')}"
+
 OFFLINE_SQL = f"""
 UPDATE robots r SET charge_pose = r.charge_pose || jsonb_build_object('label', left(n.name, 128))
 FROM (
@@ -54,8 +62,8 @@ FROM (
       AND w->>'map_version_id' = r2.charge_pose->>'map_version_id'
       AND strpos(w->>'name', '충전') > 0
   ) c
-  WHERE c.dx <= 15 AND c.dy <= 15 AND c.dx * c.dx + c.dy * c.dy <= 225
-  ORDER BY c.id, c.dx * c.dx + c.dy * c.dy, c.name COLLATE "C"
+  WHERE c.dx <= 15 AND c.dy <= 15 AND {D2} <= 225
+  ORDER BY c.id, {D2}, c.name COLLATE "C"
 ) n
 WHERE r.id = n.id
 """

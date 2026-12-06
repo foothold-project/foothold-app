@@ -453,7 +453,7 @@ def test_charge_label_offline_sql_generation(monkeypatch):
     assert "version_num='charge_label_1207'" in out
 
 
-def test_charge_label_online_and_offline_agree_at_15m_boundary(monkeypatch):
+def test_charge_label_online_and_offline_agree_at_15m_boundary_and_tiny_distances(monkeypatch):
     """Codex VERIFY-CHARGE3 2 절: 오프라인 SQL (numeric) 만 -46.999 / -31.999 (float 15.000000000000004) 에 이름을 붙였다.
     두 경로 모두 float8 (dx*dx)+(dy*dy) <= 225 로 맞춤: 정확히 15 · 바로 안 · 대각 15 는 붙고, 바로 밖 · Codex 입력은 안 붙는다."""
     import io, json, math
@@ -464,12 +464,20 @@ def test_charge_label_online_and_offline_agree_at_15m_boundary(monkeypatch):
         'K-OUT': (0.0, 2000.0, math.nextafter(15.0, 99.0), 2000.0, False),
         'K-CDX': (-46.999, 3000.0, -31.999, 3000.0, False),
         'K-DIAG': (0.0, 4000.0, 9.0, 4012.0, True),
+        # 미소 거리 (VERIFY-CHARGE3 5 절): 오프라인 SQL 제곱이 22003 underflow 로 이주 전체를 되돌렸다
+        'K-T200': (0.0, 5000.0, 1e-200, 5000.0, True),
+        'K-T160': (0.0, 6000.0, 1e-160, 6000.0, True),
+        'K-Z0': (0.0, 7000.0, 0.0, 7000.0, True),
     }
+    from apps.server.fh_server.robots import nearest_charge_name   # PATCH 가 쓰는 같은 규칙
+    for n, (x, y, px, py, hit) in cases.items():
+        assert nearest_charge_name([(f'충전 {n}', px, py)], x, y) == (f'충전 {n}' if hit else None), n
     with temporary_postgres() as urls:
         monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', urls['migrate'])
         buf = io.StringIO()
         command.upgrade(Config(str(CONFIG), output_buffer=buf), 'merge_duty_rehearsal_1203:charge_label_1207', sql=True)
-        offline = next(s for s in buf.getvalue().split(';') if 'UPDATE robots r SET charge_pose' in s)
+        offline = [s for s in buf.getvalue().split(';') if s.strip() and s.strip() not in ('BEGIN', 'COMMIT')]
+        assert any('UPDATE robots r SET charge_pose' in s for s in offline)
         config = Config(str(CONFIG))
         engine = create_engine(urls['migrate'])
         try:
@@ -494,11 +502,14 @@ def test_charge_label_online_and_offline_agree_at_15m_boundary(monkeypatch):
             expected = {n: (f'충전 {n}' if hit else None) for n, (*_, hit) in cases.items()}
             with engine.connect() as conn:
                 tx = conn.begin()
-                conn.exec_driver_sql(offline)
+                for stmt in offline:   # 생성된 스크립트 그대로 (이름 UPDATE + 리비전 UPDATE)
+                    conn.exec_driver_sql(stmt)
                 assert labels(conn) == expected
+                assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'charge_label_1207'
                 tx.rollback()
             command.upgrade(config, 'charge_label_1207')
             with engine.connect() as conn:
                 assert labels(conn) == expected
+                assert conn.scalar(text('SELECT version_num FROM alembic_version')) == 'charge_label_1207'
         finally:
             engine.dispose()
