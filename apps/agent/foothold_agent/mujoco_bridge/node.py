@@ -97,12 +97,12 @@ def sim_charge(frame, now=None):
 
 
 SIM_EVENT_VALUE = {'BATTERY_DRAIN': ('soc_pct', 1, 100), 'OVERHEAT': ('temp_c', 1, 150), 'LINK_DROP': ('seconds', 1, 120),
-                   'FALL': (None, None, None)}
+                   'FALL': (None, None, None), 'PUSH': (None, None, None)}
 
 
 def sim_event(frame):
     """Server AgentSimEvent (fh_server/sim_events.py, 현실 사건 모의) -> {kind, value}, else None.
-    value: soc_pct · temp_c · seconds of that kind (None for FALL). A frame out of the contract is None (ignored)."""
+    value: soc_pct · temp_c · seconds of that kind (None for FALL · PUSH). A frame out of the contract is None (ignored)."""
     if isinstance(frame, (str, bytes)):
         if b'sim.event' not in (frame if isinstance(frame, bytes) else frame.encode('utf-8', 'replace')):
             return None

@@ -25,6 +25,8 @@
 - 끊김 → 에이전트가 seconds 동안 서버 연결을 끊는다. 시뮬 에이전트는 연결을 잃으면 실행을 PAUSED LINK_LOST 로 세우고 (10 분 뒤
   PAUSE_TIMEOUT 취소), 다시 붙으면 서버는 RUN 조종권을 거둔다. 다시 붙은 뒤 남은 지점은 대기조가 이어 가고 (shift 까닭 LINK_LOST),
   SIM_EVENT_LINK_RESTORED 가 끊긴 초 동안의 상태 · 영상을 미확보로 남긴다.
+- 밀림 (PUSH) → 몸이 옆으로 비틀거리다 정책이 버텨 회복하고 임무를 이어 간다. 사건 클립 · 관절 기록이 그 동작을 남긴다
+  (SIM_EVENT_INJECTED WARN 이라 incident_capture 가 10 초 전 · 5 초 뒤를 잡는다). 못 버티면 넘어짐 길 그대로.
 - 넘어짐 → 넘어짐 감지 (ROBOT_FALL_OBSERVED · 기록 클립 · 알림, realtime.watch_fall) → 대신 맡기 (넘어진 몸에 복귀는
   보내지 않는다) · 쉬는 칸 (회수).
 
@@ -44,8 +46,10 @@ from .models import Event, Robot, ScheduleSlot
 from .shift import SITE_TZ, substitute_slot_id
 
 NAMESPACE = UUID('0f6b1c52-7d3e-4a2b-9c84-3e5a1d7f9b20')
-KINDS = (('BATTERY_DRAIN', 35), ('OVERHEAT', 25), ('LINK_DROP', 25), ('FALL', 15))  # 무게 합 100
-LABEL = {'BATTERY_DRAIN': '배터리 급방전', 'OVERHEAT': '관절 과열', 'LINK_DROP': '통신 끊김', 'FALL': '넘어짐'}
+# 12/07 01:05 PUSH 더함 (팀장 00:45 「가만히 서 있는 관절 재현을 보여 줄 거냐」): 몸이 실제로 움직이는 사건 (FALL · PUSH) 을 35 %로
+KINDS = (('BATTERY_DRAIN', 25), ('OVERHEAT', 20), ('LINK_DROP', 20), ('FALL', 10), ('PUSH', 25))  # 무게 합 100
+LABEL = {'BATTERY_DRAIN': '배터리 급방전', 'OVERHEAT': '관절 과열', 'LINK_DROP': '통신 끊김', 'FALL': '넘어짐',
+         'PUSH': '밀림 · 넘어질 뻔한 회복'}
 WALKING = {'MOVING', 'RUNNING'}
 LINK_WAIT = timedelta(minutes=10)  # 끊긴 뒤 이만큼 다시 붙지 않으면 기다리지 않는다
 REFRESH = timedelta(seconds=60)    # 그날 고른 칸을 다시 읽는 간격 (사람이 칸을 더하거나 지움)
