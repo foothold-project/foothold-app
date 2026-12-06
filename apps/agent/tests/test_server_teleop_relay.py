@@ -333,3 +333,109 @@ def test_small_forward_below_vx_min_moving_passes_unchanged(h):
     whether the policy walks at that speed is the policy's limit (팀장 11/28 23:08), not the app's."""
     driving(h)
     assert server_cmd(h, [.1, 0, 0]) == [.1, 0, 0]
+
+
+VOICE = 'b3346b00-d070-5bcc-9973-d1e3700825b0'
+
+
+def test_old_server_follow_turn_on_simulation_after_agent_follow_does_not_move(h):
+    # 따라와 9 차 막음 1: 6 차 서버의 시뮬 따라가기 회전 (음성 주인 · 표시 없음) 이 MuJoCo Hub 에서 −0.50 rad/s 였다
+    from foothold_agent.voice.actor import follow_aware
+
+    replies = []
+    forward = follow_aware(h.hub.session, lambda command, transcript, **_: replies.append(command) or {'delivered': True})
+    forward('follow', '따라와')
+    h.user = VOICE
+    server_lease(h)
+    assert server_cmd(h, Z) == list(Z)
+    assert all(server_cmd(h, [0, 0, -.5]) == list(Z) for _ in range(5))
+    # 현재 표식이 없는 시뮬 판의 voice='follow' 회전도 받지 않는다
+    h.observer.receive({'t': 'cmd', 'lease_id': h.lease, 'seq': h.seq + 1, 'axes': [0, 0, -.5], 'user_id': VOICE,
+                        'voice': 'follow', 't_server': '2026-11-29T03:16:00Z'})
+    h.seq += 1
+    h.state(False)
+    assert list(h.hub.session.core.out) == list(Z)
+    # 다음 말 「돌아」 (옛 서버, 표시 없음) 는 그대로 돈다
+    forward('turn_left', '돌아')
+    assert server_cmd(h, Z) == list(Z)
+    assert server_cmd(h, [0, 0, .5]) == [0, 0, .5]
+    assert replies == ['follow', 'turn_left']
+
+
+def test_old_server_voice_drive_and_screen_teleop_on_simulation_still_move(h):
+    server_lease(h)
+    assert server_cmd(h, Z) == list(Z)
+    assert server_cmd(h, [0, 0, -.5], user=VOICE) == [0, 0, -.5]    # 「따라와」 를 보내지 않은 음성 이동
+    assert server_cmd(h, [.5, 0, 0]) == [.5, 0, 0]
+
+
+def test_undelivered_follow_closes_the_window(h):
+    from foothold_agent.voice.actor import follow_aware
+
+    follow_aware(h.hub.session, lambda *a, **k: {'delivered': False, 'reason': 'not_seen'})('follow', '따라와')
+    assert h.hub.session.voice_follow is None
+
+
+def test_app_lease_after_voice_follow_on_simulation_moves(h):
+    # 따라와 10 차 막음 2: 음성 조종권을 반납하고 새 사람이 조종권을 받으면 [0.5, 0, 0] 이 0 이었다
+    # (Observer 가 다시 만든 Hub cmd 를 폰 Hub 세션이 따라가기 창의 새 조종권으로 보고 버림)
+    from foothold_agent.voice.actor import follow_aware
+
+    forward = follow_aware(h.hub.session, lambda *a, **k: {'delivered': True})
+    forward('follow', '따라와')
+    person = h.user
+    h.user = VOICE
+    server_lease(h)
+    assert server_cmd(h, Z) == list(Z)
+    assert server_cmd(h, [0, 0, -.5]) == list(Z)                    # 옛 따라가기 회전은 여전히 막음
+    h.observer.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'lease_release'})
+    h.state(False)
+    h.user, h.lease = person, uid()
+    server_lease(h)
+    assert server_cmd(h, Z) == list(Z)
+    assert server_cmd(h, [.5, 0, 0]) == [.5, 0, 0]
+    # 같은 창이 열린 채로도 음성 주인의 표시 없는 회전은 Observer 가 막는다
+    assert server_cmd(h, [0, 0, -.5], user=VOICE) == list(Z)
+
+
+def test_old_follow_turn_on_simulation_while_next_command_awaits_refusal(h):
+    # 따라와 11 차 막음 1: 응답 대기 중 음성 주인 회전 틀이 MuJoCo 에서 −0.50 rad/s 까지 나왔다
+    from foothold_agent.voice.actor import follow_aware
+
+    outs = []
+
+    def server(command, transcript, **_):
+        if command == 'follow':
+            return {'delivered': True}
+        outs.append(server_cmd(h, Z))
+        outs.extend(server_cmd(h, [0, 0, -.5]) for _ in range(7))
+        return {'delivered': False, 'reason': 'refused'}
+
+    forward = follow_aware(h.hub.session, server)
+    forward('follow', '따라와')
+    h.user = VOICE
+    server_lease(h)
+    assert server_cmd(h, Z) == list(Z)
+    forward('turn_left', '돌아')
+    assert all(o == list(Z) for o in outs)
+    assert server_cmd(h, [0, 0, -.5]) == list(Z)
+
+
+def test_accepted_turn_on_simulation_moves_right_after_the_reply(h):
+    from foothold_agent.voice.actor import follow_aware
+
+    outs = []
+
+    def server(command, transcript, **_):
+        if command != 'follow':
+            outs.append(server_cmd(h, Z))
+            outs.append(server_cmd(h, [0, 0, .5]))
+        return {'delivered': True}
+
+    forward = follow_aware(h.hub.session, server)
+    forward('follow', '따라와')
+    h.user = VOICE
+    server_lease(h)
+    forward('turn_left', '돌아')
+    assert outs == [list(Z), list(Z)]
+    assert server_cmd(h, [0, 0, .5]) == [0, 0, .5]

@@ -15,7 +15,7 @@ import { factoryFrame } from './u4/simcam';
 import { Map3D, modelOf } from './map3d';
 import { Thumb } from './mapthumb';
 import { useRender } from './u7/renders';
-import { GAIT_TABLE, hm, hourOf, taskSeconds, two, useOpsDay, type Gait, type Plan, type Route } from './missiontab';
+import { GAIT_TABLE, confirmDay, hm, hourOf, taskSeconds, toConfirm, two, useOpsDay, type Gait, type Plan, type Route } from './missiontab';
 import { IC, Ic, RouteStage, Why } from './missionsu6';
 import { DupAsk, useRunGate } from './missionsu6pre';
 import { useRouteView } from './missionsu6map3d';
@@ -292,6 +292,10 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   /** 이름은 그대로(translate=no) · 목록에 없는 로봇의 대신 글 「로봇」 은 화면 언어로(Codex 재검증 05:02 · 격리 영어 화면 실측) */
   const nameNo = (id: string) => (robots.some((r) => r.id === id) ? 'no' : undefined);
   const can = ready && res.runs.length > 0;
+  // 「이대로 배정」 할 칸: 이 예행에 든 칸 중 아직 확정 · 배정 안 된 것(팀장 12/07 01:52)
+  //  확정한 칸 id 는 기억(오른쪽 칸 draft 는 확정 뒤에도 남아 다시 세지 않게)
+  const [assigned, setAssigned] = useState<string[]>([]);
+  const pending = useMemo(() => toConfirm(mine).filter((s) => !assigned.includes(s.id)), [mine, assigned]);
   // 재생은 첫 출동 5 분 전부터 마지막 칸 끝까지(빈 새벽 · 빈 밤을 돌리지 않음) · 시각 줄은 운영일 그대로
   const t0 = res.from ? Math.max(day0, res.from - 5 * 60_000) : day0, end = res.to ? Math.min(day1, res.to) : day1;
   // 다른 탭에 갔다 온 같은 지도 모의 실행 = 그 자리에서 이어 감(재생 시계는 rehearseisle 의 dayRun 이 쥠 · 조정 20:25)
@@ -411,7 +415,8 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
     </div>
     <button type="button" className="u6-close lab u6-link" onClick={close} data-day-close>‹ 임무 목록</button>
     {report && win && <RehearsalWin report={report} mapName={mapName} saved={saved} draft={report.scope.slot_ids.filter((x) => x === draft?.id).length}
-      scen={(id) => byId.get(id)?.name ?? '임무'} robot={name} close={() => setWin(false)} toHistory={() => openInHistory(report.id)} />}
+      scen={(id) => byId.get(id)?.name ?? '임무'} robot={name} close={() => setWin(false)} toHistory={() => openInHistory(report.id)}
+      assign={{ n: pending.length, go: async () => { const l = await confirmDay(pending, draft?.id ?? null); setAssigned((a) => [...a, ...l.filter((x) => x.ok).map((x) => x.id)]); ops.again(); return { ok: l.filter((x) => x.ok).length, fail: l.filter((x) => !x.ok).map((x) => x.why ?? '') }; } }} />}
   </>;
 }
 

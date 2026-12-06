@@ -681,6 +681,9 @@ class ChargePose(Contract):
     x: float = Field(strict=True, allow_inf_nan=False)
     y: float = Field(strict=True, allow_inf_nan=False)
     yaw: float = Field(default=0, strict=True, allow_inf_nan=False)
+    label: str | None = omitted(max_length=128, exclude_if=lambda value: value is None, description=(
+        '자리 이름 (팀장 12/07 00:07 · B2 시안 「충전소 A 앞 · 방향 0°」). 서버가 저장 때 정한다: 같은 지도 판의 시나리오 지점 가운데 '
+        '이름에 「충전」 이 든 가장 가까운 곳 (CHARGE_LABEL_M 안) 의 이름. 없으면 빠진다. 보내도 서버 값으로 바뀐다. 표시 전용.'))
 
 
 class RobotSummary(Contract):
@@ -2628,7 +2631,7 @@ class AgentLease(Contract):
 
 
 class AgentCommand(Contract):
-    model_config = ConfigDict(json_schema_extra=optional_response_fields("user_id", "display_name"))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields("user_id", "display_name", "voice", "follow_fence"))
     # 시뮬 로봇에만 (11/29): 서버가 확인한 조종권 주인. 데모 Hub 중계기가 이 사람으로 Hub 를 잡는다 (AgentUnlock 과 같음).
     user_id: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
     display_name: str | None = Field(default=None, min_length=1, max_length=64, exclude_if=lambda v: v is None)
@@ -2637,6 +2640,10 @@ class AgentCommand(Contract):
     seq: Sequence
     axes: ScreenCommandAxes  # the screen's value unchanged: normalized, simulation SI or the trial table
     t_server: UTCDateTime
+    # 음성 이동의 출처 (따라와 8 차 막음 2): drive = 말한 이동 · follow = 따라가기 제자리 돌기 (follow_fence 함께).
+    # 에이전트는 음성 주인의 비영 cmd 를 이 표시가 맞을 때만 움직인다. 사람 · 앱 cmd 에는 없다.
+    voice: Literal['drive', 'follow'] | None = Field(default=None, exclude_if=lambda v: v is None)
+    follow_fence: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class AgentStop(Contract):

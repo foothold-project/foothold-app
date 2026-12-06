@@ -63,6 +63,19 @@ export const aim = (v: Pick<MapVersion, 'origin' | 'resolution' | 'height'>, w: 
   toPixel(v, w.x + Math.cos(w.yaw) * r * 2.2 * v.resolution, w.y + Math.sin(w.yaw) * r * 2.2 * v.resolution);
 
 /** 시뮬 물체(23) 상자의 네 모서리(지도 m · 돌림 yaw) */
+/** 지형 추가 계단 · 경사의 꼴(팀장 12/07 01:4x 「오르고 평판 내려감」 · foothold-lab rough6 ROUGH_TERRAINS 처럼 넘어가는 지형). 저장 값(sx · h)만으로 그림 · 시뮬이 같은 치수를 낸다.
+ * apps/simagent/objects.mjs terrainProfile 과 같은 식(바꾸면 둘 다). 긴 쪽 sx 를 따라: 오르막 slope · 위 평판 top · 내리막 slope(같은 단 높이 · 너비).
+ * 계단 = n = round(h / 0.12) 단 · 단 너비 run = min(0.3, sx / (2n + 1)) · 평판 = 남은 길이. 경사 = 평판 min(1, sx / 5) · 양쪽 비탈 = 나머지 반씩 */
+export const STAIR_RISE = 0.12, STAIR_RUN = 0.3, TERRAIN_TOP = 1;
+export function terrainProfile(kind: 'stairs' | 'ramp', sx: number, h: number) {
+  if (kind === 'stairs') { const n = Math.max(1, Math.round(h / STAIR_RISE)), run = Math.min(STAIR_RUN, sx / (2 * n + 1)); return { n, run, top: sx - 2 * n * run, slope: n * run }; }
+  const top = Math.min(TERRAIN_TOP, sx / 5), slope = (sx - top) / 2; return { n: 1, run: slope, top, slope };
+}
+/** 지도 편집 2D 발자국의 칸 줄 자리(sx 위 0~1 비율): 계단 = 단 경계 2n 줄, 경사 = 비탈 셋 나눔 + 평판 양끝 6 줄 */
+export function terrainCuts(kind: 'stairs' | 'ramp', sx: number, h: number): number[] {
+  const p = terrainProfile(kind, sx, h), k = kind === 'stairs' ? p.n : 3, d = p.slope / k;
+  return [...Array.from({ length: k }, (_, i) => d * (i + 1)), ...Array.from({ length: k }, (_, i) => sx - d * (k - i))].map((x) => x / sx);
+}
 export const boxCorners = (o: Pick<MapSimObject, 'x' | 'y' | 'yaw' | 'sx' | 'sy'>): [number, number][] => { const c = Math.cos(o.yaw), s = Math.sin(o.yaw);
   return ([[1, 1], [-1, 1], [-1, -1], [1, -1]] as [number, number][]).map(([a, b]) => [o.x + (a * o.sx / 2) * c - (b * o.sy / 2) * s, o.y + (a * o.sx / 2) * s + (b * o.sy / 2) * c]); };
 

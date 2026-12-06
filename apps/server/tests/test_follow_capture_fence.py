@@ -162,6 +162,11 @@ def test_capture_fence_is_independent_of_camera_wall_clock(client, seeded, rt, s
                        wrong if depth_mode == 'wrong_rgb' else token,
                        depth_token=wrong if depth_mode == 'wrong_depth' else token,
                        upload_depth=depth_mode not in ('old_depth', 'late_depth'))
+                if depth_mode == 'paired':
+                    # 따라와 15 차: 인계 뒤 서로 다른 표식 깊이 두 장이 있어야 출발한다 (한 장은 인계 전 확인을 이어받을 수 있음)
+                    client.portal.call(detected, 3)
+                    time.sleep(.06)
+                    submit(4, jpeg(current), datetime.now(timezone.utc), token, depth_token=token)
                 if depth_mode == 'late_depth':
                     assert not client.portal.call(detected, 3)['paired_depth']
                     time.sleep(.06)  # allow the next upload under the live relay rate limit

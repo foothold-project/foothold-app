@@ -390,8 +390,8 @@ def test_setup_runtime_attaches_voice_with_session_actor(monkeypatch):
     assert token == credentials().link.token and url == credentials().link.url
     assert isinstance(actor, SessionActor) and actor.session is client.session and actor.gate is client.sink
     assert actor.client is client and actor.ready() in (True, False)
-    assert actor.forward.__self__.origin == 'http://127.0.0.1'  # 같은 서버 (링크 주소에서) · 같은 토큰
-    assert actor.forward.__self__.token == credentials().link.token
+    assert actor.forward.__wrapped__.__self__.origin == 'http://127.0.0.1'  # 같은 서버 (링크 주소에서) · 같은 토큰
+    assert actor.forward.__wrapped__.__self__.token == credentials().link.token
     assert closed == [True]
 
 

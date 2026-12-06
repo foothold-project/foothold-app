@@ -4,6 +4,8 @@
 //   persp = 1층 틀과 같은 각도 · 같은 자리(가로 3168 × 1344) · pick = 고르기 오른쪽 큰 칸 꼴(팀장 12/04 05:06 각도 = 지도 열기 3D 보기 첫 시점 · 정북 42° · 공동구는 로봇 눈높이 · 해시 고정 scripts/map-pick.sha256) · top = 층 줄 썸네일
 // 목록이 없거나 그 판이 없으면 지금 자산(3D 모형 · 판 썸네일) 그대로.
 import { useEffect, useState } from 'react';
+import type { MapVersion } from '../../../../contracts/ts';
+import { api } from '../../api';
 
 export type Render = { persp?: string; top?: string; pick?: string; /** 층 목록 썸네일 전용 자른 탑뷰(판 사각과 같은 가로세로비 · 지형 범위로 확대). 시작점 · 금지 구역을 얹는 칸은 top 을 씀(좌표 그대로 · 00:15 조정) */ thumb?: string; /** 컬러 3D 모형(서버 판이 점토인 층 · 지도 탭 · 임무 탭 3D 와 층 썸네일이 씀) */ glb?: string };
 const DIR = `${import.meta.env.BASE_URL ?? '/'}map-renders/`;
@@ -21,9 +23,48 @@ export function renderList(): Promise<Record<string, Render>> {
 /** 받아 둔 목록(아직이면 null) · 판 고르기 전에 쓰는 동기 확인(modelOf) */
 export const renderNow = () => now;
 /** 시험용: 다음 부름에서 다시 받기 */
-export const resetRenders = () => { list = null; now = null; };
+export const resetRenders = () => { list = null; now = null; roots.clear(); rootsNow.clear(); };
 // 로그인 전에 미리 받아 둠: 서버 모형 없는 시뮬 월드 판도 목록의 glb 로 3D 를 연다(modelOf · 팀장 12/06 05:59 「시뮬레이션은 3D 로 구성」). 시험은 직접 부름
 if (import.meta.env.MODE !== 'test' && typeof fetch === 'function') void renderList();
+
+type Lineage = { id: string; copied_from_id?: string | null; base_version_id?: string | null };
+const roots = new Map<string, Promise<string | undefined>>(), rootsNow = new Map<string, string | undefined>();
+/** 렌더가 묶인 판 id: 편집 저장 · 되돌리기로 생긴 새 판은 목록에 없으니 앞 판(copied_from_id · base_version_id)을 거슬러 올라가 목록에 있는 판을 찾는다
+ *  (팀장 12/06 23:56 「편집 저장 뒤 큰 칸 컬러 그림이 점토로」). 목록이 비었거나 끝까지 없으면 undefined */
+export function renderRoot(v: Lineage): Promise<string | undefined> {
+  let p = roots.get(v.id);
+  if (!p) {
+    p = renderList().then(async (m) => {
+      if (!Object.keys(m).length) return undefined;
+      let cur: Lineage | null = v;
+      for (let i = 0; i < 8 && cur; i++) {
+        if (m[cur.id]) return cur.id;
+        const up: string | null | undefined = cur.copied_from_id ?? cur.base_version_id;
+        if (!up) return undefined;
+        if (m[up]) return up;
+        cur = await api.version(up).catch(() => null);
+      }
+      return undefined;
+    }).then((r) => { rootsNow.set(v.id, r); return r; });
+    roots.set(v.id, p);
+  }
+  return p;
+}
+/** 판의 렌더 줄을 지금 바로(동기 · modelOf): 그 판 → 이미 찾은 앞 판(renderRoot) → 바로 앞 판(copied_from_id · base_version_id).
+ *  편집 저장 판(v6)이 부모 판(v5)의 top · glb · persp 를 이어 씀(Codex 12/07 00:48 「L2 v6 큰 칸 회색 모형」). 목록 전이면 undefined */
+export function renderOf(v?: Lineage | null): Render | undefined {
+  const m = now; if (!v || !m) return undefined;
+  const r = rootsNow.get(v.id);
+  for (const k of [v.id, r, v.copied_from_id, v.base_version_id]) if (k && m[k]) return m[k];
+  return undefined;
+}
+/** renderRoot 를 화면에서: null = 찾는 중 · undefined = 렌더 없는 판 */
+export function useRenderRoot(v?: Lineage | null): string | null | undefined {
+  const [got, setGot] = useState<{ id?: string; root?: string } | null>(null);
+  useEffect(() => { let live = true; if (!v) { setGot({ id: undefined, root: undefined }); return; }
+    void renderRoot(v).then((root) => { if (live) setGot({ id: v.id, root }); }); return () => { live = false; }; }, [v?.id]);
+  return !v ? undefined : got && got.id === v.id ? got.root : null;
+}
 
 /** 목록의 파일 이름 → 주소(절대 주소는 그대로) */
 export const renderUrl = (f: string) => (/^(https?:)?\//.test(f) ? f : DIR + f);
@@ -63,4 +104,31 @@ export const PERSP_CAM: Record<string, PerspCam> = {
 export function perspFov(c: PerspCam, aspect: number) {
   const half = Math.tan((c.hfov * Math.PI) / 360), r = c.w / c.h, wide = aspect >= r;   // 그림은 칸 가득(cover) · wide = 그림 가로가 칸 가로에 꼭 맞음
   return (2 * Math.atan(half / (wide ? aspect : r)) * 180) / Math.PI;
+}
+
+/** 실측 판(현장 스캔) = 미로 Top 그림 둘레가 흰 바탕(247)으로 구워져 있음 → 가장자리에서 이어진 밝은 바탕만 카드 톤으로 칠함.
+ *  그림 크기 · 자리는 그대로(늘리기 · 자르기 없음) · 안쪽 밝은 칸은 그대로(조정 12/07 00:49 공개 final9e 「흰 바탕」) */
+export const fieldScan = (v: MapVersion) => (v as MapVersion & { origin_kind?: string | null }).origin_kind === 'FIELD_SCAN' || (v.source === 'SLAM' && v.provenance !== 'SIMULATION');
+const CARD_BG = [17, 17, 17];
+const darkCache = new Map<string, Promise<string>>();
+export function darkBg(src: string): Promise<string> {
+  let p = darkCache.get(src);
+  if (!p) { p = new Promise<string>((ok) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onerror = () => ok(src); im.onload = () => {
+    try {
+      const w = im.naturalWidth, h = im.naturalHeight, c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d'); if (!g) return ok(src);
+      g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, w, h), px = d.data, seen = new Uint8Array(w * h), st: number[] = [];
+      const lite = (i: number) => px[i * 4] >= 235 && px[i * 4 + 1] >= 235 && px[i * 4 + 2] >= 235;
+      for (let x = 0; x < w; x++) st.push(x, (h - 1) * w + x); for (let y = 0; y < h; y++) st.push(y * w, y * w + w - 1);
+      while (st.length) { const i = st.pop()!; if (seen[i] || !lite(i)) continue; seen[i] = 1; px[i * 4] = CARD_BG[0]; px[i * 4 + 1] = CARD_BG[1]; px[i * 4 + 2] = CARD_BG[2];
+        const x = i % w; if (x > 0) st.push(i - 1); if (x < w - 1) st.push(i + 1); if (i >= w) st.push(i - w); if (i < w * (h - 1)) st.push(i + w); }
+      g.putImageData(d, 0, 0); ok(c.toDataURL('image/webp', 0.9));
+    } catch { ok(src); } }; im.src = src; }); darkCache.set(src, p); }
+  return p;
+}
+export function useDarkBg(src: string | null | undefined, on: boolean): string | null | undefined {
+  const [got, setGot] = useState<{ src: string; url: string } | null>(null);
+  useEffect(() => { if (!on || !src) return; let live = true; void darkBg(src).then((url) => { if (live) setGot({ src, url }); }); return () => { live = false; }; }, [src, on]);
+  if (!on || !src) return src;
+  return got?.src === src ? got.url : null;   // 칠하는 동안은 기다림 칸(흰 그림이 먼저 번쩍이지 않게)
 }

@@ -334,7 +334,8 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     cloud.add(boxes); scene.add(grid, bot);
     // 배경 3DGS(지도 없는 실기 지도 칸 · 팀장 12/05 22:40): Spark 는 처음 받을 때만 불러옴(번들 나눔 · mapsplat 과 같은 판). 세계 = 로봇 오돔 틀이라 장면에 그대로(점 · 로봇과 같은 틀)
     const gs = { spark: null as null | THREE.Object3D & { dispose(): void }, mesh: null as null | THREE.Object3D & { dispose(): void }, n: 0, gen: 0 };
-    const unsplat = () => { if (gs.mesh) { scene.remove(gs.mesh); gs.mesh.dispose(); gs.mesh = null; gs.n = 0; } delete el.dataset.l3Splat; };
+    // Spark 렌더러는 메시를 빼도 다음 정렬(카메라 이동) 전까지 옛 가우시안을 그린다(X5 격리 12/06 23:53 「실사 표면」 끈 뒤에도 남음) → 렌더러도 장면에서 뺌
+    const unsplat = () => { if (gs.mesh) { scene.remove(gs.mesh); gs.mesh.dispose(); gs.mesh = null; gs.n = 0; } if (gs.spark) scene.remove(gs.spark); delete el.dataset.l3Splat; };
     const splatOn = () => splatShown(cur.current, realR.current);
     const frameSplat = () => { const a = splatAtR.current; if (gs.mesh) { gs.mesh.position.set(a?.x ?? 0, a?.y ?? 0, a?.z ?? 0); gs.mesh.rotation.set(0, 0, a?.yaw ?? 0); } };
     reframe.current = () => { if (gs.mesh) { frameSplat(); draw(); } };
@@ -347,7 +348,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
         await m.initialized;
         if (!live || gen !== gs.gen) { m.dispose(); return; }
         if (!gs.spark) { gs.spark = new SparkRenderer({ renderer: g, onDirty: () => { if (live) draw(); }, enableLod: false }); gs.spark.renderOrder = -10; scene.add(gs.spark); }   // 배경: 반투명 Go2 · 점보다 먼저(뒤에 그리면 깊이를 안 쓰는 Go2 를 덮음)
-        unsplat(); gs.mesh = m; gs.n = m.numSplats; m.visible = splatOn(); frameSplat(); scene.add(m);
+        unsplat(); scene.add(gs.spark); gs.mesh = m; gs.n = m.numSplats; m.visible = splatOn(); frameSplat(); scene.add(m);
         el.dataset.l3Splat = m.visible ? String(gs.n) : '0'; draw();
       }).catch(() => { if (gen === gs.gen) unsplat(); });   // 못 열면 격자 빈 3D 그대로(글 없음)
     };

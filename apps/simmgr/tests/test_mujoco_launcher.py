@@ -423,6 +423,14 @@ def test_sim_objects_reach_the_child_as_boxes(tmp_path, monkeypatch):
     assert 'FH_SIM_OBJECTS' not in spawn_env(tmp_path / 'b', monkeypatch, None)
 
 
+def test_terrain_objects_carry_their_shape(tmp_path, monkeypatch):
+    """지도 편집 「지형 추가」 의 계단 · 경사 (이름 「계단 n」 · 「경사 n」) 는 kind 를 함께 넘김 (objects.mjs 가 그 모양으로 세움)."""
+    st = dict(id='s', name='계단 1', x=1.0, y=0.0, yaw=0.0, sx=2.5, sy=1.2, h=0.6, z=0.0)
+    rp = dict(id='r', name='경사 2', x=3.0, y=0.0, yaw=0.0, sx=2.0, sy=1.2, h=0.3, z=0.0)
+    seen = spawn_env(tmp_path, monkeypatch, None, objects=[st, rp])
+    assert [o.get('kind') for o in json.loads(seen['FH_SIM_OBJECTS'])] == ['stairs', 'ramp']
+
+
 def test_slot_without_spawn_keeps_the_world_spawn(tmp_path, monkeypatch):
     assert 'FH_SIM_SPAWN' not in spawn_env(tmp_path, monkeypatch, None)
 

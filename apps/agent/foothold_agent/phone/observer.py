@@ -420,6 +420,16 @@ class Observer:
         driving = h.runs.active and h.runs.current['status'] != 'PAUSED'
         h._emit(h.session.action(f, authorized, busy=driving))
 
+    def _voice_cmd_allowed(self, f):
+        """시뮬 Hub 판 음성 cmd 관문 (link.session._voice_cmd_allowed 와 같은 뜻). 시뮬에는 따라가기 표식
+        (follow.capture) 이 없으므로 voice='follow' 회전은 받지 않는다. 표시 없는 cmd 는 이 에이전트가 「따라와」 를
+        보낸 창 안의 음성 주인 것만 막고, 「돌아」 · 앞으로 같은 일반 음성 이동과 화면 조종은 그대로 둔다."""
+        from foothold_agent.link.session import voice_follow_unmarked
+        mark = f.get('voice')
+        if mark is None:
+            return not voice_follow_unmarked(self.phone.session, f, by_user=True)
+        return mark == 'drive'
+
     def _server_cmd(self, f):
         """A person's server USER-lease input on a simulation Hub (11/29). Before this every server cmd was
         dropped here, so a sim body with no run never moved under a screen's lease. The relay takes the
@@ -459,6 +469,16 @@ class Observer:
                 self.server_seq = seq
             return
         self.server_seq = seq
+        if any(axes) and not self._voice_cmd_allowed(f):
+            # 따라와 9 차 막음 1: 음성 따라가기 회전으로 볼 수 있는 cmd 는 Hub 로 보내지 않고 멈춘다 (잠그지 않음)
+            from foothold_agent.link.session import voice_follow_pending
+            if h.owner is self.relay:
+                if not voice_follow_pending(h.session):
+                    h.hold()
+                else:   # 11 차: 다음 말 응답 대기 중은 멈추되 손 뗌 요구 없이 (받아들여진 「돌아」 가 응답 뒤 바로 돌게)
+                    h.session.core.intent, h.session.core.intent_t = (0., 0., 0.), -1e9
+                    h._emit(h.session.tick())
+            return
         if self.goal is not None and (self.goal.active or self.goal.braking is not None):
             if not any(axes):
                 return  # 찍은 목표가 움직이는 동안 화면의 0 (손 뗌 · 심장 박동) 은 목표 명령을 덮지 않는다

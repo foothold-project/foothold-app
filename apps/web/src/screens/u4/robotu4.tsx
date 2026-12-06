@@ -154,7 +154,8 @@ export const hotBub = (joint: string, c: number | string) => { const k = joint.c
 export function railLine(x: Robot, me: string, demo = false, word?: string | null) {
   const live = rt.get(x.id), h = x.holder ?? live.holder ?? null;
   const kind = KIND_NAME[robotKind(x, demo)];
-  if (x.unknown === 'link') return kind;   // 서버 실시간 끊김(W157 · run10): 끊김 글은 섬 「서버 연결 끊김 · 다시 연결 중」 한 곳 · 줄은 종류만(마지막 상태를 모름 · 「다시 연결 중」 · 「연결 끊김」 없음)
+  // 서버 실시간 끊김 · 첫 연결 중(W157 · 12-07 00:50): 끊김 글은 섬 「서버 연결 끊김 · 다시 연결 중」 한 곳 · 줄은 종류 · 「연결 중」 만(마지막 상태를 모름)
+  if (x.unknown === 'link' || (x.unknown && rt.link().at === 'connecting')) return `${kind} · 연결 중`;
   const who = h?.type === 'USER' ? (h.id === me ? '나' : h.name || '') : '';
   if (word) {
     const note = h?.type === 'USER' && word !== '조종 중' ? (x.holder?.driving === true ? '조종 중' : '조종권') : '';   // 조종 중 = 서버 lease.driving(입력 2 초 안 · 팀장 01:4x) · 내 조종권도 같은 기준(Codex UI3 2)
@@ -192,10 +193,11 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   // W181: 대기 묶음 머리는 연결된 대기와 끊긴 로봇을 따로 셈(옛 「대기 · 연결 끊김 8」 이 연결 1 ms 로봇까지 셌음) · 끊김 = 관제 배지 lost · relink
   //  배지를 아직 모르면(상태 받기 전) 줄 글(railLine 「연결 끊김」)과 같은 규칙
   const isCut = (x: Robot) => { const b = tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id))); return b ? b.key === 'lost' || b.key === 'relink' : x.unknown !== 'link' && x.unknown !== 'summary' && !x.online && (!x.sim || demo.has(x.id)); };
-  const cutN = by.idle.filter(isCut).length;
-  // 서버 실시간 끊김(W157): 묶음 머리(「대기 · 연결 끊김」)를 빼 끊김 글은 섬 한 곳 · 로봇 자체 끊김(서버 정상)은 그대로
-  const down = rt.link().at === 'lost' || rt.link().at === 'denied';
-  const keepRow = (x: Robot) => x.id === sel || railUrgent(x) != null;
+  const down = rt.link().at === 'lost' || rt.link().at === 'denied', quiet = down || rt.link().at === 'connecting';   // quiet = 서버 끊김 · 첫 연결 중(로봇 끊김을 셀 수 없음)
+  const cutN = quiet ? 0 : by.idle.filter(isCut).length;
+  // 서버 실시간 끊김(W157 · 12-07 00:50): 목록 틀(조 머리 · 근무조 펼침 · 대기조 접힘)은 그대로, 머리의 「연결 끊김 N」 만 빼 끊김 글은 섬 한 곳 · 로봇 자체 끊김(서버 정상)은 그대로
+  // 접혀도 밖에 남기는 로봇: 고른 로봇 · 경고 · 주의 · 로봇 자체 끊김. 서버 끊김(unknown link)은 16 대 모두라 사유에서 뺌(그대로 두면 머리 없이 16 줄)
+  const keepRow = (x: Robot) => x.id === sel || (railUrgent(x) != null && x.unknown !== 'link');
   // 펼친 조 머리를 다시 누르면 다른 조가 펼쳐짐(팀장 12/03 18:33 · foldTap). 접힌 줄 미리 보기(rpeek)는 그 조를 펼치기만
   const tap = (k: Shift) => foldTap(fold, k, (s) => sh[s].length > 0);
   // 한 화면 맞춤 · 스크롤 없음(팀장 12/03 07:25 그림 179 · R10 · 12/05 15:39 · 2fd9b0fa 되살림. 7a04f8a7b 가 지웠음):
@@ -232,16 +234,16 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
         // 근무조 · 대기조는 머리 줄을 눌러 펼침(하나만) · 임무 중은 칸이 모자랄 때만 접힘(위 한 화면 맞춤) · 접혀도 경고 · 주의 · 끊김 · 고른 로봇은 밖
         const can = k !== 'run', open = can ? fold === k && (chosen || lv < 1) : !runFold, f = cutTail(foldShift(sh[k], open, keepRow), fold === k && open ? cutN0 : 0);
         // 근무조 · 대기조 머리도 W181 처럼 연결된 로봇과 끊긴 로봇을 따로 셈(임무 중 칸에는 끊긴 로봇이 없음: 끊기면 배지가 끊김)
-        const cut = k === 'run' ? 0 : sh[k].filter(isCut).length;
+        const cut = k === 'run' || quiet ? 0 : sh[k].filter(isCut).length;
         const head = <><span>{SHIFT_HEAD[k]}</span>{' '}<b>{sh[k].length - cut}</b>{cut > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cut}</b></>}</>;
         return <div key={k} className="rgrp" data-rail-shift={k} data-open={open || undefined}>
-          {!down && (can ? <div className="rhead rfold" role="button" tabIndex={0} aria-expanded={open} onClick={() => setFold(tap(k))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(tap(k)); } }}>
-            {head}<span className="rchev">{ic(14, IC.down)}</span></div> : <div className="rhead">{head}</div>)}
+          {can ? <div className="rhead rfold" role="button" tabIndex={0} aria-expanded={open} onClick={() => setFold(tap(k))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(tap(k)); } }}>
+            {head}<span className="rchev">{ic(14, IC.down)}</span></div> : <div className="rhead">{head}</div>}
           {f.show.map(card)}
           {f.hid.length > 0 && <div className="rpeek" data-rail-peek={k} {...peekKey(() => (open ? more(f.hid.length) : setFold(k)))}>
             {peekText(f.hid)}</div>}</div>;
       }) : shown.map((k) => { const f = cutTail({ show: by[k], hid: [] }, cutN0); return <div key={k} className="rgrp" data-rail-group={k} data-compact={lv >= 1 || undefined}>
-        {!down && <div className="rhead"><span>{RAIL_HEAD[k]}</span>{' '}<b>{by[k].length - (k === 'idle' ? cutN : 0)}</b>{k === 'idle' && cutN > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cutN}</b></>}</div>}
+        <div className="rhead"><span>{RAIL_HEAD[k]}</span>{' '}<b>{by[k].length - (k === 'idle' ? cutN : 0)}</b>{k === 'idle' && cutN > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cutN}</b></>}</div>
         {by[k].length ? f.show.map(card) : <p className="rnone">이 상태인 로봇이 없습니다</p>}
         {f.hid.length > 0 && <div className="rpeek" data-rail-peek={k} {...peekKey(() => more(f.hid.length))}>{peekText(f.hid)}</div>}</div>; })}
     </div></div>;
@@ -1307,13 +1309,14 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
       {/* 기체번호: 값이 있으면 네 자씩 · 없으면 회색 할 일 「연결 때 받음」(빈 칸 없음 · mai 12/03 B2.3) */}
       {row('기체번호', <b className={simLook || r.serial ? 'sval' : 'sval mu2'} translate={simLook || r.serial ? 'no' : undefined} data-u4-serial>{simLook ? <>시뮬 로봇<small>시뮬 서버</small></> : r.serial ? serialGroups(r.serial) : '연결 때 받음'}</b>)}
       {/* 다듬기 16 (R132 · 팀장 11/29 18:31 「로봇 관리 누르면 담당 바꾸기」): 총괄의 담당 바꾸기 · 지정은 관리 묶음으로. 총괄이 아니면 정보 묶음에 읽기 줄 */}
-      {!admin && row('담당', <div className={r.owner ? 'fld' : 'fld mu2'} data-u4-owner>{own ? '나' : r.owner ? ownerName(r) : '총괄이 지정합니다'}</div>)}
+      {/* 담당 = 정보 묶음 기체번호 아래(B2 시안 3 절 아래 줄 · 팀장 12/06 23:57 「B2 대로」). 총괄은 「담당자 바꾸기」 · 넘기기 · 지정 목록이 그 줄 값 칸 아래(한 자리 · mai 12/03 「담당」 두 번 금지) */}
+      {admin ? row('담당', <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} aria-expanded={assignable ? assign : undefined} data-u4-owner>{!r.owner ? '담당 지정' : <>{own ? '나' : ownerName(r)}{' · 담당자 바꾸기'}</>}{CHEV}</div>,
+      r.sim || !!r.owner ? <div className="smore" data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>
+        : assignable && assign && <div className="smore" data-u4-assign-row><AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>)
+        : row('담당', <div className={r.owner ? 'fld' : 'fld mu2'} data-u4-owner>{own ? '나' : r.owner ? ownerName(r) : '총괄이 지정합니다'}</div>)}
     </div>
     <div className="sgrp" data-u4-group="ops">운용</div>
     <div className="mrow">
-      {row('운용 조', admin && r.shiftGroup !== undefined ? <Pick label="운용 조" disabled={busy} value={r.shiftGroup} onChange={(v) => setShift(v as ShiftGroup)} attrs={{ 'data-u4-shift': '' }}
-        items={SHIFT_PICK.map(([value, label]) => ({ value, label }))} />
-        : <div className="fld" style={{ fontWeight: 800 }} data-u4-shift>{r.shiftGroup === undefined ? '기본값' : SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</div>)}
       {row('기본 걷기 모드', r.defaultGait === undefined ? <div className="fld mu2" data-u4-gait>기본값</div>
         : <div className="seg2 gait4" role="radiogroup" aria-label="기본 걷기 모드" aria-disabled={!may || busy || undefined} title={may ? undefined : not} data-u4-gait>
           {/* 값 없음(null) = 기본 운행 모드 START 로 보임(팀장 14:52 「기본 운행 모드는 START」 · 조정 17:33). 고른 칸을 다시 눌러도 그대로 */}
@@ -1349,11 +1352,6 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
 {may && <>    <div className="sgrp" data-u4-group="manage">관리</div>
     {/* 관리 단추 둘 · 각 단추 바로 아래 그 단추 설명(mai 12/03 B2.3: 단추 묶음 아래 떠 있던 「지우면 …」 이 어느 단추 글인지 모호) */}
     {/* 담당 = 관리 묶음 첫 줄(다듬기 16 · R132). 넘기기 · 지정 목록은 그 줄 값 칸 아래(한 자리 · mai 12/03 「담당」 두 번 금지) */}
-    {admin && <div className="mrow">
-      {row('담당', <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} aria-expanded={assignable ? assign : undefined} data-u4-owner>{!r.owner ? '담당 지정' : <>{own ? '나' : ownerName(r)}{' · 담당자 바꾸기'}</>}{CHEV}</div>,
-      r.sim || !!r.owner ? <div className="smore" data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>
-        : assignable && assign && <div className="smore" data-u4-assign-row><AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>)}
-    </div>}
     <div className="smanage" data-u4-manage>
       <div className="smcol"><div className="fld" role="button" tabIndex={0} aria-disabled={!link || busy || undefined} onClick={() => press('cut')} data-u4-cut>연결 끊기</div>
         <p className="mu" data-u4-cut-note>{CUT_NOTE}</p></div>
@@ -1363,6 +1361,12 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
     {/* r.sim 하나로 데모도 든다: 서버 Robot 은 CHECK(simulation OR NOT demo) · 실기에 demo 를 줄 수 없음(models.py · api.py PATCH) = 데모는 늘 simulation=true */}
     {r.sim && r.disconnectedAt && <div className="fld" style={{ marginTop: '10px', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined}
       onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>다시 연결</div>}</>}
+    {/* 운용 조: B2 시안에 없는 줄이라 운용 묶음에서 뺌(팀장 12/06 23:57 · 12/07 03:08 item 7 답 1 「B2 대로 관리 자리 회색」). 조를 바꾸는 곳이 웹에 여기뿐이라(관제 · 로봇 목록은 읽기만) 관리 묶음 맨 끝 회색 한 줄로 남김. 바꾸기는 총괄만(서버 담당 403).
+        보기는 담당이 아닌 운영자도(관리 묶음 may 밖 · 기준판처럼 읽기 · Codex VERIFY-B2 막음 1) */}
+    {r.shiftGroup !== undefined && <div className="sshift" data-u4-shift-row>
+      <span className="mu2">운용 조</span>
+      {admin ? <Pick label="운용 조" disabled={busy} value={r.shiftGroup} onChange={(v) => setShift(v as ShiftGroup)} attrs={{ 'data-u4-shift': '' }} items={SHIFT_PICK.map(([value, label]) => ({ value, label }))} />
+        : <span className="mu2" data-u4-shift>{SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</span>}</div>}
     {ask && askOk && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }} data-u4-ask={ask}>{ask === 'cut'
         ? `${r.name} 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 로봇 추가에서 다시 연결합니다.`
@@ -1491,7 +1495,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     addEventListener('keydown', esc); return () => removeEventListener('keydown', esc);
   }, [zoom]);
   const zoomDbl = (e: { target: EventTarget | null }) => { if ((e.target as Element | null)?.closest?.('[role="button"], button, a, input, select')) return; flip(!zoom); };
-  // 왼쪽 3D 칸 전체 화면(팀장 12/06 04:32 · 발표용): 오른쪽 칸 큰 보기(flip · zoomDbl)와 같은 길. 두 번 누름 · Esc · 「돌아가기」 로 돌아옴. 3D 조작 · 기본 시점(뒤 2 m)은 Stage 그대로
+  // 왼쪽 3D 칸 전체 화면(팀장 12/06 04:32 · 발표용): 오른쪽 칸 큰 보기(flip · zoomDbl)와 같은 길. 두 번 누름 · Esc · 「돌아가기」 로 돌아옴. 3D 조작 · 보던 시점은 Stage 그대로(확대만)
   const stageEl = useRef<HTMLDivElement>(null), stageFrom = useRef<DOMRect | null>(null), [stageBig, setStageBig] = useState(false);
   const bigStage = (on: boolean) => { if (stageEl.current) stageFrom.current = stageEl.current.getBoundingClientRect(); setStageBig(on); };
   useLayoutEffect(() => {
@@ -1595,12 +1599,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const noGait = !!d.gait.avail && !d.gait.avail.length;   // 쓸 수 있는 모드 빈 목록 = 바꾸기 꺼짐 · 까닭
   const sim = useSimLook()(r), demo = robotKind(r, useContext(Demo).has(r.id)) === 'demo', left = minutesLeft(s?.battery);
   const [stageView, setStageView] = useState<StageView>('front');   // 무대 시점: 기본 앞(팀장 11/30 17:24 「기본 시점은 앞」 · W95) · 뒤따라 보기는 고를 때만
-  // 화면 가득은 뒤 2 m(라이다 3D 기본과 같음 · Codex 05:40 막음 5)에서 시작하고, 돌아오면 앞 시점을 되돌림
-  const viewBefore = useRef<StageView | null>(null);
-  useEffect(() => {
-    if (stageBig) { viewBefore.current = stageView; setStageView('follow'); }
-    else if (viewBefore.current) { setStageView(viewBefore.current); viewBefore.current = null; }
-  }, [stageBig]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 화면 가득은 보던 시점(앞 · 뒤) 그대로 확대만 하고 돌아와도 그 시점(팀장 12/07 02:10 「카메라 그대로 확대만」 · 옛 뒤 2 m 전환 뺌)
   const soc = cut || (s && !online) ? null : s?.battery?.soc ?? (sim ? null : r.battery);   // W121: 끊기면(서버 끊김 · 로봇 state 가 OFFLINE) 마지막 값 대신 「없음」 · 첫 state 전은 목록 값 그대로
   const hotJ = temps && temps.hot >= 0 ? temps.joints[temps.hot] : null;
   const holder = holderOf(r), who = /* 실시간 lease 를 받았으면 그 값(null 포함 · 낡은 목록 RUN 을 쓰지 않음 · A3 22:50) */ holder?.type === 'USER' ? (holder.id === c.user.id ? '나' : holder.name || NONE) : EMPTY;
@@ -2105,7 +2104,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const remoteWalk = line?.at === 'remote' && moving ? <span className="g dk tag" style={{ position: 'static' }} data-u4-whyb="mode">{INFO}걷는 중 · 멈춘 뒤 바꾸기</span> : null;
   // 알림 섬(W111 · 팀장 21:52 승인안 s7_alert_*): 정지 · 경고 = 풀릴 때까지 펼침 → 지나가는 알림(say · 말하기 · pushIsland) → 주의(ISLAND_CAUTION_MS 펼친 뒤 알약) → 조종권 알약.
   //  로봇 탭 = 3D 칸 위 가운데 · 큰 보기 = 키 안내 섬 아래 가운데(옛 ztoast 자리). 큰 보기의 내 조종은 키 안내 섬 「조종 중」(W109)이 말하므로 알약을 다시 쓰지 않음
-  const holdEl = offTag || stopRow || below ? notes : null;
+  // 정지 잠금 · 멈춤 줄(stopRow · below)은 조종 탭 섬에만(팀장 12/07 03:08 item 7 답 2): 점검 · 로봇 설정 탭에는 넣지 않음. 연결 끊김 줄(offTag)은 모든 탭 그대로
+  const driveTab = tab === 'drive';
+  const holdEl = offTag || (driveTab && (stopRow || below)) ? notes : null;
   const holdTone: IslandTone | null = offTag ? 'warn' : !holdEl ? null : isleTop([stopRow ? (stopRow.tone === 'bad' ? 'stop' : stopRow.tone === 'ok' ? 'done' : 'caution') : null, below ? belowTone : null]);
   const heatHold = !zoom && !!group && heatRed(heat);   // 큰 보기는 로봇 카드 관절 줄(zc-heat)이 말함(데이터 칸 그대로)
   const heatEl = !zoom && group ? <span data-u4-hotbub data-heat={heat}><IsleText t={hotBub(group.name, group.vals)} /><small className="isub">{HEAT_SAY[heat!]}</small></span> : null;
@@ -2167,8 +2168,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 서버 끊김 줄이 있으면 아래 「서버 연결이 끊겨 조종할 수 없습니다 …」 주의 줄은 같은 뜻(W123 · 섬 한 상태 한 줄)
   const linkSaid = line?.at === 'link';
   const inoteDup = !!inote && (cutOnLink || cutBack || (!!lineTxt && headKey(inote.title) === headKey(lineTxt)) || (inote.title === LATCH_LINE && (!!stopTag || lockTag === LATCH_LINE)) || (!!lockTag && lockTag.endsWith(` ${sentence(inote.title)}`)));   // W133(mai 04:17): 잠금 줄 꼬리에 이미 있는 까닭(「로봇 연결 안 됨」 · 「웹 조종 꺼짐」)은 다시 쓰지 않음   // 잠금 줄이 이미 있으면 LATCHED 거절 알림(같은 글)은 다시 쓰지 않음(W127 · 섬 한 줄)   // 지나가는 알림이 위 줄과 같은 제목(「서버 연결 끊김 · 입력 0 전달 모름」)이면 그 줄 하나
-  const keyWhyRow = keyWhyIsle && !linkSaid && !leadHeads.has(headKey(keyWhyIsle)) ? keyWhyIsle : '', actWhyRow = actWhyShown && !linkSaid && !leadHeads.has(headKey(actWhyShown)) ? actWhyShown : '';
-  const leaseEl = remote ? <b data-u4-whyb="drive">{REMOTE_LINE}</b> : mine ? (zoom ? null : <b>{r.holder?.driving === true ? LEASE_MINE : LEASE_HELD}</b>)
+  // 점검 · 로봇 설정 탭(팀장 X4 「옛 문구 삭제」 · 12/07 02:31): 조종 단추가 없는 칸이라 조종 안내(조종하려면 … 누르세요 · 조종권 까닭 · 동작 단추 까닭)는 섬에 쓰지 않음(driveTab 은 위 holdEl 자리). 리모컨 · 경고 · 끊김 줄은 그대로
+  const keyWhyRow = driveTab && keyWhyIsle && !linkSaid && !leadHeads.has(headKey(keyWhyIsle)) ? keyWhyIsle : '', actWhyRow = driveTab && actWhyShown && !linkSaid && !leadHeads.has(headKey(actWhyShown)) ? actWhyShown : '';
+  const leaseEl = remote ? <b data-u4-whyb="drive">{REMOTE_LINE}</b> : !driveTab ? null : mine ? (zoom ? null : <b>{r.holder?.driving === true ? LEASE_MINE : LEASE_HELD}</b>)
     : holder?.type === 'USER' ? <b><span translate="no">{holder.name || NONE}</span> <span>조종 중</span></b>
     : !holder && can && !d.off && !zoom ? <b data-u4-isle-start>{START_NEXT}</b> : null;   // 큰 보기는 키 안내 알약 「조종 시작 전」 이 같은 말   // 아무도 안 쥔 로봇(시뮬 등)도 남이 쥔 로봇과 같은 섬 한 줄(팀장 12/02 14:30 A1)
   // 알약은 보일 줄이 있을 때만(W118 · 팀장 「조종 시작 전 아래 빈 알약」): 주의가 덧말(d.notes)뿐이면 알약 꼴에서 덧말을 숨기므로 빈 알약이 됐음 → 조종권 줄로, 그것도 없으면 섬 없음

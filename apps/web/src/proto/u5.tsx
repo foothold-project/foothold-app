@@ -1045,9 +1045,8 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
       </div>}
       {/* 오른쪽 묶음(.tbr) = 오른쪽 칸과 같은 열(--u5-side · W25): 첫 칸 「전면 보기」 왼쪽 끝이 작은 지도 왼쪽 선 */}
       <div className="tbr">
-        {/* 작게 보기 = 시점 단추 없음(팀장 12/02 L6523 「정면 보기, 뒤 2m 는 빼도 된다」 · FIX-LIST 다듬기 2 · C58). 자리만 두어 옆 칸이 밀리지 않게 */}
-        {view === 'tiles' && small && <span className="btns flipb" style={{ visibility: 'hidden' }} aria-hidden="true" data-face-slot>{I(16, IC.flip)}{FACE_LABEL.front}</span>}
-        {view === 'tiles' && !small && <span className="btns flipb" style={{ ...(front === 'front' ? { background: 'var(--u5-ok-bg)', borderColor: 'var(--u5-ok-line)', color: 'var(--u5-ok)' } : {}) }} role="button" tabIndex={0} aria-pressed={front === 'front'} data-face={front ?? 'auto'}
+        {/* 작게 보기도 같은 자리 · 같은 동작(팀장 12/07 02:27 「작게 보기에서 사라지면 안 됨」 · 옛 C58 가림을 되돌림). 작은 칸 그림도 같은 front 로 정면 · 뒤를 그림 */}
+        {view === 'tiles' && <span className="btns flipb" style={{ ...(front === 'front' ? { background: 'var(--u5-ok-bg)', borderColor: 'var(--u5-ok-line)', color: 'var(--u5-ok)' } : {}) }} role="button" tabIndex={0} aria-pressed={front === 'front'} data-face={front ?? 'auto'}
           onClick={() => setFront(faceTo)} onKeyDown={(e) => { if (e.key === 'Enter') setFront(faceTo); }}>{I(16, IC.flip)}{FACE_LABEL[faceTo]}</span>}
         {/* 지도 보기에서 고른 로봇이 있을 때만: 그 로봇의 로봇 탭(정보 · 조종 · 조종권은 로봇 탭 규칙 · 팀장 13:58). 가짜 로봇은 열지 않음 */}
         {/* 팀장 12/02 14:30 A1: 같은 자리(.tbr 첫 칸 = 오른쪽 칸 왼쪽 선). 고른 로봇이 없으면 자리만 두고 숨김(옆 칸이 밀리지 않게).

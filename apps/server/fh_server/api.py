@@ -32,7 +32,7 @@ from starlette.exceptions import HTTPException
 from apps.contracts import models as C
 from .models import Event, Organization, Robot, RobotDevice, Run, Session, User, now
 from .security import digest, hash_password, token, verify_password, web_csrf
-from .robots import attention, device_error, is_running, live_state, mac_placeholder_serial, robot_object, robot_objects
+from .robots import attention, charge_label, device_error, is_running, live_state, mac_placeholder_serial, robot_object, robot_objects
 from .rate_limits import close_rate_windows, record_rate_limit
 from .event_messages import render
 from . import approvals, assignments, clip_retention, phone_pass, precheck, sim_maps, trash, web_push
@@ -1215,7 +1215,7 @@ def create_app(settings: Settings | None = None):
                           and body.owner_user_id != row.owner_user_id)
         values = body.model_dump(exclude_unset=True)
         if body.charge_pose is not None:
-            values['charge_pose'] = body.charge_pose.model_dump(mode='json')  # JSONB: UUID as text
+            values['charge_pose'] = charge_label(db, row.org_id, body.charge_pose.model_dump(mode='json', exclude={'label'}))  # JSONB: UUID as text · 자리 이름은 서버가
         if 'name' in values and values['name'] is None:
             fail(400, 'VALIDATION', '이름을 입력하세요.')
         if 'shift_group' in values and values['shift_group'] is None:

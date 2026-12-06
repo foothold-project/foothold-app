@@ -65,3 +65,39 @@ def test_legacy_charge_pose_without_map_version_reads_as_none(simulation_context
     assert one.json()['charge_pose'] is None
     listed = client.get(f'{P}/robots', headers=admin)
     assert listed.status_code == 200, listed.text
+
+
+def test_charge_pose_label_from_nearest_charging_point(simulation_context, seeded):
+    """충전 자리 이름 (팀장 12/07 00:07 · B2): 같은 지도 판 시나리오 지점 가운데 「충전」 이 든 가장 가까운 곳 (15 m 안). 보낸 이름은 믿지 않는다."""
+    from apps.server.fh_server.models import Scenario, ScenarioVersion
+    client, sim, cfg, rid, launcher = simulation_context
+    assert start_slot(simulation_context, 'one')[0].status_code == 201
+    admin = csrf(client, 'admin')
+    floor, version, other = str(uuid4()), str(uuid4()), str(uuid4())
+    point = lambda name, x, mv=version: dict(name=name, x=x, y=0.0, yaw=0.0, floor_id=floor, map_version_id=mv)
+    with DBSession(client.app.state.engine) as db:
+        org, owner = seeded['org'], seeded['users']['one']
+        scenario = Scenario(org_id=org, name='충전 이름', latest_version=1, version=1, created_by=owner)
+        db.add(scenario); db.flush()
+        db.add(ScenarioVersion(org_id=org, scenario_id=scenario.id, name='충전 이름', number=1, required_devices=[],
+            waypoints=[point('충전소 1', 10.0), point('출발', 11.0), point('충전소 2', 100.0), point('충전소 9', 12.0, other)],
+            finish={'mode': 'STAY'}, notes='', floor_ids=[floor], map_version_ids=[version], est_distance_m=0, created_by=owner))
+        db.commit()
+    pose = lambda x, mv=version, **more: {'charge_pose': dict(floor_id=floor, map_version_id=mv, x=x, y=0.0, yaw=0.0, **more)}
+    near = client.patch(f'{P}/robots/{rid}', headers=admin, json=pose(11.5))
+    assert near.status_code == 200, near.text
+    assert near.json()['charge_pose']['label'] == '충전소 1'   # 「출발」 이 더 가깝지만 충전 지점이 아님
+    assert client.get(f'{P}/robots/{rid}', headers=admin).json()['charge_pose']['label'] == '충전소 1'
+    assert client.patch(f'{P}/robots/{rid}', headers=admin, json=pose(95.0)).json()['charge_pose']['label'] == '충전소 2'
+    far = client.patch(f'{P}/robots/{rid}', headers=admin, json=pose(60.0, label='지어낸 이름'))
+    assert far.status_code == 200 and 'label' not in far.json()['charge_pose']   # 15 m 밖 · 보낸 이름 버림
+    with DBSession(client.app.state.engine) as db:
+        assert 'label' not in db.get(Robot, rid).charge_pose
+    # 다른 지도 판의 충전 지점은 쓰지 않는다 (좌표 틀이 다름)
+    assert 'label' not in client.patch(f'{P}/robots/{rid}', headers=admin, json=pose(12.0, str(uuid4()))).json()['charge_pose']
+    assert client.patch(f'{P}/robots/{rid}', headers=admin, json=pose(12.0, other)).json()['charge_pose']['label'] == '충전소 9'
+    # Codex VERIFY-CHARGE 1 절: 계약이 받는 아주 큰 유한 좌표는 기준처럼 200 으로 저장하고 이름만 비운다 (float8 넘침 없음)
+    for x in (1e155, -1.7e308):
+        huge = client.patch(f'{P}/robots/{rid}', headers=admin, json=pose(x))
+        assert huge.status_code == 200, huge.text
+        assert huge.json()['charge_pose']['x'] == x and 'label' not in huge.json()['charge_pose']

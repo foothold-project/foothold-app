@@ -33,6 +33,9 @@ READY_TIMEOUT = 180
 INFER_TIMEOUT = 2.
 RESTARTS = 3
 GOAL_WAIT_S = 1.5  # go_to: how long to wait for one detection made after the words arrived
+# 따라와 14 차: 인계 표식 뒤 깊이는 에이전트 여유 FENCE_SETTLE_S (1.0 s) 뒤에야 오고, 확인에는 새 깊이 두 장
+# (5 Hz 면 0.4 s) 과 추론이 든다. 1.5 s 로는 정상 장비에서 not_seen 이었다.
+FOLLOW_WAIT_S = 2.0
 FOLLOW_FRAME_MAX_AGE_S = .5  # from relay receipt to detection result
 FOLLOW_DEPTH_PAIR_S = .25  # RGB and metric depth receipts must describe the same recent scene
 # Backends (FH_DETECT_BACKEND, 팀장 12/06 02:47 · BENCH-1206): rfdetr (default) = RF-DETR-S, COCO 80 classes, CUDA
@@ -238,6 +241,9 @@ class Detect:
         self.last = {}       # rid -> (monotonic of last run, (epoch, seq) of the rgb used)
         self.found = {}      # rid -> (monotonic, header, query name or None) of the last published boxes
         self.capture_fences = {}  # rid -> requested post-handover acquisition fence
+        self.fenced_depth_used = {}
+        # 따라와 15 차: rid -> (인계 표식, {track id: 그 사람을 새로 확인한 표식 깊이 (epoch, seq) 들}). 인계 전 확인은 세지 않는다
+        self.fence_confirms = {}  # rid -> (epoch, seq) 표식 깊이 한 장은 RGB 한 장과만 짝 (따라와 13 차)
         self.queries = {}    # rid -> (korean, english, monotonic until): go_to name for OWLv2 on the next pictures
         self.asked = {}      # rid -> (korean, monotonic until): go_to name shown even when not in engine.shown
         self.wanted = {}     # rid -> monotonic until which a voice go_to keeps detection on without a viewer
@@ -280,25 +286,26 @@ class Detect:
         return ('ok', point, best) if point else ('no_depth', None, best)
 
     async def boxes(self, rid, name, *, capture_fence=None, confirm_track=None):
-        """Every box named name in the first detection made after this call (waits up to GOAL_WAIT_S):
+        """Every box named name in the first detection made after this call (waits up to GOAL_WAIT_S, FOLLOW_WAIT_S with a fence):
         (boxes, rgb_source), ([], None) on timeout. A fence requires a newly acquired
         RGB picture and only paired depth with the same proof can inform movement."""
         if self.off:
             return [], None
         asked = time.monotonic()
         query = name not in self.engine.labels
+        wait = FOLLOW_WAIT_S if capture_fence else GOAL_WAIT_S
         if query and not (self.engine.owl and name in PROMPTS):
             return [], None      # no OWLv2 configured: the detector cannot name it
         if query:   # OWLv2 for this one name on the pictures after now; its boxes stay on screen while it lasts
-            self.queries[rid] = name, PROMPTS[name], asked + GOAL_WAIT_S + 1
-        self.asked[rid] = name, asked + GOAL_WAIT_S + 1
-        self.wanted[rid] = asked + GOAL_WAIT_S + 1
+            self.queries[rid] = name, PROMPTS[name], asked + wait + 1
+        self.asked[rid] = name, asked + wait + 1
+        self.wanted[rid] = asked + wait + 1
         if capture_fence:
             self.capture_fences[rid] = capture_fence
         else:
             self.capture_fences.pop(rid, None)
         self.wake()
-        end = asked + GOAL_WAIT_S
+        end = asked + wait
         while time.monotonic() < end:
             found = self.found.get(rid)
             if (found is not None and found[0] >= asked and (not query or found[2] == name)
@@ -307,7 +314,11 @@ class Detect:
                 boxes = [b for b in found[1]['boxes'] if b['label'] == name]
                 paired = found[1].get('paired_depth', False)
                 rechecking = confirm_track and any(b.get('recheck_track') == confirm_track for b in boxes)
-                if not (confirm_track and boxes and (not paired or rechecking)):
+                # 따라와 15 차: 인계 전에 쌓인 확인 하나와 인계 뒤 깊이 한 장으로는 출발하지 않는다
+                confirms = self.fence_confirms.get(rid, (None, {}))
+                short = (confirm_track and capture_fence and any(b.get('track') == confirm_track for b in boxes)
+                         and (confirms[0] != capture_fence or len(confirms[1].get(confirm_track, ())) < 2))
+                if not (confirm_track and boxes and (not paired or rechecking or short)):
                     if capture_fence and not paired:
                         boxes = [dict(b, m=None) for b in boxes]
                     if boxes or capture_fence:
@@ -359,6 +370,7 @@ class Detect:
         depth = self.relay.latest.get((rid, 'depth'))
         args = (base64.b64decode(rgb['jpeg']), rgb['width'], rgb['height'], rgb.get('source'))
         paired_depth = False
+        depth_key = None
         if (depth is not None and stamp - depth[0] <= FRESH and depth[1].get('t') == 'media.video'
                 and depth[1].get('depth_min_m') is not None):
             args += (base64.b64decode(depth[1]['jpeg']), depth[1]['depth_min_m'], depth[1]['depth_max_m'])
@@ -374,8 +386,13 @@ class Detect:
         marked = marks.get((rid, 'rgb'))
         fence = marked[2] if marked and marked[:2] == (rgb['epoch'], rgb['seq']) else None
         if paired_depth and requested is not None:
+            depth_key = (depth[1]['epoch'], depth[1]['seq'])
             paired_depth = (fence == requested
-                            and marks.get((rid, 'depth')) == (depth[1]['epoch'], depth[1]['seq'], requested))
+                            and marks.get((rid, 'depth')) == (*depth_key, requested)
+                            and self.fenced_depth_used.get(rid) != depth_key)
+            if paired_depth:
+                # 따라와 13 차: 같은 표식 깊이로 두 RGB 를 확인하면 오래된 깊이 한 장이 추적 확인 두 번 (streak 2) 이 된다
+                self.fenced_depth_used[rid] = depth_key
         infer_options = dict(query=query[:2] if query else None)
         if (name == '사람' and until >= stamp and stamp - received_at <= FOLLOW_FRAME_MAX_AGE_S
                 and (requested is None or requested == fence)):
@@ -405,6 +422,13 @@ class Detect:
             if not track_fresh:
                 b.pop('track', None)
                 b.pop('recheck_track', None)
+        if requested is not None and paired_depth and depth_key is not None:
+            if self.fence_confirms.get(rid, (None,))[0] != requested:
+                self.fence_confirms[rid] = requested, {}
+            for b in boxes:
+                if b.get('track_confirmed'):
+                    who = b.get('track') or b.get('recheck_track')
+                    self.fence_confirms[rid][1].setdefault(who, set()).add(depth_key)
         mark_followed(boxes, self.follow.get(rid))
         source = self.engine.source + ('_owlv2_b' if query else '')
         header = dict(t='media.detect', version='media/1', robot=rid, epoch=rgb['epoch'], episode_id=None,
@@ -415,7 +439,8 @@ class Detect:
         self.found[rid] = time.monotonic(), private, query and query[0]
         # Tracking features stay inside the detector and voice follow.
         public_boxes = [{key: value for key, value in box.items()
-                         if key not in ('appearance', 'track', 'recheck_track')} for box in boxes]
+                         if key not in ('appearance', 'track', 'recheck_track', 'track_confirmed', 'track_held')}
+                        for box in boxes]
         self.relay.publish((rid, CHANNEL), {**header, 'boxes': public_boxes})
 
     async def restart(self, why):

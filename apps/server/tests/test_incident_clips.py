@@ -608,6 +608,8 @@ def test_heat_guard_lie_down_is_one_warn_safety_row_until_cooled():
     """12/07: 서 있던 몸이 가장 뜨거운 관절 80 °C 이상에서 엎드림 (LYING) 에 닿으면 JOINT_HEAT_GUARD_DOWN (WARN) 한 줄. 50 °C 아래로
     식기 전에는 다시 남기지 않고, 새 연결의 첫 상태 (전 자세 모름) 에서는 남기지 않는다. 앉기 · 자세 바꾸는 중 · 79 °C 엎드림은
     남기지 않는다 (Codex 02:30 막음 2: 79 °C STANDING → TRANSITIONING → SITTING → STANDING 이 남았다)."""
+    """12/07 조정 02:00: 서 있던 몸이 가장 뜨거운 관절 79 °C 이상에서 엎드리면 JOINT_HEAT_GUARD_DOWN (WARN) 한 줄. 50 °C 아래로
+    식기 전에는 다시 남기지 않고, 새 연결의 첫 상태 (전 자세 모름) 에서는 남기지 않는다."""
     from apps.server.fh_server.event_messages import CATEGORIES, render_ko
     from apps.server.fh_server.realtime import Realtime
     sent = []
@@ -649,6 +651,17 @@ def test_heat_guard_uses_each_body_own_guard_and_real_lying(simulation, steps, w
         Realtime.watch_heat_guard(host, 'r', peer, {'posture': {'state': posture, 'mode': None},
                                                     'robot_info': {'temperature': {'joints': [40.0] * 11 + [hot]}}})
     assert [e.body['data']['temperature_c'] for e in sent] == want
+    peer = SimpleNamespace(state={})
+    state = lambda posture, hot: {'posture': {'state': posture, 'mode': None},
+                                  'robot_info': {'temperature': {'joints': [40.0] * 11 + [hot]}}}
+    for posture, hot in (('LYING', 82.), ('STANDING', 70.), ('STANDING', 80.2), ('TRANSITIONING', 80.4), ('LYING', 80.5),
+                         ('LYING', 60.), ('STANDING', 49.), ('STANDING', 79.), ('LYING', 79.5)):
+        Realtime.watch_heat_guard(host, 'r', peer, state(posture, hot))
+    assert [(e.body['code'], e.body['severity'], e.body['data']) for e in sent] == [
+        ('JOINT_HEAT_GUARD_DOWN', 'WARN', {'temperature_c': 80.4}), ('JOINT_HEAT_GUARD_DOWN', 'WARN', {'temperature_c': 79.5})]
+    assert CATEGORIES['JOINT_HEAT_GUARD_DOWN'] == 'SAFETY'
+    assert '관절 과열 보호로 엎드렸습니다' in render_ko('JOINT_HEAT_GUARD_DOWN', {'time': '02:00', 'robot': 'K-20', 'temperature': 80.4,
+                                                                         'temperature_text': '80.4'})
 
 
 @pytest.mark.parametrize('row, clip', [

@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderList, resetRenders } from '../screens/u7/renders';
-import { RenderThumb } from '../screens/u7/pick';
+import { FloorArt, RenderThumb } from '../screens/u7/pick';
+import { SetupTop } from '../screens/missionsu6';
 
 afterEach(() => { resetRenders(); vi.unstubAllGlobals(); });
 const reply = (body: unknown, type = 'application/json', ok = true) => vi.fn(async () => ({ ok, headers: new Headers({ 'content-type': type }), json: async () => body }));
@@ -50,5 +51,32 @@ describe('층 썸네일 그림', () => {
     vi.stubGlobal('fetch', reply({ m1: { glb: 'm.glb', top: 'm.top.mini.webp', thumb: 'm.thumb.mini.webp' }, m2: { top: 'n.top.mini.webp' } }));
     expect(await show('m1')).toEqual(['top', expect.stringMatching(/map-renders\/m\.thumb\.mini\.webp$/)]);
     expect(await show('m2')).toEqual(['top', expect.stringMatching(/map-renders\/n\.top\.mini\.webp$/)]);
+  }, 20000);
+  it('판 없는 층 줄: 목록에 층 id 로 thumb 이 있어도 빈 그림 (팀장 12/07 02:35 HESAI-check 빈 층)', async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal('fetch', reply({ fl1: { thumb: 'h.thumb.mini.webp' } })); resetRenders();
+    const art = async (fid: string) => {
+      const box = document.createElement('div'); document.body.append(box); const root = createRoot(box);
+      await act(async () => { root.render(createElement(FloorArt, { fid })); });
+      await act(async () => { await renderList(); await new Promise((r) => setTimeout(r, 0)); });
+      const out = [box.querySelector('img')?.getAttribute('src') ?? null, !!box.querySelector('[data-th-art]')] as const;
+      await act(async () => root.unmount()); box.remove(); return out;
+    };
+    expect(await art('fl1')).toEqual([expect.not.stringMatching(/thumb/), true]);
+    expect(await art('fl2')).toEqual([expect.not.stringMatching(/thumb/), true]);
+  }, 20000);
+  it('새 임무 지도 카드: thumb 이 있으면 그것(큰 카드는 큰 그림) · 없으면 top (팀장 12/06 「보정해 얻은 깔끔한 Top」 · 임무 2D 는 top 그대로)', async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal('fetch', reply({ c1: { top: 'c.top.mini.webp', thumb: 'c.post.thumb.mini.webp' }, c2: { top: 'd.top.mini.webp' } })); resetRenders();
+    const card = async (id: string, big: boolean) => {
+      const box = document.createElement('div'); document.body.append(box); const root = createRoot(box);
+      await act(async () => { root.render(createElement(SetupTop, { id, big, children: null })); });
+      await act(async () => { await renderList(); await new Promise((r) => setTimeout(r, 0)); });
+      const src = box.querySelector('img')?.getAttribute('src') ?? null;
+      await act(async () => root.unmount()); box.remove(); return src;
+    };
+    expect(await card('c1', false)).toMatch(/map-renders\/c\.post\.thumb\.mini\.webp$/);
+    expect(await card('c1', true)).toMatch(/map-renders\/c\.post\.thumb\.webp$/);
+    expect(await card('c2', false)).toMatch(/map-renders\/d\.top\.mini\.webp$/);
   }, 20000);
 });

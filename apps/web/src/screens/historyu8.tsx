@@ -2,6 +2,7 @@
  *  시안 머리줄(.bar)은 앱 머리줄 몫이라 뺐다. 고정 글 자리만 서버 값(GET /events · export.csv · records 클립 · 관절 기록 · mark-now)으로 바꾸고,
  *  서버에 값이 없는 자리는 비우거나 잠그고 까닭 한 줄(시안 결 · historyu8.app.css 의 .u8-why).
  *  화면: 목록 u8_1 · 거르기 칩 u8_3 · 사건 자세히 u8_2(클립) · u8_5(모의 실행 클립) · u8_4(기록만) · 내보내기 창 u8_6 → 내려받은 줄 u8_7 · 지금 장면 저장 창 u8_8 · 빈 기록 u11_8 */
+import { rawCodes } from '../rawcode';
 import { useToast } from '../proto/toasts';
 import { langPref, useLang } from '../lang';
 import { EmptyArt } from '../emptyart';
@@ -888,6 +889,8 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
         : <div className="u8-said" style={{ minHeight: '200px', borderRadius: '20px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px', background: 'rgba(0,195,137,.12)', boxShadow: 'inset 0 0 0 1px rgba(0,195,137,.45)', color: '#fff' }}>
           <Ic d={g?.ic ?? IC.info} s={30} style={{ color: '#00c389' }} />
           <span style={{ fontSize: '22px', fontWeight: '800' }} data-said>{title(e)}</span>
+          {/* 문장 속 원시 코드(LINK_DROP …)는 사람 말로 바꿔 보이고, 원래 코드는 여기 펼침 안 작은 회색 글로만(rawcode.ts · AUDIT-APP-2330 98 줄) */}
+          {!told(e.message) && rawCodes(e.message).length > 0 && <details className="u8-raw" data-rawcode><summary>상세</summary><span translate="no">{rawCodes(e.message).join(' · ')}</span></details>}
         </div>}
       </div>
       {step && <><div style={{ marginTop: '52px', fontSize: '15px', fontWeight: '800', marginBottom: '8px' }}>진행 순서</div>

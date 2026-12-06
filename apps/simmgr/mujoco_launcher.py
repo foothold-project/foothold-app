@@ -158,6 +158,15 @@ def robot_numbers(value, name, lo, hi):
     return out
 
 
+
+def terrain_kind(name) -> dict:
+    """지도 편집 「지형 추가」 로 놓은 학습 지형 (웹 mapedit terrainOf: 이름 「계단 n」 · 「경사 n」) 은 시뮬에서도 그 모양 (objects.mjs). 그 밖은 상자 (키 없음)."""
+    if isinstance(name, str) and name.startswith('계단 '):
+        return {'kind': 'stairs'}
+    if isinstance(name, str) and name.startswith('경사 '):
+        return {'kind': 'ramp'}
+    return {}
+
 class MujocoLauncher:
     real = False   # not the native Gazebo episode; Manager keeps its non-native rules
     live = True    # but rows are live processes, so RUNNING/ERROR instead of PREPARED
@@ -280,7 +289,7 @@ class MujocoLauncher:
         if spawn is not None:
             env['FH_SIM_SPAWN'] = spawn
         if credentials.get('objects'):  # 23 시뮬 물체 (apps/simagent/objects.mjs)
-            env['FH_SIM_OBJECTS'] = json.dumps([{k: o[k] for k in ('x', 'y', 'z', 'yaw', 'sx', 'sy', 'h')} for o in credentials['objects']])
+            env['FH_SIM_OBJECTS'] = json.dumps([{**{k: o[k] for k in ('x', 'y', 'z', 'yaw', 'sx', 'sy', 'h')}, **terrain_kind(o.get('name'))} for o in credentials['objects']])
         if world.id in self.terrains:  # the built terrain folder: world.mjs mapSource and the media lidar grid
             env['FH_SIM_MAPS_DIR'] = str(self.terrains[world.id])
             env['FH_SIM_MEDIA_MAP_JSON'] = str(self.terrains[world.id] / world.id / 'map.json')
