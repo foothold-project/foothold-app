@@ -241,7 +241,9 @@ class Detect:
         self.last = {}       # rid -> (monotonic of last run, (epoch, seq) of the rgb used)
         self.found = {}      # rid -> (monotonic, header, query name or None) of the last published boxes
         self.capture_fences = {}  # rid -> requested post-handover acquisition fence
-        self.fenced_depth_used = {}  # rid -> (epoch, seq) 표식 깊이 한 장은 RGB 한 장과만 짝 (따라와 13 차)
+        self.fenced_depth_used = {}
+        # 따라와 15 차: rid -> (인계 표식, {track id: 그 사람을 새로 확인한 표식 깊이 (epoch, seq) 들}). 인계 전 확인은 세지 않는다
+        self.fence_confirms = {}  # rid -> (epoch, seq) 표식 깊이 한 장은 RGB 한 장과만 짝 (따라와 13 차)
         self.queries = {}    # rid -> (korean, english, monotonic until): go_to name for OWLv2 on the next pictures
         self.asked = {}      # rid -> (korean, monotonic until): go_to name shown even when not in engine.shown
         self.wanted = {}     # rid -> monotonic until which a voice go_to keeps detection on without a viewer
@@ -312,7 +314,11 @@ class Detect:
                 boxes = [b for b in found[1]['boxes'] if b['label'] == name]
                 paired = found[1].get('paired_depth', False)
                 rechecking = confirm_track and any(b.get('recheck_track') == confirm_track for b in boxes)
-                if not (confirm_track and boxes and (not paired or rechecking)):
+                # 따라와 15 차: 인계 전에 쌓인 확인 하나와 인계 뒤 깊이 한 장으로는 출발하지 않는다
+                confirms = self.fence_confirms.get(rid, (None, {}))
+                short = (confirm_track and capture_fence and any(b.get('track') == confirm_track for b in boxes)
+                         and (confirms[0] != capture_fence or len(confirms[1].get(confirm_track, ())) < 2))
+                if not (confirm_track and boxes and (not paired or rechecking or short)):
                     if capture_fence and not paired:
                         boxes = [dict(b, m=None) for b in boxes]
                     if boxes or capture_fence:
@@ -364,6 +370,7 @@ class Detect:
         depth = self.relay.latest.get((rid, 'depth'))
         args = (base64.b64decode(rgb['jpeg']), rgb['width'], rgb['height'], rgb.get('source'))
         paired_depth = False
+        depth_key = None
         if (depth is not None and stamp - depth[0] <= FRESH and depth[1].get('t') == 'media.video'
                 and depth[1].get('depth_min_m') is not None):
             args += (base64.b64decode(depth[1]['jpeg']), depth[1]['depth_min_m'], depth[1]['depth_max_m'])
@@ -415,6 +422,13 @@ class Detect:
             if not track_fresh:
                 b.pop('track', None)
                 b.pop('recheck_track', None)
+        if requested is not None and paired_depth and depth_key is not None:
+            if self.fence_confirms.get(rid, (None,))[0] != requested:
+                self.fence_confirms[rid] = requested, {}
+            for b in boxes:
+                if b.get('track_confirmed'):
+                    who = b.get('track') or b.get('recheck_track')
+                    self.fence_confirms[rid][1].setdefault(who, set()).add(depth_key)
         mark_followed(boxes, self.follow.get(rid))
         source = self.engine.source + ('_owlv2_b' if query else '')
         header = dict(t='media.detect', version='media/1', robot=rid, epoch=rgb['epoch'], episode_id=None,
@@ -425,7 +439,8 @@ class Detect:
         self.found[rid] = time.monotonic(), private, query and query[0]
         # Tracking features stay inside the detector and voice follow.
         public_boxes = [{key: value for key, value in box.items()
-                         if key not in ('appearance', 'track', 'recheck_track')} for box in boxes]
+                         if key not in ('appearance', 'track', 'recheck_track', 'track_confirmed', 'track_held')}
+                        for box in boxes]
         self.relay.publish((rid, CHANNEL), {**header, 'boxes': public_boxes})
 
     async def restart(self, why):

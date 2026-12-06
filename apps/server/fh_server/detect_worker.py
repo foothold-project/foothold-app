@@ -408,13 +408,16 @@ class PersonTracks:
             center, position, _ = observation
             if len(candidates) == 1:
                 previous_track, confirmed, agrees = candidates[0]
-                # 따라와 14 차: 깊이 없는 RGB (RGB 20 Hz · 깊이 5 Hz 사이) 는 확인도 부정도 아니다. 외형 · 자리가 맞으면
-                # 새 깊이로 얻은 확인 하나 (streak 1) 만 들고 간다. 처음 잡은 자리 (기본 2) 나 노출된 2 는 들고 가지 않아,
-                # 목표는 늘 새 깊이 두 장으로 확인한 그림에서만 나온다.
+                # 따라와 14 · 15 차: 깊이 없는 RGB (RGB 20 Hz · 깊이 5 Hz 사이) 는 확인도 부정도 아니다. 외형 · 자리가 맞으면
+                # 새 깊이로 얻은 확인 하나 (streak 1) 만 들고 가고, 그 그림으로 목표를 내지 않는다 (track_held: 따라가는 중이면
+                # 목표를 끊지 않음). 인계 뒤 첫 출발은 서버가 같은 인계 표식의 서로 다른 새 깊이 두 장에서 track_confirmed 를
+                # 본 뒤에만 받는다 (detect.Detect.fence_confirms).
                 if confirmed:
                     streak = min(2, previous_track.confirmations + 1)
-                elif agrees and observation[1] is None and previous_track.confirmations == 1:
-                    streak = 1
+                    box['track_confirmed'] = True
+                elif agrees and observation[1] is None:
+                    streak = 1 if previous_track.confirmations == 1 else 0
+                    box['track_held'] = True
                 else:
                     streak = 0
                 if streak < 2:

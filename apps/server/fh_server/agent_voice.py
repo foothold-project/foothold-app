@@ -729,6 +729,12 @@ async def follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, tr
                 tracked = {**box, 'appearance': appearance}  # retain the original appearance across frames
                 detect.follow[rid] = tracked
                 continue
+            if (box is None and not identity_lost and loop.time() - seen_at < FOLLOW_HOLD_S
+                    and any(b.get('recheck_track') == tracked['track'] and (b.get('track_held') or b.get('track_confirmed'))
+                            for b in boxes)):
+                # 따라와 15 차: 깊이 사이 RGB 나 확인 하나째 그림에서 같은 사람이 이어 보이면 목표를 그대로 둔다
+                # (외형 · 자리가 어긋나면 지금처럼 바로 선다, 취소는 놓침 · STOP 때만)
+                continue
             point, spin = None, 0.
             detect.follow.pop(rid, None)
             gone = loop.time() - seen_at
