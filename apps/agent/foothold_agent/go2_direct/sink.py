@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from collections import deque
 from datetime import datetime, timezone
 from statistics import median
+from foothold_agent.go2_direct.remote import REMOTE_SHOW_S
 
 ZERO = (0., 0., 0.)
 DEADLINE_S = .30
@@ -202,6 +203,8 @@ class Go2Sink:
         # 사람 STOP (앱 · 서버 user_stop · 음성) 으로 건 잠금. 스스로 건 잠금 (켜짐 · 연결 · 출력 끊김 · 닫힘 · 실행기 잠김)
         # 은 앱 쪽 출력만 막고, 순정 몸에는 앱에서 온 움직임을 멈출 때만 정지 RPC 를 낸다 (팀장 12/03 18:28).
         self._human_stop = False
+        # 사람 STOP (앱 · 음성) 이 새 정지 세대로 들어온 때. 이보다 뒤의 리모컨 입력만 기존 잠금 정지를 양보받는다.
+        self._human_stop_at, self._human_stop_generation = float('-inf'), None
         self._nonhuman_stops = {}   # 'stop' -> (정지 세대, 두 길 합친 StopMove 수, 포기 기록함, 먼저 보낸 길, 길별 수)
         self._self_latch = False   # 실행기 잠김 · 링크 끊김 닫힘이 올린 _operator_stop (사람 STOP 아님)
         self._link_closing = False   # setup Gate 가 링크 끊김 (link_lost · transport_closed · connection_changed) 으로 거둠
@@ -372,12 +375,25 @@ class Go2Sink:
         # 어느 잠금이든 같다 (팀장 12/03 18:56 「어느 모드 · 어느 잠금에서도 리모컨이 이긴다」). 리모컨이 안 쓰이면 지금 규칙.
         # 순정 동작 상태 (1001 · 1002 · 2006) 표본만으로는 켜지 않는다: 앱 Move 뒤 늦게 온 한 표본이 앱 STOP 을 막았다
         # (Codex 12/03 반려 P1). 앱이 Move 를 보낸 뒤의 몸 움직임은 앱 것이다.
+        # 판정은 실제 막대 · 키 입력만 본다 (몸 상태값 1001 · 1002 · 2006 으로 늘리지 않음, Codex 12/06 16:39 막음).
+        # ③ 순정 자세 조합키 (L2+A 등 어깨 + 얼굴 키) 를 놓은 뒤 REMOTE_SHOW_S (3 s) 동안은 잠금이 이미 걸려 있던 정지를 다시 내지 않는다:
+        # 0.5 s 창 뒤 잠금 StopMove 가 순정 엎드리기를 100 으로 되돌렸다 (Go2 X 12/06 16:03). 막대 · 단일 키 뒤는 늘리지 않는다.
+        # 리모컨을 놓은 뒤 새로 누른 앱 · 음성 STOP (새 사람 STOP 세대) 은 같은 틱에 나간다 (② · ③ 모두 안 씀).
         if self.remote is None:
             return False
-        if self.remote.snapshot()[0] is True:
+        inputs = getattr(self.remote, 'inputs', None)
+        if inputs is not None:
+            pressed, last, last_key = inputs()
+        else:   # 시험용 모의 리모컨 (snapshot 만)
+            snap = self.remote.snapshot()
+            pressed, last, last_key = snap[0] is True, (snap[1] if len(snap) > 1 else float('-inf')), float('-inf')
+        if pressed:
             return True
-        last = self.remote.snapshot()[1]
-        if last <= self._last_app_motion or self.now()-last >= self.remote.hold_s or self._special_busy():
+        if last <= self._last_app_motion or self._special_busy() or self._human_stop_at >= last:
+            return False
+        if last_key > self._last_app_motion and self.now()-last_key < REMOTE_SHOW_S:
+            return True
+        if self.now()-last >= self.remote.hold_s:
             return False
         sample = self._posture_sample()
         return sample.get('sequence', -1) >= 0 and not sample['still']
@@ -420,6 +436,37 @@ class Go2Sink:
                     return '조종 막대에서 손을 한 번 뗀 뒤 다시 조종해 주세요'
                 self._wait_operator_neutral = False
             return None
+
+    def body_unsettled(self):
+        """단추 동작 · 자세를 시작하기 전 에이전트 쪽 몸 정지 확인 (서버 상태 나이 2 s 로 넓힌 뒤의 겹친 관문, Codex 12/06 16:39).
+        신선한 표본이 몸 움직임을 보이면 참 (표본 없음 · 낡음은 각 동작 관문의 STALE_STATE 그대로). START 에서는
+        저수준 표본 (자이로 · 관절 속도) 이 기준이다."""
+        if self.posture_feedback is None:
+            return False   # 측정 공급이 없는 옛 sink 는 지금 규칙 (서버 sink 는 늘 있음)
+        low_moving = getattr(getattr(self.posture_feedback, '__self__', None), 'low_moving', None)
+        if start_active() and low_moving is not None and low_moving():
+            return True   # START: 실행기 상태 없이도 저수준 표본이 움직이면 (앉기 R1+B · 엎드리기 L2+A 넘기지 않음)
+        with self._lock:
+            sample = self._posture_sample()
+            return sample.get('sequence', -1) >= 0 and not sample['still']
+
+    def posture_blocked(self, action):
+        """앱 자세 단추 (stand_up · stand_down) 의 에이전트 쪽 관문 (Codex 12/06 16:39: 서버 상태 1.20 s 늦음에서 순정 자세가
+        리모컨 · 사람 STOP 잠금을 우회). 막으면 거절 code, 아니면 None.
+        ① 리모컨 막대 · 키를 지금 쓰는 중이면 리모컨이 이긴다 (MOVING). ② 사람 STOP 잠금 중 일어서기는 막는다 (LATCHED):
+        관절 잠금 선 자세 (mode 6 · standing_locked) 의 회복만 지금처럼 둔다. 엎드리기 (낮추기) 는 잠금 중에도 지금 규칙.
+        ③ 쉬는 자세 (엎드림 · 앉음) 밖에서 신선한 표본이 몸 움직임을 보이면 멈춘 뒤에만 (MOVING)."""
+        with self._lock:
+            if self.remote is not None and self.remote.snapshot()[0] is True:
+                return 'MOVING'
+            sample = self._posture_sample()
+            if (action == 'stand_up' and self._human_stop and self._operator_stop
+                    and not sample.get('standing_locked', False) and sample.get('mode') != 6):
+                return 'RUNNER_IGNORED_STOPPED' if start_active() else 'LATCHED'
+            resting = sample.get('sequence', -1) >= 0 and self._lying_or_sitting(sample)
+        if not resting and self.body_unsettled():
+            return 'MOVING'
+        return None
 
     def movement_trial_blocked(self, action):
         from .actions import EXECUTION_MAX_S
@@ -833,6 +880,11 @@ class Go2Sink:
                 self._special_recent = True   # STOP 이 동작을 거두기 전에 본다
             # STOP dominates every source; source arbitration is not an auth gate.
             if command.kind == 'stop':
+                stop_generation = getattr(command, 'stop_generation', None)
+                if (getattr(command, 'human', False) and type(stop_generation) is int
+                        and stop_generation != self._human_stop_generation):
+                    # 새 사람 STOP 세대만 적는다 (틱마다 되풀이 · 연결 · 승인 · 입력 끊김 같은 자동 세대는 아님)
+                    self._human_stop_at, self._human_stop_generation = self.now(), stop_generation
                 if operator_stop:
                     self._operator_stop = self._human_stop = True
                     self._wait_operator_neutral = True

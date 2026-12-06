@@ -335,7 +335,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(w.of('unlock').map((m) => m.robot)).toEqual(['r7']);
     expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 중입니다. 잠금을 푸는 중입니다. 로봇 확인을 기다리고 있습니다.');   // W181: 관제 타일과 같은 함수(latchLine)
     tick(3000);
-    expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 중입니다. 잠금이 풀리지 않았습니다. 현장에서 로봇을 확인해 주세요.');   // W181: 옛 「로봇이 정지 확인을 못 해」 는 관제 타일 「로봇 정지 확인」 과 반대 말
+    expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 중입니다. 로봇이 잠금 풀림을 알려 오지 않았으니 다시 눌러 주세요.');   // W181: 옛 「로봇이 정지 확인을 못 해」 는 관제 타일 「로봇 정지 확인」 과 반대 말
     act(() => { push('r7', { latched: false }); });
     expect($('.views .vstop')).not.toBeNull(); expect($('[data-u4-stopped]')).toBeNull();
     act(() => { push('r7', { connection: 'OFFLINE' }); });
@@ -1756,7 +1756,9 @@ describe('W48 임무 전 = 지도 보기 없음(PC 로봇 탭)', () => {
       expect(mapB.getAttribute('aria-disabled')).toBeNull(); expect(mapB.textContent).toBe('지도');
       act(() => { (mapB as HTMLElement).click(); }); expect(big()).toBe('rgb');
       expect($('[data-u4-map3d] [data-lidar-map]')).not.toBeNull(); expect($('[data-u4-nomap]')).toBeNull();   // 팀장 12/05 22:00: 지도 없음 = 빈 3D 공간(Go2 모형 · 라이다 점)
+      expect($('[data-u4-lidar-side]')).toBeNull();   // 팀장 12/06 15:27: 지도 칸 「뒤보기」 단추 없음(뒤 2 m 하나)
       key('keydown', 'Digit2'); key('keyup', 'Digit2'); expect([big(), sub()]).toEqual(['rgb', 'lidar']);
+      expect($('.views .small[data-u4-sub-view="lidar"] [data-lidar-map]')).not.toBeNull(); expect($('[data-u4-lidar-side]')).toBeNull();   // 라이다 작은 칸도 단추 없음
       key('keydown', 'Digit3'); key('keyup', 'Digit3'); expect([big(), sub()]).toEqual(['rgb', 'depth']);
       key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect([big(), sub()]).toEqual(['rgb', 'map']);   // 4 = 지도 칸(지도 없음 = 빈 3D 공간 · 팀장 12/05 22:00)
       key('keydown', 'Digit1'); key('keyup', 'Digit1'); expect(big()).toBe('rgb');
@@ -1841,8 +1843,13 @@ describe('W121 끊긴 뒤 실시간 칸(팀장 12/01 01:06 · 끊긴 뒤 배터�
     remote: ($('[data-u4-isle-lease]')?.textContent ?? '').includes('리모컨으로 조종 중입니다.'), chip: document.querySelector('[data-bar-chip]')?.getAttribute('data-bar-chip') ?? null });
   const livePush = (p: Partial<ScreenState> = {}) => push('r7', { connection: 'ONLINE', battery: { soc: 29, updated_at: '2026-12-01T00:00:00Z' }, gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] },
     control: 'FACTORY', devices: [{ key: 'go2-drive-input', kind: 'OTHER', label: '리모컨 조종 중', state: 'OK' }], latency_ms: 40, metrics: { rtt_ms: 40, cam_fps: 15, lidar_hz: 10, imu_hz: 250 }, robot_info: TEMP, ...p } as unknown as Partial<ScreenState>);
-  const LIVE = { bat: '29 %', mode: 'Sports순정', temp: '52 °C최고 관절 온도', link: '연결40 ms', rail: '29', remote: true, chip: null };   // W123: 리모컨은 섬 한 곳 · 로봇 탭 머리줄 「리모컨 우선」 칩 없음
+  const LIVE = { bat: '29 %', mode: 'Sports순정', temp: '52 °C최고 관절 온도', link: '연결40 ms', rail: '29', remote: true, chip: '' };   // 팀장 12/06 16:00: 리모컨이 쥐면 머리줄 칩도 「리모컨 조종 중」(data-bar-chip 빈 값 = remote · 옛 W123 칩 없음)
 
+  it('BUTTON-SWEEP F5: 한 번도 붙지 않은 로봇(seenAt 없음 · 오프라인) = 머리 연결 칸 「연결 전」(목록 줄 · 관제 배지와 같은 말 · 옛 「끊김」)', () => {
+    mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, online: false, seenAt: undefined } : r)) as Robot[]);
+    serve(); act(() => { push('r7', { connection: 'OFFLINE' } as Partial<ScreenState>); });   // 서버는 붙은 적 없는 로봇도 OFFLINE state 를 줌
+    expect(text($('[data-cell="link"]'))).toBe('연결 전');
+  });
   it('로봇 연결: 연결 → OFFLINE(배터리 · 모드 · 관절 · 왕복 · 목록 배터리 · 센서 점이 마지막 값 대신 「없음」 · 「모름」) → 다시 연결(값 돌아옴)', () => {
     mount('u-park'); serve('r7');
     act(() => { livePush(); });

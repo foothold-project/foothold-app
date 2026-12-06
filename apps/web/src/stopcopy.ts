@@ -36,7 +36,7 @@ export const LATCH_HEAD = '정지 잠금 중입니다.';
 /** 「조종 시작」 으로 풀기를 보낸 뒤 서버 답(잠금 풀림)을 기다리는 동안 */
 export const UNLOCK_WAIT_LINE = '잠금을 푸는 중입니다. 로봇 확인을 기다리고 있습니다.';
 /** 풀기를 보냈는데 정한 시간 안에 서버가 잠금을 풀지 않았고 거절 까닭도 없음 */
-export const UNLOCK_KEPT_LINE = '잠금이 풀리지 않았습니다. 현장에서 로봇을 확인해 주세요.';
+export const UNLOCK_KEPT_LINE = '로봇이 잠금 풀림을 알려 오지 않았으니 다시 눌러 주세요.';   // 팀장 12/06 15:35 326: 까닭과 할 일을 한 문장으로(옛 「잠금이 풀리지 않았습니다. 현장에서 로봇을 확인해 주세요.」)
 /** 잠김 보고는 왔고 로봇이 아직 움직이는 중(속도 · 출력 0 아님): 단추는 그대로 · 멈춤 확인이 서면 풀기(팀장 12/03 22:19 「무조건 가져가게」) */
 export const LATCH_MOVING = '로봇이 멈추기를 기다리는 중입니다.';
 /** 엎드린 채 잠김 */
@@ -61,9 +61,9 @@ export const sentence = (s: string) => (/[.?!]$/.test(s) ? s : `${s}.`);
 export const latchWith = (tail: string) => `${LATCH_HEAD} ${sentence(tail)}`;
 /** 리모컨이 조종 중(로봇 탭 섬 · 조종 줄) */
 export const REMOTE_LINE = '리모컨으로 조종 중입니다.';
-/** 정지 확인 빈칸(robotu4 heldGap 글) → 문장: 「출력 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기」 → 「출력을 확인하지 못했습니다. 현장 폰에서 정지하고 잠금을 풀어 주세요.」 */
+/** 정지 확인 빈칸(robotu4 heldGap 글) → 문장: 「출력 확인 못 함 · 조종 시작으로 잠금 풀기」 → 「출력을 확인하지 못했습니다. 조종 시작을 눌러 잠금을 풀어 주세요.」 */
 const GAP_SENT: Record<string, string> = {
-  '현장 폰에서 정지 · 잠금 풀기': '현장 폰에서 정지하고 잠금을 풀어 주세요.', '출력 확인 못 함': '출력을 확인하지 못했습니다.',
+  '조종 시작으로 잠금 풀기': '조종 시작을 눌러 잠금을 풀어 주세요.', '출력 확인 못 함': '출력을 확인하지 못했습니다.',
   '속도 확인 못 함': '속도를 확인하지 못했습니다.', '정지 적용 확인 못 함': '정지 적용을 확인하지 못했습니다.',
 };
 export function gapSentence(gap: string) {
@@ -75,4 +75,8 @@ export function gapSentence(gap: string) {
  *  사람 · 서버 STOP 이 안 먹힌 것처럼 읽히던 「정지 적용을 확인하지 못했습니다 · 현장 폰」 대신 */
 export const SELF_LOCK_LINE = '안전을 위해 잠가 두었습니다. 조종 시작을 누르면 바로 움직일 수 있습니다.';
 /** 정지 잠금 빈칸 한 줄(로봇 탭 섬) */
-export const latchGapLine = (gap: string) => (gap === SELF_LOCK_LINE ? gap : `${LATCH_HEAD} ${gapSentence(gap)}`);
+export const latchGapLine = (gap: string) => {
+  if (gap === SELF_LOCK_LINE) return gap;
+  const s = gapSentence(gap);
+  return `${LATCH_HEAD} ${s}`;
+};

@@ -2,7 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BOX_TTL_MS, DetectOverlay, boxText, detectOf, tagSpot, useDetect } from '../detectboxes';
+import { BOX_TTL_MS, DetectOverlay, TAG_PX, boxText, detectOf, tagFont, tagSpot, useDetect } from '../detectboxes';
 import { FakeWS } from './fakeWs';
 
 const frame = (boxes: unknown[], extra: object = {}) => ({ t: 'media.detect', version: 'media/1', robot: 'r7', epoch: 1, episode_id: null,
@@ -99,5 +99,17 @@ describe('「따라와」 따라가는 사람 (12/06 04:32)', () => {
     act(() => root.render(createElement(DetectOverlay, { d })));
     expect(box.querySelectorAll('[data-detect-follow]').length).toBe(1);
     expect(box.querySelector('[data-detect-follow] text')?.textContent).toBe('따라가는 사람 · 1.3 m');
+  });
+});
+
+// 팀장 12/06 15:27: 이름표가 그림과 함께 커져 주행을 가림 → 화면 px 고정 (그림 1 단위가 화면 k px 이면 글 크기 = TAG_PX / k)
+describe('이름표 크기 화면 고정', () => {
+  it('cover 로 2.66 배 키운 큰 칸에서도 화면 글 크기는 TAG_PX', () => {
+    expect(tagFont(480, 2.66) * 2.66).toBeCloseTo(TAG_PX, 5);
+    expect(tagFont(480, 0.5) * 0.5).toBeCloseTo(TAG_PX, 5);
+  });
+  it('잴 수 없으면 (jsdom) 그림 높이의 3 % · 최소 TAG_PX', () => {
+    expect(tagFont(480)).toBeCloseTo(14.4, 5);
+    expect(tagFont(200)).toBe(TAG_PX);
   });
 });

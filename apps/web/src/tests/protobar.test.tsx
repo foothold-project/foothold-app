@@ -104,10 +104,10 @@ describe('PC 시안 머리줄', () => {
     const real = rt.get.bind(rt), mine = new Set(['k1']);
     const spy = vi.spyOn(rt, 'get').mockImplementation((id: string) => (mine.has(id) ? { ...real(id), lease: `L-${id}` } : real(id)));
     act(() => { FakeWS.last.recv(state('k1', { speed: 0.1 })); });
-    expect($('.bar .livechip').textContent).toBe('K-01 조종 중');
+    expect($('.bar .livechip').textContent).toBe('K-01 조종권');   // 입력 없음(서버 lease.driving 아님) = 조종권(Codex UI3 2)
     expect($('.bar .rt').lastElementChild!.className).toBe('allstop');
     mine.add('k3'); act(() => { FakeWS.last.recv(state('k3', { speed: 0.1 })); });
-    expect($('.bar .livechip').textContent).toBe('K-01 외 1 대 조종 중');
+    expect($('.bar .livechip').textContent).toBe('K-01 외 1 대 조종권');
     mine.clear(); act(() => { FakeWS.last.recv(state('k1', { speed: 0 })); });
     expect($('.bar .livechip')).toBeNull();
     spy.mockRestore();

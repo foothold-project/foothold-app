@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
-import { WebRtcCamera } from '../cameraWebrtc';
+import { WebRtcCamera, retryAfter } from '../cameraWebrtc';
 
 it('keeps the JPEG visible until a real frame, restores it on stall and reconnects', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
@@ -237,4 +237,20 @@ it('W77 a failed refresh keeps the connection and retries; still no credential a
   } finally {
     await done();
   }
+});
+
+// 팀장 12/06 15:27 · 8830 16:03: 신호 소켓(에이전트 없음 = 403)이 먼저 열려 카메라 JPEG 소켓을 뒤로 밀었음
+it('ready 가 거짓이면 신호 소켓을 열지 않고 JPEG 만 · 참이 되면 연다 · 이어진 실패는 간격을 늘림', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const urls: string[] = [];
+  vi.stubGlobal('WebSocket', class { readyState = 0; constructor(u: string) { urls.push(u); } close() {} send() {} });
+  vi.stubGlobal('RTCPeerConnection', class {});
+  const host = document.createElement('div'), root = createRoot(host);
+  try {
+    act(() => root.render(<WebRtcCamera robot="r7" fallback={<img alt="가짜 JPEG" />} ready={false} />));
+    expect(urls).toEqual([]); expect(host.querySelector('img[alt="가짜 JPEG"]')).not.toBeNull();
+    act(() => root.render(<WebRtcCamera robot="r7" fallback={<img alt="가짜 JPEG" />} ready />));
+    expect(urls.filter((u) => u.endsWith('/camera-signal')).length).toBe(1);
+  } finally { act(() => root.unmount()); vi.unstubAllGlobals(); }
+  expect([0, 1, 2, 3, 4].map(retryAfter)).toEqual([15000, 30000, 60000, 120000, 120000]);
 });

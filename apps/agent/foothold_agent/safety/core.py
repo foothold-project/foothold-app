@@ -184,6 +184,7 @@ class Core:
         self.control_gen = 0        # 조종권 세대: 쥠 · 넘김 · 잃음마다 +1 (음성이 받아쓰는 동안 바뀌었는지 보려고, 관문에는 안 씀)
         self.latch = False          # 앱 STOP 래치
         self.human_latch = False    # 지금 잠금에 사람 STOP 이 끼었다 (자동 풀기 없음, 「조종 시작」 으로만)
+        self.human_stop_gen = None  # 사람 STOP (앱 · 음성 user_stop) 이 올린 마지막 정지 세대 (리모컨 양보가 새 사람 STOP 만 가르게)
         self.latch_cause = None     # 풀린 상태에서 처음 잠근 까닭 (lock_log 원인 이름). 사람 STOP 과 시뮬 스스로 정지를 가른다 (#640)
         # 시뮬 기동 풀기 (팀장 11/28 20:45): 시뮬 Hub 만 켠다. 기동 잠금 (startup · 첫 연결) 말고 다른 잠금이
         # 한 번이라도 걸리면 꺼지고, 풀기가 확인돼도 꺼진다. 사람 STOP · 넘어짐 · 고장 · 리셋은 그대로 잠근다.
@@ -232,6 +233,9 @@ class Core:
         self.latch = True; self.resume_pending = None; self._void(); self.stop_gen += 1
         if cause in HUMAN_STOP_CAUSES:
             self.human_latch = True
+            self.human_stop_gen = self.stop_gen
+        elif cause == 'unknown' and source == 'server' and self.human_latch:
+            self.human_stop_gen = self.stop_gen   # 원인 없는 옛 서버 STOP 도 사람 STOP 으로 (session.receive 와 같은 뜻)
         if cause not in BOOT_LOCK_CAUSES:
             self.boot_release = False; self.halt_release_until = None
         if self.reconnect_watch and cause not in RECONNECT_LOCK_CAUSES:

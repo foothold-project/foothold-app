@@ -279,6 +279,7 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   const walk = noSpeed ? onRun && x.status === 'RUNNING' && rs?.status !== 'PAUSED' && !gone && !listOffline(x) : walking(act, paused, s?.speed);
   const holder = x.holder ?? rt.get(x.id).holder;
   // 사람 칸(팀장 02:21 · 조정 02:38): RUN = «임무», USER + driving = «조종»(배지 «조종 중» 과 같은 판정), USER 이고 driving 아님 = «조종권»
+  // 조종 중 = 서버 lease.driving(입력 2 초 안 · 팀장 01:4x). 내 조종권도 같은 기준(조종권만 쥐고 입력 없으면 「조종권」 · 머리줄 칩도 같은 값 · Codex UI3 2)
   const driving = holder?.type === 'USER' && x.holder?.driving === true;
   const who: [string, string] = holder ? [holder.id === me ? '나' : holder.name, holder.type === 'RUN' ? '임무' : driving ? '조종' : '조종권'] : [x.owner ? (x.owner === me ? '나' : ownerName(x)) : NONE_VAL, '담당자'];
   // 남은 시간 = 서버 battery.minutes_left(정수 0 ~ 1440 · 실기 모형 없으면 null). 계약 타입이 base 에 오기 전이라 선택 칸으로 읽음. null 이면 % 만(지어내지 않음)
@@ -297,7 +298,8 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
     // W189: 배터리 주의 · 경고 = 서버 attention(로봇 탭 W186 과 한 규칙). 정지 잠금 배지가 있어도 배터리 칸 덧말 · 색으로 남음
     bat: bat == null ? [NONE_VAL, charging ? '충전 중' : job ? (job.kind === 'maint' ? '점검 중' : '배터리 교체') : '', ''] : batTone ? [bat, batTone === 'r' ? '배터리 매우 낮음' : '배터리 낮음', ` ${batTone}` as ' w' | ' r'] : [bat, charging ? '충전 중' : job ? (job.kind === 'maint' ? '점검 중' : '배터리 교체') : left != null ? `약 ${left} 분` : '', ''],
     temp: tv ? [tv, hs ? HEAT_WORD[hs] : '보통', heatRed(hs) ? ' r' : hs ? ' w' : ''] : [NONE_VAL, '', ''],
-    link: sim ? ['서버', '시뮬 계산', ''] : gone ? ['연결 중', hm(x.seenAt) ? `${hm(x.seenAt)} 끊김` : '', ' w'] : x.online ? ['연결', lat != null ? `${Math.round(lat)} ms` : '', ''] : [st.text, '', ''],
+    // 시뮬도 붙기 전이면 배지와 같은 「연결 전」(BUTTON-SWEEP F4 · 칩 「연결 전」 인데 연결 칸 「서버 · 시뮬 계산」)
+    link: sim ? (!x.unknown && !x.online && !x.seenAt ? ['연결 전', '', ''] : ['서버', '시뮬 계산', '']) : gone ? ['연결 중', hm(x.seenAt) ? `${hm(x.seenAt)} 끊김` : '', ' w'] : x.online ? ['연결', lat != null ? `${Math.round(lat)} ms` : '', ''] : [st.text, '', ''],
     who,
   };
 }

@@ -4,6 +4,8 @@ const SIGNAL_PART = 4000;
 const START_TIMEOUT = 20000;
 const FRAME_TIMEOUT = 2000;
 const RETRY = 15000;
+/** 이어진 실패 n 번째 뒤 다시 시도까지(ms) */
+export const retryAfter = (n: number) => Math.min(RETRY * 2 ** n, 120_000);
 // TURN credentials (coturn use-auth-secret, username "<expiry unix>:<id>") last 1 h.
 // Fetch fresh ones by reopening the same signal path 10 min before expiry and swap
 // them in with setConfiguration, keeping the current tracks.
@@ -38,7 +40,9 @@ function gather(pc: RTCPeerConnection, signal: AbortSignal) {
 }
 
 /** Use the JPEG view until actual video frames arrive and whenever they stall. */
-export function WebRtcCamera({ robot, fallback, onLive }: { robot: string; fallback: ReactNode; onLive?: (live: boolean) => void }) {
+/** ready = 신호를 시작해도 됨(기본 참). 로봇 탭은 JPEG 카메라 소켓이 첫 판을 받은 뒤(또는 못 받는다고 정해진 뒤)에 연다:
+ *  Chrome 은 한 호스트에 연결 중인 WebSocket 을 하나씩만 두어, 먼저 연 신호 소켓(에이전트가 없으면 403)이 카메라 · 라이다 · 깊이 소켓을 뒤로 밀었음(팀장 12/06 15:27 · 8830 16:03 첫 그림 10.5 s) */
+export function WebRtcCamera({ robot, fallback, onLive, ready = true }: { robot: string; fallback: ReactNode; onLive?: (live: boolean) => void; ready?: boolean }) {
   const el = useRef<HTMLVideoElement>(null);
   const [live, setLive] = useState(false);
   useEffect(() => {
@@ -48,8 +52,8 @@ export function WebRtcCamera({ robot, fallback, onLive }: { robot: string; fallb
 
   useEffect(() => {
     const video = el.current;
-    if (!video || typeof RTCPeerConnection === 'undefined') return;
-    let retry: number | undefined;
+    if (!ready || !video || typeof RTCPeerConnection === 'undefined') return;
+    let retry: number | undefined, fails = 0;
     let dispose: () => void = () => {};
 
     const start = () => {
@@ -134,11 +138,12 @@ export function WebRtcCamera({ robot, fallback, onLive }: { robot: string; fallb
         if (abort.signal.aborted) return;
         close();
         setLive(false);
-        retry = window.setTimeout(start, RETRY);
+        // 이어서 실패하면(신호 상대 에이전트 없음 = 서버 4410 · 브라우저엔 403) 다시 시도 간격을 늘림: 15 → 30 → 60 → 120 s. 시도마다 연결 중 자리를 잡아 다른 소켓을 밀었음
+        retry = window.setTimeout(start, retryAfter(fails++));
       };
       const seen = () => {
         if (abort.signal.aborted) return;
-        lastFrame = performance.now();
+        lastFrame = performance.now(); fails = 0;
         if (!playing) { playing = true; setLive(true); }
       };
       const presented = () => {
@@ -201,7 +206,7 @@ export function WebRtcCamera({ robot, fallback, onLive }: { robot: string; fallb
     setLive(false);
     start();
     return () => { window.clearTimeout(retry); dispose(); };
-  }, [robot]);
+  }, [robot, ready]);
 
   return <>
     {!live && fallback}

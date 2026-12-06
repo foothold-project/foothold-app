@@ -57,13 +57,13 @@ describe('W127 끊김 섬 한 줄', () => {
 describe('W127 정지 잠금 섬 한 줄', () => {
   it('로봇 탭: 잠기면 섬 = LATCH_LINE 한 줄(제목 · 설명으로 안 나눔) · 머리줄 「Go2-7 조종 중」 칩 없음 · 풀리면 칩 다시', () => {
     open();
-    expect(chip()).toBe('Go2-7 조종 중');
+    expect(chip()).toBe('Go2-7 조종권');
     act(() => { push('r7', LATCHED as never); });
     expect(rows()).toEqual([LATCH_HEAD]);   // W181: 옆 단추 「조종 시작」 과 겹말 없이 「정지 잠금」 한 줄
     expect($('[data-u4-stopped] .isub')).toBeNull();
     expect(chip()).toBeNull();
     act(() => { push('r7', { status: 'IDLE', latched: false } as never); });
-    expect(chip()).toBe('Go2-7 조종 중');
+    expect(chip()).toBe('Go2-7 조종권')   // 입력 없음 = 조종권(서버 lease.driving · Codex UI3 2);
   });
   it('큰 보기: 잠금 섬에 키 안내 줄 없음 · 서버 LATCHED 거절 알림이 와도 같은 줄 하나', () => {
     open((m) => (m.t === 'action' ? { ok: false, error: { code: 'LATCHED', message: 'latched', detail: {} } } : { ok: true }));

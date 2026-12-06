@@ -524,6 +524,20 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     view('rgb'); expect(open()).toBe(1);
   });
 
+  // 8830 16:03: rgb 소켓이 라이다 · 깊이 뒤 8.8 s 에 열렸음(Chrome 은 한 호스트에 연결 중 소켓을 하나씩) → 카메라 소켓을 맨 먼저, 신호 소켓은 그림 뒤 또는 3 s 뒤
+  it('실기 조종 뷰: drive-media 소켓은 카메라(rgb)가 맨 먼저 · camera-signal 은 첫 그림 전에는 열지 않음', () => {
+    vi.stubGlobal('RTCPeerConnection', class {});
+    try {
+      mount('u-park'); serve('r7');
+      const media = FakeWS.all.filter((x) => x.url.includes('/robots/r7/drive-media/')).map((x) => x.url.split('/').pop());
+      expect(media[0]).toBe('rgb'); expect(media).toContain('lidar');
+      expect(FakeWS.all.some((x) => x.url.endsWith('/camera-signal'))).toBe(false);
+      const rgb = FakeWS.all.filter((x) => x.url.endsWith('/drive-media/rgb') && x.readyState !== 3).pop()!;
+      act(() => { rgb.open(); rgb.recv({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA' }); });
+      expect(FakeWS.all.filter((x) => x.url.endsWith('/robots/r7/camera-signal')).length).toBe(1);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('카메라가 멈춰 마지막 그림이면 그림 위 글 없이 흐리게 · 카메라 단추 옆 노란 점 + 마우스 올림 한 줄(팀장 11/30 13:02 · 옛: 배지 「앞 카메라 · 멈춤」 + 큰 칸 위 가운데 경고 · Codex b5b87a70 P2)', () => {
     mount('u-park'); serve('r7');
     const rgb = FakeWS.all.filter((x) => x.url.endsWith('/drive-media/rgb') && x.readyState !== 3).pop()!;
@@ -1306,7 +1320,7 @@ describe('W67 정지 풀기 · 임무 이어 가기', () => {
     expect(txt()).not.toContain('정지 풀기'); expect(txt()).not.toContain('임무 이어 가기'); expect(txt()).not.toMatch(/(^|[^임무 ])재개/);
     expect($('[data-u4-drive-unlock]')).toBeNull(); expect($('[data-u4-resume]')).toBeNull();
     act(() => push('r7', { latched: true, stop_gen: 5, stop_applied: true, applied: [0, 0, 0], speed: 0 }));
-    expect($('[data-u4-drive-unlock]')!.textContent).toBe('조종 시작');   // W95: 「정지 풀기」 없앰 · 「조종 시작」 이 풂
+    expect($('[data-u4-drive-unlock]')!.textContent).toBe('조종 시작');   // W95: 「정지 풀기」 없앰 · 내 조종 · 잠김 섬 단추는 「잠금 풀기」(팀장 12/06 15:35 326)
     expect($('[data-u4-resume]')).toBeNull();
   });
   it('임무 멈춤(PAUSED · 잠김 풀림): 카드 안 「임무 이어 가기」 · 정지 풀기 없음', () => {
@@ -1382,6 +1396,7 @@ describe('W115 조종 입력 끊김 · 리모컨 먼저 · 걷기 모드 모름'
     expect(($('[data-u4-alert]')!.textContent ?? '').split('조종 끝').length - 1).toBe(0);   // 섬에는 「조종 끝」 없음(종에만)
     expect(bell().map((x) => x.title)).toEqual([DRIVE_RELINK]);
     tick(1100); serve('r7'); act(() => { w.recv(lease('r7', null)); }); tick(100);
+    expect($('[data-u4-alert]')?.textContent ?? '').not.toContain('15 초 안에');   // Codex 12/06 16:47 그림 07: 다시 붙은 뒤 끊김 경고가 8 s 남아 칩과 함께 보이지 않음
     expect(begin().getAttribute('data-u4-drive')).toBe('take');
     tick(CUT_WAIT_MS + 500); expect(bell().map((x) => x.title)).toEqual([DRIVE_RELINK]);   // 다시 이어도 겹치지 않음
   });
@@ -1663,8 +1678,10 @@ describe('W118 섬 하나 · 빈 알약 없음 · 같은 줄 두 번 없음', ()
     expect(times(seen(isle()), '리모컨 조종 중')).toBe(1);
     expect(document.querySelector('[data-bar-chip="remote"]')).toBeNull();
     expect(document.body.textContent).not.toContain('리모컨 우선');
-    expect(barChipText({ at: 'remote', name: 'Go2-7', holder: null, driving: [], isle: true })).toBeNull();
-    expect(barChipText({ at: 'remote', name: 'Go2-7', holder: null, driving: ['Go2-7'], isle: true })).toBe('Go2-7 조종 중');
+    // 팀장 12/06 16:00: 리모컨이 쥐면 칩도 「리모컨 조종 중」(옛: 섬에서만 · 칩은 「조종 중」 으로 남음)
+    expect(barChipText({ at: 'remote', name: 'Go2-7', holder: null, driving: [], isle: true })).toBe('Go2-7 리모컨 조종 중');
+    expect(barChipText({ at: 'remote', name: 'Go2-7', holder: null, driving: ['Go2-7'], isle: true })).toBe('Go2-7 리모컨 조종 중');
+    expect(document.querySelector('.livechip')?.textContent).toBe('Go2-7 리모컨 조종 중');
     expect(barChipText({ at: 'remote', name: 'Go2-7', holder: null, driving: [] })).toBe('Go2-7 리모컨 우선');
   });
 });

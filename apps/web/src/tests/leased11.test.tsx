@@ -88,6 +88,24 @@ describe('D11 조종권 단추 = 서버 lease_actions 그대로', () => {
     act(() => { w.recv(leaseA('r7', LEE, null, 'steal')); });
     expect(btn()).toBeNull();
   });
+  // Codex UI4 (18:34): final9 처럼 USER_STOP 잠금 중 아래 「조종 끝내기」 = lease.release 한 개 · 잠금 유지(unlock · 확인 창 없음). 풀기는 섬 「조종 시작」 하나
+  for (const [k, who, user] of [['일반 조종권(내 담당)', PARK, 'u-park'], ['빌린 조종권 · 서버 조종 허용 켜짐', LEE, 'u-lee']] as const) {
+    it(`[Codex UI4] ${k}: 잠금 중 「조종 끝내기」 = lease.release 1 · 잠금 유지 · 풀기는 섬 「조종 시작」`, () => {
+      mount(user); serve('r7');
+      act(() => { ([...box.querySelectorAll('.rail .rcard')].find((x) => x.getAttribute('data-r') === 'Go2-7') as HTMLElement | undefined)?.click(); });
+      act(() => { w.recv(leaseA('r7', who, 'L5', 'none')); });
+      push('r7', { status: 'STOP_LATCHED', latched: true, latch_reason: 'USER_STOP', stop_applied: true, speed: 0 } as Partial<ScreenState>);
+      expect($('[data-u4-isle-go]')!.textContent).toBe('조종 시작');
+      const end = $('[data-u4-drive="mine"]')!;
+      expect(end.textContent).toContain('조종 끝내기');
+      expect(end.getAttribute('aria-disabled')).toBeNull();
+      click(end); tick(50);
+      expect(sent('lease.release').map((m) => m.robot)).toEqual(['r7']);
+      expect(sent('unlock')).toEqual([]);
+      expect($('[data-u4-restart-ask]')).toBeNull();
+      expect(st.r7.latched).toBe(true);
+    });
+  }
   it('정지 잠금(조종 칸 흐림) 중에도 회수로 쥔 조종권은 「조종 끝내기」 로 돌려줌', () => {
     mount('u-park'); serve('r7');
     act(() => { w.recv(leaseA('r7', PARK, 'L9', 'return')); });

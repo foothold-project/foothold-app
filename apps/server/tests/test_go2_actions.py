@@ -128,7 +128,7 @@ def test_action_server_gates(relay, gate, simulation):
     if gate == 'switch': peer.server_drive = False
     if gate == 'auth': peer.auth_checked = -1
     if gate == 'owner': realtime.owner_uncertain = True
-    if gate == 'stale': peer.state_received_at = -1
+    if gate == 'stale': peer.state_received_at = -10   # BUTTON_STATE_MAX_S (2 s) 를 넘는 낡은 상태
     if gate == 'applied': peer.state['applied'] = [.1,0,0]
     if gate == 'input': peer.server_drive_axes = (1.5,0,0)
     if gate == 'audit': realtime.queue_audit = lambda effect: False
@@ -254,3 +254,18 @@ def test_seven_app_actions_pass_every_mode(relay, control):
         realtime.send_action(rid, actor, C.ScreenAction(t='action', id='s-' + name, robot=rid,
                                                         lease_id=msg.lease_id, action=name))
         assert peer.queue._queue[-1]['action'] == name
+
+
+@pytest.mark.parametrize(('age', 'blocked'), [(1.2, None), (2.5, '로봇 상태를 아직 받지 못했습니다. 잠시 뒤 다시 누르세요.')])
+def test_button_state_age_tolerates_loop_lag(relay, age, blocked):
+    """Go2 X 12/06 15:2x: 8830 루프가 0.3 ~ 1.7 s 밀려 0.5 초 문턱에 엎드린 채 일어서기가 「이동 입력을 놓고」 로 거절됐다.
+    상태 나이는 BUTTON_STATE_MAX_S (2 초) 까지 받고, 늦은 상태는 움직임 글을 쓰지 않는다 (몸 멈춤은 에이전트가 다시 봄)."""
+    realtime, rid, peer, actor, msg, records = prepared(relay)
+    peer.state_received_at = realtime.clock() - age
+    if blocked:
+        with pytest.raises(LeaseError) as exc:
+            realtime.send_action(rid, actor, msg)
+        assert exc.value.code == 'ACTION_MOVING' and blocked in str(vars(exc.value)) + str(exc.value)
+    else:
+        realtime.send_action(rid, actor, msg)
+        assert peer.queue.get_nowait()['action'] == 'Hello'

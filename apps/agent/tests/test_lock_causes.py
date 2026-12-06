@@ -50,6 +50,10 @@ def test_server_stop_code_is_preserved_and_behavior_matches_legacy(cause, caplog
         new = type(new)(**{**new.__dict__, 'messages': tuple(
             {**m, 'latched': o.get('latched'), 'latch_cause': o.get('latch_cause')} if m.get('t') == 'state' else m
             for m, o in zip(new.messages, old.messages))})
+        # 원인 없는 옛 STOP 은 사람 STOP 으로 친다 (human=True) · 이름 붙은 사람 아닌 원인은 거짓 (리모컨 양보 · Codex 12/06 16:39)
+        assert all(not m.human for m in new.motion) and any(m.human for m in old.motion if m.kind == 'stop')
+        new = type(new)(**{**new.__dict__, 'motion': tuple(
+            type(m)(m.kind, m.velocity, m.stop_generation, o.human) for m, o in zip(new.motion, old.motion))})
     assert new == old
     assert sessions[1].core.stop_gen == sessions[0].core.stop_gen
     assert sessions[1].core.latch and sessions[1].lease_confirmed

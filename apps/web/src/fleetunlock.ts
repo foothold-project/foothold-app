@@ -14,7 +14,7 @@ export const NOT_OURS = '이 모두 정지가 건 잠금이 아님 · 모두 재
 export const NEWER = '그 뒤 다른 STOP 이 걸림 · 모두 재개에서 빠짐';
 /** A3 (팀장 11/29 19:10): 재개한 임무는 탭을 떠나도 계속(서버가 hidden 에서 lease 를 임무 RUN 으로 넘김) · 직접 조종하던 로봇만 섬 */
 export const TAB_NOTE = '탭을 떠나도 임무는 계속 갑니다 · 직접 조종하던 로봇만 멈춤';
-export const FIELD_PHONE = '현장 폰에서 정지 · 잠금 풀기';
+export const FIELD_PHONE = '조종 시작으로 잠금 풀기';   // 팀장 12/06 Go2 X: 「현장 폰에서」 대신 그 로봇의 「조종 시작」 (REQ-AUDIT-1508 2)
 /** 로봇마다 결과 한 줄(모두 정지 결과 줄과 같은 꼴) */
 export type FleetNote = { robot: string; name: string; text: string; tone: 'ok' | 'warn' | 'bad'; /** 재개 뒤 조종권을 쥔 채(「돌려주기」 단추) */ held?: true };
 const OTHER: readonly string[] = ['request', 'cancel', 'recall', 'return'];

@@ -84,10 +84,10 @@ describe('W133 (2) 조종 단추 한 자리', () => {
     expect(drive().textContent).toBe('조종 시작');
     take();
     expect(drive().getAttribute('data-u4-drive')).toBe('mine');
-    expect(drive().textContent).toBe('조종 끝내기');
+    expect(drive().textContent).toBe('조종 끝내기');   // 잠금 중에도 이 자리 = 반납(final9 · Codex UI4) · 풀기는 섬 「조종 시작」
     expect($('[data-u4-letgo]')).toBeNull();
     expect($$('[data-u4-drive]').length).toBe(1);
-    expect($('[data-u4-isle-go]')!.textContent).toBe('조종 시작');
+    expect($('[data-u4-isle-go]')!.textContent).toBe('조종 시작');   // 팀장 12/06 15:35 326: 내 조종 · 잠김 섬 단추 = 「잠금 풀기」(아래 「조종 끝내기」 와 한 상태)
     expect($('[data-u4-stopped]')!.textContent).toBe(LATCH_HEAD);   // W181: 섬 잠금 줄 = 「정지 잠금」 + 단추 「조종 시작」(LATCH_LINE 겹말 없음)
   });
   it('「조종 놓기」 누름 → lease.release 한 번 · 단추는 「조종 시작」', () => {
@@ -148,7 +148,7 @@ describe('W133 (6) 끊긴 동안 머리줄 조종 칩 = 글 그대로 · 회색'
     act(() => { push('r7', { latched: false }); }); take();
     const chip = () => $('.livechip')!;
     const t0 = chip().textContent;
-    expect(t0).toContain('조종 중'); expect(chip().classList.contains('cut')).toBe(false);
+    expect(t0).toBe('Go2-7 조종권'); expect(chip().classList.contains('cut')).toBe(false);   // 입력 없음 = 조종권(서버 lease.driving · Codex UI3 2)
     act(() => { push('r7', { connection: 'OFFLINE' }); }); tick(100);
     expect(chip().textContent).toBe(t0); expect(chip().classList.contains('cut')).toBe(true);
     act(() => { push('r7', { connection: 'ONLINE' }); }); tick(100);

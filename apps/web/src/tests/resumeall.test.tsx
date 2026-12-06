@@ -158,7 +158,7 @@ describe('결정 78 · 「모두 재개」', () => {
     const k1 = of('k1').length, k2 = of('k2').length;
     click(resAll()!); tick(50);
     expect(res('s1')).toBe('■ S1 · 잠금 풀림');   // 시뮬은 창 없이
-    expect(res('k2')).toBe('▲ K2 · 현장 폰에서 정지 · 잠금 풀기');   // 건너뛴 실기 이름
+    expect(res('k2')).toBe('▲ K2 · 조종 시작으로 잠금 풀기');   // 건너뛴 실기 이름
     expect(box.querySelectorAll('[data-real-ask]')).toHaveLength(1);
     expect($('[data-real-ask]')!.textContent).toMatch(/^실기 1 대를 일으키고 재개합니다/);
     expect(of('k1').length).toBe(k1);
@@ -176,7 +176,7 @@ describe('결정 78 · 「모두 재개」', () => {
     const k1 = of('k1').length;
     click($('[data-real-ask-go]')!); tick(500);
     expect(of('k1').length).toBe(k1);
-    expect(res('k1')).toBe('▲ K1 · 현장 폰에서 정지 · 잠금 풀기');
+    expect(res('k1')).toBe('▲ K1 · 조종 시작으로 잠금 풀기');
   });
   it('[mai 19:34] 영어판: 「일으킬까요?」 창 · 건너뛴 실기 줄도 영어', async () => {
     const MIX = [R('s1', { sim: true, demo: false }), R('k1', {}), R('k2', {})];
@@ -218,7 +218,7 @@ describe('결정 78 · 「모두 재개」', () => {
       expect(resAll()?.textContent).toBe('모두 재개 (2 대)');
       const k0 = of('k1').length;
       click(resAll()!); tick(500);
-      expect(res('k1')).toBe('▲ K1 · 현장 폰에서 정지 · 잠금 풀기');
+      expect(res('k1')).toBe('▲ K1 · 조종 시작으로 잠금 풀기');
       expect(of('k1').length).toBe(k0);
       act(() => root?.unmount()); root = null; box.remove();
     }
@@ -674,7 +674,7 @@ describe('로봇 탭 「조종 시작」 = 잠금 풀기(W95)', () => {
   });
   it('시뮬 · 내 조종권 · 잠김: 누르면 창 없이 unlock 한 번', () => {
     u4(R('s1', { sim: true, demo: false }), false, true);
-    expect(btn()?.textContent).toBe('조종 시작');
+    expect(btn()?.textContent).toBe('조종 시작');   // 팀장 12/06 15:35 326: 내 조종 · 잠김 섬 단추 = 「잠금 풀기」(아래 「조종 끝내기」 와 한 상태)
     const n0 = of('s1').filter((x) => x === 'unlock').length;
     click(btn()!); tick(10);
     expect($('[data-u4-restart-ask]')).toBeNull();
@@ -745,8 +745,9 @@ describe('로봇 탭 「조종 시작」 = 잠금 풀기(W95)', () => {
     u4(R('s1', { sim: true, demo: false }), false, true);
     expect($('[data-u4-letgo]')).toBeNull();
     const g = $('[data-u4-drive="mine"]')!;
-    expect(g.textContent).toBe('조종 끝내기');
-    expect(btn()).toBe($('[data-u4-isle-go]'));   // 풀기(조종 시작)는 섬 오른쪽 끝 한 자리
+    expect(g.textContent).toBe('조종 끝내기');   // 잠금 중 반납 길(final9 · Codex UI4) · 풀기는 섬 「조종 시작」 하나
+    expect(btn()).toBe($('[data-u4-isle-go]'));
+    expect($('[data-u4-isle-go]')!.textContent).toBe('조종 시작');
     const u0 = of('s1').filter((x) => x === 'unlock').length;
     click(g); tick(50);
     expect(of('s1').filter((x) => x === 'lease.release').length).toBe(1);

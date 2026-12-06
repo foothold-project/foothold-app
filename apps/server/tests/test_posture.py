@@ -69,7 +69,7 @@ def test_posture_rechecks_all_server_gates(relay, gate):
     if gate == 'switch': peer.server_drive = False
     if gate == 'auth': peer.auth_checked = -1
     if gate == 'owner': realtime.owner_uncertain = True
-    if gate == 'stale': peer.state_received_at = -1
+    if gate == 'stale': peer.state_received_at = -10   # BUTTON_STATE_MAX_S (2 s) 를 넘는 낡은 상태
     if gate == 'applied': peer.state['applied'] = [.1, 0, 0]
     if gate == 'input': peer.server_drive_axes = (1.5, 0, 0)
     with pytest.raises(LeaseError): realtime.send_posture(rid, actor, msg)

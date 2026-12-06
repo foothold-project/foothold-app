@@ -295,7 +295,11 @@ def robot_objects(db, robots, user, realtime, session=None):
     for robot in robots:
         # Legacy column remains readable in storage, but never grants control.
         approval = None
-        server_drive = server_drive_allowed(robot, realtime)
+        # 목록 표시 (앱 「로봇 연결 끊김」 띠 · 조종 시작 단추): 승인 그대로인데 인증 다시 읽기만 0.5 ~ 3 초 늦은 때도 연결로 둔다
+        # (Go2 X 12/06 15:2x 8830 루프 밀림 · ROBOT_AUTH_PENDING). 움직임 관문 (field_approved) 은 바꾸지 않는다.
+        server_drive = server_drive_allowed(robot, realtime) or (
+            robot.simulation is not True and robot.owner_user_id is not None and bool(robot.serial)
+            and bool(getattr(realtime, 'field_auth_pending', lambda _rid: False)(str(robot.id))))
         owner = owners.get(robot.owner_user_id)
         lease_admin = robot.id in lease_admin_ids
         full = str(robot.id) in snapshots
