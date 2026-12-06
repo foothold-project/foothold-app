@@ -14,7 +14,7 @@ import pytest
 
 from foothold_agent.go2_direct.remote import RemoteActivity
 from foothold_agent.go2_direct.sink import Go2Sink
-from test_go2_feedback import low
+from test_go2_feedback import low, sport
 from test_go2_reconnect_resume import GatedRig
 from test_go2_remote_priority import packet
 
@@ -125,3 +125,143 @@ def test_close_output_matches_final9b(monkeypatch, closure, timing):
         assert bool(points) is not no_handset, (timing, calls, points)
     assert not calls if timing == "before_zero" else calls[0][1:] == ("Move", False, first_code)
     assert stopmoves == EXPECTED[(closure, timing)], (closure, timing, calls)
+
+
+# Codex ROBOT3E (VERIFY-ROBOT3E-CODEX.md) final9b 대조 그대로 (probe_yield_comparison.py): final9b 가 양보하던 셋.
+# 영점 송신 함수 전 손 리모컨 활성 · 자세 조합키 보호 중 · 영점 RPC 중 새로 본 엎드림. 셋 모두 추가 SDK 호출 0.
+
+
+def prepare(monkeypatch):
+    rig = GatedRig(monkeypatch)
+    sink = rig.gate.active.sink
+    assert sink.client.calls[-1][0] == "Move" and sink.client.calls[-1][1][0] > 0.0
+    publish(rig, packet())
+    assert sink.remote.snapshot()[0] is False
+    return rig, sink
+
+
+def publish(rig, remote_packet):
+    rig.seq += 1
+    state = low(rig.seq)
+    state.wireless_remote = remote_packet
+    rig.inputs.lowstate(state)
+
+
+def inject_before_line(rig, callback, function, marker, method, *, closure):
+    source, first = inspect.getsourcelines(function)
+    line = next(first + i for i, code in enumerate(source) if marker in code)
+    ready, done = Event(), Event()
+    hits = []
+
+    def receive():
+        if ready.wait(3):
+            callback()
+            done.set()
+
+    def trace(frame, event, _arg):
+        if (event == "line" and frame.f_code is function.__code__ and frame.f_lineno == line
+                and (method is None or frame.f_locals.get("method") == method) and not hits):
+            hits.append(f"{function.__qualname__}:{line}")
+            ready.set()
+            assert done.wait(1), "LowState must finish before the send helper resumes"
+        return trace
+
+    worker = Thread(target=receive)
+    worker.start()
+    previous = sys.gettrace()
+    try:
+        sys.settrace(trace)
+        if closure == "4403":
+            rig.client._emit(rig.session.transport_closed(4403, retry=False))
+        else:
+            rig.frame("field_approval", expires_at=None)
+    finally:
+        sys.settrace(previous)
+        ready.set()
+        worker.join(3)
+    assert len(hits) == 1 and rig.gate.active is None and not worker.is_alive()
+    return hits[0]
+
+
+@pytest.mark.parametrize("closure", ["approval", "4403"])
+def test_active_handset_before_zero_send_helper(monkeypatch, closure):
+    rig, sink = prepare(monkeypatch)
+    calls = []
+
+    def move(*axes):
+        assert not any(axes)
+        calls.append(("Move", sink.remote.snapshot()[0]))
+        return 0
+
+    for sdk in (sink.client, sink.emergency_client):
+        sdk.Move = move
+        sdk.StopMove = lambda: calls.append(("StopMove", sink.remote.snapshot()[0])) or 0
+    newer = hasattr(RemoteActivity, "send_if_idle")
+    if newer:
+        function, marker, method = Go2Sink._quiet_zero, "code = self._call(client, 'Move', *ZERO", None  # 표식만 고친 줄 모양에 맞춤
+    else:
+        function, marker, method = Go2Sink._stop_output, "self._movement_rpc(client, method, args)", "Move"
+    point = inject_before_line(rig, lambda: publish(rig, packet(ly=0.8)),
+                               function, marker, method, closure=closure)
+    assert sink.remote.snapshot()[0] is True and sink._closed.is_set()
+    print(f"phase=before_zero_helper closure={closure} line={point} sdk={calls}")
+    assert not calls
+
+
+def test_posture_key_yield_at_final_stop_check(monkeypatch):
+    rig, sink = prepare(monkeypatch)
+    calls = []
+
+    def move(*axes):
+        assert not any(axes)
+        calls.append(("Move", sink.remote.snapshot()[0], sink._hand_yield()))
+        return 3102
+
+    def stop():
+        calls.append(("StopMove", sink.remote.snapshot()[0], sink._hand_yield()))
+        return 0
+
+    def tap_and_release():
+        rig.clock.value += 0.01
+        publish(rig, packet(keys=(1 << 5) | (1 << 8)))
+        rig.clock.value += 0.60
+        publish(rig, packet())
+        assert sink.remote.snapshot()[0] is False
+        assert sink._hand_yield()
+
+    for sdk in (sink.client, sink.emergency_client):
+        sdk.Move, sdk.StopMove = move, stop
+    if hasattr(RemoteActivity, "send_if_idle"):
+        function, marker = Go2Sink._call, "if guard is not None and not guard()"
+    else:
+        function, marker = Go2Sink._movement_rpc, "if not motion and self._hand_yield()"
+    point = inject_before_line(rig, tap_and_release, function, marker, "StopMove", closure="approval")
+    assert sink._closed.is_set()
+    print(f"phase=released_posture_key line={point} sdk={calls}")
+    assert calls == [("Move", False, False)]
+
+
+def test_fresh_resting_posture_seen_when_zero_returns(monkeypatch):
+    rig, sink = prepare(monkeypatch)
+    calls = []
+
+    def move(*axes):
+        assert not any(axes)
+        calls.append(("Move", sink._posture_sample()["state"]))
+        rig.clock.value += 0.02
+        publish(rig, packet())
+        rig.inputs.sportmodestate(sport(rig.seq, mode=5, body_height=0.07, error_code=1001))
+        posture = sink._posture_sample()
+        assert posture["state"] == "LYING" and sink._resting_for_stop(posture)
+        return 3102
+
+    def stop():
+        calls.append(("StopMove", sink._posture_sample()["state"]))
+        return 0
+
+    for sdk in (sink.client, sink.emergency_client):
+        sdk.Move, sdk.StopMove = move, stop
+    rig.frame("field_approval", expires_at=None)
+    assert rig.gate.active is None
+    print(f"phase=fresh_lying_during_zero sdk={calls}")
+    assert calls == [("Move", "STANDING")]
