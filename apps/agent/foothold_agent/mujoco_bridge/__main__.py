@@ -377,6 +377,17 @@ def sim_map_folder(env):
             else outside / map_id if outside is not None and listed(outside) else None)
 
 
+def final_goal(runs, binding):
+    """True when the run's goal now driven is its last one (or the run is gone / ending): that heading is kept."""
+    c = getattr(runs, 'current', None)
+    try:
+        if c is None or c.get('run_id') != binding.run_id or c.get('ending'):
+            return True
+        return c['step'] >= len(c['plan']['segments'][0]['goals']) - 1
+    except (KeyError, IndexError, TypeError):
+        return True
+
+
 def attach_goal(session, cfg, pose, bridge, gait, now, env=os.environ):
     """찍은 목표점 (mujoco_bridge.goal) 을 Hub Observer 에 꽂는다. 몸이 선 층의 승인 지도 판만 frame=map 으로 받는다."""
     from .goal import SimGoal
@@ -519,6 +530,9 @@ async def run(settings, command, cfg=None):
         # Walking mode (A7): starts classic (FACTORY) like a booted Go2, or start (LOWLEVEL) when FH_SIM_POLICY_DIR
         # is a START policy folder; the child walks its START ONNX in every mode but ame2 (AME-2 ame2-m30001).
         driver.gait_handler = SimGait(initial=initial_gait(os.environ), child=bridge)
+        if local is not None:  # route.LocalNav: ame2 arrival radius · middle-waypoint heading skip
+            local.gait = lambda: driver.gait_handler.current
+            local.is_final = lambda binding, runs=hub.runs: final_goal(runs, binding)
         goal = (attach_goal(session, cfg, pose, bridge, driver.gait_handler, __import__('time').monotonic)
                 if hub is not None else None)
         driver.action_handler = SimActions(bridge.action, battery=bridge.battery_refusal)
