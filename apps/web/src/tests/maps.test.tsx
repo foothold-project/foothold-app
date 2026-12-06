@@ -1127,38 +1127,29 @@ describe('지도 편집 D15(팀장 11/29): 되돌리기 · 다시 · Delete · �
     expect(card('지도 편집').textContent).toContain('점 2개');
   });
 
-  it('A17 지도에서 계단 지형 추가는 새 지형을 열고, 기존 지형을 유지한다', async () => {
-    const old = { schema: 'fh_custom_terrain/1', id: 't-old', name: '기존 지형', size: [12, 12], spawn: [-4.5, 0, 0], items: [] };
-    localStorage.setItem('fh.customTerrainLast', old.id);
-    localStorage.setItem(`fh.customTerrain.${old.id}`, JSON.stringify(old));
-    serve(editSrv({ 'GET /terrains': { status: 200, body: { items: [], next_cursor: null } } })); await startEdit();
-    await click($('[aria-label="2번 요소 지우기"]'));
-    await click($('[data-terrain="stairs"]'));   // 시안 u7_5 왼쪽 학습 지형 = 고르기만(오른쪽 크기 칸) · 놓기는 아래 단추
+  it('A17 지형 추가 = 지금 편집 중인 지도 위에 학습 지형을 놓음 · 다른 화면으로 나가지 않음 · 저장에 features.objects (팀장 12/06 23:26)', async () => {
+    serve(editSrv(saved201)); await startEdit();
+    await click($('[data-terrain="stairs"]'));                                    // 왼쪽 학습 지형 고르기 = 놓기 도구 켜짐
+    const t = $('[data-terrain-place]')!;
+    expect(t.getAttribute('aria-pressed')).toBe('true');
     expect(location.hash).toBe('#/map');
-    await click($('[data-terrain-place]'));
-    expect(location.hash).toBe('#/map');
-    await click(btn('계속 편집', card('확인')));
-    expect(wp()).toBeNull();
-    await click($('[data-terrain-place]'));
-    await click(btn('지형 만들기로', card('확인')));
-    await hashed(); await flush();
-    expect(location.hash).toBe('#/terrain?add=stairs');
-    expect($<HTMLInputElement>('[data-terrain-name]')!.value).toBe('새 지형');
-    expect($('[data-terrain-tool="stairs"]')!.getAttribute('aria-pressed')).toBe('true');
-    const board = $('[data-terrain-board]')!, b = board.getBoundingClientRect();
-    vi.spyOn(board, 'getBoundingClientRect').mockReturnValue({ ...b, left: 0, top: 0, width: 400, height: 400 });
-    act(() => board.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 200 })));
-    await flush();
-    expect($('[data-terrain-item="0"]')!.getAttribute('data-kind')).toBe('stairs');
-    const link = $<HTMLAnchorElement>('[data-terrain-open]')!;
-    expect(link.textContent).toBe('이 지형으로 모의 실행');
-    const sim = new URL(link.href);
-    expect(sim.searchParams.get('map')).toBe('custom');
-    const id = sim.searchParams.get('terrain');
-    expect(id).toBeTruthy();
-    expect(id).not.toBe(old.id);
-    expect(JSON.parse(localStorage.getItem(`fh.customTerrain.${id}`)!).items[0].kind).toBe('stairs');
-    expect(localStorage.getItem(`fh.customTerrain.${old.id}`)).toBe(JSON.stringify(old));
+    await tap(1, 0);
+    expect(location.hash).toBe('#/map');                                          // 빈 지형 편집기로 가지 않음
+    const box = canvas().querySelector('[data-objects] polygon')!;
+    expect(box.getAttribute('data-object')).toBe('계단 1');
+    expect(canvas().querySelector('[data-terrain-obj="stairs"] [data-terrain-label]')!.textContent).toBe('계단 1');
+    expect(canvas().querySelectorAll('[data-terrain-obj="stairs"] line').length).toBe(4);   // 5 단 = 칸 줄 4
+    await click($('[data-terrain="gap"]'));                                       // 틈 = 바닥을 파야 해 실측 지도 위에는 못 놓음
+    await tap(2, 0);
+    expect(canvas().querySelectorAll('[data-objects] polygon').length).toBe(1);
+    expect(document.body.textContent).toContain('틈은 바닥을 파는 지형이라 실측 지도 위에는 놓을 수 없습니다');
+    await click($('[data-terrain="ramp"]'));
+    await tap(2, 0);
+    expect([...canvas().querySelectorAll('[data-objects] polygon')].map((x) => x.getAttribute('data-object'))).toEqual(['계단 1', '경사 1']);
+    await save('지형 둘');
+    expect(writes()).toEqual(['POST /floors/f1/map-versions']);
+    const o = (body().features as unknown as { objects: { name: string; sx: number; sy: number; h: number }[] }).objects;
+    expect(o.map((b) => [b.name, b.sx, b.sy, b.h])).toEqual([['계단 1', 2.5, 1.2, 0.6], ['경사 1', 2, 1.2, 0.3]]);
   });
 
   it('Delete(· Backspace): 고른 요소를 지움 · Ctrl+Z 로 돌아옴 · 안 고르면 아무것도 안 함', async () => {
