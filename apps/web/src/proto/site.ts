@@ -132,6 +132,10 @@ export function loadSite(): Promise<THREE.Group | null> {
 /** 판 모형(지형 코스 등 · 공장 질감판이 아닌 판) 재질을 공장 현장과 같은 판 색으로(팀장 22:27 「지도 안쪽 우리 톤」 · 12/04 흰 회색 바닥 지적).
  *  바닥 · 길 · 턱은 공장 길 · 포장 · 벽 색, 나머지(계단 · 경사 · 상자 · 들보 …)는 설비 색 + 가는 테두리 선(계단 단이 읽히게). 판에 맞춤은 toneSite */
 const MODEL_KIND: Record<string, string> = { tc_floor: 'road', tc_lane: 'pave', tc_spawn: 'dikefloor', tc_curb: 'wall' };
+/** 테두리 선을 그리는 판 모형 면의 삼각형 수 상한. 장애물 경기장 높이장 판처럼 촘촘한 면은 EdgesGeometry 가 화면 스레드를
+ *  18 s 붙잡아 다른 탭(임무 첫 로딩 10~23 s)까지 막았다(TABFIX-1132 · 12/06 프로파일). 그런 면은 선 없이 판 색만 */
+export const EDGE_MAX_TRIS = 20_000;
+const triangles = (g: THREE.BufferGeometry) => (g.index ? g.index.count : g.attributes.position?.count ?? 0) / 3;
 export function dressModel<T extends THREE.Object3D>(root: T): T {
   root.traverse((o) => {
     const m = o as THREE.Mesh;
@@ -139,7 +143,7 @@ export function dressModel<T extends THREE.Object3D>(root: T): T {
     const kind = MODEL_KIND[(m.material as THREE.Material)?.name] ?? 'equip';
     m.material = new THREE.MeshStandardMaterial({ color: MAT[kind][0], roughness: MAT[kind][1], metalness: 0.15, side: (m.material as THREE.Material).side });
     m.userData.kind = kind;
-    if (kind === 'equip') { const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 32), new THREE.LineBasicMaterial({ color: EDGE_D, transparent: true, opacity: 0.35 })); e.userData.edge = true; e.raycast = () => {}; m.add(e); }
+    if (kind === 'equip' && triangles(m.geometry) <= EDGE_MAX_TRIS) { const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 32), new THREE.LineBasicMaterial({ color: EDGE_D, transparent: true, opacity: 0.35 })); e.userData.edge = true; e.raycast = () => {}; m.add(e); }
   });
   root.userData.light = false;
   return root;

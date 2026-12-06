@@ -468,7 +468,10 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       const back = (e.oldURL && new URL(e.oldURL).hash) || '#/map';
       // 옛 시나리오 주소도 지도 탭을 다시 그리고 층을 옮기므로 같은 확인을 거친다(REVIEW-260 B1) — 취소하면 지금 편집·선택 그대로
       if (ask && (tabFromHash(h, false) !== tabFromHash(back, false) || oldScenario(h) != null)) { history.replaceState(null, '', back); ask(() => { location.hash = h; }); return; }
-      if (toMission(h)) setMapN((x) => x + 1);   // 임무 탭 주소면 임무 탭을 다시 그려 그 임무를 고른다
+      // 임무 탭 주소면 임무 탭을 다시 그려 그 임무를 고른다. 다른 탭에서 맨 「#/missions」 로 오면 이미 새로 그리므로 다시 그리지 않는다
+      // (TABFIX-1132 · 12/06: 다시 그려 첫 요청 묶음 · 시나리오 735 KB · 일정 454 KB · 지도 판 17 건이 두 번 나가 첫 로딩 10~23 s)
+      const from = e.oldURL ? new URL(e.oldURL).hash : null;   // 이전 주소를 모르면(만든 사건) 예전처럼 다시 그림
+      if (toMission(h) && (oldScenario(h) || from == null || oldScenario(from) != null)) setMapN((x) => x + 1);
       away.current = null; setWant(h);
     };
     addEventListener('hashchange', f); return () => removeEventListener('hashchange', f);

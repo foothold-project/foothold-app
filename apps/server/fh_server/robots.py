@@ -265,6 +265,20 @@ def robot_objects(db, robots, user, realtime, session=None):
                 scenario_version_id=run.scenario_version_id, scenario_id=version.scenario_id,
                 scenario_version=version.number, progress=progress,
                 returning=True if run.id in returned else None)
+    # 에이전트가 올린 실행이 DB 의 진행 중 실행과 다르면(막 시작 · 막 끝남) 그 실행 id 로 이름을 찾는다.
+    # 못 찾을 때만 자리 글(TABFIX-1132 · 12/06 관제 K-10 칸 「시나리오 이름 수신 대기」)
+    reported_names = {}
+    def run_uuid(v):
+        try: return UUID(str(v))
+        except ValueError: return None
+    other = {run_uuid(st['reported_run'].get('run_id')) for _, st in snapshots.values()
+             if st.get('reported_run')} - {r.id for r in current_runs.values()} - {None}
+    if other:
+        # 시나리오를 영구 삭제하면 실행의 판 id 가 비고 이름은 scenario_name_snapshot 에 남는다(바깥 조인 · 판 이름 먼저)
+        for run_id, name, kept in db.execute(select(Run.id, ScenarioVersion.name, Run.scenario_name_snapshot).outerjoin(
+                ScenarioVersion, ScenarioVersion.id == Run.scenario_version_id).where(Run.org_id == user.org_id, Run.id.in_(other))):
+            if name or kept:
+                reported_names[str(run_id)] = name or kept
     agent_versions = getattr(realtime, 'agent_versions', {})
     result = []
     for robot in robots:
@@ -329,7 +343,7 @@ def robot_objects(db, robots, user, realtime, session=None):
         if reported_run is not None:
             same = current_run is not None and str(current_run.id) == reported_run['run_id']
             current_run = (C.CurrentRun(id=reported_run['run_id'], status=reported_run['status'],
-                scenario_name=current_run.scenario_name if same else '시나리오 이름 수신 대기',
+                scenario_name=current_run.scenario_name if same else reported_names.get(reported_run['run_id'], '시나리오 이름 수신 대기'),
                 assignment_id=current_run.assignment_id if same else None,
                 scenario_version_id=current_run.scenario_version_id if same else None,
                 scenario_id=current_run.scenario_id if same else None,
