@@ -522,3 +522,23 @@ def test_runner_link_sends_nothing_without_a_private_token(tmp_path, monkeypatch
         assert runner.serve(wait=False) == []
     finally:
         link.close()
+
+
+def test_late_runner_ack_is_aged_from_its_request(runner):
+    # final9c · Codex START2 막음 1: 실행기의 옛 policy 응답이 3 초 늦게 오면 그 자세는 새것이 아니다
+    # (받은 때로 새것처럼 쓰면 잠금 중 앉기 키 R1+B 가 나가 앉은 몸이 일어섰다)
+    import json
+    from foothold_agent.go2_direct.runner_link import RunnerLink
+    clock = [100.]
+    link = RunnerLink(runner.port, now=lambda: clock[0])
+    try:
+        seq = link.key('R1+B', 'Sit', 'r1')
+        clock[0] += 3.
+        link._feed(json.dumps(dict(seq=seq, result='ACCEPTED', phase='policy', remote=False, stopped=True)).encode())
+        assert link.status() is None
+        seq = link.key('R1+B', 'Sit', 'r2')
+        clock[0] += .05
+        link._feed(json.dumps(dict(seq=seq, result='ACCEPTED', phase='dog_sitting', remote=False, stopped=True)).encode())
+        assert link.status()['phase'] == 'dog_sitting'
+    finally:
+        link.close()
