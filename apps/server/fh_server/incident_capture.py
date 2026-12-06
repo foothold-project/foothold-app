@@ -58,6 +58,7 @@ MAX_PENDING = 3
 MAX_ENCODES = 2
 LATE_WAIT = timedelta(seconds=10)   # 사건 뒤 자료가 늦게 올 때 인코딩을 미루는 한도
 SIM_BASE_Z = 0.3       # the sim agent reports a map pose without height: Go2 standing body height
+SIM_MIN_Z = 0.06       # 넘어지거나 엎드린 몸통 가운데의 가장 낮은 높이 (몸통 반 높이 정도, 바닥에 닿음)
 JOINT_NAMES = [leg + part for leg in ('FR', 'FL', 'RR', 'RL') for part in ('_hip_joint', '_thigh_joint', '_calf_joint')]
 RENDERER = Path(__file__).resolve().parents[1] / 'tools' / 'incident_video.py'
 # 큰 공장 시뮬 사건은 앱 로봇 탭 앞 카메라와 같은 컬러 공장판(factory_kr.glb · runs.SITE_TEX)을 headless Chrome 으로 그린다(팀장 12/03 22:30 그림 243 · 245:
@@ -386,7 +387,9 @@ class IncidentRecorder:
         if info.position is not None:
             xyz = list(info.position.xyz)
         elif pose.x is not None and pose.y is not None:
-            xyz = [pose.x, pose.y, SIM_BASE_Z]
+            # 시뮬: 에이전트가 잰 몸 높이 (sim_body_height_m) 가 있으면 그것, 없으면 선 높이. 바닥 아래로는 두지 않는다
+            h = getattr(info, 'sim_body_height_m', None)
+            xyz = [pose.x, pose.y, SIM_BASE_Z if h is None else max(SIM_MIN_Z, h)]
         else:
             xyz = [0., 0., SIM_BASE_Z]
         gait = msg.gait.gait if msg.gait is not None else None

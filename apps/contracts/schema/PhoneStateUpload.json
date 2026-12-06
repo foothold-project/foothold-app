@@ -1255,6 +1255,18 @@
           ],
           "default": null
         },
+        "sim_body_height_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sim Body Height M"
+        },
         "source": {
           "const": "GO2_DDS",
           "title": "Source",

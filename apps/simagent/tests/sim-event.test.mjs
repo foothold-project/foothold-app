@@ -10,8 +10,8 @@ const simSrc = process.env.FH_SIM_SRC;
 const skip = simSrc ? false : 'FH_SIM_SRC 없음';
 const here = fileURLToPath(new URL('../', import.meta.url));
 
-function startChild(args = []) {
-  const p = spawn(process.execPath, ['child.mjs', '--map', 'collapsed-house-v2', ...args], { cwd: here, env: { ...process.env }, stdio: ['pipe', 'pipe', 'pipe'] });
+function startChild(args = [], env = {}) {
+  const p = spawn(process.execPath, ['child.mjs', '--map', 'collapsed-house-v2', ...args], { cwd: here, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
   const states = [], waiters = [];
   let stderr = '';
   p.stderr.on('data', (b) => { stderr += b; });
@@ -29,7 +29,7 @@ function startChild(args = []) {
 }
 
 test('방전 · 과열 · 넘어짐 줄은 몸으로 일어나고 잘못된 값은 버린다', { skip, timeout: 90000 }, async () => {
-  const c = startChild();
+  const c = startChild([], { FH_SIM_HEAT_RAMP_CPS: '8' });
   try {
     await c.until(() => true);
     c.send({ t: 'resume' });
@@ -39,8 +39,13 @@ test('방전 · 과열 · 넘어짐 줄은 몸으로 일어나고 잘못된 값�
     c.send({ t: 'event', kind: 'BATTERY_DRAIN', value: 15 });
     const drained = await c.until((s) => s.battery_soc <= 15);
     assert.ok(drained.battery_soc > 14, `방전 뒤 ${drained.battery_soc}`);
+    // 과열은 한 번에 오르지 않고 HEAT_RAMP_CPS (기본 0.8 °C/s) 로 오른다 (12/07). 시험은 8 °C/s 로 빠르게
+    const before = Math.max(...drained.joint_temp_c);
     c.send({ t: 'event', kind: 'OVERHEAT', value: 65 });
-    const hot = await c.until((s) => Math.max(...s.joint_temp_c) >= 64.5);
+    const sent = await c.until(() => true);
+    const early = await c.until((s) => s.sim_t >= sent.sim_t + 1.0);
+    assert.ok(Math.max(...early.joint_temp_c) < 65 - 20, `1 초 뒤 ${Math.max(...early.joint_temp_c)} (전 ${before})`);
+    const hot = await c.until((s) => Math.max(...s.joint_temp_c) >= 64.5, 20000);
     assert.ok(Math.max(...hot.joint_temp_c) <= 65.01);
     c.send({ t: 'event', kind: 'OVERHEAT', value: 900 });  // 범위 밖: 버림
     c.send({ t: 'event', kind: 'FALL', value: null });
@@ -54,7 +59,7 @@ test('방전 · 과열 · 넘어짐 줄은 몸으로 일어나고 잘못된 값�
 // 팀장 12/06 15:52 「Go2 X 는 안전상 로봇 자체에서 80 도 정도면 주저앉아. 퍼져서. 일부러」: 시뮬 몸도 가장 뜨거운 관절이
 // 80 °C (HEAT_GUARD.sitC) 에 닿으면 스스로 엎드려 힘을 빼고, 걷기 명령을 받지 않으며, 모형 상한 85 °C 를 넘지 않는다.
 test('과열 보호: 80 °C 에 닿으면 스스로 엎드리고 걷기 명령을 받지 않는다 · 85 °C 위로 오르지 않는다', { skip, timeout: 90000 }, async () => {
-  const c = startChild();
+  const c = startChild([], { FH_SIM_HEAT_RAMP_CPS: '8' });
   try {
     await c.until(() => true);
     c.send({ t: 'resume' });
@@ -99,4 +104,21 @@ test('밀림 (PUSH): 걷던 몸이 옆으로 밀려 기울었다가 넘어지지
   assert.ok(rows.every((r) => !r.fallen), '넘어지지 않음');
   const end = rows.filter((r) => r.t > 3);
   assert.ok(end.length && end.every((r) => r.tilt < 12 && r.posture === 'STANDING'), '회복해 다시 걷는다');
+});
+
+// 기본 오름 빠르기 (실제처럼 몇십 초): 3 초 동안 1~4 °C 만 오른다 (0.8 °C/s)
+test('과열은 기본 0.8 °C/s 로 서서히 오른다', { skip, timeout: 60000 }, async () => {
+  const c = startChild();
+  try {
+    await c.until(() => true);
+    c.send({ t: 'resume' });
+    const stand = await c.until((s) => !s.stop_requested && s.sim_t > 2 && s.posture === 'STANDING', 20000);
+    c.send({ t: 'event', kind: 'OVERHEAT', value: 84 });
+    const sent = await c.until(() => true);
+    const later = await c.until((s) => s.sim_t >= sent.sim_t + 3, 15000);
+    const rise = Math.max(...later.joint_temp_c) - Math.max(...sent.joint_temp_c);
+    assert.ok(rise >= 1 && rise <= 4, `3 초 오름 ${rise.toFixed(2)} °C`);
+    assert.equal(later.posture, 'STANDING');
+    void stand;
+  } finally { c.p.kill(); }
 });
