@@ -792,6 +792,31 @@ export const LEASE_MINE = '내가 조종 중';
 export const START_NEXT = '조종하려면 조종 시작을 누르세요';
 /** 섬 지나가는 알림 한 장 + 옛 자리 표지(why = 옛 조이스틱 칸 위 글 data-u4-why · voice = 말하기 답) */
 export type IsleFlash = IslandNote & { mark?: 'why' | 'voice' | 'peek' };
+/** 섬 지나가는 안내 우선순위(Codex VERIFY-SWEEP-F3F6 2 · 3 차): 경고 · 정지 > 모드 결과 > 동작 결과 · 그 밖 안내 > 접수 안내.
+ *  모드 「바꾸는 중」 대기 줄은 여기 들지 않는다(로봇 탭 섬의 따로 된 상태 줄 · data-u4-gait-wait · 3 차) */
+export const NOTE_RANK = { accept: 0, result: 1, mode: 2, alert: 3 } as const;
+/** 낮은 안내는 아직 보일 시간이 남은 높은 안내를 덮지 않고 차례(단계마다 마지막 하나)를 기다린다.
+ *  동작 결과가 오면 기다리던 접수 안내는 버린다(이미 결과가 나온 동작의 접수를 다시 내지 않음). 경고 · 정지는 늘 바로 */
+export const holdNotes = <N extends { tone: IslandTone }>(show: (n: N, ms: number) => void, now: () => number = Date.now) => {
+  let cur = { rank: -1, until: 0 }, t = 0;
+  const held = new Map<number, { n: N; ms: number }>();
+  const put = (n: N, ms: number, rank: number) => { if (rank === NOTE_RANK.result) held.delete(NOTE_RANK.accept); show(n, ms); cur = { rank, until: now() + ms }; plan(); };
+  const blocked = (rank: number) => rank < cur.rank && now() < cur.until;
+  const flush = () => {
+    const top = Math.max(-1, ...held.keys()); if (top < 0) return;
+    if (blocked(top)) { plan(); return; }
+    const h = held.get(top)!; held.delete(top); put(h.n, h.ms, top);
+  };
+  function plan() { clearTimeout(t); if (held.size) t = window.setTimeout(flush, Math.max(0, cur.until - now())); }
+  return {
+    note: (n: N, ms: number, rank: number = NOTE_RANK.result) => {
+      const r = n.tone === 'warn' || n.tone === 'stop' ? NOTE_RANK.alert : rank;
+      if (r < NOTE_RANK.alert && blocked(r)) { if (r === NOTE_RANK.result) held.delete(NOTE_RANK.accept); held.set(r, { n, ms }); plan(); return; }
+      put(n, ms, r);
+    },
+    stop: () => clearTimeout(t),
+  };
+};
 export { ISLE_IC, isleTop } from '../../proto/toasts';   // 섬 아이콘 · 단계 고르기는 알림 한 자리(proto/toasts)로 옮김(W126 · 다른 탭 작은 섬과 같은 줄 부품)
 /** 섬 글: 첫 「 · 」 앞 = 제목(굵게), 뒤 = 설명(작게). 나눈 자리 글은 숨김(.isep)이라 글 전체는 원문 그대로(시험).
  *  영어판: 나누기 전에 글 전체를 사전으로 옮겨 그 결과를 나눔(나눈 조각이 사전에 없어 한글이 남지 않게 · NoteText 와 같은 길) */
@@ -941,7 +966,7 @@ export const VIEW_STOP_SENDING = '정지 요청을 보내는 중입니다.';
 const viewStopLine = (l: Parameters<typeof stopLine>[0]) => (l.stop?.phase === 'sending' ? { tone: 'warn' as const, text: VIEW_STOP_SENDING } : stopLine(l));
 function Viewed({ c, r, o, see }: { c: Ctx; r: Robot; o: Look; see: boolean }) {
   const l = useLive(r.id), stopPress = useStopPress(() => rt.stop(r.id));
-  return <Body c={c} r={r} d={{ l, s: l.state, mine: false, off: true, why: '', ready: false, voiceGate: () => ({ ready: false, gen: 0 }), zero: () => {}, stick: () => {}, stopPress, unlockAsk: () => {}, unlockState: null, refused: '', notes: <></>, stopLine: viewStopLine(l), take: () => {}, takeWhy: '', gait: { row: false, press: () => {}, scan: false, cur: l.state?.gait?.gait ?? null, avail: l.state?.gait?.available ?? null, msg: '' } }} can={false} see={see} o={o} />;   // 실기 보기는 조종 관문 없이(s20)
+  return <Body c={c} r={r} d={{ l, s: l.state, mine: false, off: true, why: '', ready: false, voiceGate: () => ({ ready: false, gen: 0 }), zero: () => {}, stick: () => {}, stopPress, unlockAsk: () => {}, unlockState: null, refused: '', notes: <></>, stopLine: viewStopLine(l), take: () => {}, takeWhy: '', gait: { busy: false, row: false, press: () => {}, scan: false, cur: l.state?.gait?.gait ?? null, avail: l.state?.gait?.available ?? null, msg: '' } }} can={false} see={see} o={o} />;   // 실기 보기는 조종 관문 없이(s20)
 }
 function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   // D11 A: 담당 아닌 사람도 서버가 내 lease_id 를 주거나 내 요청이 진행 중이면 조종 조각을 붙인다(server_drive_allowed 는 기체 관문이라 보지 않음 · lead 07:32).
@@ -1464,7 +1489,12 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   }, []);
   const [pending, setPending] = useState<{ id: string; action: ScreenAction['action'] } | null>(null);
   // 지나가는 알림 한 자리 = 알림 섬(W111 · 팀장 21:52): say(옛 조이스틱 칸 위 글) · 말하기 답(옛 3D 칸 왼쪽 위 꼬리표 · 말풍선) · pushIsland(넘기기 완료 등)
-  const [inote, flashNote] = useIslandPeek<IsleFlash>();
+  const [inote, flashNote0] = useIslandPeek<IsleFlash>();
+  // 지나가는 안내는 우선순위대로(holdNotes · Codex VERIFY-SWEEP-F3F6 2 차). 모드 「바꾸는 중」 은 아래 gaitWait 상태 줄(3 차)
+  const show = useRef(flashNote0); show.current = flashNote0;
+  const gaitHold = useMemo(() => holdNotes<IsleFlash>((n, ms) => show.current(n, ms)), []);
+  const flashNote = (n: IsleFlash, ms: number) => gaitHold.note(n, ms);
+  useEffect(() => () => gaitHold.stop(), []);   // eslint-disable-line react-hooks/exhaustive-deps
   useIslandPush(r.id, (n) => flashNote(n, n.ms ?? (n.tone === 'done' ? ISLAND_DONE_MS : SAY_MS)));
   // 머리줄 STOP · 모두 정지 결과(W118 · mai 00:56): 이 섬 한 줄로(App 이 카드 대신 넣음). 풀릴 때까지 남길 줄(data-persist)이 있으면 남고, 아니면 글이 바뀐 뒤 TOAST_MS 동안
   const feedLines = useIslandFeedLines(), feedSig = feedLines.map((e) => lineText(e)).join('\u0001'), [feedOpen, setFeedOpen] = useState(false);
@@ -1498,13 +1528,17 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   //  이제 단추는 늘 두고(이 기기 설정에서 끈 때만 숨김), 서버가 말하기를 받지 않으면 누를 때 까닭 한 줄
   const voiceSrv = useSyncExternalStore(voiceFeature.sub, voiceFeature.get), voiceOn = useVoicePref();
   useEffect(() => { if (d.why && d.why !== DRIVE_CUT && d.why !== DRIVE_RELINK) say(d.why); }, [d.why]);   // 끊김은 pushIsland 경고 한 번(W115)   // STOP 안내는 말풍선(d.notes) 한 곳만 · 글은 U4_STOP_NOTE(로봇 그림 왼쪽 위 · Codex a93b9c18 P2)
-  useEffect(() => { if (d.gait.msg) say(d.gait.msg); }, [d.gait.msg]);
+  // 바꾸는 중(결과 기다림)은 지나가는 안내가 아니라 섬의 따로 된 상태 줄(gaitWait · BUTTON-SWEEP-1547 F3 · Codex VERIFY-SWEEP-F3F6 3 차):
+  //  보내는 순간 생기고 결과 · 거절 · 조종권 놓음 · GAIT_WAIT_MS 시간 넘김(gait.tsx 가 ask 를 비움) 때 바로 사라진다. 다른 안내 · 경고와 겹쳐도 덮이지 않는다.
+  //  결과 글(바꿨습니다 · 거절 · 못 받음 · 바꿀 수 없는 까닭)만 지나가는 안내(모드 결과 단계)로
+  const gaitWait = d.gait.busy ? d.gait.msg : '';
+  useEffect(() => { if (d.gait.msg && !d.gait.busy) gaitHold.note({ tone: 'caution', title: d.gait.msg, mark: 'why' }, SAY_MS, NOTE_RANK.mode); }, [d.gait.msg, d.gait.busy]);   // eslint-disable-line react-hooks/exhaustive-deps
   const res = s?.action_result;
   useActionSay(res, pending?.id ?? null, () => setPending(null), say);   // 결과 · 앞 단계(PREPARING) 글(app-lx 01:12)
   // W186: 접수 뒤 결과가 POSE_WAIT_MS 안에 오지 않으면 그 동작 이름 + 시간 넘김 한 줄(옛: 「서버 접수」 가 SAY_MS 뒤 결과 글 없이 사라짐)
   useEffect(() => { if (!pending) return undefined; const t = window.setTimeout(() => { setPending(null); say(actionTimeoutText(pending.action)); }, POSE_WAIT_MS); return () => clearTimeout(t); }, [pending]);   // eslint-disable-line react-hooks/exhaustive-deps
   /** 접수됨 = 결과가 올 때까지(최대 POSE_WAIT_MS) 섬에 남는 한 줄 · 결과 · 시간 넘김 글이 같은 자리를 바꿈 */
-  const accepted = (id: string | undefined, action: ScreenAction['action']) => { setPending(id ? { id, action } : null); flashNote({ tone: 'caution', title: ACT_WAIT, mark: 'why' }, POSE_WAIT_MS); };
+  const accepted = (id: string | undefined, action: ScreenAction['action']) => { setPending(id ? { id, action } : null); gaitHold.note({ tone: 'caution', title: ACT_WAIT, mark: 'why' }, POSE_WAIT_MS, NOTE_RANK.accept); };
   const rl = useRobotLine(r.id, c.user.id), line = tab === 'drive' ? rl : null;   // 시안 u11_2 ~ u11_5 한 줄. 뜨면 아래 옛 글은 비켜 섬
   // 시안 u11_5: 서버와 실시간이 끊기거나 거절되면 연결 칸 = 「서버 연결 안 됨」(노랑). 덧말 「현장 Wi-Fi」 는 줄 값이 없어 비움(지어내지 않음)
   // 덧말 ms = 로봇 왕복(3D 칸 왕복 칩 · 펼친 표와 같은 rttOf · D6). 브라우저 소켓 지연과 섞지 않음 · 없으면 덧말 비움(「끊김 없음」 · 「연결 없음」 두 말 없음 · W124)
@@ -2092,13 +2126,13 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const mediaTxt = line?.at === 'link' ? '' : o.fs.fault ? MEDIA_FAULT : !can && see && !r.sim && r.online && !hasPicture(o.fs.rgb) && !!driveFeedText(o.fs.rgb, 'rgb') ? FIELD_LATER
     : o.view === 'depth' && !r.sim && (can || see) ? depthIsle(o.fs.depth) : '';
   // 목표점 한 줄이 내 조종 알약(로봇 탭 「내가 조종 중」 · 큰 보기 키 안내 「조종 중」)을 대신함 = 섬 한 줄(mai 01:13 · 정지 · 경고 · 주의 · 리모컨이 있으면 그쪽이 먼저)
-  const goalOwns = !!goalRow && mine && !isleLead && !cautionRow && !remote;
-  const leaseRow = !!leaseEl && !goalOwns && (remote || (!isleLead && !cautionRow && !alignWeakTxt && !mediaTxt));
+  const goalOwns = !!goalRow && mine && !isleLead && !cautionRow && !remote && !gaitWait;
+  const leaseRow = !!leaseEl && !goalOwns && (remote || (!isleLead && !cautionRow && !alignWeakTxt && !mediaTxt && !gaitWait));
   // 한 줄 상태(연결 안 됨 · 맞춤 약함 · 보기 까닭) 하나만 있으면 알약으로 쉼: 작게 내려와 커졌다 돌아옴(팀장 12/07 그림 1 「의미 없이 넓게 시작」 · 다이나믹 아일랜드)
-  const oneTxt = [lostLine, alignWeakTxt, mediaTxt].filter(Boolean);
+  const oneTxt = [lostLine, alignWeakTxt, mediaTxt, gaitWait].filter(Boolean);
   const oneLine = oneTxt.length === 1 && !holdEl && !heatHold && !(inote && !inoteDup) && !ansFail && !feedOn && !lineTxt && !goalRow && !cautionRow;
-  const isleForm: 'full' | 'pill' | 'none' = oneLine ? 'pill' : isleLead || goalRow || alignWeakTxt || mediaTxt ? 'full' : cautionKey && cOpen ? 'full' : cautionRow || leaseRow ? 'pill' : 'none';
-  const isleTone: IslandTone = holdEl || warnRows || feedOn || lineTxt ? isleTop([holdEl ? holdTone : null, warnRows ? 'warn' : null, feedTone, lineTxt ? lineTone : null]) : heatHold ? 'warn' : inote ? inote.tone : goalRow ? goalRow.tone : alignWeakTxt || mediaTxt ? 'caution' : cautionKey && (cOpen || cautionRow) ? 'caution' : 'lease';
+  const isleForm: 'full' | 'pill' | 'none' = oneLine ? 'pill' : isleLead || goalRow || alignWeakTxt || mediaTxt || gaitWait ? 'full' : cautionKey && cOpen ? 'full' : cautionRow || leaseRow ? 'pill' : 'none';
+  const isleTone: IslandTone = holdEl || warnRows || feedOn || lineTxt ? isleTop([holdEl ? holdTone : null, warnRows ? 'warn' : null, feedTone, lineTxt ? lineTone : null]) : heatHold ? 'warn' : inote ? inote.tone : goalRow ? goalRow.tone : alignWeakTxt || mediaTxt || gaitWait ? 'caution' : cautionKey && (cOpen || cautionRow) ? 'caution' : 'lease';
   // 알약도 처음 · 글이 바뀔 때 펼친 꼴로 보인 뒤 알약(팀장 12/03 04:35 그림 150 · 152 「작게만 나오는 것 금지」 · island.tsx)
   const isleShown = useIslandExpand(isleForm, isleForm === 'none' ? '' : `${isleTone}|${cautionRow ? cautionKey : ''}|${leaseRow ? (remote ? 'remote' : mine ? 'mine' : holder?.type === 'USER' ? `u${holder.name}` : 'start') : ''}|${oneLine ? oneTxt[0] : ''}`);
   // 큰 보기(W118 round 2 · 팀장 「조종 시작 전」 자리가 곧 알림 자리): 알림이 있으면 키 안내 알약 자체가 그 알림으로 펼쳐짐(섬 하나 · 경고면 빨간 테). 따로 아래 상자 없음
@@ -2106,7 +2140,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // W186: 알림이 있는 큰 보기 섬(merged)은 알림 줄만 · 키 안내 줄은 숨김(옛 키 줄 아래 알림이 붙어 684×140 덩어리 · 정지 잠금만 빼던 W127 을 모든 알림으로)
   const cutIsle = zoom && !!inote && (inote.title === DRIVE_CUT || inote.title === DRIVE_RELINK);   // 큰 보기: 끊김 섬이 떠 있는 동안 위 가운데 키 안내 알약(「조종 시작 전」)은 숨겨 표지 하나(GUARD eb38dd29 nit)
   const isleEl = useRef<HTMLDivElement>(null);
-  const isleKey = `${isleShown}|${isleTone}|${inote ? inote.title : ''}|${holdEl ? 'h' : ''}${cautionKey}|${goalRow ? goalTone(goalRow) : ''}`;   // 목표점 섬: 번호 · 남은 거리만 바뀌면 같은 꼴(글만 바꿈 · 앞 그림 교차 없음). 팀장 12/05 22:00 「목표점 1/2 · 남은 2.5 …」 잘림 = Delete 뒤 0.4 s 교차 중 앞 그림 말줄임
+  const isleKey = `${isleShown}|${isleTone}|${inote ? inote.title : ''}|${holdEl ? 'h' : ''}${cautionKey}|${goalRow ? goalTone(goalRow) : ''}|${gaitWait ? 'g' : ''}`;   // 목표점 섬: 번호 · 남은 거리만 바뀌면 같은 꼴(글만 바꿈 · 앞 그림 교차 없음). 팀장 12/05 22:00 「목표점 1/2 · 남은 2.5 …」 잘림 = Delete 뒤 0.4 s 교차 중 앞 그림 말줄임
   // 섬 꼴 바뀜(island.tsx 한 규칙): 로봇 탭 알림 섬 = 나타남 내려옴 · 사라짐 올라감 · 꼴 바뀜 테 보간 + 글 교차 페이드. 큰 보기 키 안내 섬도 같은 보간(보통 보기 키 줄은 폭이 줄 폭 그대로라 보간 없음)
   useIslandMorph(isleEl, isleKey, { on: true, drop: true, keep: `isle:${r.id}` });
   useIslandMorph(keysEl, merged ? `alert|${isleKey}` : isle, { on: zoom, keep: `keys:${r.id}` });
@@ -2134,6 +2168,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {/* 목표점 한 줄(W119): 길 찾는 중 · 가는 중 · 남은 m · 도착 · 멈춘 까닭 */}
       {goalRow && <div className="irow" data-tone={goalRow.tone} data-u4-goal-line>{ISLE_IC[goalRow.tone]}<div className="itx" role="status"><IsleText t={goalRow.text} one /></div></div>}
       {alignWeakTxt && <div className="irow" data-tone="caution" data-u4-isle-align-weak>{ISLE_IC.caution}<div className="itx" role="status"><IsleText t={alignWeakTxt} /></div></div>}
+      {gaitWait && <div className="irow" data-tone="caution" data-u4-gait-wait>{ISLE_IC.caution}<div className="itx" role="status"><IsleText t={gaitWait} one /></div></div>}
       {mediaTxt && <div className="irow" data-tone="caution" data-u4-isle-media>{ISLE_IC.caution}<div className="itx" role="status"><IsleText t={mediaTxt} one /></div></div>}
       {/* 주의(못 하는 까닭 · 관절 주의 · 입력 장치 · 느린 응답): 혼자면 ISLAND_CAUTION_MS 펼친 뒤 알약 · 정지 · 경고와 같이 있으면 그 아래 줄로 펼친 채 */}
       {cautionKey && cautionRow ? <div className="irow" data-tone="caution">{ISLE_IC.caution}<div className="itx">
