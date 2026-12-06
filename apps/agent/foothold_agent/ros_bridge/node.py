@@ -78,6 +78,11 @@ class Inputs:
         self.sink.hold()
         self.mailbox.put(state=None, invalid=reason)
 
+    def unsafe_same_stamp(self):
+        """Same-clock state that says stop / reset / policy off. Real robot: STOP feedback hold, frame kept."""
+        self.sink.hold()
+        return True
+
     def feedback_gap(self, reason):
         """State stopped arriving (stale / mailbox_stale). Real robot: STOP feedback hold."""
         self.sink.hold()
@@ -103,7 +108,8 @@ class Inputs:
         if self.gate.advanced:
             self.last_state = received_at
         elif (accepted["stop_requested"] or accepted["reset_in_progress"] or not accepted["policy_running"]):
-            self.sink.hold()
+            if not self.unsafe_same_stamp():
+                return
             self.mailbox.put(safety=frame)
         self.mailbox.put(state=frame)
 

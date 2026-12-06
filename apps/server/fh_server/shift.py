@@ -1157,6 +1157,25 @@ async def seat_keeper(sched, at, started_items):
 FIXED_WALK = timedelta(minutes=80)
 FIXED_MEMO = '상시 시뮬 · 걷기'
 FIXED_COOLDOWN = SEAT_COOLDOWN  # 실패한 걷기 칸 뒤 새 칸까지
+# 쉼을 거는 끝: 실패만이 아니라 건너뜀 · 놓침도. 8830 12/06 09:15 무너진 집 칸이 SKIPPED · SAFETY_STOP (에이전트
+# safety_reason sim_stale) 로 닫히자 쉼 없이 30 초 뒤 새 칸이 열려 약 1 분마다 쌓였다.
+FIXED_REST = ('FAILED', 'SKIPPED', 'MISSED', 'ABORTED')
+FIXED_OPEN = ('STARTING', 'STARTED')
+FIXED_END_EVENTS = ('SCHEDULE_RUN_FAILED', 'SCHEDULE_RUN_SKIPPED', 'SCHEDULE_RUN_MISSED')  # scheduler.settle 의 DONE 아닌 끝
+FIXED_END_LOOK = timedelta(hours=3)  # 끝 사건을 찾는 범위 (걷기 칸 80 분 두 번 + 여유)
+
+
+def fixed_resting(ended_at, at):
+    """이 칸 끝 뒤 고정 시뮬이 쉬는 중인가 (새 걷기 칸을 열지 않음). ended_at = 이 서버가 그 칸을 DONE 아닌 끝으로
+    처리한 시각 (fixed_ended 한 곳에 기록, Codex 3 차 12/06 11:14: 경우별 덧대기 대신 기준 하나)."""
+    return ended_at is not None and ended_at > at - FIXED_COOLDOWN
+
+
+def fixed_ended(ends, slot_id, robot_id, at):
+    """서버가 칸을 DONE 아닌 끝 (FAILED · MISSED · SKIPPED · ABORTED · 시간 넘김) 으로 처리한 시각을 남기는 단 한 곳.
+    ends: 칸 id -> (로봇 id, 시각). 같은 칸은 처음 처리한 시각만 (setdefault). 부르는 곳: Scheduler.tick (그 틱에 정한
+    끝, DB 에 쓰기 전) · claim_due 의 settle · fixed_rows (재시작 등으로 이 서버가 처음 보는 끝난 칸)."""
+    ends.setdefault(slot_id, (str(robot_id), at))
 
 
 def fixed_sim(robot):
@@ -1164,22 +1183,51 @@ def fixed_sim(robot):
                 and robot.archived_at is None)
 
 
-def fixed_rows(factory, org_id, at):
-    """[(id, owner_user_id, {kind})] 고정 시뮬 (도는 몸) 과 지금 · 곧 칸 종류."""
+def fixed_rows(factory, org_id, at, ends=None):
+    """[(id, owner_user_id, {kind})] 고정 시뮬 (도는 몸) 과 지금 · 곧 칸 종류.
+    ends: 칸 id -> (로봇 id, 서버가 DONE 아닌 끝으로 처리한 시각), fixed_ended 기록 (Scheduler 가 들고 있음)."""
+    ends = {} if ends is None else ends
+    live = set()
     with factory() as db:
         robots = [r for r in db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.archived_at.is_(None),
             Robot.simulation.is_(True), Robot.shift_crew.is_(None), Robot.sim_state == 'ACTIVE')) if fixed_sim(r)]
         kinds = {}
         if robots:
-            for rid, kind, state, run_at, end_at in db.execute(select(ScheduleSlot.robot_id, ScheduleSlot.kind,
-                    ScheduleSlot.run_state, ScheduleSlot.run_at, ScheduleSlot.end_at).where(
-                    ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_([r.id for r in robots]),
-                    ScheduleSlot.start_at <= at + RETRY * 6, ScheduleSlot.end_at > at - FIXED_COOLDOWN)):
-                # 실패 (시작 실패 · 경로 실패 NO_PATH 등) 뒤 쉼: 격리 12/06 06:41 K-10 경로 실패 칸이 30 초마다 새로 열렸다
-                if state == 'FAILED' and run_at is not None and run_at > at - FIXED_COOLDOWN:
-                    kinds.setdefault(str(rid), set()).add('cooldown')
-                elif end_at > at and (state is None or state in ('STARTING', 'STARTED')):
+            ids = [r.id for r in robots]
+            # DB 의 끝 사건 (일정기가 칸을 DONE 아닌 끝으로 닫으며 그 틱 시각으로 남김, scheduler.note): 재시작 뒤에도
+            # 이 시각부터 5 분 (Codex 4 차 12/06 11:55). 예정 끝 · 실행 기록과 무관하게 사건 시각으로만 본다.
+            logged = {}
+            for rid, slot, ended_at in db.execute(select(Event.robot_id, Event.data['slot_id'].astext, Event.at).where(
+                    Event.org_id == org_id, Event.robot_id.in_(ids), Event.code.in_(FIXED_END_EVENTS),
+                    Event.at <= at, Event.at > at - FIXED_END_LOOK)):
+                if slot:
+                    sid = UUID(slot)
+                    logged[sid] = min(logged.get(sid, ended_at), ended_at)
+                    live.add(sid)
+                    fixed_ended(ends, sid, rid, logged[sid])
+            for sid, rid, kind, state, end_at in db.execute(select(ScheduleSlot.id, ScheduleSlot.robot_id,
+                    ScheduleSlot.kind, ScheduleSlot.run_state, ScheduleSlot.end_at)
+                    .outerjoin(Run, (Run.org_id == ScheduleSlot.org_id) & (Run.id == ScheduleSlot.run_id)).where(
+                    ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_(ids),
+                    # 끝 처리 안 된 칸 (STARTING · STARTED) 은 예정 끝이 얼마나 지났든 본다 (일정기가 늦어도 end_at + 60 초
+                    # 뒤 RUN_REPORT_LOST 로 닫음). 끝난 칸은 사건이 없을 때 처음 본 시각을 쓰려고 걷기 한 번 길이만큼 본다
+                    ScheduleSlot.start_at <= at + RETRY * 6, (ScheduleSlot.end_at > at - FIXED_COOLDOWN)
+                    | ScheduleSlot.run_state.in_(FIXED_OPEN)
+                    | (ScheduleSlot.run_state.in_(FIXED_REST) & (ScheduleSlot.end_at > at - FIXED_WALK))
+                    | (Run.ended_at > at - FIXED_COOLDOWN))):
+                live.add(sid)
+                if state in FIXED_REST:
+                    fixed_ended(ends, sid, rid, at)  # 끝 사건이 없는 끝난 칸 (예전 기록 등): 이 서버가 처음 본 지금
+                elif end_at > at and (state is None or state in FIXED_OPEN):
                     kinds.setdefault(str(rid), set()).add(kind)
+                elif state in FIXED_OPEN:
+                    # 예정 끝을 넘긴 실행이 아직 끝 처리 안 됨: 끝 처리된 뒤 (DONE 이면 바로, 아니면 그 시각 + 5 분) 판단
+                    kinds.setdefault(str(rid), set()).add('closing')
+        for sid, (rid, ended_at) in list(ends.items()):
+            if fixed_resting(ended_at, at):
+                kinds.setdefault(rid, set()).add('cooldown')
+            elif sid not in live:  # 쉼이 지났고 조회에서도 빠진 기록만 잊는다 (창에서 빠져도 쉼은 기록 + 5 분까지,
+                ends.pop(sid, None)  # 쉼이 지났어도 조회에 남은 칸은 다시 「처음 봄」 이 되지 않게 남김)
         return [(str(r.id), r.owner_user_id, kinds.get(str(r.id), set())) for r in robots]
 
 
@@ -1199,6 +1247,14 @@ def fixed_write(factory, org_id, robot_id, at, kind, soc=None):
                                end_at=at + charge_minutes(soc or 0.0), memo=f'{FIXED_MEMO} · 충전 {round(soc or 0)} %',
                                created_by=robot.owner_user_id)
         else:
+            # 사용자가 일정에 넣은 칸이 늘 이긴다 (12/06 18:00 조정 · 12/03 결정 「예약 칸 건너뛰지 않음」). 걷기는 칸 끝에
+            # 멈추지 않으므로, 걷기 한 번 길이 (80 분) 안에 시작하는 사람 칸이 있으면 열지 않고 비켜 준다. 열면 그 칸이
+            # SKIPPED RUN_ACTIVE 가 된다 (17:35:34 고정 걷기 → 17:40 사용자 칸, MISSION-FLOW-1656 K-19).
+            if db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id,
+                    ScheduleSlot.start_at < at + FIXED_WALK, ScheduleSlot.end_at > at,
+                    ScheduleSlot.kind.in_(('CONFIRMED', 'MAINTENANCE', 'BATTERY_SWAP')),
+                    ScheduleSlot.memo.is_distinct_from(FIXED_MEMO), ScheduleSlot.run_state.is_(None)).limit(1)) is not None:
+                return None
             last = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id,
                 ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.assignment_id.is_not(None),
                 ScheduleSlot.sim_history.is_(False)).order_by(ScheduleSlot.start_at.desc()).limit(1))
@@ -1221,7 +1277,8 @@ async def fixed_walk(sched, at):
     if settings is None:
         return
     last = sched.__dict__.setdefault('fixed_seen', {})
-    rows = await asyncio.to_thread(fixed_rows, sched.factory, sched.org_id, at)
+    ends = sched.__dict__.setdefault('fixed_ends', {})
+    rows = await asyncio.to_thread(fixed_rows, sched.factory, sched.org_id, at, ends)
     # SIM-REAL-1556: 고정 시뮬은 대신 맡기가 없으니 끊겼다 붙으면 원래 몸이 이어 간다 (scheduler.relink 가 이 표를 본다)
     rt.__dict__['fixed_sim_ids'] = {rid for rid, *_ in rows}
     for rid, owner, kinds in rows:
@@ -1231,7 +1288,12 @@ async def fixed_walk(sched, at):
         state = peer.state if peer is not None and not peer.closing else None
         soc = ((state or {}).get('battery') or {}).get('soc')
         run = ((state or {}).get('reported_run') or {}).get('status')
-        if (state is None or soc is None or sched.user_holds(rid) or state.get('latched')
+        # safety_reason (시뮬 멈칫 sim_stale 등) 이 있으면 scheduler.unready 가 SKIPPED · SAFETY_STOP 으로 닫을 칸이라 열지 않는다
+        # 잠금: 시뮬의 자동 잠금 (LINK_LOST · LEASE_END · BOOT, latch_kind AUTO) 은 건너뛰지 않는다. 칸 시작이 그 잠금을
+        # 풀고 걷는다 (팀장 12/06: 서버 · 에이전트가 스스로 건 정지로 시뮬이 영영 서 있지 않게). 사람 STOP · 그 밖은 그대로 둔다
+        if (state is None or soc is None or sched.user_holds(rid)
+                or (state.get('latched') and sched.latch_kind(rid, peer) != 'AUTO')
+                or state.get('safety_reason') is not None
                 or ((state.get('robot_info') or {}).get('fallen')) is True
                 or (run is not None and run not in ACTIVE_DONE) or rid in getattr(rt, 'scheduled_runs', {})
                 or any(str(p.get('robot_id')) == rid for p in sched.pending.values())):

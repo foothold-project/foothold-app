@@ -77,9 +77,9 @@ def frame(raw, robot):
             value['start_reason'] != 'ROUTE_RECOVERY' or 'start_from' not in value):
         raise ValueError('VALIDATION')
     if kind == 'run.control':
-        if value['op'] not in ('pause', 'resume', 'abort', 'return'):
+        if value['op'] not in ('pause', 'resume', 'abort', 'return', 'finish'):  # finish: 서버 예약기만 (ScenarioRun)
             raise ValueError('VALIDATION')
-        if value['op'] in ('pause', 'resume', 'return') and not {'lease_id', 'screen_id'} <= value.keys():
+        if value['op'] in ('pause', 'resume', 'return', 'finish') and not {'lease_id', 'screen_id'} <= value.keys():
             raise ValueError('VALIDATION')
         if 'resume_token' in value and (not isinstance(value['resume_token'], str) or not value['resume_token']):
             raise ValueError('VALIDATION')

@@ -1578,6 +1578,9 @@ class ScreenGait(ScreenRobot):
 # run_result.code 는 열린 문자열. request_id 는 화면이 보낸 ScreenEnvelope.id 를 그대로 쓴다.
 # 실행 진행 (상태 · 지점) 은 ScreenState.run (에이전트 reported_run) 으로 본다.
 RunControlOp = Literal['pause', 'resume', 'abort', 'return']
+# op 'finish' (서버 → 에이전트만, 화면 · 폰은 못 보냄, 12/06 19:00 조정): 서버 예약기가 고정 시뮬 상시 걷기를 사용자 칸에
+#   비켜 줄 때. 지금 지점의 도착 · 기록이 끝나면 남은 지점 없이 COMPLETED 로 닫는다. STOP · 잠금 · StopMove 없는 보통 끝.
+AgentRunControlOp = Literal['pause', 'resume', 'abort', 'return', 'finish']
 # RUN_DUPLICATE_INSPECTION (11/30, 설정 u9_8 dup_inspect_min): 같은 시나리오가 시뮬 여부가 같은 로봇에서 그 분 안에
 #   COMPLETED 로 끝났음. reply error.detail = status 409 · last_run_id · last_ended_at · allowed_at · retry_after_s ·
 #   dup_inspect_min. 화면이 사람에게 알린 뒤 confirm_duplicate=true 로 다시 보내면 시작한다. run.control · STOP 은 보지 않는다.
@@ -1854,7 +1857,7 @@ class GaitResult(Contract):
 
 class RunCommandResult(Contract):
     request_id: str = Field(min_length=1, max_length=128)
-    op: Literal['start', 'pause', 'resume', 'abort', 'return']
+    op: Literal['start', 'pause', 'resume', 'abort', 'return', 'finish']
     run_id: UUID
     status: Literal['SUCCEEDED', 'REJECTED']
     # 'OK' 또는 실행 기계 RunRejectCode · 서버 길 RunRelayRejectCode 거절 코드. 새 코드로 상태 프레임이 버려지지 않게 열어 둔다.
@@ -2750,7 +2753,7 @@ class AgentRunControl(Contract):
     lease_id: UUID
     run_id: UUID
     screen_id: UUID
-    op: RunControlOp
+    op: AgentRunControlOp
     # ScreenRunControl.resume_from 그대로 (팀장 11/28 19:24 · 이전 지점 18:59): resume 때만. 다시 갈 지점 순번 (0 부터). 지점 수 이하
     # (지점 수 = 남은 지점을 모두 건너뜀). 없으면 에이전트가 정한다: 사람이 조종하는 동안 지금 지점의 도착
     # 조건이 맞았으면 그다음 지점, 아니면 지금 지점. 건너뛴 지점은 사건 RUN_WAYPOINT_SKIPPED 로 남는다.
@@ -4162,7 +4165,8 @@ class RunWaypointSkipped(Contract):
     mission_name: str
     floor_id: UUID
     map_version_id: UUID
-    reason: Literal['MANUAL_CONTROL', 'OPERATOR_SELECTED', 'OPERATOR_RETURN', 'HANDOVER', 'ROUTE_RECOVERY']
+    # USER_SCHEDULE (12/06 19:10): 고정 시뮬 상시 걷기가 사용자 칸에 비켜 줌 (서버 finish). 남은 지점을 건너뛰고 COMPLETED.
+    reason: Literal['MANUAL_CONTROL', 'OPERATOR_SELECTED', 'OPERATOR_RETURN', 'HANDOVER', 'ROUTE_RECOVERY', 'USER_SCHEDULE']
     pose: AgentPose | None
     agent_instance_id: UUID
     report_seq: Sequence

@@ -304,7 +304,7 @@ export interface AgentRunControl {
   lease_id: string;
   run_id: string;
   screen_id: string;
-  op: "pause" | "resume" | "abort" | "return";
+  op: "pause" | "resume" | "abort" | "return" | "finish";
   resume_from?: number | null;
 }
 
@@ -4840,7 +4840,7 @@ export interface RunChecks {
 
 export interface RunCommandResult {
   request_id: string;
-  op: "start" | "pause" | "resume" | "abort" | "return";
+  op: "start" | "pause" | "resume" | "abort" | "return" | "finish";
   run_id: string;
   status: "SUCCEEDED" | "REJECTED";
   code: string;
@@ -5095,7 +5095,7 @@ export interface RunWaypointSkipped {
   mission_name: string;
   floor_id: string;
   map_version_id: string;
-  reason: "MANUAL_CONTROL" | "OPERATOR_SELECTED" | "OPERATOR_RETURN" | "HANDOVER" | "ROUTE_RECOVERY";
+  reason: "MANUAL_CONTROL" | "OPERATOR_SELECTED" | "OPERATOR_RETURN" | "HANDOVER" | "ROUTE_RECOVERY" | "USER_SCHEDULE";
   pose: AgentPose | null;
   agent_instance_id: string;
   report_seq: number;

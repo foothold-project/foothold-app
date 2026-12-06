@@ -474,3 +474,36 @@ def test_person_lease_start_never_carries_unattended(cloud):
 def test_phone_peer_cannot_send_unattended(r):
     """폰이 Hub 에 바로 보낸 run.start 의 unattended 는 거절 (서버 relay 만)."""
     assert r.runs.handle(r.peer, {**r.start, 't': 'run.start', 'id': 'x', 'run_id': uid(), 'unattended': True})[0] == 'FORBIDDEN'
+
+
+@pytest.mark.parametrize('kind', ['sim', 'manual_request', 'real'])
+def test_scheduled_fixed_walk_finish_completes_after_this_waypoint_without_stop(cloud, kind):
+    """서버 예약기 finish (12/06 19:00, 고정 시뮬 상시 걷기가 사용자 칸에 비켜 줌): 그 실행 · 그 요청 id 의 시뮬만.
+    지금 지점을 마치면 COMPLETED, STOP 세대 · 잠금 그대로."""
+    r = cloud
+    free_phone(r)
+    r.run_id = uid()
+    server_control(r)
+    r.observer.receive({'t': 'lease', 'lease_id': r.lease, 'holder_type': 'RUN:' + r.run_id})
+    assert send_run(r, 'run.start')['code'] == 'OK'
+    assert wait_moving(r) == 'MOVING'
+    if kind == 'real':
+        r.hub.simulation = False
+    gen = r.hub.session._generation()
+    request = uid() if kind == 'manual_request' else f'fixed-walk-finish:{r.run_id}'
+    r.observer.receive(dict(t='run.control', op='finish', request_id=request, user_id=r.user, lease_id=r.lease,
+                            run_id=r.run_id, screen_id=r.start['screen_id']))
+    if kind != 'sim':
+        assert result(r.observer)['code'] == 'NOT_CONTROLLER'
+        assert r.runs.snapshot()['status'] == 'MOVING' and not r.runs.current.get('finish_requested')
+        return
+    assert result(r.observer)['code'] == 'OK'
+    assert r.runs.snapshot()['status'] == 'MOVING'  # 지금 지점은 마저 간다
+    r.runs._complete_waypoint()
+    assert r.runs.snapshot()['status'] == 'COMPLETED'
+    # 남은 지점은 USER_SCHEDULE 로 건너뜀 (Codex 9 차: PENDING 이 남으면 서버가 COMPLETED 를 거절)
+    skipped = [m['data'] for m in r.runs.journal.entries.values() if m.get('code') == 'RUN_WAYPOINT_SKIPPED']
+    total = len(r.runs.current['plan']['segments'][0]['goals'])
+    assert [d['reason'] for d in skipped] == ['USER_SCHEDULE'] * (total - 1)
+    assert r.runs.snapshot()['progress'] == {'done': total, 'total': total}
+    assert r.hub.session._generation() == gen and not r.hub.session.core.latch

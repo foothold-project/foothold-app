@@ -3932,7 +3932,8 @@
             "pause",
             "resume",
             "abort",
-            "return"
+            "return",
+            "finish"
           ],
           "title": "Op",
           "type": "string"

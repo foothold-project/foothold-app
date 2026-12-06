@@ -253,6 +253,19 @@ class SimInputs(Inputs):
             self.telemetry.action_sample = bundle.pop('action_sample')
         super()._consume(bundle)
 
+    # 시뮬 상태 입력의 어떤 거절 (늦음 · 되감김 · 깨진 줄 · 잘못된 측정 · 옛 에피소드) 도 실기처럼 hold 하지 않는다. hold 는
+    # 출력기가 자식에게 STOP 줄을 보내고 자식 stop_requested 를 Core 가 robot_stop 으로 잠가, 사람이 요청하지 않은 STOP 과
+    # 잠금 세대 +1 이 된다 (Codex 7 차 · 8 차 12/06: 늦은 상태 · cmd_applied 축 하나가 문자열인 invalid_measurement · 같은
+    # 시뮬 시각의 policy_running=false). 팀장 규칙: STOP 은 음성 · 앱 둘뿐, 에이전트 · 서버는 스스로 STOP 하지 않는다.
+    # 그 프레임은 버리고 (상태 끊김 · 측정 무효로만) 움직임 0 (pause) 과 기록만 남긴다.
+    def reject(self, reason):
+        self.sink.pause('sim_' + reason)
+        self.mailbox.put(state=None, invalid=reason)
+
+    def unsafe_same_stamp(self):
+        self.sink.pause('sim_same_stamp_unsafe')
+        return False  # 프레임 버림: Core 에도 안 감
+
     def feedback_gap(self, reason):
         # Owner 12/01 00:09 · 12/04: a sim or server hitch never latches STOP. Zero motion only (no STOP line
         # to the child, so it never reports stop_requested and Core never relocks); motion goes on when state returns.
