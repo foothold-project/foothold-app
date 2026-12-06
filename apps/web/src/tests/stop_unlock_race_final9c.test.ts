@@ -72,3 +72,25 @@ it('late unlock acknowledgment must preserve the newer app STOP', () => {
   expect(rt.get(robot).stop?.delivered).toBe(false);
   expect(stopLine(rt.get(robot))?.tone).toBe('bad');
 });
+
+// Codex VERIFY-STARTLOCK2 막음 2: 새 STOP 의 접수 답 (ok · delivered) 이 옛 unlock 답보다 먼저 와도 지워지지 않는다
+it('late unlock acknowledgment after the newer STOP was accepted keeps that STOP', () => {
+  const robot = 'accepted-race';
+  const ws = start(robot);
+  ws.recv(state(robot, { stop_gen: 21, latched: true }));
+  ws.auto = m => m.t === 'unlock' || m.t === 'stop' ? undefined : { ok: true };
+  rt.unlock(robot);
+  const unlock = ws.of('unlock')[0]!;
+  rt.stop(robot);
+  const stop = ws.of('stop')[1]!;
+  ws.recv({ t: 'reply', id: stop.id, ok: true, delivered: true });
+  const newer = rt.get(robot).stop;
+  expect(newer?.phase).toBe('sent');
+  ws.recv({ t: 'reply', id: unlock.id, ok: true });
+  ws.recv(state(robot, { stop_gen: 21, latched: false }));
+  expect(rt.get(robot).stop?.n).toBe(newer?.n);
+  expect(stopPending(rt.get(robot))).toBe(true);
+  rt.cmd(robot, [0.4, 0]);
+  vi.advanceTimersByTime(60);
+  expect(ws.of('cmd').map(m => m.axes).every(a => a.every((v: number) => v === 0))).toBe(true);
+});
