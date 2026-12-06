@@ -66,3 +66,14 @@
 .mrep-panel-body .mrep-tblbox{margin-top:12px}
 .mrep-panel-body .tbl td{padding:9px 10px}
 .mrep-empty{margin:auto;max-width:640px;text-align:center;font-size:15px;font-weight:600;color:var(--mu2);line-height:1.6;display:flex;flex-direction:column;align-items:center;gap:16px}
+/* 「이대로 배정」(팀장 12/07 01:52): 보고서 아래 가운데 · 문제 예상 한 줄은 단추 옆 · 확인은 취소 | 그래도 배정 1:1 */
+.mrep .mrep-assign{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:18px}
+.mrep .mrep-assign-row{display:flex;align-items:center;justify-content:center;gap:14px}
+.mrep .mrep-assign-row .btnp{height:52px;min-width:260px;padding:0 24px;font-size:15px}
+.mrep .mrep-assign-risk{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:var(--wn,#f2b705)}
+.mrep .mrep-assign-ask{display:flex;flex-direction:column;align-items:center;gap:10px;width:560px}
+.mrep .mrep-assign-ask p{margin:0;font-size:14px;text-align:center;line-height:1.5}
+.mrep .mrep-assign-two{display:flex;gap:10px;width:100%}
+.mrep .mrep-assign-two button{flex:1;height:52px;font-size:15px}
+.mrep .mrep-assign-msg{margin:0;font-size:13.5px;color:var(--bad,#e5484d)}
+.mrep .mrep-assign-msg.ok{color:var(--ok,#00c389)}

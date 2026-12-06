@@ -2088,17 +2088,20 @@ describe('왼쪽 3D 칸 두 번 누름 = 화면 가득(팀장 12/06 04:32 · 발
     dbl(stage()); expect(big()).toBe(true);
     dbl($('.right .views')!); expect($('.right')!.hasAttribute('data-u4-zoom')).toBe(true); expect(big()).toBe(false);   // 큰 보기는 하나만
   });
-  it('화면 가득 동안 조종 단추는 오른쪽 큰 보기 자리로 위에 뜨고(.right 확대 꼴 · 큰 보기 칸만 숨김) 시점은 뒤에서 시작 · 돌아오면 앞(Codex 05:40 막음 5)', () => {
+  it('화면 가득 동안 조종 단추는 오른쪽 큰 보기 자리로 위에 뜨고(.right 확대 꼴 · 큰 보기 칸만 숨김) 시점은 보던 그대로 · 돌아와도 그대로(팀장 12/07 02:10)', () => {
     mount('u-park'); serve('r7');
     const right = () => $('.right')!, view = () => $('[data-u4-stageview]')!.getAttribute('data-u4-stageview');
     expect(view()).toBe('front');
     dbl($('.stage3d')!);
     expect(right().hasAttribute('data-u4-zoom')).toBe(true); expect(right().hasAttribute('data-u4-over')).toBe(true);
-    expect(view()).toBe('follow');
+    expect(view()).toBe('front');   // 확대만 · 시점을 뒤로 돌리지 않음
     expect($('[data-u4-zback]')).toBeNull();   // 오른쪽 큰 보기 「돌아가기」 는 없음(왼쪽 것 하나)
     key('keydown', 'Escape');
     expect(right().hasAttribute('data-u4-zoom')).toBe(false); expect(right().hasAttribute('data-u4-over')).toBe(false);
     expect(view()).toBe('front');
+    click($('[data-u4-stageview]')!); expect(view()).toBe('follow');   // 뒤에서 보던 중이면
+    dbl($('.stage3d')!); expect(view()).toBe('follow');   // 확대해도 뒤 그대로
+    dbl($('.stage3d')!); expect(view()).toBe('follow');   // 돌아와도 뒤 그대로
     expect(u4css).toMatch(/\.u4 \.right\[data-u4-over\]\{pointer-events:none\}\.u4 \.right\[data-u4-over\] \.views\{visibility:hidden\}/);
   });
   it('CSS: 화면 가득 자리는 오른쪽 큰 보기(.views)와 같음 · 머리줄 아래 1920 폭', () => {

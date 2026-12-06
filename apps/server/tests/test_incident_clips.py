@@ -47,10 +47,12 @@ def test_scene_facts_take_the_state_at_the_event():
 
 
 def test_clip_rule_matches_the_contract():
+    """안전 사건 (category SAFETY) 안에서는 계약 규칙 그대로 (12/07 할 일 4 뒤 · 안전 밖은 test_only_safety_incidents_get_a_clip)."""
     from apps.server.fh_server.incident_capture import wanted
-    assert wanted({'severity': 'ERROR', 'data': {}}) and wanted({'severity': 'ERROR', 'data': {'clip': False}})
-    assert wanted({'severity': 'WARN', 'data': {}}) and not wanted({'severity': 'WARN', 'data': {'clip': False}})
-    assert not wanted({'severity': 'INFO', 'data': {}}) and not wanted({'severity': 'INFO', 'data': {'clip': True}})
+    row = lambda severity, data: {'code': 'JOINT_TEMP_SPIKE', 'category': 'SAFETY', 'severity': severity, 'data': data}
+    assert wanted(row('ERROR', {})) and wanted(row('ERROR', {'clip': False}))
+    assert wanted(row('WARN', {})) and not wanted(row('WARN', {'clip': False}))
+    assert not wanted(row('INFO', {})) and not wanted(row('INFO', {'clip': True}))
 
 
 @pytest.mark.parametrize('simulation, source', [(False, 'joint_replay'), (True, 'simulation_camera')])
@@ -339,6 +341,18 @@ def test_robot_view_dresses_bare_site_worlds_and_keeps_textured_ones():
     assert b'name="fh_front"' in found['go2.xml'] and b'name="fh_lamp"' in found['go2.xml'] and found['world.xml'] == dressed
 
 
+def test_map_physics_file_is_handed_to_mujoco_once():
+    """12/07 01:40: 무너진 집 (height.png 를 height.png · assets/height.png 둘로 받음) 은 MuJoCo 3.3 이 같은 파일 이름이라
+    거절해 그 지도 사건 클립이 하나도 안 생겼다. meshdir 가 assets 이므로 assets/ 쪽 하나만 넘긴다."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+    import incident_video as V
+    found = V.assets(Path('.'), Path('.'), 'collapsed-house-v2',
+                     original=lambda *_: {'go2.xml': b'g', 'world.xml': b'w', 'assets/base.obj': b'm',
+                                          'height.png': b'h', 'assets/height.png': b'h'})
+    assert found == {'go2.xml': b'g', 'world.xml': b'w', 'assets/base.obj': b'm', 'assets/height.png': b'h'}
+
+
 @pytest.mark.parametrize('last_s, want_after', [(8., 5.1), (3., 3.1)])
 def test_early_recovery_keeps_five_seconds_after_the_fall(monkeypatch, tmp_path, last_s, want_after):
     """12/05 사건 65516: 회복 보고가 +0.6 초에 와서 영상이 사건 뒤 0.8 초에서 끊겼다. 끝은 사건 + 5 초 아래로 줄지 않고,
@@ -588,3 +602,41 @@ def test_go2_robot_info_sim_body_height_is_display_only():
     for bad in (float('nan'), 9., 'x', True):
         assert C.Go2RobotInfo.model_validate({**base, 'sim_body_height_m': bad}).sim_body_height_m is None
     assert 'sim_body_height_m' not in C.Go2RobotInfo.model_validate(base).model_dump()
+
+
+def test_heat_guard_lie_down_is_one_warn_safety_row_until_cooled():
+    """12/07 조정 02:00: 서 있던 몸이 가장 뜨거운 관절 79 °C 이상에서 엎드리면 JOINT_HEAT_GUARD_DOWN (WARN) 한 줄. 50 °C 아래로
+    식기 전에는 다시 남기지 않고, 새 연결의 첫 상태 (전 자세 모름) 에서는 남기지 않는다."""
+    from apps.server.fh_server.event_messages import CATEGORIES, render_ko
+    from apps.server.fh_server.realtime import Realtime
+    sent = []
+    host = SimpleNamespace(audit=None, queue_audit=lambda e: sent.append(e) or True)
+    peer = SimpleNamespace(state={})
+    state = lambda posture, hot: {'posture': {'state': posture, 'mode': None},
+                                  'robot_info': {'temperature': {'joints': [40.0] * 11 + [hot]}}}
+    for posture, hot in (('LYING', 82.), ('STANDING', 70.), ('STANDING', 80.2), ('TRANSITIONING', 80.4), ('LYING', 80.5),
+                         ('LYING', 60.), ('STANDING', 49.), ('STANDING', 79.), ('LYING', 79.5)):
+        Realtime.watch_heat_guard(host, 'r', peer, state(posture, hot))
+    assert [(e.body['code'], e.body['severity'], e.body['data']) for e in sent] == [
+        ('JOINT_HEAT_GUARD_DOWN', 'WARN', {'temperature_c': 80.4}), ('JOINT_HEAT_GUARD_DOWN', 'WARN', {'temperature_c': 79.5})]
+    assert CATEGORIES['JOINT_HEAT_GUARD_DOWN'] == 'SAFETY'
+    assert '관절 과열 보호로 엎드렸습니다' in render_ko('JOINT_HEAT_GUARD_DOWN', {'time': '02:00', 'robot': 'K-20', 'temperature': 80.4,
+                                                                         'temperature_text': '80.4'})
+
+
+@pytest.mark.parametrize('row, clip', [
+    (dict(code='RUN_CONFIRMATION_UNANSWERED', severity='WARN', category='RUN', data={}), False),
+    (dict(code='RUN_FAILED', severity='ERROR', category='RUN', data={}), False),
+    (dict(code='LINK_LOST', severity='WARN', category='LINK', data={}), False),
+    (dict(code='JOINT_TEMP_SPIKE', severity='WARN', category='SAFETY', data={}), True),
+    (dict(code='JOINT_HEAT_GUARD_DOWN', severity='WARN', category='SAFETY', data={}), True),
+    (dict(code='SIM_EVENT_INJECTED', severity='WARN', category='RUN', data={'kind': 'PUSH'}), True),
+    (dict(code='RECORD_MARKED', severity='WARN', category='RUN', data={'clip': True}), True),
+    (dict(code='ROBOT_FALL_OBSERVED', severity='ERROR', category='SAFETY', data={'clip': True}), True),
+    (dict(code='DEMO_TEMP_WARNING', severity='WARN', category='RUN', data={}), True),
+    (dict(code='STOP_PRESSED', severity='INFO', category='SAFETY', data={}), False),
+])
+def test_only_safety_incidents_get_a_clip(row, clip):
+    """팀장 12/07 02:03 (조정 할 일 4): 영상 · 관절 클립은 안전 사건에만. 임무 · 연결 · 일정 시스템 줄은 글로만."""
+    from apps.server.fh_server import incident_capture as I
+    assert I.wanted(row) is clip

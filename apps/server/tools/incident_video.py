@@ -49,10 +49,17 @@ def dress_world(xml):
     return xml[:at] + DRESS + xml[at:]
 
 
+def one_name_each(found):
+    """The history assets carry each map physics file twice (name and assets/name). MuJoCo 3.3 refuses two entries with
+    the same file name (collapsed-house-v2 height.png: no clip for any incident on that map, 12/07 01:40); meshdir is
+    assets, so the assets/ copy is the one read."""
+    return {k: v for k, v in found.items() if '/' in k or f'assets/{k}' not in found}
+
+
 def assets(repo, sim_src, world, original=V.model_assets):
     if world != PLAIN:
         try:
-            return original(repo, sim_src, world)
+            return one_name_each(original(repo, sim_src, world))
         except (OSError, ValueError, KeyError):
             pass  # not on this machine: the plain floor below
     go2 = sim_src / 'assets' / 'unitree_go2'

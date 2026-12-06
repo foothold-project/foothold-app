@@ -96,6 +96,7 @@ EVENT_MESSAGE_PARAMS = {
     'STOP_REQUEST_CONFIRMED': ('time', 'robot'),
     'RECORD_MARKED': ('time', 'person', 'robot'),
     'ROBOT_FALL_OBSERVED': ('time', 'robot'),
+    'JOINT_HEAT_GUARD_DOWN': ('time', 'robot', 'temperature', 'temperature_text'),
     'ROBOT_FALL_RECOVERED': ('time', 'robot'),
     'GAIT_CHANGED': ('time', 'person', 'robot', 'action'),
     'MODE_CHANGED': ('time', 'robot', 'action'),

@@ -119,10 +119,10 @@ const ThArt = () => <div className="th empty" data-th-art><EmptyArt className="a
 /** 빈 상태 그림 = W64 생성 그림(emptyart · 절대 주소) 하나. 지도 탭은 map 그림 */
 export const EmptyArt = ({ className }: { className?: string }) => <Art kind="map" className={className} />;
 const EmptyThumb = () => <EmptyArt className="th-none-art" />;
-/** 판 없는 층 줄: 렌더 목록에 층 id 로 썸네일(thumb)이 있으면 그것(조선대-HESAI-check · 팀장 12/07 01:12 「빈 판 그림 말고 같은 결」), 없으면 빈 그림 */
-export function FloorArt({ fid }: { fid: string }) {
-  const t = useRender(fid, 'thumb');
-  return t ? <div className="th"><img className="u7-render" src={t} alt="" data-render="thumb" /></div> : t === null ? <div className="th" /> : <ThArt />;
+/** 판 없는 층 줄 = 늘 빈 그림. 지도 자료(스캔 · 올린 지도 · 렌더)가 없는 층에 렌더 목록 thumb 을 쓰지 않는다
+ *  (팀장 12/07 02:35 「조선대-HESAI-check 는 스캔 안 한 빈 층」 · 01:12 층 id thumb 규칙을 거둠) */
+export function FloorArt(_: { fid: string }) {
+  return <ThArt />;
 }
 const levelName = (n: number) => (n < 0 ? `지하 ${-n}층` : `${n}층`);
 const BAD_LEVEL = '층 번호는 -1000~1000 사이 정수로 입력하세요(지하 1층 = -1).';

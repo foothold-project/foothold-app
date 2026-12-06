@@ -117,3 +117,25 @@ def test_day_slots_leave_out_real_robots_substitutes_and_history(seeded):
     factory = sessionmaker(engine, expire_on_commit=False)
     assert sim_events.day_slots(factory, seeded['org'], start, start + timedelta(days=1)) == [sim_id]
     engine.dispose()
+
+
+def test_handed_over_overheat_robot_is_cooled_once_and_waiting_one_is_not():
+    """12/07 조정 02:00: 과열 주입 뒤 실행이 대신 맡기로 넘어간 로봇 (handed_over_runs) 에만 식힘 값 (경고 - 5) 을 한 번 보낸다.
+    받을 로봇이 없어 넘어가지 않은 로봇은 그대로 올라 80 °C 보호 엎드림. 30 분이 지나면 잊는다."""
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from apps.server.fh_server import sim_events as S
+    at = datetime(2026, 12, 7, 2, 0, tzinfo=timezone.utc)
+    sent = []
+    peers = {r: SimpleNamespace(closing=False) for r in ('a', 'b', 'c')}
+    rt = SimpleNamespace(agents=peers, handed_over_runs={'run-a', 'run-c'},
+                         put=lambda peer, frame: sent.append((peer, frame)) or True)
+    sched = SimpleNamespace(rt=rt, settings=SimpleNamespace(joint_temp_warning_c=60),
+                            sim_event_heat={'a': ('run-a', 's-a', at), 'b': ('run-b', 's-b', at),
+                                            'c': ('run-c', 's-c', at - timedelta(minutes=31))})
+    asyncio.run(S.cool_handed_over(sched, at, '1203'))
+    assert [(p, f['kind'], f['temp_c']) for p, f in sent] == [(peers['a'], 'OVERHEAT', 55.0)]
+    assert sched.sim_event_heat == {'b': ('run-b', 's-b', at)}
+    asyncio.run(S.cool_handed_over(sched, at + timedelta(seconds=1), '1203'))
+    assert len(sent) == 1

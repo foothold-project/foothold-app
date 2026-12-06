@@ -337,3 +337,235 @@ def test_goal_on_a_terrain_island_walks_to_its_foot_and_is_skipped(r):
     assert [(m['idx'], m['reason']) for m in skipped] == [(0, 'ROUTE_RECOVERY')]
     assert not any(1.6 < x < 2.5 and .6 < y < 1.5 for _, x, y, _ in sim.trace)  # never on the tower
     assert math.hypot(sim.x - 2., sim.y - 4.) <= .25
+
+
+def stops_short(sim, goal, gap):
+    """AME-2 body (12/06 iso K-18): walks to the goal but stands still once it is within `gap` of it."""
+    original = sim.step
+
+    def step():
+        if math.hypot(sim.x - goal[0], sim.y - goal[1]) <= gap:
+            return
+        original()
+    sim.step = step
+
+
+@pytest.mark.parametrize('gait, done', [('ame2', True), ('start', False), ('classic', False), (None, False)])
+def test_ame2_only_arrives_within_35cm_other_modes_keep_25cm(r, gait, done):
+    sim, local = rig(r, [(3., 1.)])
+    local.gait = lambda: gait
+    r.data['waypoints'][0].pop('yaw')
+    stops_short(sim, (3., 1.), .3)
+    start(r)
+    arrived = advance(r, sim, local, 12, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    assert arrived is done
+    if not done:
+        assert local.active is not None and not any(e[0] == 'result' for e in local.log)
+
+
+def test_ame2_with_heading_reaches_the_turn_from_30cm(r):
+    """Before: a goal with yaw needed .6 x .25 = .15 m, so an AME-2 body .2 m short never began the turn (and the
+    collapsed_house yaw_soft timeout never started)."""
+    sim, local = rig(r, [(3., 1.)])
+    local.gait = lambda: 'ame2'
+    stops_short(sim, (3., 1.), .3)
+    start(r)
+    assert advance(r, sim, local, 12, until=lambda: local.yaw_aligning)
+
+
+def test_ame2_skips_a_middle_heading_it_cannot_turn_to_but_keeps_the_last(r):
+    sim, local = rig(r, [(3., 1.), (4., 1.)])
+    local.gait = lambda: 'ame2'
+    local.yaw_timeout_s = 6.
+    final = {'flag': False}
+    local.is_final = lambda binding: final['flag']
+    for p in r.data['waypoints']:
+        p['yaw'] = math.pi / 2
+    original = sim.step
+
+    def no_turn():  # walks, never turns on the spot
+        vx, vy, wz = r.hub.session.core.out
+        if abs(vx) < .01:
+            return
+        original()
+    sim.step = no_turn
+    start(r)
+    assert advance(r, sim, local, 15, until=lambda: r.runs.snapshot()['progress']['done'] == 1)
+    assert any(e[0] == 'result' and isinstance(e[3]['detail'], dict) and e[3]['detail'].get('yaw') == 'SKIPPED' for e in local.log)
+    final['flag'] = True
+    assert advance(r, sim, local, 15, until=lambda: r.runs.snapshot()['status'] == 'FAILED')
+    assert local.log[-1][3] == {'result': 'ABORTED', 'detail': 'YAW_TIMEOUT'}
+
+
+def test_start_mode_never_skips_a_middle_heading(r):
+    sim, local = rig(r, [(1., 1.), (2., 1.)])
+    local.gait = lambda: 'start'
+    local.is_final = lambda binding: False
+    local.yaw_timeout_s = 6.
+    r.data['waypoints'][0]['yaw'] = math.pi / 2
+    sim.step = lambda: None
+    start(r)
+    assert advance(r, sim, local, 8, until=lambda: r.runs.snapshot()['status'] == 'FAILED')
+    assert local.log[-1][3] == {'result': 'ABORTED', 'detail': 'YAW_TIMEOUT'}
+
+
+def test_final_goal_reads_the_run_step():
+    from types import SimpleNamespace
+    from foothold_agent.mujoco_bridge.__main__ import final_goal
+    b = SimpleNamespace(run_id='r1')
+    plan = {'segments': [{'goals': [{}, {}, {}]}]}
+    runs = SimpleNamespace(current=dict(run_id='r1', step=1, ending=False, plan=plan))
+    assert final_goal(runs, b) is False
+    runs.current['step'] = 2
+    assert final_goal(runs, b) is True
+    runs.current.update(step=0, ending=True)
+    assert final_goal(runs, b) is True
+    assert final_goal(SimpleNamespace(current=None), b) is True
+    assert final_goal(SimpleNamespace(current=dict(run_id='other', step=0, plan=plan)), b) is True
+
+
+def world_goals(local, sim):
+    """Records what LocalNav puts on the child's 'goal' line, with where the body stood then."""
+    sent = []
+    local.child_goal = lambda point: sent.append((sim.x, sim.y, sim.yaw, point))
+    return sent
+
+
+def test_ame2_walks_the_route_on_world_goals_and_turns_corners_toward_a_heading(r):
+    """12/07 조정 00:53: AME-2 gets each path vertex as a world goal (ame2WorldGoal, the app's line). Where the follower
+    would turn on the spot (corner through the door), the goal is the next vertex ahead with the leg's heading, never
+    the body's own spot. The goal is cleared when the waypoint ends."""
+    sim, local = rig(r, [(8., 3.)])
+    local.gait = lambda: 'ame2'
+    r.data['waypoints'][0].pop('yaw')
+    sent = world_goals(local, sim)
+    start(r)
+    assert advance(r, sim, local, 60, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    goals = [p for *_, p in sent if p is not None]
+    assert goals and sent[-1][3] is None
+    assert all(len(p) == 3 and all(math.isfinite(v) for v in p) for p in goals)
+    assert {(round(p[0], 1), round(p[1], 1)) for p in goals} >= {(8., 3.)}
+    # every goal while it stands far from its vertex points the way it is going: 1 m+ ahead of the body
+    far = [(x, y, p) for x, y, _, p in sent if p is not None and math.hypot(p[0] - x, p[1] - y) > 1.]
+    assert far and all(abs(math.atan2(p[1] - y, p[0] - x) - p[2]) < .9 for x, y, p in far)
+    turned = [(x, y, p) for x, y, _, p in sent if p is not None and math.hypot(p[0] - x, p[1] - y) < .3
+              and math.hypot(p[0] - 8., p[1] - 3.) > .5]
+    assert not turned  # no goal at the body's own spot before the last vertex
+
+
+def test_ame2_heading_turn_at_the_goal_is_a_point_ahead_on_that_heading(r):
+    sim, local = rig(r, [(3., 1.)])
+    local.gait = lambda: 'ame2'
+    r.data['waypoints'][0]['yaw'] = math.pi / 2
+    sent = world_goals(local, sim)
+    start(r)
+    assert advance(r, sim, local, 30, until=lambda: local.yaw_aligning)
+    local.spin()
+    x, y, h = sent[-1][3]
+    assert abs(h - math.pi / 2) < 1e-9 and abs(x - 3.) < 1e-6 and abs(y - (1. + local.AME2_TURN_AHEAD_M)) < 1e-6
+
+
+@pytest.mark.parametrize('gait', ['start', 'classic', 'sport', None])
+def test_other_modes_never_send_a_world_goal_and_drive_as_before(r, gait):
+    sim, local = rig(r, [(8., 3.)])
+    local.gait = lambda: gait
+    r.data['waypoints'][0].pop('yaw')
+    sent = world_goals(local, sim)
+    start(r)
+    assert advance(r, sim, local, 60, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    assert sent == []
+
+
+@pytest.mark.parametrize('gait, climbs', [('ame2', True), ('start', False), ('classic', False)])
+def test_ame2_plans_on_its_terrain_grid_other_modes_on_the_plain_one(r, gait, climbs):
+    """A waypoint on a pallet stack: closed in the plain grid (START · Classic: STEP_MAX_M), open in grid.ame2."""
+    sim, local = rig(r, [(2., 1.), (2., 4.)])
+    local.gait = lambda: gait
+    local.stuck_maps = frozenset({SHA})
+    plain = room_with_door()
+    for row in range(5, 16):
+        for col in range(15, 26):
+            plain.blocked[row][col] = True
+    plain.ame2 = room_with_door()
+    local.grids[SHA] = plain
+    world_goals(local, sim)
+    start(r)
+    assert advance(r, sim, local, 60, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    skipped = [e for e in local.log if e[0] == 'unreachable']
+    on_stack = any(1.6 < x < 2.4 and .6 < y < 1.4 for _, x, y, _ in sim.trace)
+    assert (not skipped and on_stack) if climbs else (skipped and not on_stack)
+
+
+def test_ame2_gives_the_policy_30s_on_a_ledge_and_walls_nothing_off(r):
+    sim, local = rig(r, [(6., 1.), (2., 4.)])
+    sim.__class__ = Ledge
+    local.stuck_maps = frozenset({SHA})
+    local.gait = lambda: 'ame2'
+    world_goals(local, sim)
+    start(r)
+    t0 = r.clock()
+    assert advance(r, sim, local, 120, until=lambda: any(e[0] == 'stuck' for e in local.log))
+    first_at_ledge = next(t for t, x, *_ in sim.trace if x >= 3.95)
+    assert r.clock() - first_at_ledge >= local.AME2_STUCK_S - .5 and r.clock() - t0 > local.AME2_STUCK_S
+    assert not local.stuck_spots.get(SHA)
+    assert advance(r, sim, local, 90, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+
+
+def test_ame2_on_rubble_backs_out_and_plans_again_instead_of_standing_till_timeout(r):
+    """12/07 조정 02:17: K-18 stood 100 s on rubble and ended NAV_TIMEOUT. With ame2 a rubble (yaw_soft) map gets the
+    terrain course's 30 s watch and way out, then a new path to the same goal (not a skip). Here the body is past the
+    ledge after the way out once, so the waypoint is reached."""
+    sim, local = rig(r, [(6., 1.)])
+    local.yaw_soft_maps = frozenset({SHA})
+    local.gait = lambda: 'ame2'
+    r.data['waypoints'][0].pop('yaw')
+    world_goals(local, sim)
+    sim.__class__ = Ledge
+    start(r)
+    assert advance(r, sim, local, 60, until=lambda: any(e[0] == 'replan' for e in local.log))
+    sim.__class__ = Kinematic
+    assert advance(r, sim, local, 60, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    assert [e[0] for e in local.log if e[0] in ('stuck', 'replan')] == ['stuck', 'replan']
+    assert [e[3]['result'] for e in local.log if e[0] == 'result'] == ['SUCCEEDED']
+    assert any(v[0] < 0 for *_, v in sim.trace)  # it backed out
+    assert not local.stuck_spots.get(SHA)
+
+
+def test_ame2_on_rubble_skips_the_waypoint_after_one_new_path_never_nav_timeout(r):
+    sim, local = rig(r, [(6., 1.), (2., 4.)])
+    sim.__class__ = Ledge
+    local.yaw_soft_maps = frozenset({SHA})
+    local.gait = lambda: 'ame2'
+    r.data['waypoints'][0].pop('yaw')
+    world_goals(local, sim)
+    start(r)
+    assert advance(r, sim, local, 400, until=lambda: r.runs.snapshot()['status'] in ('COMPLETED', 'FAILED'))
+    assert r.runs.snapshot()['status'] == 'COMPLETED', r.runs.snapshot()
+    skipped = [m['data'] for m in r.runs.journal.entries.values() if m.get('code') == 'RUN_WAYPOINT_SKIPPED']
+    assert [(m['idx'], m['reason']) for m in skipped] == [(0, 'ROUTE_RECOVERY')]
+    assert [e[0] for e in local.log if e[0] in ('stuck', 'replan')] == ['stuck', 'replan', 'stuck'], (
+        r.runs.snapshot(), local.log[-3:])
+    assert [e[3] for e in local.log if e[0] == 'result'][0] == {'result': 'ABORTED', 'detail': 'STUCK'}
+
+
+@pytest.mark.parametrize('gait', ['start', 'classic', None])
+def test_rubble_watch_is_ame2_only(r, gait):
+    sim, local = rig(r, [(6., 1.)])
+    sim.__class__ = Ledge
+    local.yaw_soft_maps = frozenset({SHA})
+    local.gait = lambda: gait
+    start(r)
+    advance(r, sim, local, 45)
+    assert not [e for e in local.log if e[0] in ('stuck', 'replan')]
+    assert r.runs.snapshot()['status'] == 'MOVING' and all(v[0] >= 0 for *_, v in sim.trace)
+
+
+def test_ame2_last_vertex_shown_no_nearer_than_lead_so_the_policy_walks_into_the_arrival_radius(r):
+    # 12/07 Codex R2 K-18: AME-2 stood .41 m short of the west room goal (its own "reached") for 30 s, then skipped.
+    sim, local = rig(r, [(3., 1.)])
+    local.path, local.target_yaw, local.yaw_aligning, local.short = [(-2.9, 2.35)], 1.782, False, False
+    x, y, h = local._target((0, -2.83, 1.95, 1.95))
+    assert abs(math.hypot(x + 2.83, y - 1.95) - local.AME2_LEAD_M) < 1e-9 and h == 1.782
+    assert abs(math.atan2(y - 1.95, x + 2.83) - math.atan2(2.35 - 1.95, -2.9 + 2.83)) < 1e-9  # same line, past it
+    assert local._target((0, -2.9, 1.0, 1.95))[:2] == (-2.9, 2.35)  # 1.35 m off: the vertex itself
+    assert local.AME2_LEAD_M > local.AME2_REACH_M

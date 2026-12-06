@@ -1903,6 +1903,7 @@ export const EN: Record<string, string> = {
   '출동 · 걸린 시간 합': 'Runs · total time', '겹침 · 같은 길 2 m 안': 'Overlap · same path within 2 m', '충전소 입구 몰림 · 1 분 안': 'Dock entrance crowding · within 1 min',
   '횟수': 'Runs', '한 번': 'Per run', '처음 ~ 끝': 'First ~ last', '끝 모름': 'End unknown', '임무별 예행': 'Rehearsal by mission', '지점별 예행과 실제': 'Rehearsal and actual per point',
   '실제 임무가 끝나면': 'When the real mission ends', '같은 양식으로 실제 임무 보고서가 생기고, 지점마다 이 예행과 맞대어 기록 탭에서 봅니다.': 'A real mission report in the same format is made and compared with this rehearsal point by point in the History tab.',
+  '그래도 배정': 'Assign anyway', '모두 배정되어 있습니다': 'Everything is already assigned',   // 예행 「이대로 배정」(팀장 12/07 01:52)
   '이 예행의 근거': 'Basis of this rehearsal', '기록 탭에서 보기': 'View in History', '실제 임무가 끝나면 고를 수 있습니다': 'Available once a real mission ends',
   '서버에 저장 자리가 아직 없어 이 브라우저에만 두었습니다. 같은 브라우저 기록 탭에서 봅니다.': 'The server has no place to save this yet, so it is kept in this browser only. View it in the History tab of the same browser.',
   '저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.': 'Could not save. Check the browser storage.',

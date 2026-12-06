@@ -23,6 +23,7 @@ export const EN_MSG: Record<string, string> = {
   GO2_ACTION: '{person} requested {action} for {robot}. Completion is unconfirmed.',
   // 통합 1204b: 서버 1204b 계약의 새 사건 코드 (서버 event_messages.py 한국어 틀과 같은 뜻 · 같은 자리값)
   ROBOT_FALL_OBSERVED: 'A fall was detected from the {robot} body tilt.',
+  JOINT_HEAT_GUARD_DOWN: '{robot} lay down to protect overheated joints · hottest joint {temperature} °C.',
   ROBOT_FALL_RECOVERED: 'The {robot} body tilt is back out of the fall range.',
   GAIT_CHANGED: '{person} changed the {robot} gait to {action}.',
   MODE_CHANGED: 'The {robot} gait changed to {action}.',
