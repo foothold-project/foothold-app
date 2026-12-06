@@ -558,7 +558,10 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const [scan, setScan] = useState<false | 'pick' | 'go'>(() => (!!scanAt && want === scanAt ? 'pick' : false)), more = useRef<HTMLDetailsElement>(null);
   const checkBot = v4 && tab === 'check' ? pool.find((r) => r.id === sub) : undefined;   // 폰 4 판: 출발 전 점검 로봇
   useEffect(() => setScan(!open ? false : takeScanAfter(robot?.id) ? 'go' : location.hash === scanAt ? 'pick' : false), [open, open && robot?.id]);   // 스캔 칸 「조종하며 스캔」 으로 연 조종 화면이면 스캔 겹을 바로(W70)   // 조종 화면을 열거나 닫으면 스캔 칸 · 겹은 내려간다(서버 스캔은 그대로 · 다시 열면 진행이 보임)
-  useEffect(() => { if (!open) return; const h = scan ? scanAt : `#/drive/${sub}`; if (want !== h && (want === scanAt || want === `#/drive/${sub}`)) { history.replaceState(null, '', h); setWant(h); } }, [scan, open, sub]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!open) return; const h = scan ? scanAt : `#/drive/${sub}`, at = location.hash;
+    // 겹 안 단추가 다른 탭으로 옮겼으면(스캔 저장 「지도 보기」 → #/map · Codex 12/06 17:17 막음 1) 조종 주소로 되쓰지 않는다
+    if (at !== scanAt && at !== `#/drive/${sub}`) return;
+    if (want !== h && (want === scanAt || want === `#/drive/${sub}`)) { history.replaceState(null, '', h); setWant(h); } }, [scan, open, sub]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [bye, setBye] = useState(false);   // 폰 ⋯ 로그아웃 확인 창(W182)
   const shut = (e: { currentTarget: Element }, f: () => void) => { e.currentTarget.closest('details')?.removeAttribute('open'); f(); };
   // 알림 한 자리(W118 · 팀장 21:52): 로봇 조종 화면(PC 로봇 탭 · 큰 보기)이 그 로봇 섬을 그리는 동안 그 로봇의 알림(화면을 떠나 세움 · 요청 답 처리 안 됨 · 연결 끊김)은 머리줄 상자 대신 섬에.

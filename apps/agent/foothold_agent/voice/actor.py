@@ -150,7 +150,10 @@ def scan_phase(session):
             return 'wait'
         onboard = session.mapping.onboard
         if onboard.scanning():
-            return 'on' if onboard.core.cells else 'prep'
+            # 대기열에 새 start 가 있으면 core.cells 는 앞 스캔 것: 새 스캔의 새 점이 들어오기 전 「시작하세요」 를 내지 않음
+            # (Codex 12/06 17:17 막음 3 · 연속 스캔)
+            queued = getattr(onboard, 'start_queued', None)
+            return 'on' if onboard.core.cells and not (queued and queued()) else 'prep'
         # 저장 요청을 받음: 서버 GLIM 후처리 길은 같은 저장 처리에서 SAVING 을 GLIM_SERVER_POST (UNKNOWN) 로 바꾸므로
         # 상태 글자가 아니라 save_requested 로 본다 (Codex 12/03 20:27 반려 1). 취소 · 실패는 아님
         if (onboard.core.status in ('SAVING', 'SAVED') or getattr(onboard, 'save_requested', None) is not None

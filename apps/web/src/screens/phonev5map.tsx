@@ -38,10 +38,14 @@ function Mini({ vid }: { vid: string }) {
   return url ? <img className="p5-mini" src={url} alt="" /> : v ? <span className="p5-mini" data-p5-server="mini"><Thumb id={vid} v={v} overview /></span> : null;
 }
 
+/** 스캔 저장 「지도 보기」 가 지도 탭에 넘기는 층 id(한 번 쓰고 지움) */
+export const mapPick = { floor: '' };
+
 export function PhoneMap({ robots, go, scan, cancel, light }: { robots: Robot[]; go: (t: TabId, id?: string) => void; scan: () => void; cancel?: AbortSignal; light: boolean }) {
   const { tree } = useTree(cancel, true);
   const places = mapPlaces(tree);
-  const [pick, setPick] = useState(''), [mode, setMode] = useState<'top' | 'persp'>('top');
+  // 처음 고른 층 = 스캔 저장 「지도 보기」 가 넘긴 층(Codex 12/06 17:17), 없으면 아래 차례
+  const [pick, setPick] = useState(() => { const f = mapPick.floor; mapPick.floor = ''; return f; }), [mode, setMode] = useState<'top' | 'persp'>('top');
   // 처음 고른 층 = 내 로봇이 선 층(없으면 첫 층)
   const cur: Place | undefined = places.find((p) => p.floor.id === pick) ?? places.find((p) => robots.some((r) => floorOf(r) === p.floor.id)) ?? places[0];
   const sites = [...new Map(places.map((p) => [p.site.id, p.site])).values()];

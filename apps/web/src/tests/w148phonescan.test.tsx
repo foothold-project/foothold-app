@@ -279,3 +279,35 @@ describe('Codex 12/03 재검증 P2: 폰 4 판(플래그 켬) 조종 위 스캔 �
     } finally { PHONE_V4.on = false; slam = () => null; reply = {}; }
   });
 });
+
+// Codex 12/06 17:17 막음 1 재현: 전체 App 에서 저장 섬 「지도 보기」 가 조종 주소로 되쓰여 지도 탭에 못 갔다. 저장한 층을 고른 채 지도 탭으로
+
+it('full app reaches the saved floor through the phone scan result button', async () => {
+  const old = PHONE_V4.on;
+  PHONE_V4.on = true;
+  try {
+    let current = prog('RUNNING', { floor_id: 'f2', elapsed_s: 32 });
+    vi.spyOn(api, 'slam').mockImplementation(async () => current);
+    vi.spyOn(api, 'slamDo').mockImplementation(async (_id, op) => {
+      expect(op).toBe('save');
+      current = prog('SAVED', { floor_id: 'f2', map_version_id: 'recent-f2' });
+      return current;
+    });
+    await phone('#/drive/r7/scan');
+    const otherFloors = [
+      { id: 'f1', name: '이전 층', approved_version_id: 'old-f1' },
+      { id: 'f2', name: '새 스캔 층', approved_version_id: 'recent-f2' },
+    ];
+    vi.mocked(api.sites).mockResolvedValue({ items: [{ ...site, buildings: [{ ...b, floors: otherFloors }] }] } as never);
+    expect($('.u142-over')).not.toBeNull();
+    await click(btn('스캔 끝내기'));
+    expect($('[data-scan-view-map]')).not.toBeNull();
+    await click($('[data-scan-view-map]'));
+    await flush();
+    expect(location.hash).toBe('#/map');
+    expect($('[data-p4=map]')).not.toBeNull();
+    expect($('[data-p5-floor][aria-selected=true]')?.getAttribute('data-p5-floor')).toBe('f2');
+  } finally {
+    PHONE_V4.on = old;
+  }
+});

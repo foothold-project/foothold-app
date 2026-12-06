@@ -28,6 +28,8 @@ class Poses:
         self.lock = threading.Lock()
         self.odometry = deque(maxlen=64)
         self.sports = deque(maxlen=SPORT_HISTORY)
+        # 순정 속도 (받은 시각, 평면 속력 m/s, 돌기 rad/s). 스캔 시작 1 초 정지가 자세 차로는 못 보는 움직임 (제자리 속도) 을 본다
+        self.sport_speeds = deque(maxlen=SPORT_HISTORY)
         # 저수준 (START · AME-2) 때는 순정 odom · sport 가 서지 않는다. 그때 쓰는 몸 IMU 자세 (rt/lowstate, 받은 시각).
         self.imus = deque(maxlen=64)
         # Point-LIO 몸 자세 (pointlio_odom 틀, 받은 시각). 원시 cloud + L2 IMU 만 쓰므로 저수준에서도 선다.
@@ -55,6 +57,14 @@ class Poses:
         try:
             self.append(self.sports, timestamp(message.stamp), message.position, message.imu_state.quaternion)
         except (AttributeError, ValueError, TypeError, OverflowError):
+            pass
+        try:
+            v, w = tuple(message.velocity), float(message.yaw_speed)
+            speed = math.hypot(float(v[0]), float(v[1]))
+            if math.isfinite(speed) and math.isfinite(w):
+                with self.lock:
+                    self.sport_speeds.append((self.now(), speed, abs(w)))
+        except (AttributeError, ValueError, TypeError, OverflowError, IndexError):
             pass
 
     def odom(self, message):

@@ -63,6 +63,9 @@ STILL_M=.05
 # 5 cm 기준으론 정지로 셈). 서서 멈춘 Go2 순정 자세 흔들림 (vx 약 0.01 m/s) 은 통과.
 SETTLE_M=.03
 SETTLE_RAD=.03
+# 1 초 정지 구간의 순정 속도 한도 (서서 멈춘 Go2 vx 흔들림 약 0.01 m/s). 넘는 표본 뒤부터 다시 센다 (Codex 12/06 17:17 막음 2)
+SETTLE_SPEED=.05
+SETTLE_YAW_RATE=.05
 # 칸 하나 못 쌓고 끝난 시작 실패: 스캔 끝으로 본다 (scanning)
 START_FAILED=frozenset(('MAPPING_SERVICES_FAILED','MAPPING_SERVICES_TIMEOUT','SLAM_DATA_UNAVAILABLE'))
 STILL_RAD=.05
@@ -215,14 +218,18 @@ class OnboardRuntime(MappingRuntime):
         self.online=False
         self.next_report=float('-inf')
 
+    def start_queued(self):
+        """넘겨받았지만 step 이 아직 꺼내지 않은 (거절 아닌) start 가 있다. 그동안 core 는 앞 세션 것이다."""
+        with self.lock:
+            return any(frame.get('op')=='start' and frame.get('_refuse') is None for frame in self.commands)
+
     def scanning(self):
         """스캔 중: start 를 받은 세션이 아직 save · cancel 전이다 (잠시 멈춤 포함). 이 동안 걸음 바꾸기는 무시한다.
         넘겨받았지만 step 이 아직 꺼내지 않은 start 도 스캔 중이다 (Codex 12/06 17:0x 막음 1: 그 틈에 스캔 전 모드로 되돌아감).
         시작 실패 (칸 하나 못 쌓고 위치 · 서비스 준비 실패) 는 스캔 끝이다: 사람이 취소할 때까지 Classic 에 묶지 않고 바로
         스캔 전 모드로 되돌린다 (막음 2)."""
-        with self.lock:
-            if any(frame.get('op')=='start' and frame.get('_refuse') is None for frame in self.commands):
-                return True
+        if self.start_queued():
+            return True
         return (self.core.session_id is not None and not self.remote_terminal and self.save_requested is None
                 and self.frozen is None and self.core.status not in ('SAVED', 'CANCELLED')
                 and self.core.error_code not in ('SCAN_LATCHED', 'SCAN_GAIT_FAILED')
@@ -340,16 +347,25 @@ class OnboardRuntime(MappingRuntime):
         at=self.now()
         with self.poses.lock:
             sport=[(p[0],p[2],p[3]) for p in self.poses.sports if p[0]>since and p[0]<=at]
+            fast=[t for t,v,w in getattr(self.poses,'sport_speeds',()) if since<t<=at and (v>SETTLE_SPEED or w>SETTLE_YAW_RATE)]
         point=[p for p in tuple(self.pointlio.motion) if p[0]>since and p[0]<=at]
-        for samples in (sport,point):
+        for samples,floor in ((sport,max(fast,default=None)),(point,None)):
             if len(samples)<2 or at-samples[-1][0]>.3:
                 continue
-            start=samples[-1][0]
+            # 구간 전체의 폭 (축마다 최소 ~ 최대) 이 SETTLE_M 안이고 방향은 마지막 자세에서 SETTLE_RAD/2 안 (두 표본 사이 SETTLE_RAD 안).
+            # 마지막 자세와의 거리만 보면 가운데서 잡힌 왕복 (±2.4 cm) 이 정지로 셈 (Codex 12/06 17:17 막음 2)
+            last=samples[-1]
+            lo,hi=list(last[1]),list(last[1])
+            start=last[0]
             for earlier,later in zip(reversed(samples[:-1]),reversed(samples[1:])):
-                if later[0]-earlier[0]>.3 or not still_poses([samples[-1],earlier],SETTLE_M,SETTLE_RAD):
+                if later[0]-earlier[0]>.3 or (floor is not None and earlier[0]<=floor):
+                    break
+                for i,v in enumerate(earlier[1]):
+                    lo[i],hi[i]=min(lo[i],v),max(hi[i],v)
+                if math.dist(lo,hi)>SETTLE_M or not still_poses([last,earlier],float('inf'),SETTLE_RAD/2):
                     break
                 start=earlier[0]
-            return samples[-1][0]-start if start<samples[-1][0] else None
+            return last[0]-start if start<last[0] else None
         return None
 
     def release_readers(self):
