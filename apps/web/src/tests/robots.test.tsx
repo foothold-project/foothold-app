@@ -660,6 +660,16 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(s.querySelector('[data-u4-shift-row]')).toBeNull();
     expect(sent('PATCH', '/robots/r-a')).toHaveLength(0);
   });
+  it('운용 조 보기는 담당이 아닌 운영자도(Codex VERIFY-B2 막음 1 · 기준판 e9b0df710 처럼): 관리 묶음 없이 회색 한 줄 읽기 · 고르기 없음 · PATCH 없음', async () => {
+    serve(signedIn(LEE, [{ ...RB, shift_group: 'STANDBY' } as RobotSummary]));   // 박운영 담당 로봇 하나만 = 처음 고른 로봇
+    await open('#/fleet');
+    const s = await settings();
+    expect(s.querySelector('[data-u4-group="manage"]')).toBeNull();
+    const row = s.querySelector('[data-u4-shift-row]')!;
+    expect(row.textContent).toBe('운용 조대기조');
+    expect(row.querySelector('[data-pick-open]')).toBeNull();
+    expect(sent('PATCH', '/robots/r-b')).toHaveLength(0);
+  });
 
   it('D22 속도 한도: 서버 계약에 칸이 없으면 이름 붙인 빈 칸 「서버에 아직 없음」 · 쓰기 없음 · 지금 링크 · 네트워크 설정 줄은 시안 u4_5 에 없어 없음(W98)', async () => {
     serve(signedIn(LEE, [RA]));
