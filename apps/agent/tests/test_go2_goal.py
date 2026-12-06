@@ -1124,6 +1124,43 @@ def test_other_voice_command_or_new_holder_closes_the_follow_window(g):
     assert voice_turns(g, voice_user=False)
 
 
+@pytest.mark.parametrize('reply', [{'delivered': False, 'reason': 'refused'}, RuntimeError('link down')])
+@pytest.mark.parametrize('voice_user', [True, False])
+def test_refused_next_voice_command_keeps_the_follow_window(g, voice_user, reply):
+    # 따라와 10 차 막음 1: 6 차 서버가 「따라와」 뒤 「돌아」 를 refused 로 거절하고 따라가기를 이어 가자
+    # −0.50 rad/s 틀 12 건이 다시 돌았다 (창이 응답 전에 닫히고 거절 뒤 되살아나지 않음)
+    from foothold_agent.voice.actor import follow_aware
+
+    def server(command, transcript, **_):
+        if command == 'follow':
+            return {'delivered': True, 'reason': 'voice'}
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    forward = follow_aware(g.session, server)
+    forward('follow', '따라와')
+    g.session.voice_follow['before'] = 'lease-held-before-follow'
+    try:
+        forward('turn_left', '돌아')
+    except RuntimeError:
+        pass
+    neutral(g)
+    assert voice_turns(g, voice_user=voice_user) == []
+    assert g.session.core.out == (0., 0., 0.)
+
+
+def test_follow_window_outlives_the_old_server_follow_limit(g):
+    # 10 차: 창 600 s 가 지나면 6 차 서버의 따라가기 (상한 900 s) 회전이 다시 돌았다
+    from foothold_agent.link.session import VOICE_FOLLOW_MAX_S
+
+    assert VOICE_FOLLOW_MAX_S > 900
+    asked_follow(g)
+    g.session.voice_follow['at'] -= 899
+    neutral(g)
+    assert voice_turns(g, voice_user=False) == []
+
+
 def test_voice_follow_turn_needs_the_live_fence(g):
     from uuid import uuid4
 

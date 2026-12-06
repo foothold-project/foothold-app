@@ -374,3 +374,25 @@ def test_undelivered_follow_closes_the_window(h):
 
     follow_aware(h.hub.session, lambda *a, **k: {'delivered': False, 'reason': 'not_seen'})('follow', '따라와')
     assert h.hub.session.voice_follow is None
+
+
+def test_app_lease_after_voice_follow_on_simulation_moves(h):
+    # 따라와 10 차 막음 2: 음성 조종권을 반납하고 새 사람이 조종권을 받으면 [0.5, 0, 0] 이 0 이었다
+    # (Observer 가 다시 만든 Hub cmd 를 폰 Hub 세션이 따라가기 창의 새 조종권으로 보고 버림)
+    from foothold_agent.voice.actor import follow_aware
+
+    forward = follow_aware(h.hub.session, lambda *a, **k: {'delivered': True})
+    forward('follow', '따라와')
+    person = h.user
+    h.user = VOICE
+    server_lease(h)
+    assert server_cmd(h, Z) == list(Z)
+    assert server_cmd(h, [0, 0, -.5]) == list(Z)                    # 옛 따라가기 회전은 여전히 막음
+    h.observer.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'lease_release'})
+    h.state(False)
+    h.user, h.lease = person, uid()
+    server_lease(h)
+    assert server_cmd(h, Z) == list(Z)
+    assert server_cmd(h, [.5, 0, 0]) == [.5, 0, 0]
+    # 같은 창이 열린 채로도 음성 주인의 표시 없는 회전은 Observer 가 막는다
+    assert server_cmd(h, [0, 0, -.5], user=VOICE) == list(Z)

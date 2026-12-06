@@ -33,7 +33,7 @@ RESUME_ANY_CAUSES = (frozenset({'agent_connected', 'agent_disconnected', 'agent_
 REPORT_INTERVAL = 0.1
 MAX_SEQ = 2**53 - 1
 VOICE_USER_ID = 'b3346b00-d070-5bcc-9973-d1e3700825b0'  # 서버 agent_voice.VOICE_USER_ID 와 같은 값
-VOICE_FOLLOW_MAX_S = 600.   # 에이전트가 보낸 「따라와」 창의 상한 (조종권이 바뀌거나 다른 음성 명령이면 더 일찍 닫힌다)
+VOICE_FOLLOW_MAX_S = 960.   # 에이전트가 보낸 「따라와」 창의 상한: 옛 서버 따라가기 상한 900 s + 여유 (10 차 · 조종권이 바뀌거나 다른 음성 명령이 전달되면 더 일찍 닫힌다)
 
 
 def voice_follow_request(session, command, now=time.monotonic):
@@ -1108,7 +1108,9 @@ class Session:
         음성 회전 · 오래된 그림으로 정한 제자리 돌기는 받지 않는다. 사람 화면 · 앱 · 리모컨 cmd 는 그대로."""
         mark = frame.get("voice")
         if mark is None:
-            return not voice_follow_unmarked(self, frame)
+            # 폰 Hub 세션 (server_link=False) 의 cmd 는 폰 · 화면 · Observer 가 다시 만든 Hub 조종권이다. 서버 음성 cmd 는
+            # Observer._voice_cmd_allowed 가 주인으로 이미 걸렀다. 여기서 조종권으로 다시 보면 새 사람의 입력을 버린다 (10 차 막음 2)
+            return not self.server_link or not voice_follow_unmarked(self, frame)
         if mark == "drive":
             return True
         if mark == "follow":

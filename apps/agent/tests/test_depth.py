@@ -573,9 +573,22 @@ def test_dds_depth_with_steady_delay_is_judged_by_capture_time():
     assert seen[-1] == fence   # 표식 뒤에 찍힌 표본은 같은 지연이어도 표식을 받는다
 
 
+def test_dds_depth_with_fast_sensor_clock_does_not_fence_a_sample_from_before():
+    # 10 차 막음 3: 센서 시계가 +400 ms 빠르고 전달이 늘 0.42 s 면, 표식 100 ms 전 촬영 표본이 센서 시각으로는
+    # 표식 뒤라 표식을 받아 앞 2.41 m 목표가 났다
+    skew = lambda now, token: now - .42 + .4
+    earlier = lambda now, token: token[1] - .1 + .4
+    fence, seen = late_dds([('sample', skew), ('sample', skew), ('fence', None), ('empty', None),
+                            ('sample', earlier)])
+    assert fence not in seen
+    fence, seen = late_dds([('sample', skew), ('sample', skew), ('fence', None), ('empty', None),
+                            ('sample', skew), ('sample', skew), ('sample', skew), ('sample', skew)])
+    assert seen[-1] == fence   # 표식 뒤에 찍혀 충분히 지나 받은 표본은 표식을 받는다
+
+
 def test_dds_depth_proof_excludes_cached_sample_and_read_being_replaced():
     clock = [1.]
-    token = [(str(uuid4()), 1.)]
+    token = [(str(uuid4()), .5)]   # 10 차: 표식은 FENCE_SETTLE_S 넘게 지나 받은 표본만 받으므로 표식 때를 앞당김
     initial = token[0][0]
     replacement = str(uuid4())
     rows = image_topics(endpoints(('rt/custom/depth', IMAGE)))
@@ -584,7 +597,7 @@ def test_dds_depth_proof_excludes_cached_sample_and_read_being_replaced():
     def take():
         reads.append(clock[0])
         if len(reads) == 3:
-            token[0] = (replacement, clock[0])
+            token[0] = (replacement, clock[0] - .2)
         message = raw()
         stamp(message, clock[0])   # 센서 시각은 촬영 때의 벽시계 (표식 비교는 벽시계로 한다)
         return [message]

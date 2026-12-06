@@ -197,16 +197,27 @@ def gait_cues(session):
 
 def follow_aware(session, forward):
     """서버로 보내는 음성 몸 명령을 세션에 알린다 (따라와 9 차 막음 1 · link.session.voice_follow_request).
-    「따라와」 가 전달되지 않았으면 창을 닫는다. 보내다 오류가 나면 서버가 시작했을 수 있어 창을 둔다."""
+    「따라와」 가 전달되지 않았으면 창을 닫는다. 보내다 오류가 나면 서버가 시작했을 수 있어 창을 둔다.
+    다른 명령이 전달되지 않으면 (거절 · 오류) 앞 「따라와」 창을 그대로 되살린다 (10 차)."""
     if forward is None:
         return None
     from foothold_agent.link.session import voice_follow_request
 
     def call(command, transcript, **amount):
+        window = getattr(session, 'voice_follow', None)
         voice_follow_request(session, command)
-        reply = forward(command, transcript, **amount)
-        if command == 'follow' and not (isinstance(reply, dict) and reply.get('delivered')):
+        try:
+            reply = forward(command, transcript, **amount)
+        except BaseException:
+            if command != 'follow' and window is not None:
+                session.voice_follow = window   # 보내다 오류: 서버가 받았는지 모르니 앞 「따라와」 창을 둔다
+            raise
+        delivered = isinstance(reply, dict) and reply.get('delivered')
+        if command == 'follow' and not delivered:
             voice_follow_request(session, None)
+        elif command != 'follow' and not delivered and window is not None:
+            # 따라와 10 차 막음 1: 서버가 다음 말을 거절하면 (refused 등) 앞 「따라와」 가 계속 돈다. 창을 되살린다
+            session.voice_follow = window
         return reply
     call.__wrapped__ = forward   # 서버로 보내는 원래 함수 (Relay.command)
     return call
