@@ -137,6 +137,92 @@ export function makeStartDemoMap(mj, m, d, makeTerrainSampler, { fastVertical = 
   scan.dispose = sample.dispose;
   return scan;
 }
+// Heightfields asked natively cost the ray's whole grid rectangle: mj_rayHfield tests
+// every cell in the xy box the ray spans (collapsed-house-v2 dust_floor 1025x1025,
+// 1.7 cm cells: one 4 m depth frame with the body pitched up took 3.3~3.5 s, so the
+// simulator fell to ~3 % of real time and the agent lost its pose, 8830 12/06).
+// Here each ray visits only the cells its xy line crosses (in order, nearest first)
+// and tests the same two triangles per cell (diagonal (r,c)-(r+1,c+1)) and the base
+// box below z=0. Not bit-identical to mj_rayHfield (float order), see parity selftest.
+function hfieldTable(m, d) {
+  const list = [], types = m.geom_type, body = m.geom_bodyid, groups = m.geom_group, rgba = m.geom_rgba;
+  const contype = m.geom_contype, affinity = m.geom_conaffinity, dataid = m.geom_dataid;
+  const nrow = m.hfield_nrow, ncol = m.hfield_ncol, adr = m.hfield_adr, hsize = m.hfield_size, data = m.hfield_data;
+  const pos = d.geom_xpos, mat = d.geom_xmat;
+  for (let g = 0; g < m.ngeom; g++) {
+    if (types[g] !== 1 || body[g] !== 0 || (!contype[g] && !affinity[g])) continue;
+    const group = groups[g];
+    if (!((group === 0 || group === 1 || group === 4) && rgba[4*g+3] !== 0)) continue;
+    const id = dataid[g], R = Float64Array.from(mat.subarray(9*g, 9*g+9)), P = Float64Array.from(pos.subarray(3*g, 3*g+3));
+    const size = Float64Array.from(hsize.subarray(4*id, 4*id+4)), nr = nrow[id], nc = ncol[id];
+    const z = Float64Array.from(data.subarray(adr[id], adr[id]+nr*nc)); for (let i = 0; i < z.length; i++) z[i] *= size[2];
+    const box = new Float64Array(6); // world AABB of the local box [-sx,sx]x[-sy,sy]x[-base,sz]
+    const lo = [-size[0], -size[1], -size[3]], hi = [size[0], size[1], size[2]];
+    for (let a = 0; a < 3; a++) {
+      const c = P[a] + R[3*a]*(lo[0]+hi[0])/2 + R[3*a+1]*(lo[1]+hi[1])/2 + R[3*a+2]*(lo[2]+hi[2])/2;
+      const e = Math.abs(R[3*a])*(hi[0]-lo[0])/2 + Math.abs(R[3*a+1])*(hi[1]-lo[1])/2 + Math.abs(R[3*a+2])*(hi[2]-lo[2])/2;
+      box[a] = c-e-1e-6; box[3+a] = c+e+1e-6;
+    }
+    list.push({ g, R, P, size, nr, nc, z, box, dx: 2*size[0]/(nc-1), dy: 2*size[1]/(nr-1) });
+  }
+  return list;
+}
+// Möller-Trumbore, t >= 0 or -1
+function rayTri(o, v, a0, a1, a2, b0, b1, b2, c0, c1, c2) {
+  const e10 = b0-a0, e11 = b1-a1, e12 = b2-a2, e20 = c0-a0, e21 = c1-a1, e22 = c2-a2;
+  const p0 = v[1]*e22-v[2]*e21, p1 = v[2]*e20-v[0]*e22, p2 = v[0]*e21-v[1]*e20, det = e10*p0+e11*p1+e12*p2;
+  if (Math.abs(det) < 1e-15) return -1;
+  const inv = 1/det, t0 = o[0]-a0, t1 = o[1]-a1, t2 = o[2]-a2, u = (t0*p0+t1*p1+t2*p2)*inv;
+  if (u < 0 || u > 1) return -1;
+  const q0 = t1*e12-t2*e11, q1 = t2*e10-t0*e12, q2 = t0*e11-t1*e10, w = (v[0]*q0+v[1]*q1+v[2]*q2)*inv;
+  if (w < 0 || u+w > 1) return -1;
+  const t = (e20*q0+e21*q1+e22*q2)*inv;
+  return t >= 0 ? t : -1;
+}
+// Slab test of local ray against [lo,hi]: [enter, exit] or null
+function slab(o, v, lo, hi) {
+  let a = 0, b = Infinity;
+  for (let i = 0; i < 3; i++) {
+    if (Math.abs(v[i]) < 1e-15) { if (o[i] < lo[i] || o[i] > hi[i]) return null; continue; }
+    let t0 = (lo[i]-o[i])/v[i], t1 = (hi[i]-o[i])/v[i]; if (t0 > t1) [t0, t1] = [t1, t0];
+    if (t0 > a) a = t0; if (t1 < b) b = t1; if (a > b) return null;
+  }
+  return [a, b];
+}
+const boxNear = (box, o, r) => { let d2 = 0; for (let a = 0; a < 3; a++) { const e = Math.max(0, box[a]-o[a], o[a]-box[3+a]); d2 += e*e; } return d2 <= r*r; };
+export function rayHfieldJs(h, p, v, limit = Infinity) {
+  const R = h.R, P = h.P, s = h.size;
+  const w0 = p[0]-P[0], w1 = p[1]-P[1], w2 = p[2]-P[2];
+  const o = [R[0]*w0+R[3]*w1+R[6]*w2, R[1]*w0+R[4]*w1+R[7]*w2, R[2]*w0+R[5]*w1+R[8]*w2];
+  const r = [R[0]*v[0]+R[3]*v[1]+R[6]*v[2], R[1]*v[0]+R[4]*v[1]+R[7]*v[2], R[2]*v[0]+R[5]*v[1]+R[8]*v[2]];
+  let best = -1;
+  const base = slab(o, r, [-s[0], -s[1], -s[3]], [s[0], s[1], 0]);
+  if (base) best = base[0];
+  const top = slab(o, r, [-s[0], -s[1], 0], [s[0], s[1], s[2]]);
+  if (!top) return best;
+  let t = top[0];
+  const end = Math.min(top[1], best >= 0 ? best : Infinity, limit);
+  if (t > end) return best;
+  const nc = h.nc, nr = h.nr, dx = h.dx, dy = h.dy, z = h.z;
+  const cellOf = (x, n, step, half) => Math.min(n-2, Math.max(0, Math.floor((x+half)/step)));
+  let c = cellOf(o[0]+r[0]*t, nc, dx, s[0]), rr = cellOf(o[1]+r[1]*t, nr, dy, s[1]);
+  const sc = r[0] > 0 ? 1 : r[0] < 0 ? -1 : 0, sr = r[1] > 0 ? 1 : r[1] < 0 ? -1 : 0;
+  const nextX = (cc) => sc === 0 ? Infinity : ((cc + (sc > 0 ? 1 : 0))*dx - s[0] - o[0])/r[0];
+  const nextY = (rw) => sr === 0 ? Infinity : ((rw + (sr > 0 ? 1 : 0))*dy - s[1] - o[1])/r[1];
+  let tx = nextX(c), ty = nextY(rr);
+  for (;;) {
+    const x0 = c*dx-s[0], x1 = x0+dx, y0 = rr*dy-s[1], y1 = y0+dy;
+    const za = z[rr*nc+c], zb = z[(rr+1)*nc+c+1], zc = z[rr*nc+c+1], zd = z[(rr+1)*nc+c];
+    let hit = rayTri(o, r, x0, y0, za, x1, y1, zb, x1, y0, zc);
+    const h2 = rayTri(o, r, x0, y0, za, x1, y1, zb, x0, y1, zd);
+    if (h2 >= 0 && (hit < 0 || h2 < hit)) hit = h2;
+    if (hit >= 0 && (best < 0 || hit < best)) best = hit;
+    const exit = Math.min(tx, ty);
+    if ((best >= 0 && best <= exit) || exit > end) return best;
+    if (tx < ty) { c += sc; tx = nextX(c); if (c < 0 || c > nc-2) return best; }
+    else { rr += sr; ty = nextY(rr); if (rr < 0 || rr > nr-2) return best; }
+  }
+}
 // Depth sensor range (m): rays and the geometry cull share it.
 export const START_DEPTH_RANGE = 4;
 // Above this many native (non-JS) geometries in range, a scan uses mj_multiRay.
@@ -145,7 +231,7 @@ export const START_DEPTH_RANGE = 4;
 // 1~7: 10.5 vs 5.2 ms, collapsed-house 161~168: 1686 vs 112 ms), so the JS path
 // is used only when every geometry in range is a world-aligned box or plane.
 export const NATIVE_MAX = 0;
-export function makeStartDemoDepth(mj,m,d,{ cull = true, index: useIndex = true } = {}) {
+export function makeStartDemoDepth(mj,m,d,{ cull = true, index: useIndex = true, hfieldJs = cull } = {}) {
   const n = 3600, vec = new Float64Array(n*3), local = new Float64Array(n*3), axial = new Float64Array(n);
   const dist = new mj.DoubleBuffer(n), gid = new mj.IntBuffer(n), out = new Float32Array(n);
   const angle = 35*Math.PI/180, c = Math.cos(angle), s = Math.sin(angle);
@@ -155,6 +241,7 @@ export function makeStartDemoDepth(mj,m,d,{ cull = true, index: useIndex = true 
     local.set([(c+s*z)/len,y/len,(-s+c*z)/len],i*3); axial[i] = 1/len;
   }
   let index = null; // filed on the first scan, after the model's static poses exist
+  let hfields = null; // static heightfields asked in JS (rayHfieldJs), filed with the index
   const direct = new Float64Array(n);
   const scan = (q) => {
     const t = performance.now(), [qw,qx,qy,qz] = q.slice(3,7);
@@ -212,8 +299,28 @@ export function makeStartDemoDepth(mj,m,d,{ cull = true, index: useIndex = true 
         direct[i] = best;
       }
     } else {
-      terrainOnly(m,d,() => mj.mj_multiRay(m,d,origin,vec,[1,1,0,0,1,0],true,-1,gid,dist,null,n,START_DEPTH_RANGE),cull?origin:null,START_DEPTH_RANGE,planes);
+      hfields ??= hfieldJs ? hfieldTable(m, d) : [];
+      const hnear = hfields.filter((h) => boxNear(h.box, origin, START_DEPTH_RANGE));
+      const groups = m.geom_group, saved = hnear.map((h) => groups[h.g]);
+      for (const h of hnear) groups[h.g] = 5;
+      try { terrainOnly(m,d,() => mj.mj_multiRay(m,d,origin,vec,[1,1,0,0,1,0],true,-1,gid,dist,null,n,START_DEPTH_RANGE),cull?origin:null,START_DEPTH_RANGE,planes); }
+      finally { hnear.forEach((h, k) => { groups[h.g] = saved[k]; }); }
       distances = dist.GetView();
+      if (hnear.length) {
+        const ray = new Float64Array(3);
+        for (let i = 0; i < n; i++) {
+          ray[0] = vec[3*i]; ray[1] = vec[3*i+1]; ray[2] = vec[3*i+2];
+          let best = distances[i];
+          const cap = best >= 0 ? Math.min(best, START_DEPTH_RANGE) : START_DEPTH_RANGE;
+          for (const h of hnear) {
+            if (entry(h.box, origin, ray) < 0) continue;
+            const x = rayHfieldJs(h, origin, ray, cap);
+            if (x >= 0 && x <= START_DEPTH_RANGE && (best < 0 || x < best)) best = x;
+          }
+          direct[i] = best;
+        }
+        distances = direct;
+      }
     }
     for (let i = 0; i < n; i++) {
       // MuJoCo returns ray length; training uses distance to the image plane.
