@@ -208,11 +208,15 @@ def fault_home(tmp_path):
     return root, I.service_snapshot(tmp_path)
 
 
+def tmp_of(path, name):
+    return path.name.startswith('.'+name+'.') and path.name.endswith('.fh-tmp')
+
+
 STAGES = {
     'check': ('read_bytes', lambda p: p.name == 'b-hipan.conf'),
     'move': ('unlink', lambda p: p.name == 'b-hipan.conf'),
-    'keep-write': ('replace', lambda p: p.parent.name == I.SERVICE_BACKUP and p.name == '.b-hipan.conf.fh-tmp'),
-    'unit-write': ('replace', lambda p: p.name == '.'+I.UNIT+'.fh-tmp'),
+    'keep-write': ('replace', lambda p: p.parent.name == I.SERVICE_BACKUP and tmp_of(p, 'b-hipan.conf')),
+    'unit-write': ('replace', lambda p: tmp_of(p, I.UNIT)),
 }
 
 
@@ -506,7 +510,7 @@ def test_restore_goes_on_past_an_unrestorable_entry(tmp_path, monkeypatch):
     (drop/'zz-voice-a25.conf').unlink()
     real = Path.replace
     monkeypatch.setattr(Path, 'replace', lambda self, t: (_ for _ in ()).throw(OSError('disk'))
-                        if self.name == '.a-hipan.conf.fh-tmp' else real(self, t))
+                        if tmp_of(self, 'a-hipan.conf') else real(self, t))
     with pytest.raises(I.ServiceRestoreFailed):
         I.restore_snapshot(tmp_path, before)
     monkeypatch.undo()
@@ -528,7 +532,7 @@ def test_restore_write_failure_keeps_unremoved_drop_in_bytes(tmp_path, monkeypat
             raise OSError(errno.EBUSY, 'busy')
         return real_unlink(self, *a, **k)
     def write(fd, data):
-        if I.os.readlink('/proc/self/fd/%d' % fd) == str(drop.resolve()/'.b-hipan.conf.fh-tmp'):
+        if tmp_of(Path(I.os.readlink('/proc/self/fd/%d' % fd)), 'b-hipan.conf') and Path(I.os.readlink('/proc/self/fd/%d' % fd)).parent == drop.resolve():
             raise OSError(errno.EFBIG, 'File too large')
         return real_write(fd, data)
     monkeypatch.setattr(Path, 'unlink', unlink)
@@ -562,3 +566,77 @@ def test_atomic_write_failure_leaves_original_bytes_and_mode(tmp_path, monkeypat
     assert sorted(p.name for p in tmp_path.iterdir()) == ['x.conf']
     I.atomic_write(path, b'new', 0o644)
     assert path.read_bytes() == b'new' and path.stat().st_mode & 0o777 == 0o644
+
+
+# ---- 12/06 Codex VERIFY-HIPAN-E5750-CODEX-H: 겹친 쓰기 · 겹친 업데이트 ----
+def test_overlapping_atomic_writes_never_publish_the_others_partial_bytes(tmp_path, monkeypatch):
+    """H 재현 (함수 단위): 첫 쓰기가 바꾸기 직전에 멈춘 사이 둘째 쓰기가 같은 대상에 4 바이트 쓰고 실패."""
+    import errno
+    import threading
+    target = tmp_path/'foothold-robot.service'
+    target.write_bytes(b'ORIGINAL')
+    first_ready, second_prefix, first_returned = threading.Event(), threading.Event(), threading.Event()
+    real_replace, real_write, results = Path.replace, I.os.write, {}
+    def replace(self, dest):
+        if threading.current_thread().name == 'first':
+            first_ready.set()
+            assert second_prefix.wait(10)
+        return real_replace(self, dest)
+    def write(fd, data):
+        if threading.current_thread().name != 'second':
+            return real_write(fd, data)
+        real_write(fd, bytes(data[:4]))
+        second_prefix.set()
+        assert first_returned.wait(10)
+        raise OSError(errno.EIO, 'injected')
+    monkeypatch.setattr(Path, 'replace', replace)
+    monkeypatch.setattr(I.os, 'write', write)
+    def run(name, data):
+        try:
+            I.atomic_write(target, data)
+            results[name] = target.read_bytes()
+        except OSError as error:
+            results[name] = error.errno
+        finally:
+            if name == 'first':
+                first_returned.set()
+    first = threading.Thread(target=run, name='first', args=('first', b'FIRST-COMPLETE'))
+    second = threading.Thread(target=run, name='second', args=('second', b'SECOND-COMPLETE'))
+    first.start()
+    assert first_ready.wait(10)
+    second.start()
+    first.join(12)
+    second.join(12)
+    assert results == {'first': b'FIRST-COMPLETE', 'second': errno.EIO}
+    assert target.read_bytes() == b'FIRST-COMPLETE' and not list(tmp_path.glob('.*fh-tmp'))
+
+
+def test_second_process_update_is_refused_while_one_runs(tmp_path):
+    """두 프로세스: 한 쪽이 설치 잠금을 쥔 동안 다른 업데이트는 아무것도 바꾸기 전에 InstallBusy."""
+    import subprocess as sp
+    import sys
+    import time
+    root, before = fault_home(tmp_path)
+    held = tmp_path/'held'
+    child = sp.Popen([sys.executable, '-c', (
+        'import fcntl, os, sys, time, pathlib\n'
+        'fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)\n'
+        'fcntl.lockf(fd, fcntl.LOCK_EX)\n'
+        'pathlib.Path(sys.argv[2]).write_text("1")\n'
+        'time.sleep(30)\n'), str(root.with_name('.'+root.name+'.install.lock')), str(held)])
+    try:
+        for _ in range(200):
+            if held.exists():
+                break
+            time.sleep(0.05)
+        assert held.exists()
+        installs, ctl = [], Ctl()
+        with pytest.raises(I.InstallBusy):
+            I.install_or_update(root, V2, lambda r: installs.append(r), ctl=ctl, enabled=lambda: True, clock=CLOCK)
+        assert installs == [] and ctl.calls == [] and (root/'code.txt').read_text() == 'old'
+        assert I.service_snapshot(tmp_path) == before and not list(tmp_path.glob('foothold-robot.bak-*'))
+    finally:
+        child.kill()
+        child.wait()
+    assert I.install_or_update(root, V2, fake_install('v2'), ctl=Ctl(), enabled=lambda: False, clock=CLOCK,
+                               turn_on=lambda r: None) == 'updated'   # 잠금이 풀리면 정상 업데이트

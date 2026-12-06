@@ -11,12 +11,14 @@ No network request, SDK import or robot discovery is performed by the installer 
 Failure preserves the new private INCOMPLETE directory for inspection.
 """
 import argparse
+import fcntl
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import platform
 import shutil
+import secrets
 import shlex
 import subprocess
 import sys
@@ -161,9 +163,10 @@ def stop_before_update(ctl):
 def atomic_write(path, data, mode=0o600):
     """같은 폴더 임시 파일에 다 쓰고 fsync 한 뒤 os.replace 로 바꾼다. 실패하면 임시 파일만 지우고 원래 파일의 내용 ·
     모드는 그대로 (12/06 Codex G: write_bytes 는 쓰기 전에 원본을 잘라 EFBIG 등에서 0 바이트가 됨)."""
-    temporary = path.with_name('.'+path.name+'.fh-tmp')
+    # 호출마다 다른 이름 (pid · 난수) · O_EXCL: 다른 쓰기가 내 임시 파일을 비우거나 섞지 못한다 (12/06 Codex H)
+    temporary = path.with_name('.'+path.name+'.'+str(os.getpid())+'-'+secrets.token_hex(6)+'.fh-tmp')
     try:
-        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
             view = memoryview(data)
             while view:
@@ -328,10 +331,36 @@ def hipan_selected(root):
     return folder, source
 
 
-def install_or_update(root, version, do_install, *, ctl=systemctl, enabled=autostart_enabled, clock=None,
-                      autostart=False, turn_on=enable_autostart):
-    """New install, or update keeping registration. Returns 'same', 'installed' or 'updated'.
-    autostart: 12/05 팀장 「설치하면 자동 시작」. 끝에 사용자 서비스를 켜고 지금 시작한다 (꺼져 있던 같은 판도)."""
+class InstallBusy(OSError):
+    """다른 설치 · 업데이트가 같은 설치 자리에서 도는 중."""
+
+
+def install_lock(root):
+    """설치 자리 하나에 설치 · 업데이트 하나만 (12/06 Codex H: 두 업데이트가 겹치면 유닛이 섞임). 프로세스 사이 잠금
+    (fcntl.lockf, 기다리지 않음): 이미 잡혀 있으면 아무것도 바꾸기 전에 InstallBusy. 돌려준 fd 를 닫으면 풀린다."""
+    path = root.with_name('.'+root.name+'.install.lock')
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as error:
+        os.close(fd)
+        raise InstallBusy('another install or update of '+str(root)+' is running ('+path.name+')') from error
+    return fd
+
+
+def install_or_update(root, version, do_install, **options):
+    """New install, or update keeping registration. Returns 'same', 'installed' or 'updated'. 처음부터 끝까지
+    (판 확인 · 폴더 교체 · 유닛 · 덧붙임 갱신 · 되돌리기 · 자동 시작) 설치 잠금 안에서."""
+    fd = install_lock(root)
+    try:
+        return _install_or_update(root, version, do_install, **options)
+    finally:
+        os.close(fd)
+
+
+def _install_or_update(root, version, do_install, *, ctl=systemctl, enabled=autostart_enabled, clock=None,
+                       autostart=False, turn_on=enable_autostart):
+    """autostart: 12/05 팀장 「설치하면 자동 시작」. 끝에 사용자 서비스를 켜고 지금 시작한다 (꺼져 있던 같은 판도)."""
     if root.exists() and installed_version(root) == version and not (root/'INCOMPLETE').exists():
         if autostart and not enabled():
             turn_on(root)
