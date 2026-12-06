@@ -235,6 +235,9 @@
 .u4 .right:not([data-u4-zoom]) .ctl .talk{position:absolute;right:17px;top:-190px;width:132px;height:56px;flex-direction:column;gap:2px;padding:0;border-radius:18px;font-size:12.5px;z-index:4}
 .u4 .ctl .keys span{display:inline-flex;align-items:center;gap:3px}
 .u4 .ctl .keys span+span::before{content:"·";margin:0 6px 0 2px;opacity:.5}
+/* 장부 C10(W S 다시 넣음): 「조종권 회수」 단추가 함께 서서 키 줄 칸이 좁으면(평소 보기만 · 큰 보기는 폭이 글 따라감) 점 · 글쇠 여백만 줄여 한 줄 그대로. 글 크기 · 색은 그대로 */
+.u4 .right:not([data-u4-zoom]) .ctl .keys{container-type:inline-size}
+@container (max-width:640px){.u4 .ctl .keys span+span::before{margin:0 3px 0 1px}.u4 .ctl .keys kbd{min-width:18px;padding:0 3px;margin-right:1px}.u4 .ctl .keys span{gap:2px}}
 /* D12: 지도 칸 빈 자리는 바닥색(어두운 판 바탕 = 서버 판을 옮겨 칠하는 --paper) · 확대 조종 아래 동작은 가운데로 좁게 · 조이스틱은 안쪽 */
 .u4 .mapv[data-u4-map]{background:#12161d}
 .proto.light .u4 .mapv[data-u4-map]{background:#F6F7F6}

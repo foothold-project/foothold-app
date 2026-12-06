@@ -146,6 +146,19 @@ describe('로봇 탭 임무 넘기기', () => {
     expect($('.hfoot')!.textContent).toBe('넘기면 Go2-7 은 충전 자리로 갑니다');
     click($('[data-hand-back]')!); expect($('[data-u4-end-ask]')).not.toBeNull();
   });
+  it('장부 C14: 임무 카드 이전 · 다음 줄 끝 넘기기 단추 = 같은 받을 로봇 창 · 뒤로 = 창 닫힘(끝내기 창으로 가지 않음) · 조종권 쥔 채', () => {
+    ready();
+    const b = $('[data-u4-job] [data-u4-flow] [data-u4-goto="handover"]')!;
+    expect(b).not.toBeNull();
+    expect([...b.parentElement!.querySelectorAll('[data-u4-goto]')].map((x) => (x as HTMLElement).dataset.u4Goto)).toEqual(['prev', 'next', 'handover']);   // 이전 · 다음 줄 끝
+    expect(b.className).toBe('jfb');   // 이전 · 다음과 같은 둥근 단추
+    click(b);
+    expect($('[data-u4-hand]')).not.toBeNull(); expect($('[data-u4-end-ask]')).toBeNull();
+    expect($$('[data-hand-row]').map((x) => x.dataset.handRow)).toEqual(['r8']);
+    click($('[data-hand-back]')!);
+    expect($('[data-u4-hand]')).toBeNull(); expect($('[data-u4-end-ask]')).toBeNull();
+    expect($('[data-u4-drive="mine"]')).not.toBeNull();   // 조종권은 그대로
+  });
   const MH = { handover_id: 'h1', from_robot_id: 'r7', to_robot_id: 'r8', from_run_id: 'run1', to_run_id: 'run9', scenario_id: 's1', scenario_version: 1, scenario_name: '순찰 A', start_idx: 1, points: [] };
   const ev = (code: string, data: object) => act(() => { w.recv({ t: 'event', code, robot: 'r7', data }); });
   it('202 = 아직 놓지 않음 · 「넘기는 중」 잠금 · 두 번 눌러도 한 번 · 사건 RUN_HANDOVER 에서 lease.release + 섬 「Go2-8 이 순찰 A를 이어 받았습니다」', async () => {

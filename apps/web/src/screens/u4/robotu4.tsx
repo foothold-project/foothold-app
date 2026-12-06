@@ -743,13 +743,15 @@ export const VIEWS: [View, string][] = [['rgb', '카메라'], ['lidar', '라이�
 export const VIEW_KEY: Record<string, View> = { Digit1: 'rgb', Digit2: 'lidar', Digit3: 'depth', Digit4: 'map' };
 /** 단축키 글(팀장 05:24 D10): [키, 뜻]. 키 글자는 빈칸으로 나눠 한 칸씩 kbd, 「1~4」 는 1 ~ 4, 화살표 넷은 한 글자씩. 확대 조종도 같은 틀 */
 /** 로봇 탭 · 조종 전체 화면 같은 글(팀장 글 「방향키 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드」 · GUARD 208d5a68 5 · W95). 방향키는 낱말 한 칸이라 한 줄에 듦 */
-export const KEY_HINT: [string, string][] = [['위 아래 좌 우', '이동'],   // 팀장 11/29 05:24 L2374 「위,아래,좌,우 이동 AD 돌기 …」 그대로(FIX-LIST 다듬기 11 · R41 · 「방향키」 로 줄였던 것)
+// 장부 C10(팀장 12/05 19:46 「W · S 넣어 두기」 · 11/30 01:06 뺐던 것을 되살림): 이동 칸 맨 앞에 W S(따로 「앞뒤」 칸을 두면 조종권 회수 단추가 있을 때 두 줄로 넘침).
+//  키는 serverdrive KEY 그대로(W = ↑ 앞 · S = ↓ 뒤)
+export const KEY_HINT: [string, string][] = [['W S 위 아래 좌 우', '이동'],   // 팀장 11/29 05:24 L2374 「위,아래,좌,우 이동 AD 돌기 …」 그대로(FIX-LIST 다듬기 11 · R41 · 「방향키」 로 줄였던 것)
   ['A D', '돌기'], ['Space', '정지'], ['1~4', '작은 칸'], ['Shift 1~4', '모드']];
 export const KEY_HINT_ZOOM: [string, string][] = KEY_HINT;
 /** 임무 전(지도 보기 없음 · W48): 단추 넷은 늘 그 자리 · 4 지도는 회색 잠금이라 키 줄도 같은 「1~4」(W114 · 팀장 23:05 「그냥 단추도 다 똑같이 해 놔. gray 로 잠그면 되잖아」) */
 export const KEY_HINT_NOMAP: [string, string][] = KEY_HINT;
 export const KEY_HINT_ZOOM_NOMAP: [string, string][] = KEY_HINT_NOMAP;
-/** 키 안내 보이는 시간(팀장 01:06 「계속 떠 있어야 하겠어? 3 초 있다 없어지게」). 안내 글에서 W S 는 뺐고 키(W · S)는 그대로 동작 */
+/** 키 안내 보이는 시간(팀장 01:06 「계속 떠 있어야 하겠어? 3 초 있다 없어지게」). W S 는 12/05 19:46 안내에 다시 넣음(장부 C10) */
 export const KEY_SHOW_MS = 3000;
 /** 큰 보기 키 안내가 한 줄로 줄 때 보간 시간 · 줄어든 한 줄(웹 조종이 되는 로봇: 지금 상태 짧게 · 팀장 12:50) */
 export const KEYS_MORPH_MS = ISLAND_MORPH_MS, KEYS_MINE = '조종 중', KEYS_READY = '조종 시작 전';   // 팀장 21:32(W109): 조종 중이면 「조종 중」 만(옛 「조종 중 · ? 키 안내」 는 틀린 글)
@@ -833,7 +835,7 @@ const kbds = (k: string) => k.split(' ').flatMap((w, i) => {
   return one;
 });
 /** 짧은 글 뒤 긴 뜻(마우스를 올리면) · 「돌며 앞」 조합은 글에서 빠져 여기로 */
-const HINT_TITLE: Record<string, string> = { 이동: '↑ 앞 · ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', 돌기: '제자리 돌기', 회전: '제자리 돌기', 정지: '정지',
+const HINT_TITLE: Record<string, string> = { 이동: 'W ↑ 앞 · S ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', 돌기: '제자리 돌기', 회전: '제자리 돌기', 정지: '정지',
   '작은 칸': '작은 칸 바꾸기 · 1 카메라 · 2 라이다 · 3 깊이 · 4 지도 · 작은 칸을 누르면 큰 칸과 맞바꿈', 모드: 'Shift + 1 ~ 4 걷기 모드', 카메라: '카메라 보기', 라이다: '라이다 보기', 깊이: '깊이 보기' };   // 확대 키 줄(KEY_HINT_ZOOM) 칸 제목 · 영어는 사전
 /** 영어판 한 칸 표지: 「지도」 는 사전에서 탭 이름(Maps)이라, 단축키 칸에서는 한 칸 뜻 Map 으로(lead 06:12) */
 const ONE_EN: Record<string, string> = { 지도: 'Map' };
@@ -1813,7 +1815,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const simBody = r.sim === true && simMedia.on && (can || see), l0 = b.loc;
   const at = l0 && l0.x != null && l0.y != null && l0.yaw != null ? { x: l0.x, y: l0.y, yaw: l0.yaw } : null;
   // 깊이는 칸이 닫혀도 재어 센서 흐름 「깊이」 에 실제 주기(12/03 조정 04:14 · 옛: 깊이 칸일 때만 → 「실기에서만」)
-  const simLidar = useSimLidar(simBody ? b.v : null, at, simBody, r.id), simDepth = useSimDepth(simBody ? b.v : null, at, simBody, r.id);
+  const simLidar = useSimLidar(simBody ? b.v : null, at, simBody, r.id, fs.lidar.state === 'live'), simDepth = useSimDepth(simBody ? b.v : null, at, simBody, r.id);
   const stacked = useLidarAccum(fs.lidar, r.id, shown?.wxyz), lidarFeed = simLidar ?? stacked;   // 몸 기울기로 세움(b9c8e7669) · 우클릭 까닭은 lidarPick(1a34eaa2f)
   // 지도 없는 로봇(팀장 12/05 22:00 · PC · 폰 같게): 지도 칸 = 우리 격자 바닥 빈 3D 공간에 Go2 모형(받은 자세) · 라이다 점 · 우클릭 목표는 라이다 칸과 같은 길
   const map3d = map ?? <div className="mapv" data-u4-map3d data-u4-big={view === 'map' ? 'map' : undefined} data-u4-livesplat={liveSplat ? liveSplat.byteLength / 32 : undefined} data-u4-livemesh={liveMesh ? liveMesh.byteLength : undefined}>{<Lidar feed={lidarFeed} compact={view !== 'map'} sim={!!r.sim} go2={shown} same goal={lidarPick} splat={liveSplat} wire={liveMesh} />}</div>;
@@ -1851,7 +1853,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     {mine && <button type="button" className="jfb play" aria-label={RUN_RESUME} title={playWhy || RUN_RESUME} aria-disabled={!!playWhy || resumeBusy || undefined} aria-busy={resumeBusy || undefined} onClick={() => (playWhy ? say(playWhy) : resumeGo())} data-u4-play data-u4-resume={paused && !driving ? "" : undefined} data-a23={paused && !driving ? "resume" : undefined}>
       <svg className="ic" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg></button>}
     <button type="button" className="jfb" aria-label={GOTO_NEXT} title={mine ? GOTO_NEXT : ACT_NEED_LEASE} aria-disabled={resumeBusy || at0 >= total || undefined} onClick={() => (at0 >= total ? undefined : gotoGo(at0 + 1))} data-u4-goto="next">
-      <svg className="ic" viewBox="0 0 24 24"><path d="m7 6 8 6-8 6z" /><path d="M18 6v12" /></svg></button></div> : null;
+      <svg className="ic" viewBox="0 0 24 24"><path d="m7 6 8 6-8 6z" /><path d="M18 6v12" /></svg></button>
+    {/* 장부 C14(팀장 12/03 23:48 「조종 뷰에서 임무 넘기기」): 승인 시안 s6_hand_choose 의 넘기기 자리는 조종 끝내기 창(그대로 둠) · 카드에는 시안 자리가 없어 이전 · 다음 줄 끝에 같은 둥근 단추.
+        누르면 같은 받을 로봇 창(HandoverPick) · 조종권이 없으면 이전 · 다음과 같은 까닭(ACT_NEED_LEASE) */}
+    <button type="button" className="jfb" aria-label={HAND_GO} title={handoverOff() || (mine ? HAND_GO : ACT_NEED_LEASE)} aria-disabled={!!handoverOff() || resumeBusy || undefined} onClick={() => handCard()} data-u4-goto="handover">
+      <svg className="ic" viewBox="0 0 24 24"><path d="m15 17 5-5-5-5" /><path d="M4 18v-2a4 4 0 0 1 4-4h12" /></svg></button></div> : null;
   const goMission = () => { keptMission.robot = r.id; keptMission.setupRobot = { user: c.user.id, id: r.id }; c.go('missions'); };
   // 임무 칸(팀장 21:32 · W109): 임무가 없으면 그 자리에 「임무 추가」 단추 하나만(「시뮬 돌리기」 · 「임무 없음」 글 없음). 칸 자리 · 아래 끝은 임무 카드와 같음
   const idleBar = !run ? <div className="g dk job idle" data-u4-idle>
@@ -1984,6 +1990,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   //  POST 202 = 받음일 뿐(놓지 않음) → 사건 RUN_HANDOVER(또는 10 초 뒤 상태 묻기 DONE)에서 lease.release · 섬 알림. 실패 · 결과 모름 = 쥔 채 까닭.
   //  기다리는 동안 「넘기는 중」 잠금. 거절 = 창은 열린 채 까닭 한 줄. 길 없음(옛 서버) = 단추 끔
   const [hand, setHand] = useState(false), [handWhy, setHandWhy] = useState('');
+  // 카드 넘기기 단추(장부 C14): 조종 끝내기 창을 거치지 않고 받을 로봇 창을 바로 엶. 뒤로 = 창을 닫음(끝내기 창으로 가지 않음)
+  const handFromCard = useRef(false);
+  const handCard = () => { if (handoverOff()) return; if (!mine) return say(ACT_NEED_LEASE); handFromCard.current = true; setHandWhy(''); setEndAsk(true); setHand(true); };
   const names = useRef(c.robots); names.current = c.robots;
   const handOpen = useRef(false); handOpen.current = hand;
   const handFlow = useHandover({ robot: r.id, name: (id) => names.current.find((x) => x.id === id)?.name ?? id, cancel: c.cancel,
@@ -2285,7 +2294,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       </div></>}
     {endAsk && hand && <><div className="veil" onClick={() => { if (!handBusy) setEndAsk(false); }} />
       <div className="g modal hpick" style={{ width: '640px' }} role="dialog" aria-label={HAND_GO} aria-busy={handBusy || undefined} data-u4-hand>
-        <HandoverPick from={r} rows={handoverRows(r, c.robots, (id) => rt.get(id).state)} busy={handFlow.busy} why={handWhy} back={() => { setHand(false); setHandWhy(''); }} go={handGo} wait={handFlow.wait} start={() => { setHandWhy(''); handFlow.start(rt.get(r.id).lease); }} />
+        <HandoverPick from={r} rows={handoverRows(r, c.robots, (id) => rt.get(id).state)} busy={handFlow.busy} why={handWhy} back={() => { setHand(false); setHandWhy(''); if (handFromCard.current) { handFromCard.current = false; setEndAsk(false); } }} go={handGo} wait={handFlow.wait} start={() => { setHandWhy(''); handFlow.start(rt.get(r.id).lease); }} />
       </div></>}
     {endAsk && !hand && <><div className="veil" onClick={() => setEndAsk(false)} />
       <div className="g modal" style={{ width: '520px' }} role="dialog" aria-label={END_ASK} data-u4-end-ask>

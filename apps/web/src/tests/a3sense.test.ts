@@ -172,18 +172,18 @@ describe('시뮬 깊이 V2 올림 틀(12/03 · server drive_media.sim_input)', (
 });
 
 describe('시뮬 라이다 받는 값(Codex 재검증 21)', () => {
-  it('새 판을 만든 틱만 셈 · 서 있어 재지 않음 · 못 잼은 세지 않음', async () => {
-    const { lidarStep, STILL_SCANS } = await import('../screens/u4/simsense');
-    const st = { last: null, still: 0, acc: null, n: 0 }, notes: string[] = [], note = (k: string) => notes.push(k);
+  it('새 판을 만든 틱만 셈 · 서 있어도 늘 잼(장부 R30 · 실기 2 Hz 와 같게) · 못 잼은 세지 않음', async () => {
+    const { lidarStep } = await import('../screens/u4/simsense');
+    const st = { last: null, acc: null, n: 0 }, notes: string[] = [], note = (k: string) => notes.push(k);
     const site = {} as never, q = { x: 1, y: 2, yaw: 0 };
     let ok = true; const scan = () => (ok ? { xyz: pts([1, 0, 0], [0, 1, 0]), n: 2 } : null);
-    for (let i = 0; i < STILL_SCANS + 10; i++) lidarStep(st, site, q, scan, note);   // 한 자리에 서 있음
-    expect(notes.length).toBe(STILL_SCANS + 1);   // 첫 판 + 서 있은 STILL_SCANS 판까지만 · 그 뒤 틱은 새 판 없음
+    for (let i = 0; i < 40; i++) expect(lidarStep(st, site, q, scan, note)).not.toBeNull();   // 한 자리에 서 있어도 틱마다 새 판(옛: 13 판 뒤 멈춤 → 센서 흐름 「–」)
+    expect(notes.length).toBe(40);
     ok = false;
-    expect(lidarStep(st, site, { x: 5, y: 2, yaw: 0 }, scan, note)).toBeNull();   // 움직였지만 못 잼 = 세지 않음
-    expect(notes.length).toBe(STILL_SCANS + 1);
+    expect(lidarStep(st, site, { x: 5, y: 2, yaw: 0 }, scan, note)).toBeNull();   // 못 잼 = 세지 않음
+    expect(notes.length).toBe(40);
     ok = true;
     expect(lidarStep(st, site, { x: 6, y: 2, yaw: 0 }, scan, note)).not.toBeNull();
-    expect(notes.length).toBe(STILL_SCANS + 2);
+    expect(notes.length).toBe(41);
   });
 });
