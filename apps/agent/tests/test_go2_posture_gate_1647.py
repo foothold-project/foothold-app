@@ -469,3 +469,83 @@ def test_revoke_zero_move_send_failure_retries_until_sent(cause):
         zeros = [a for m, a in lane.calls if m == 'Move' and a == (0., 0., 0.)]
         assert len(zeros) >= 2, (cause, lane.calls)
     assert 'StopMove' not in _calls(normal, emergency)
+
+
+# ---- Codex 12/06 19:27 6 차 막음 (VERIFY-GO2X-LIVE6-CODEX) ----
+
+def test_remote_input_after_last_check_is_written_after_the_call():
+    """6 차 막음 3: 마지막 확인 뒤 SDK 진입 전 LowState 입력은 자세 창이 닫힐 때 적힌다 (호출 때 리모컨은 아직 비활성).
+    LowState 는 기다리지 않고 (5 차 교착 없음), 호출 뒤 다음 단계에서 REMOTE_HELD 로 양보한다."""
+    clock, sink, normal, emergency, session, client, measured, frame = rig()
+    request(frame, 'stand_up')
+    remote, threads = _inject_after_check(sink, clock, 2)
+    at_call = []
+
+    def stand_up():
+        at_call.append(remote.inputs()[0])
+        normal.calls.append(('StandUp', ()))
+        return 0
+    normal.StandUp = stand_up
+    sink.drain()
+    assert threads and not threads[0].is_alive(), 'LowState 가 자세 창을 기다림'
+    assert at_call in ([], [False]), at_call
+    assert remote.inputs()[0] is True   # 창이 닫힐 때 적힘
+    measured(0); sink.drain()
+    assert 'BalanceStand' not in _calls(normal, emergency)
+    assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'REMOTE_HELD')
+
+
+def _failing_zero(lanes):
+    for lane in lanes:
+        def move(*args, lane=lane, first=[True]):
+            lane.calls.append(('Move', tuple(args)))
+            if first[0] and tuple(args) == (0., 0., 0.):
+                first[0] = False
+                return 3102
+            return 0
+        lane.Move = move
+
+
+def test_failed_zero_of_old_revoke_does_not_delay_next_revoke_zero():
+    """6 차 막음 1: 앞 회수의 실패한 Move(0) 재시도 시각을 새 출력 세대가 물려받지 않는다: 새 회수의 0 은 같은 틱에."""
+    from test_policy_stale_hold import go2_moving
+    clock, sink, normal, emergency, session, client, measured, frame = go2_moving()
+    _failing_zero((normal, emergency))
+    frame('lease', lease_id=None, holder_type=None, cause='screen_auth_revoked')
+    frame('stop', stop_ref=60, cause='screen_auth_revoked')
+    sink.drain(); sink.check_watchdog()
+    frame('lease', lease_id='lease-b', holder_type='USER')
+    frame('cmd', lease_id='lease-b', seq=0, axes=[0., 0., 0.])
+    frame('cmd', lease_id='lease-b', seq=1, axes=[1.5, 0., 0.])
+    clock.value += .02
+    measured(); sink.drain()
+    assert any(m == 'Move' and a[0] > 0 for m, a in normal.calls), normal.calls[-3:]   # 새 조종권의 앱 이동
+    frame('cmd', lease_id='lease-b', seq=2, axes=[1.5, 0., 0.])
+    sink.drain()
+    normal.calls.clear(); emergency.calls.clear()
+    frame('lease', lease_id=None, holder_type=None, cause='screen_auth_revoked')
+    sink.drain(); sink.check_watchdog()   # 같은 틱 (시계 그대로)
+    assert ('Move', (0., 0., 0.)) in normal.calls and ('Move', (0., 0., 0.)) in emergency.calls, (normal.calls, emergency.calls)
+    assert 'StopMove' not in _calls(normal, emergency)
+
+
+def test_failed_zero_waiting_for_retry_does_not_spin_worker():
+    """6 차 막음 2: 실패한 0 의 재시도 시각 전에는 워커 깨움 (_stop_requested) 을 다시 켜지 않는다 · 재시도는 상한까지만."""
+    from foothold_agent.go2_direct.sink import QUIET_ZERO_RETRIES
+    from test_policy_stale_hold import go2_moving
+    clock, sink, normal, emergency, session, client, measured, frame = go2_moving()
+    for lane in (normal, emergency):
+        lane.Move = (lambda lane: lambda *a: lane.calls.append(('Move', tuple(a))) or (3102 if tuple(a) == (0., 0., 0.) else 0))(lane)
+    frame('lease', lease_id=None, holder_type=None, cause='access_revoked')
+    frame('stop', stop_ref=61, cause='access_revoked')
+    sink.drain(); sink.check_watchdog()
+    sink._stop_requested.clear()
+    clock.value += .05
+    sink.check_watchdog()
+    assert not sink._stop_requested.is_set()
+    for _ in range(40):
+        clock.value += .1
+        sink.drain(); sink.check_watchdog()
+    zeros = [c for c in emergency.calls if c == ('Move', (0., 0., 0.))]
+    assert 2 <= len(zeros) <= QUIET_ZERO_RETRIES + 1, len(zeros)
+    assert 'StopMove' not in _calls(normal, emergency)
