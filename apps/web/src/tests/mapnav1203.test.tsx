@@ -114,3 +114,26 @@ describe('위쪽 탭 「임무」 = 언제나 첫 화면 (같은 규칙 · 팀�
     expect(view()).toBe('main');
   });
 });
+
+describe('[X14 12/06 · Codex 2차] 로봇 탭 「임무 추가」 = 그 로봇이 돌 수 있는 지도의 임무 · 일정 칸도 그 로봇', () => {
+  const view = () => $('[data-u6]')?.getAttribute('data-u6');
+  const approved = (s: typeof SITES) => s.map((x) => ({ ...x, purpose: 'REAL', buildings: x.buildings.map((b) => ({ ...b, floors: b.floors.map((f) => ({ ...f, approved_version_id: 'v-' + f.id })) })) }));
+  it('임무 목록이 늦게 와도 먼저 새 임무 준비로 가지 않고 · 같은 층의 다른 빈 로봇(앞 순서)이 아닌 그 로봇을 고름', async () => {
+    RA = robotA(at('f2')); sites = approved(SITES.slice(0, 1)); serve();
+    const inner = globalThis.fetch as (u: string, i?: RequestInit) => Promise<Response>;
+    const free = (id: string, name: string) => ({ robot_id: id, robot_name: name, state: 'FREE', busy_until: null, battery_pct: 80, sim: true, demo: false, location_label: null });
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+      const [path, qs = ''] = url.replace(/^\/api\/v1/, '').split('?'), q = new URLSearchParams(qs);
+      const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (path === '/robots/availability') return ok({ items: q.get('floor_id') === 'f2' ? [free('r-b', 'K-02'), free('r-a', 'Go2-A')] : q.get('floor_id') === 'f1' ? [free('r-b', 'K-02')] : [] });
+      if (path === '/scenarios') await new Promise((r) => setTimeout(r, 30));   // 목록만 늦음
+      return inner(url, init);
+    });
+    keptMission.setupRobot = { user: LEE.id, id: 'r-a' }; keptMission.robot = 'r-a';
+    await open('#/missions');
+    for (let i = 0; i < 6; i++) { await new Promise((r) => setTimeout(r, 20)); await flush(); }
+    expect(view()).toBe('main');
+    expect($('[data-for-robot]')?.textContent ?? document.body.textContent).toContain('2층');
+    expect(keptMission.robot).toBe('r-a');
+  });
+});
