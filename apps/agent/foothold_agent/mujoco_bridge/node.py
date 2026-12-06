@@ -253,6 +253,19 @@ class SimInputs(Inputs):
             self.telemetry.action_sample = bundle.pop('action_sample')
         super()._consume(bundle)
 
+    # 늦게 처리된 상태 (부하로 STATE_STALE 을 넘김) · 시계 되감김은 시뮬 · 호스트 멈칫이다. 실기처럼 hold 하면 출력기가 자식에게
+    # STOP 줄을 보내고, 자식이 stop_requested 를 알려 Core 가 robot_stop 으로 스스로 잠근다 (Codex 7 차 12/06: NAV_TIMEOUT 뒤
+    # 62 초에 sim_stale → bridge_feedback_hold → robot_stop, 사람 STOP 없이 세대 3 → 4). 팀장 규칙: 스스로 거는 STOP 은 없다.
+    # 그 프레임은 버리고 (Core 는 상태 끊김으로 0) 움직임만 0 으로 둔다. 깨진 줄 · 잘못된 측정 · 옛 에피소드는 그대로 hold.
+    SIM_HITCH = frozenset({'invalid_or_stale', 'time_rewind'})
+
+    def reject(self, reason):
+        if reason in self.SIM_HITCH:
+            self.sink.pause('sim_' + reason)
+            self.mailbox.put(state=None, invalid=reason)
+            return
+        super().reject(reason)
+
     def feedback_gap(self, reason):
         # Owner 12/01 00:09 · 12/04: a sim or server hitch never latches STOP. Zero motion only (no STOP line
         # to the child, so it never reports stop_requested and Core never relocks); motion goes on when state returns.
