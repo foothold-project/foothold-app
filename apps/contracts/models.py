@@ -597,6 +597,15 @@ class Go2RobotInfo(Contract):
     quaternion: Go2Quaternion | None = Field(default=None, exclude_if=lambda v: v is None)
     position: Go2Position | None = Field(default=None, exclude_if=lambda v: v is None)
     temperature: Go2Temperature | None = Field(default=None, exclude_if=lambda v: v is None)
+    # 시뮬 전용 (MuJoCo 에이전트만 보냄): 몸통 − 네 발 평균 높이 m. 실기 position (오돔 · BOOT_ORIGIN_UNVERIFIED) 과 따로 두어
+    # 오돔 뜻을 바꾸지 않는다. 사건 기록 (incident_capture) 의 몸 z 로만 쓴다 (팀장 12/07 00:45 넘어진 몸이 떠 있던 문제).
+    sim_body_height_m: float | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @field_validator('sim_body_height_m', mode='before')
+    @classmethod
+    def sim_height(cls, value):
+        # 보기 전용 값: 틀린 값이 상태 전체를 버리게 하지 않는다
+        return value if type(value) in (int, float) and math.isfinite(value) and -1 <= value <= 2 else None
 
     @field_validator('temperature', mode='wrap')
     @classmethod
@@ -672,6 +681,9 @@ class ChargePose(Contract):
     x: float = Field(strict=True, allow_inf_nan=False)
     y: float = Field(strict=True, allow_inf_nan=False)
     yaw: float = Field(default=0, strict=True, allow_inf_nan=False)
+    label: str | None = omitted(max_length=128, exclude_if=lambda value: value is None, description=(
+        '자리 이름 (팀장 12/07 00:07 · B2 시안 「충전소 A 앞 · 방향 0°」). 서버가 저장 때 정한다: 같은 지도 판의 시나리오 지점 가운데 '
+        '이름에 「충전」 이 든 가장 가까운 곳 (CHARGE_LABEL_M 안) 의 이름. 없으면 빠진다. 보내도 서버 값으로 바뀐다. 표시 전용.'))
 
 
 class RobotSummary(Contract):
@@ -2619,7 +2631,7 @@ class AgentLease(Contract):
 
 
 class AgentCommand(Contract):
-    model_config = ConfigDict(json_schema_extra=optional_response_fields("user_id", "display_name"))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields("user_id", "display_name", "voice", "follow_fence"))
     # 시뮬 로봇에만 (11/29): 서버가 확인한 조종권 주인. 데모 Hub 중계기가 이 사람으로 Hub 를 잡는다 (AgentUnlock 과 같음).
     user_id: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
     display_name: str | None = Field(default=None, min_length=1, max_length=64, exclude_if=lambda v: v is None)
@@ -2628,6 +2640,10 @@ class AgentCommand(Contract):
     seq: Sequence
     axes: ScreenCommandAxes  # the screen's value unchanged: normalized, simulation SI or the trial table
     t_server: UTCDateTime
+    # 음성 이동의 출처 (따라와 8 차 막음 2): drive = 말한 이동 · follow = 따라가기 제자리 돌기 (follow_fence 함께).
+    # 에이전트는 음성 주인의 비영 cmd 를 이 표시가 맞을 때만 움직인다. 사람 · 앱 cmd 에는 없다.
+    voice: Literal['drive', 'follow'] | None = Field(default=None, exclude_if=lambda v: v is None)
+    follow_fence: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class AgentStop(Contract):
@@ -2899,15 +2915,16 @@ class ScreenGoalState(Contract):
     nav_why: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
-SimEventKind = Literal['BATTERY_DRAIN', 'OVERHEAT', 'LINK_DROP', 'FALL']
-SIM_EVENT_PARAM = {'BATTERY_DRAIN': 'soc_pct', 'OVERHEAT': 'temp_c', 'LINK_DROP': 'seconds', 'FALL': None}
+SimEventKind = Literal['BATTERY_DRAIN', 'OVERHEAT', 'LINK_DROP', 'FALL', 'PUSH']
+SIM_EVENT_PARAM = {'BATTERY_DRAIN': 'soc_pct', 'OVERHEAT': 'temp_c', 'LINK_DROP': 'seconds', 'FALL': None, 'PUSH': None}
 
 
 class AgentSimEvent(Contract):
     """현실 사건 모의 (팀장 12/02 14:52 · 04:20 「방전 · 과열 같은 사건 약 10 %」, fh_server/sim_events.py). 서버가 씨앗 고정으로
     고른 시뮬 · 데모 로봇의 순찰 도중 한 번 보낸다. 실기에는 보내지 않는다 (서버가 simulation 연결만 고른다).
     MuJoCo 에이전트가 몸으로 일으킨다: BATTERY_DRAIN 배터리가 soc_pct 로 떨어짐 (셀 이상), OVERHEAT 가장 뜨거운 관절이
-    temp_c 로 (식는 것은 열 모형 그대로), LINK_DROP 서버 연결이 seconds 동안 끊김, FALL 몸이 옆으로 밀려 넘어짐.
+    temp_c 까지 서서히 (지금보다 낮은 값이면 그 값까지 식음: 대신 맡긴 뒤 짐이 빠짐), LINK_DROP 서버 연결이 seconds 동안 끊김, FALL 몸이 옆으로 밀려 넘어짐,
+    PUSH 옆에서 밀려 비틀거리다 버팀 (넘어질 뻔한 회복, 자세는 물리 그대로).
     kind 에 맞는 값 하나만 있고 나머지는 null. 다른 에이전트는 모르는 t 를 버린다."""
     t: Literal['sim.event'] = 'sim.event'
     event_id: UUID

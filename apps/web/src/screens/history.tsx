@@ -1,6 +1,7 @@
 // 기록 탭·서랍 «최근 사건»·알림 종(01 LG-01·02·04·05, 02 F-LG·F-COM-03, 03 UX §5.5, 05 §8 · S2 /events·/notifications).
 // 목록·범위·문장은 서버 값 그대로: 화면은 필터를 요청 매개변수로 넘길 뿐 다시 거르거나 문장을 짓지 않는다(운영 관리자 범위도 서버가 정함).
 // 이 요청들이 실패·지연돼도 머리줄·STOP·조종 화면은 그대로다 · 오류는 이 칸 안에만 쓴다.
+import { plainCodes, rawCodes } from '../rawcode';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { EmptyArt } from '../emptyart';
 import type { Event as Ev, EventList, NotificationList, Notification, NotificationsRead } from '../../../contracts/ts';
@@ -71,7 +72,8 @@ export function latchNote(x: Pick<Notification, 'message_code' | 'message_params
 }
 const noteSaid = (x: Notification, l: Lang) => {
   const t = l === 'en' ? enMessage(x.message_code, x.message_params) : null;
-  return t != null ? <span data-bell-said translate="no">{t}</span> : <span data-bell-said>{bodyBesides(x.title, sentence(x.body))}</span>;
+  const raw = rawCodes(x.body);
+  return t != null ? <span data-bell-said translate="no">{t}</span> : <><span data-bell-said>{bodyBesides(x.title, plainCodes(sentence(x.body)))}</span>{raw.length > 0 && <details className="lbl" data-rawcode><summary>상세</summary><span className="mono">{raw.join(' · ')}</span></details>}</>;
 };
 /** 종 한 줄의 제목 · 본문(정지 잠금 알림은 섬과 같은 latchNote 꼴) */
 const latchRow = (x: Notification, l: Lang) => { const n = latchNote(x, l);
@@ -99,7 +101,7 @@ export function evText(e: Ev, l: Lang = langPref()) {
   }
   const x = l === 'en' && e.message_code !== 'AGENT_EVENT' ? enMessage(e.message_code, e.message_params) : null;
   if (x != null) return x.replace(/시뮬 ([0-9a-f]{8})(?![0-9a-f])/g, (_, h: string) => simName(h).replace('시뮬 로봇', 'Sim robot'));
-  return told(e.message)?.text ?? sentence(e.message);
+  return told(e.message)?.text ?? plainCodes(sentence(e.message));   // 원시 코드(LINK_DROP …) → 사람 말 · 코드는 상세에(rawcode.ts)
 }
 const WRAP = { minWidth: 0, overflowWrap: 'anywhere' } as const;
 /** 등급 알약 = 기호 + 글(색만으로 구분 0): ■위험 · ▲주의 · ⓘ정보(옅은 알약, U8-10 시안 낱말). 분류는 회색 글.
@@ -115,8 +117,8 @@ const Sev = ({ e }: { e: Ev }) => {
 const Kind = ({ e }: { e: Ev }) => <span className="hs-kind" data-kind={e.category}>{KIND_NAME[e.category] ?? '기타'}</span>;
 /** 서버가 저장한 문장. 서버가 모르는 로봇 사건이면 코드 원문은 접힌 상세에만 */
 /** plain = 접지 않음(로봇 탭 점검 상세 · 팀장 20:03): 코드는 줄 아래 작은 글(Row code)에 이미 있어 「상세」 접힘을 두지 않음 */
-const Said = ({ e, plain = false }: { e: Ev; plain?: boolean }) => { const t = told(e.message), l = useLang(), x = evText(e, l);
-  return <><span className="fh-wide" translate={l === 'en' ? 'no' : undefined}>{x}</span>{t && !plain && <details className="lbl"><summary>상세</summary><span className="mono">{e.code || t.code}</span></details>}</>; };
+const Said = ({ e, plain = false }: { e: Ev; plain?: boolean }) => { const t = told(e.message), l = useLang(), x = evText(e, l), raw = t ? [e.code || t.code] : rawCodes(e.message);
+  return <><span className="fh-wide" translate={l === 'en' ? 'no' : undefined}>{x}</span>{raw.length > 0 && !plain && <details className="lbl" data-rawcode><summary>상세</summary><span className="mono">{raw.join(' · ')}</span></details>}</>; };
 /** 사진 사건: PHOTO_STORED = 썸네일(누르면 원본 크기), 못 받으면 글로. PHOTO_STORE_FAILED = 사진 없음(성공처럼 보이지 않게). 이미지는 늦게 받아도 표·STOP 을 막지 않는다 */
 function Photo({ e }: { e: Ev }) {
   const [big, setBig] = useState(false), [bad, setBad] = useState(false), id = e.data?.photo_id;

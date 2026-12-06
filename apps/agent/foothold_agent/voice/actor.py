@@ -200,10 +200,46 @@ def gait_cues(session):
             'posture_result': _result(getattr(sink, 'posture_result', None))}
 
 
+def follow_aware(session, forward):
+    """서버로 보내는 음성 몸 명령을 세션에 알린다 (따라와 9 차 막음 1 · link.session.voice_follow_request).
+    「따라와」 가 전달되지 않았으면 창을 닫는다. 보내다 오류가 나면 서버가 시작했을 수 있어 창을 둔다.
+    다른 명령은 서버가 받았다고 답한 뒤에만 창을 닫는다 (거절 · 오류면 그대로 · 10 · 11 차)."""
+    if forward is None:
+        return None
+    from foothold_agent.link.session import voice_follow_request
+
+    def call(command, transcript, **amount):
+        window = getattr(session, 'voice_follow', None)
+        if command == 'follow' or window is None:
+            voice_follow_request(session, command)
+        else:
+            # 따라와 11 차 막음 1: 다음 말의 응답을 기다리는 동안에도 앞 「따라와」 회전은 이어질 수 있다 (옛 서버가
+            # 거절하면 그대로 돈다). 응답 전까지 창을 연 채 두고, 그동안 버린 틀은 손 뗌 요구 없이 버린다 (pending)
+            window['pending'] = True
+        try:
+            reply = forward(command, transcript, **amount)
+        except BaseException:
+            if window is not None and command != 'follow':
+                window.pop('pending', None)   # 보내다 오류: 서버가 받았는지 모르니 앞 「따라와」 창을 둔다
+            raise
+        delivered = isinstance(reply, dict) and reply.get('delivered')
+        if command == 'follow':
+            if not delivered:
+                voice_follow_request(session, None)
+        elif window is not None:
+            if delivered and getattr(session, 'voice_follow', None) is window:
+                session.voice_follow = None    # 서버가 다음 말을 받음: 따라가기가 끝났으니 창을 닫는다
+            else:
+                window.pop('pending', None)   # 거절 (10 차): 앞 「따라와」 가 계속 돈다, 창 그대로
+        return reply
+    call.__wrapped__ = forward   # 서버로 보내는 원래 함수 (Relay.command)
+    return call
+
+
 class Actor:
     def __init__(self, hub, *, sleep=asyncio.sleep, forward=None):
         self.hub, self.sleep = hub, sleep
-        self.forward = forward
+        self.forward = follow_aware(hub.session, forward)
         self.device = str(uuid5(NAMESPACE_URL, 'fh-robot-voice:' + str(hub.robot)))
         self.n = 0
         self.key = None
@@ -439,7 +475,8 @@ class SessionActor(Actor):
     """
 
     def __init__(self, session, client, gate, *, ready=lambda: False, forward=None):
-        self.session, self.client, self.gate, self.ready, self.forward = session, client, gate, ready, forward
+        self.session, self.client, self.gate, self.ready = session, client, gate, ready
+        self.forward = follow_aware(session, forward)
 
     def busy_reason(self):
         if not self.gate.allowed():

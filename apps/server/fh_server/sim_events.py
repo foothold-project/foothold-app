@@ -22,9 +22,13 @@
 뒤처리는 근무조 규칙 (shift.py) 이 맡는다
 - 방전 → 배터리 낮음 → 대신 맡기 · 원래 로봇은 충전 자리로 · 충전 칸.
 - 과열 → 대신 맡기 · 원래 로봇은 충전 자리로 · 쉬는 칸 (shift.REST, 정비 칸이라 그동안 순찰은 다른 로봇이 맡는다).
+  넘겨준 로봇은 식힘 값을 받아 식으며 걸어가고 (cool_handed_over), 받을 로봇이 없으면 80 °C 보호 엎드림
+  (JOINT_HEAT_GUARD_DOWN 사건 · 클립).
 - 끊김 → 에이전트가 seconds 동안 서버 연결을 끊는다. 시뮬 에이전트는 연결을 잃으면 실행을 PAUSED LINK_LOST 로 세우고 (10 분 뒤
   PAUSE_TIMEOUT 취소), 다시 붙으면 서버는 RUN 조종권을 거둔다. 다시 붙은 뒤 남은 지점은 대기조가 이어 가고 (shift 까닭 LINK_LOST),
   SIM_EVENT_LINK_RESTORED 가 끊긴 초 동안의 상태 · 영상을 미확보로 남긴다.
+- 밀림 (PUSH) → 몸이 옆으로 비틀거리다 정책이 버텨 회복하고 임무를 이어 간다. 사건 클립 · 관절 기록이 그 동작을 남긴다
+  (SIM_EVENT_INJECTED WARN 이라 incident_capture 가 10 초 전 · 5 초 뒤를 잡는다). 못 버티면 넘어짐 길 그대로.
 - 넘어짐 → 넘어짐 감지 (ROBOT_FALL_OBSERVED · 기록 클립 · 알림, realtime.watch_fall) → 대신 맡기 (넘어진 몸에 복귀는
   보내지 않는다) · 쉬는 칸 (회수).
 
@@ -44,10 +48,15 @@ from .models import Event, Robot, ScheduleSlot
 from .shift import SITE_TZ, substitute_slot_id
 
 NAMESPACE = UUID('0f6b1c52-7d3e-4a2b-9c84-3e5a1d7f9b20')
-KINDS = (('BATTERY_DRAIN', 35), ('OVERHEAT', 25), ('LINK_DROP', 25), ('FALL', 15))  # 무게 합 100
-LABEL = {'BATTERY_DRAIN': '배터리 급방전', 'OVERHEAT': '관절 과열', 'LINK_DROP': '통신 끊김', 'FALL': '넘어짐'}
+# 12/07 01:05 PUSH 더함 (팀장 00:45 「가만히 서 있는 관절 재현을 보여 줄 거냐」): 몸이 실제로 움직이는 사건 (FALL · PUSH) 을 35 %로
+KINDS = (('BATTERY_DRAIN', 25), ('OVERHEAT', 20), ('LINK_DROP', 20), ('FALL', 10), ('PUSH', 25))  # 무게 합 100
+LABEL = {'BATTERY_DRAIN': '배터리 급방전', 'OVERHEAT': '관절 과열', 'LINK_DROP': '통신 끊김', 'FALL': '넘어짐',
+         'PUSH': '밀림 · 넘어질 뻔한 회복'}
 WALKING = {'MOVING', 'RUNNING'}
+SIM_HEAT_GUARD_C = 80  # apps/simagent/vitals.mjs HEAT_GUARD.sitC (시뮬 몸 보호 엎드림)
 LINK_WAIT = timedelta(minutes=10)  # 끊긴 뒤 이만큼 다시 붙지 않으면 기다리지 않는다
+HEAT_WATCH = timedelta(minutes=30)   # 과열 주입 뒤 대신 맡기를 기다리는 동안 (넘으면 잊는다)
+COOL_BELOW_WARNING_C = 5               # 대신 맡긴 로봇은 경고 온도보다 이만큼 아래까지 식는다 (빨간 관절이 풀림)
 REFRESH = timedelta(seconds=60)    # 그날 고른 칸을 다시 읽는 간격 (사람이 칸을 더하거나 지움)
 
 
@@ -109,11 +118,14 @@ def due(item, p, at, run):
 
 
 def params(kind, n, settings):
-    """sim.event 의 값: 방전은 배터리 낮음 문턱 2~6 %p 아래, 과열은 경고 온도 1~5 °C 위, 끊김은 8~25 초 (짧은 끊김)."""
+    """sim.event 의 값: 방전은 배터리 낮음 문턱 2~6 %p 아래, 과열은 max(경고, 보호 80) 1~5 °C 위, 끊김은 8~25 초 (짧은 끊김)."""
     if kind == 'BATTERY_DRAIN':
         return dict(soc_pct=float(max(5, settings.battery_low_pct - 2 - n % 5)), temp_c=None, seconds=None)
     if kind == 'OVERHEAT':
-        return dict(soc_pct=None, temp_c=float(min(150, settings.joint_temp_warning_c + 1 + n % 5)), seconds=None)
+        # 12/07: 시뮬 몸은 이 값까지 몇십 초에 걸쳐 오르고 (child.mjs HEAT_RAMP_CPS) 80 °C 에서 보호 엎드림 (vitals HEAT_GUARD, Go2 X
+        # 실기 동작 · 팀장 12/06 15:52). 경고 온도와 보호 온도 가운데 높은 쪽 + 1~5 °C 라 경고를 지나 엎드림까지 간다.
+        return dict(soc_pct=None, temp_c=float(min(150, max(settings.joint_temp_warning_c, SIM_HEAT_GUARD_C) + 1 + n % 5)),
+                    seconds=None)
     if kind == 'LINK_DROP':
         return dict(soc_pct=None, temp_c=None, seconds=float(8 + n % 18))
     return dict(soc_pct=None, temp_c=None, seconds=None)
@@ -154,6 +166,30 @@ def record(factory, org_id, slot_id, at, code, **data):
         return True
 
 
+async def cool_handed_over(sched, at, seed):
+    """과열 주입을 받은 로봇의 실행이 대신 맡기로 넘어가면 (받은 로봇이 STARTED, shift.settled 의 handed_over_runs) 그 로봇에
+    OVERHEAT 식힘 값 (경고 - COOL_BELOW_WARNING_C) 을 한 번 보낸다 (12/07 조정 02:00). 임무 짐이 빠져 더 오르지 않고 식으며 충전
+    자리로 걸어가고, 길 위에서 80 °C 보호 엎드림을 하지 않는다. 받을 로봇이 없으면 실행이 넘어가지 않아 보내지 않는다 (그대로 올라
+    보호 엎드림). 교대 · 대신 맡기 (shift.py) 는 읽기만 한다. 사건 줄은 남기지 않는다 (몸 상태는 관절 온도 그대로 보임)."""
+    heat = sched.__dict__.get('sim_event_heat')
+    if not heat:
+        return
+    rt = sched.rt
+    handed = rt.__dict__.get('handed_over_runs') or set()
+    for rid, (run_id, slot_id, since) in list(heat.items()):
+        peer = rt.agents.get(rid)
+        if at - since > HEAT_WATCH or peer is None or peer.closing:
+            heat.pop(rid)
+            continue
+        if str(run_id) not in handed:
+            continue
+        temp = float(max(1, sched.settings.joint_temp_warning_c - COOL_BELOW_WARNING_C))
+        frame = C.AgentSimEvent(event_id=uuid5(NAMESPACE, f'{seed}:{slot_id}:cool'), kind='OVERHEAT', soc_pct=None,
+                                temp_c=temp, seconds=None).model_dump(mode='json')
+        if rt.put(peer, frame):
+            heat.pop(rid)
+
+
 async def tick(sched, at, items):
     """Scheduler tick part (after started()): fire due planned events, note links that came back."""
     rate, seed = sched.__dict__.setdefault('sim_event_config', config())
@@ -173,6 +209,7 @@ async def tick(sched, at, items):
                                     action=LABEL['LINK_DROP'])
         elif at - since > LINK_WAIT:
             links.pop(rid)
+    await cool_handed_over(sched, at, seed)
     fired.intersection_update(i['slot_id'] for i in items)  # 끝난 칸은 잊는다 (며칠 돌아도 늘지 않게 · DB 사건이 다시 막음)
     live = [i for i in items if not i['lost'] and i['slot_id'] not in fired]
     if not live:
@@ -210,6 +247,8 @@ async def tick(sched, at, items):
                                 op_day=cache[1].date().isoformat(), frac=p['frac'], soc_before=soc,
                                 done=(run.get('progress') or {}).get('done'), event_id=frame['event_id'],
                                 **{k: v for k, v in values.items() if v is not None})
+        if p['kind'] == 'OVERHEAT':
+            sched.__dict__.setdefault('sim_event_heat', {})[rid] = (item['run_id'], item['slot_id'], at)
         if p['kind'] == 'LINK_DROP':
             links[rid] = (peer, at, item['slot_id'], values['seconds'])
             # 계획된 끊김은 인계를 보이려는 사건 (Codex 1203p 3 차): 원본은 이어 가지 않고 대기조가 넘겨받는다

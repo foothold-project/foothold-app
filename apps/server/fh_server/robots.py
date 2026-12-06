@@ -1,14 +1,51 @@
 """Robot presentation and durable hello inventory; no inferred telemetry."""
+import math
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from apps.contracts import models as C
 from .models import Organization, Robot, RobotDevice, Run, RunStep, Scenario, ScenarioVersion, ScheduleSlot, User, now
 from .shift import finished_step, returned_step
 from .org_roster_0052 import manages_lease
 
+
+# 충전 자리 이름 (팀장 12/07 00:07 · B2 시안): 같은 조직 · 같은 지도 판 시나리오 지점 가운데 이름에 「충전」 이 든 가장 가까운 곳.
+# 15 m: 한 충전소의 자리는 그 충전소 지점에서 최대 12 m 까지 늘어놓았다 (8830 12/06 22:48 덤프 · 충전소 1 x 556~577 · 충전소 2 y -434~-452).
+# 거리는 파이썬에서 잰다: 계약이 받는 아주 큰 유한 좌표 (1e155 등) 는 PostgreSQL float8 제곱에서 넘친다 (Codex VERIFY-CHARGE 1 절).
+# 이전 charge_label_1207 이 기존 행에 같은 규칙을 쓴다 (값을 바꾸면 둘 다).
+CHARGE_LABEL_M = 15.0
+CHARGE_POINTS_SQL = text("""
+    SELECT w->>'name', w->'x', w->'y' FROM scenario_versions sv CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(sv.waypoints) = 'array' THEN sv.waypoints ELSE '[]'::jsonb END) w
+    WHERE sv.org_id = :org AND w->>'map_version_id' = :mv AND w->>'name' LIKE :pat
+      AND jsonb_typeof(w->'x') = 'number' AND jsonb_typeof(w->'y') = 'number'""")
+
+
+def nearest_charge_name(points, x, y):
+    """[(이름, x, y)] 가운데 (x, y) 에서 CHARGE_LABEL_M 안 가장 가까운 이름 (같으면 이름 차례), 없으면 None.
+    아주 큰 좌표는 차이가 inf 가 되어 걸러진다 (넘침 오류 없음)."""
+    best = None
+    for name, px, py in points:
+        try:
+            dx, dy = abs(float(px) - float(x)), abs(float(py) - float(y))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if dx > CHARGE_LABEL_M or dy > CHARGE_LABEL_M:
+            continue
+        d = math.hypot(dx, dy)
+        if d <= CHARGE_LABEL_M and (best is None or (d, name) < best):
+            best = (d, name)
+    return best and best[1]
+
+
+def charge_label(db, org_id, pose):
+    """충전 자리 dict (JSONB 모양) 에 자리 이름 label 을 넣어 돌려준다. 가까운 충전 지점이 없으면 label 을 뺀다 (보낸 값은 믿지 않음)."""
+    pose = {k: v for k, v in pose.items() if k != 'label'}
+    points = db.execute(CHARGE_POINTS_SQL, dict(org=org_id, mv=str(pose['map_version_id']), pat='%충전%')).all()
+    name = nearest_charge_name(points, pose['x'], pose['y'])
+    return dict(pose, label=name[:128]) if name else pose
 
 def _names(reason, names):
     return {name: reason for name in names.split()}

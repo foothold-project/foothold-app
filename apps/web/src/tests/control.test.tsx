@@ -338,14 +338,16 @@ describe('관제 탭', () => {
     expect(u5Css).toContain('.u5[data-rundot="2"] .stb[data-badge="run"] i,.u5[data-rundot="2"] .stb[data-badge="driving"] i{background:var(--u5-dot-ok)!important;outline:1.5px solid var(--u5-dot-ok)');
     expect(u5Css).toContain('@keyframes breathe');
   });
-  it('FIX-LIST 다듬기 2 · 6 (C58 · C59): 작게 보기에는 시점 단추 없음(자리만 두어 옆 칸이 그대로) · 두 묶음 사이 24 px', () => {
+  it('작게 보기에도 시점 단추가 같은 자리에서 같은 동작(팀장 12/07 02:27 · 옛 C58 가림 되돌림) · C59 두 묶음 사이 24 px', () => {
     mount('u-kim', TWENTY); feed(TWENTY);
     const x0 = $('.u5 .tb .tbr [data-demo-show]').getBoundingClientRect().x;
     expect($('.u5 .tb .flipb[role=button]')).not.toBeNull();
     act(() => $('button.size-toggle').click());
-    expect($('.u5 .tb .flipb[role=button]')).toBeNull();
-    const slot = $('.u5 .tb [data-face-slot]');
-    expect([slot.style.visibility, slot.getAttribute('aria-hidden')]).toEqual(['hidden', 'true']);
+    const b = $('.u5 .tb .flipb[role=button]');
+    expect([b.textContent, b.getAttribute('aria-hidden'), $('.u5 .tb [data-face-slot]')]).toEqual(['뒤 보기', null, null]);   // 임무 중 0 대 = 이미 모두 정면이라 누르면 뒤(faceNext)
+    expect($('.u5 .tile.cp .cv').getAttribute('data-face')).toBe('front');
+    act(() => b.click());
+    expect([b.getAttribute('data-face'), b.textContent, $('.u5 .tile.cp .cv').getAttribute('data-face')]).toEqual(['rear', '전면 보기', 'live']);   // 작은 칸 그림도 바뀜
     expect($('.u5 .tb .tbr [data-demo-show]').getBoundingClientRect().x).toBe(x0);
     expect(u5Css).toContain('.u5 .wall-layer.halves .half{position:absolute;left:0;right:0;top:0;height:calc(50% - 12px)}');
     expect(u5Css).toContain('.u5 .wall-layer.halves .half+.half{top:calc(50% + 12px)}');

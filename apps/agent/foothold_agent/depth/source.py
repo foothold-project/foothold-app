@@ -4,7 +4,7 @@ It shares neither control locks nor executors. Close only signals; a native
 decoder or DDS operation that stalls can never delay the control watchdog/STOP.
 """
 import base64
-from collections import Counter
+from collections import Counter, deque
 from datetime import datetime, timedelta, timezone
 import logging
 import secrets
@@ -20,6 +20,11 @@ from .preview import HEIGHT, HIGH, LOW, WIDTH, read_preview
 STALL_SECONDS = 12.
 RETRY_SECONDS = 1.
 REPORT_SECONDS = 30.
+DELAY_WINDOW = 50  # 전달 늦음을 견줄 최근 표본 수 (약 10 초)
+CLOCK_AHEAD_TOL_S = .05  # 따라와 12 차: 받은 시각보다 이만큼 넘게 뒤인 센서 시각이 있으면 센서 시계가 빠르다 (표식 안 줌)
+# 따라와 10 · 11 · 13 차: 가장 빠른 전달 지연과 센서 시계 차의 상한으로 본다 (13 차 0.5 → 1.0 s).
+# 시계 차와 전달이 둘 다 이보다 큰 장비는 막지 못한다 (깊이 카메라와 에이전트가 같은 Jetson 시계라는 가정).
+FENCE_SETTLE_S = 1.
 LOG = logging.getLogger(__name__)
 
 READ_ERROR = '뎁스 영상을 읽을 수 없어 다시 연결하고 있습니다'
@@ -42,6 +47,7 @@ class Source:
         self.thread = None
         self.recorder, self.recording_allowed = recorder, recording_allowed
         self.follow_capture = lambda: None
+        self.wall = time.time   # 센서 시각 (벽시계) 과 표식 때를 견주는 이 기계의 벽시계
 
     def bind(self, config):
         with self.lock:
@@ -76,6 +82,7 @@ class Source:
             choice_seen = float('-inf')
             previous_request = None
             drained_capture = None
+            delays = deque(maxlen=DELAY_WINDOW)  # 받은 시각 − 센서 촬영 시각 (시계 차 포함, 차이만 쓴다)
             counts = Counter()
             next_report = self.now() + REPORT_SECONDS
             rows = []
@@ -171,7 +178,11 @@ class Source:
                                 continue
                             if marker:
                                 last_stamp = marker
-                            captured_at = datetime.now(timezone.utc).isoformat()
+                                delays.append(received - marker / 1e9)
+                            # 늦게 전달된 표본은 그만큼 앞서 찍혔다 (따라와 8 차 막음 1): 최근 가장 빠른 전달보다
+                            # 늦은 몫을 받은 시각에서 빼서 촬영 시각으로 쓴다. 시계 차는 빼기에서 지워진다.
+                            late = delays[-1] - min(delays) if marker and len(delays) > 1 else None
+                            captured_at = (datetime.now(timezone.utc) - timedelta(seconds=late or 0.)).isoformat()
                             frame, payload = colour(message, low, high)
                             detail = SLOW_IMAGE
                             if self.now()-received <= 1 and not self.closing.is_set():
@@ -182,7 +193,22 @@ class Source:
                                         frame.update(version='media/1', robot=self.config.robot,
                                             epoch=self.epoch, episode_id=None, channel='depth', seq=self.seq,
                                             captured_at=captured_at)
-                                        if fenced is not None and self.follow_capture() == fenced:
+                                        # 표식은 표식 뒤에 찍힌 표본에만 (따라와 8 · 9 차): 센서 시각이 있어야 하고 (0 이면
+                                        # 따라가기에 쓰지 않음), 센서 시각 자체가 표식을 낸 때 (벽시계) 보다 뒤여야 하며 (일정한
+                                        # 전달 지연도 막음), 앞 표본과 견준 늦음을 빼도 뒤여야 한다. 견줄 앞 표본이 없으면 기다린다.
+                                        # 센서 시계가 이 기계보다 빠르면 (10 차 +400 ms) 센서 시각만으로는 표식 전 촬영을 못 가린다:
+                                        # 이 기계 시계로, 앞 표본과 견준 늦음과 FENCE_SETTLE_S (가장 빠른 전달의 상한으로 둔 값) 를
+                                        # 함께 빼도 표식 뒤인 것만 (11 차: 늦음 0.29 s 로 0.6 s 뒤 받은 표식 전 표본을 막음).
+                                        # 센서 시각도 FENCE_SETTLE_S 를 빼고 표식 뒤여야 한다 (센서 시계가 이만큼 빨라도 지킴).
+                                        # 12 차: 겉보기 전달 (받은 시각 - 센서 시각) 이 음수면 센서 시계가 빠른 것이 드러났으므로
+                                        # 표식을 주지 않는다 (+800 ms · 전달 700 ms). 시계가 FENCE_SETTLE_S 넘게 빠르면서
+                                        # 전달도 그만큼 더 느려 겉보기가 음수가 아닌 장비는 미확인.
+                                        fence_wall = self.wall() - (self.now() - fenced[1]) if fenced is not None else None
+                                        if (fenced is not None and self.follow_capture() == fenced and marker
+                                                and marker / 1e9 - FENCE_SETTLE_S > fence_wall
+                                                and late is not None
+                                                and min(delays) + self.wall() - self.now() >= -CLOCK_AHEAD_TOL_S
+                                                and received - late - FENCE_SETTLE_S > fenced[1]):
                                             frame['follow_fence'] = fenced[0]
                                         self.latest = received, frame, payload
                                         last_displayed = received

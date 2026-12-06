@@ -1063,3 +1063,157 @@ def test_factory_follow_keeps_gap_without_changing_ordinary_goals(g):
     assert .6 < max(speeds) <= 1.0
     goal(g, 4., 0., frame='body', goal_id=str(uuid4()))
     assert max(v[0] for v in step(g, 40)) == pytest.approx(.4)
+
+
+def next_seq(g):
+    g.seq = getattr(g, 'seq', 6000) + 1
+    return g.seq
+
+
+def voice_turns(g, n=14, voice_user=True, **mark):
+    """6 차 서버가 따라가기 제자리 돌기로 보낸 cmd 모양 (시뮬 틀은 음성 주인 ID, 실기 틀은 주인 · 표시 없음)."""
+    from foothold_agent.link.session import VOICE_USER_ID
+
+    before = len(g.sink.client.calls)
+    owner = {'user_id': VOICE_USER_ID, 'display_name': '음성'} if voice_user else {}
+    for i in range(n):
+        g.now.value += .05
+        g.measured()
+        g.client._emit(g.session.receive({'t': 'cmd', 'lease_id': g.session.lease_id, 'seq': next_seq(g),
+                                          'axes': [0, 0, -.5], 't_server': '2026-12-06T01:16:25.284262Z',
+                                          **owner, **mark}))
+        g.sink.drain()
+    return [args for name, args in g.sink.client.calls[before:] if name == 'Move' and abs(args[2]) > 0]
+
+
+def neutral(g):
+    g.client._emit(g.session.receive({'t': 'cmd', 'lease_id': g.session.lease_id, 'seq': next_seq(g), 'axes': [0, 0, 0],
+                                      't_server': '2026-12-06T01:16:25.284262Z'}))
+
+
+def asked_follow(g, before='lease-held-before-follow'):
+    """에이전트가 「따라와」 를 서버로 보냈고, 음성이 새 조종권을 받은 뒤 (시험 세션의 조종권이 그 새 것)."""
+    from foothold_agent.link.session import voice_follow_request
+
+    voice_follow_request(g.session, 'follow')
+    g.session.voice_follow['before'] = before
+
+
+@pytest.mark.parametrize('voice_user', [True, False])
+def test_old_server_follow_turn_after_agent_follow_never_moves(g, voice_user):
+    # 9 차 막음 1: 6 차 서버의 시뮬 틀 (음성 주인 ID) · 실기 틀 (주인 · 표시 없음) 모두 −0.50 rad/s 로 돌았다
+    asked_follow(g)
+    assert voice_turns(g, voice_user=voice_user) == []
+    assert g.session.core.out == (0., 0., 0.)
+
+
+@pytest.mark.parametrize('voice_user', [True, False])
+def test_unmarked_voice_drive_and_app_teleop_still_move(g, voice_user):
+    # 표시 없는 「돌아」 (옛 서버) · 앱 조종: 에이전트가 「따라와」 를 보내지 않았으면 그대로 움직인다
+    assert voice_turns(g, voice_user=voice_user)
+
+
+def test_other_voice_command_or_new_holder_closes_the_follow_window(g):
+    from foothold_agent.link import session as link
+
+    asked_follow(g)
+    link.voice_follow_request(g.session, 'turn_left')            # 다음 말 「돌아」 가 따라가기를 바꿈
+    assert voice_turns(g, voice_user=False)
+    asked_follow(g, before=g.session.lease_id)                    # 「따라와」 전부터 쥔 사람의 조종은 그대로
+    neutral(g)
+    assert voice_turns(g, voice_user=False)
+
+
+@pytest.mark.parametrize('reply', [{'delivered': False, 'reason': 'refused'}, RuntimeError('link down')])
+@pytest.mark.parametrize('voice_user', [True, False])
+def test_refused_next_voice_command_keeps_the_follow_window(g, voice_user, reply):
+    # 따라와 10 차 막음 1: 6 차 서버가 「따라와」 뒤 「돌아」 를 refused 로 거절하고 따라가기를 이어 가자
+    # −0.50 rad/s 틀 12 건이 다시 돌았다 (창이 응답 전에 닫히고 거절 뒤 되살아나지 않음)
+    from foothold_agent.voice.actor import follow_aware
+
+    def server(command, transcript, **_):
+        if command == 'follow':
+            return {'delivered': True, 'reason': 'voice'}
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    forward = follow_aware(g.session, server)
+    forward('follow', '따라와')
+    g.session.voice_follow['before'] = 'lease-held-before-follow'
+    try:
+        forward('turn_left', '돌아')
+    except RuntimeError:
+        pass
+    neutral(g)
+    assert voice_turns(g, voice_user=voice_user) == []
+    assert g.session.core.out == (0., 0., 0.)
+
+
+@pytest.mark.parametrize('voice_user', [True, False])
+def test_old_follow_turn_while_next_command_awaits_refusal_never_moves(g, voice_user):
+    # 따라와 11 차 막음 1: 「돌아」 의 거절 응답 (240 ms 늦음) 을 기다리는 동안 들어온 옛 회전 틀 7 개 중 6 개가 −0.50 rad/s
+    from foothold_agent.voice.actor import follow_aware
+
+    moved = []
+
+    def server(command, transcript, **_):
+        if command == 'follow':
+            return {'delivered': True, 'reason': 'voice'}
+        neutral(g)
+        moved.extend(voice_turns(g, n=7, voice_user=voice_user))   # 응답 전 (스레드에서 HTTP 를 기다리는 동안)
+        return {'delivered': False, 'reason': 'refused'}
+
+    forward = follow_aware(g.session, server)
+    forward('follow', '따라와')
+    g.session.voice_follow['before'] = 'lease-held-before-follow'
+    forward('turn_left', '돌아')
+    assert moved == []
+    assert voice_turns(g, voice_user=voice_user) == []   # 거절 뒤에도 그대로
+    assert g.session.core.out == (0., 0., 0.)
+
+
+def test_accepted_next_command_moves_right_after_the_reply(g):
+    # 11 차: 응답 대기 중 버린 「돌아」 첫 틀이 손 뗌을 다시 요구하지 않아, 받아들여진 뒤 바로 돈다
+    from foothold_agent.voice.actor import follow_aware
+
+    early = []
+
+    def server(command, transcript, **_):
+        if command != 'follow':
+            neutral(g)
+            early.extend(voice_turns(g, n=3, voice_user=False))
+        return {'delivered': True, 'reason': 'voice'}
+
+    forward = follow_aware(g.session, server)
+    forward('follow', '따라와')
+    g.session.voice_follow['before'] = 'lease-held-before-follow'
+    forward('turn_left', '돌아')
+    assert early == [] and g.session.voice_follow is None
+    assert voice_turns(g, voice_user=False)
+
+
+def test_follow_window_outlives_the_old_server_follow_limit(g):
+    # 10 차: 창 600 s 가 지나면 6 차 서버의 따라가기 (상한 900 s) 회전이 다시 돌았다
+    from foothold_agent.link.session import VOICE_FOLLOW_MAX_S
+
+    assert VOICE_FOLLOW_MAX_S > 900
+    asked_follow(g)
+    g.session.voice_follow['at'] -= 899
+    neutral(g)
+    assert voice_turns(g, voice_user=False) == []
+
+
+def test_voice_follow_turn_needs_the_live_fence(g):
+    from uuid import uuid4
+
+    assert voice_turns(g, voice='follow', follow_fence=str(uuid4())) == []
+    fence = arm_follow_goal(g)
+    assert voice_turns(g, voice='follow') == []
+    # 버린 뒤 다음 비영은 새 손 뗌(0) 뒤에만 (서버 따라가기도 0 cmd 로 시작한다)
+    neutral(g)
+    assert voice_turns(g, voice='follow', follow_fence=fence)
+
+
+def test_spoken_voice_drive_still_turns(g):
+    assert voice_turns(g, voice='drive')

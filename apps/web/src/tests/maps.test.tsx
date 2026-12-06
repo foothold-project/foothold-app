@@ -584,8 +584,8 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     expect([...list.querySelectorAll('[data-terrain]')].map((b) => b.getAttribute('data-terrain'))).toEqual(['stairs', 'ramp', 'gap', 'box']);
     expect($('[data-terrain="ramp"]')!.getAttribute('aria-checked')).toBe('true');                       // 시안 = 경사 고름
     expect($('.u7 .view')!.classList.contains('nr')).toBe(true);                                         // 지도 칸은 크기 칸 자리만큼 비움
-    expect([...size().querySelectorAll('[data-size-card]')].map((c) => c.textContent)).toEqual(['2.0가로 m', '1.2세로 m', '0.3높이 m', '0°돌림']);
-    expect($('[data-terrain-pick]')!.textContent).toBe('크기2.0 × 1.2 m높이0.3 m기울기9°');               // 편집기 처음 값(경사 2 m · 0.3 m)
+    expect([...size().querySelectorAll('[data-size-card]')].map((c) => c.textContent)).toEqual(['5.0가로 m', '1.2세로 m', '0.3높이 m', '0°돌림']);   // 오르막 2 + 평판 1 + 내리막 2 (팀장 12/07 01:4x)
+    expect($('[data-terrain-pick]')!.textContent).toBe('크기5.0 × 1.2 m높이0.3 m기울기9°');               // 편집기 처음 값(경사 2 m · 0.3 m) 을 양쪽 비탈로
     await click($('[data-terrain="stairs"]'));
     expect(location.hash).toBe('#/map');                                                                  // 고르기만 · 나가지 않음
     expect(size().querySelector('.u7-size-name')!.textContent).toBe('계단');
@@ -1138,7 +1138,7 @@ describe('지도 편집 D15(팀장 11/29): 되돌리기 · 다시 · Delete · �
     const box = canvas().querySelector('[data-objects] polygon')!;
     expect(box.getAttribute('data-object')).toBe('계단 1');
     expect(canvas().querySelector('[data-terrain-obj="stairs"] [data-terrain-label]')!.textContent).toBe('계단 1');
-    expect(canvas().querySelectorAll('[data-terrain-obj="stairs"] line').length).toBe(4);   // 5 단 = 칸 줄 4
+    expect(canvas().querySelectorAll('[data-terrain-obj="stairs"] line').length).toBe(10);   // 오르는 5 단 · 위 평판 · 내리는 5 단 = 칸 줄 10 (팀장 12/07 01:4x)
     await click($('[data-terrain="gap"]'));                                       // 틈 = 바닥을 파야 해 실측 지도 위에는 못 놓음
     await tap(2, 0);
     expect(canvas().querySelectorAll('[data-objects] polygon').length).toBe(1);
@@ -1149,7 +1149,7 @@ describe('지도 편집 D15(팀장 11/29): 되돌리기 · 다시 · Delete · �
     await save('지형 둘');
     expect(writes()).toEqual(['POST /floors/f1/map-versions']);
     const o = (body().features as unknown as { objects: { name: string; sx: number; sy: number; h: number }[] }).objects;
-    expect(o.map((b) => [b.name, b.sx, b.sy, b.h])).toEqual([['계단 1', 2.5, 1.2, 0.6], ['경사 1', 2, 1.2, 0.3]]);
+    expect(o.map((b) => [b.name, b.sx, b.sy, b.h])).toEqual([['계단 1', 4, 1.2, 0.6], ['경사 1', 5, 1.2, 0.3]]);   // 오름 + 평판 1 m + 내림 (팀장 12/07 01:4x)
   });
 
   it('Delete(· Backspace): 고른 요소를 지움 · Ctrl+Z 로 돌아옴 · 안 고르면 아무것도 안 함', async () => {

@@ -1,0 +1,83 @@
+// 예행 보고서 「이대로 배정」(팀장 12/07 01:52): 예행 결과대로 그날 일정을 실제 배정으로 확정 · 임무 탭 「일정에 추가」 와 같은 API.
+//  1 확정할 칸 = DRAFT · 배정 없는 칸 · 오른쪽 칸 draft (시작 전 · 실행 전만)
+//  2 confirmDay: 배정 찾기 · 없으면 만들기 → draft 는 POST /schedule/slots CONFIRMED · 서버 칸은 PATCH kind CONFIRMED + assignment_id · 칸 하나 실패해도 나머지는 감
+//  3 창: 문제가 예상되면 단추 옆 한 줄 · 누르면 확인 한 번(취소 | 그래도 배정) · 문제 없으면 바로 확정
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import type { Assignment, ScheduleSlot } from '../../../contracts/ts';
+import { api } from '../api';
+import { confirmDay, toConfirm } from '../screens/missiontab';
+import { REPORT_FORMAT, type MissionReport } from '../screens/rehearsereport';
+import { RehearsalWin, riskLine } from '../screens/missionreport';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let root: Root | null = null, box: HTMLElement;
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.restoreAllMocks(); });
+const NOW = Date.parse('2026-12-07T00:00:00Z');
+const slot = (id: string, o: Partial<ScheduleSlot> = {}): ScheduleSlot => ({ id, robot_id: 'K1', scenario_id: 'A', scenario_version: 2, gait: 'start', gait_chosen: false, start: '2026-12-07T03:00:00Z', end: '2026-12-07T03:30:00Z',
+  kind: 'CONFIRMED', assignment_id: 'as-1', memo: '', created_by: 'u', created_at: '2026-12-06T00:00:00Z', run_state: null, run_id: null, run_code: null, confirmed_by: null, ...o });
+const asg = (id: string, robot: string): Assignment => ({ id, robot_id: robot, scenario_id: 'A', scenario_version: 2, status: 'ACTIVE' } as Assignment);
+
+describe('이대로 배정 · 칸 고르기와 확정', () => {
+  it('확정할 칸: DRAFT · 배정 없음 · draft 만 · 이미 확정 · 지난 칸 · 실행된 칸 · 시나리오 없는 칸은 뺌', () => {
+    const l = [slot('ok'), slot('dr', { kind: 'DRAFT' }), slot('na', { assignment_id: null }), slot('draft', { kind: 'DRAFT', assignment_id: null }),
+      slot('past', { kind: 'DRAFT', start: '2026-12-06T20:00:00Z' }), slot('ran', { kind: 'DRAFT', run_state: 'DONE' }), slot('swap', { kind: 'DRAFT', scenario_id: null })];
+    expect(toConfirm(l, NOW).map((s) => s.id)).toEqual(['dr', 'na', 'draft']);
+  });
+  it('confirmDay: 있는 배정은 다시 만들지 않음 · 없으면 만듦 · draft 는 POST · 서버 칸은 PATCH · 하나 실패해도 나머지', async () => {
+    vi.spyOn(api, 'assignments').mockImplementation(async (r) => (r === 'K1' ? [asg('as-1', 'K1')] : []) as never);
+    const made = vi.spyOn(api, 'assign').mockImplementation(async (p) => asg('as-new', p.robot_id));
+    const add = vi.spyOn(api, 'addSlot').mockResolvedValue(slot('new'));
+    const move = vi.spyOn(api, 'moveSlot').mockImplementation(async (id) => { if (id === 'bad') throw Object.assign(new Error('겹칩니다'), { code: 'SCHEDULE_CONFLICT', message: '겹칩니다' }); return slot(id); });
+    const out = await confirmDay([slot('dr', { kind: 'DRAFT' }), slot('draft', { robot_id: 'K2', kind: 'DRAFT', assignment_id: null }), slot('bad', { kind: 'DRAFT' })], 'draft');
+    expect(out).toEqual([{ id: 'dr', ok: true }, { id: 'draft', ok: true }, { id: 'bad', ok: false, why: '겹칩니다' }]);
+    expect(move.mock.calls.map((c) => [c[0], c[1]])).toEqual([['dr', { kind: 'CONFIRMED', assignment_id: 'as-1' }], ['bad', { kind: 'CONFIRMED', assignment_id: 'as-1' }]]);
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(made.mock.calls[0][0]).toEqual({ scenario_id: 'A', scenario_version: 2, robot_id: 'K2' });
+    expect(add.mock.calls[0][0]).toMatchObject({ robot_id: 'K2', scenario_id: 'A', scenario_version: 2, kind: 'CONFIRMED', assignment_id: 'as-new', start: '2026-12-07T03:00:00Z' });
+  });
+});
+
+const rep = (overlap: number, low: number): MissionReport => ({ format: REPORT_FORMAT, kind: 'REHEARSAL', id: 'reh-1', made_at: '2026-12-07T00:00:00Z', scope: { day: '2026-12-07', floor_id: 'f1', slot_ids: ['s1'], run_ids: [] },
+  basis: { speed: 60, source: 'WEB_KINEMATIC', note: '' }, runs: [{ slot_id: 's1', run_id: null, scenario_id: 'A', robot_id: 'K1', start: '2026-12-07T08:00:00', end: '2026-12-07T08:30:00', minutes: 30, end_battery_pct: 60, walk_m: 900, points: [], tasks: [] }],
+  checks: [{ key: 'OVERLAP', count: overlap, items: [] }, { key: 'DOCK_CROWD', count: 0, items: [] }, { key: 'LOW_BATTERY', count: low, items: [] }, { key: 'LATE', count: null, items: [] }, { key: 'PHYSICS', count: null, items: [] }] });
+const show = (r: MissionReport, go: () => Promise<{ ok: number; fail: string[] }>, n = 2) => {
+  box = document.body.appendChild(document.createElement('div'));
+  act(() => { root = createRoot(box); root.render(<RehearsalWin report={r} mapName="1층" draft={0} saved="server" scen={() => 'F-A 순찰'} robot={() => 'K-01'} close={() => {}} toHistory={() => {}} assign={{ n, go }} />); });
+};
+const click = async (sel: string) => { await act(async () => { (box.querySelector(sel) as HTMLButtonElement).click(); }); };
+
+describe('이대로 배정 · 창', () => {
+  it('문제 한 줄 글', () => {
+    expect(riskLine(rep(0, 0))).toBe('');
+    expect(riskLine(rep(1, 2))).toBe('겹침 1 곳 · 끝 배터리 35 % 아래 2 번');
+  });
+  it('문제가 예상되면: 단추 옆 한 줄 · 누르면 확인 한 번 · 취소하면 보내지 않음 · 그래도 배정이면 확정', async () => {
+    const go = vi.fn(async () => ({ ok: 2, fail: [] }));
+    show(rep(1, 0), go);
+    expect(box.querySelector('[data-rep-assign-risk]')!.textContent).toBe('예행에서 겹침 1 곳 예상');
+    expect(box.querySelector('[data-rep-assign-btn]')!.textContent).toBe('이대로 배정 · 2 건');
+    await click('[data-rep-assign-btn]');
+    expect(box.querySelector('[data-rep-assign-ask]')!.textContent).toContain('그래도 2 건을 이대로 배정할까요?');
+    await click('[data-rep-assign-cancel]');
+    expect(go).not.toHaveBeenCalled();
+    expect(box.querySelector('[data-rep-assign-ask]')).toBeNull();
+    await click('[data-rep-assign-btn]');
+    await click('[data-rep-assign-go]');
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(box.querySelector('[data-rep-assign-msg]')!.textContent).toBe('2 건을 실제 배정으로 확정했습니다.');
+  });
+  it('문제가 없으면 확인 없이 바로 확정 · 일부 실패는 까닭 한 줄 · 확정할 칸 0 이면 단추 잠금', async () => {
+    const go = vi.fn(async () => ({ ok: 1, fail: ['겹칩니다'] }));
+    show(rep(0, 0), go);
+    expect(box.querySelector('[data-rep-assign-risk]')).toBeNull();
+    await click('[data-rep-assign-btn]');
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(box.querySelector('[data-rep-assign-msg]')!.textContent).toBe('1 건 배정 · 1 건 못 함 · 겹칩니다');
+    act(() => root?.unmount()); box.remove();
+    show(rep(0, 0), go, 0);
+    const b = box.querySelector('[data-rep-assign-btn]') as HTMLButtonElement;
+    expect(b.disabled).toBe(true); expect(b.textContent).toBe('모두 배정되어 있습니다');
+  });
+});

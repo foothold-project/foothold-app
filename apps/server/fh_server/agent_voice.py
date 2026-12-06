@@ -601,6 +601,15 @@ async def follow(realtime, rid, peer, previous):
                 give_back(realtime, rid, voice, previous)
 
 
+def voice_mark(effects, **mark):
+    """음성이 보내는 이동 cmd 에 출처를 적는다 (따라와 8 차 막음 2). 에이전트는 음성 주인의 비영 cmd 중
+    voice='drive' 이거나 voice='follow' + 지금 follow_fence 인 것만 움직인다. 0 cmd 는 표시와 상관없이 지난다."""
+    for effect in effects:
+        if effect.body.get('t') == 'cmd':
+            effect.body.update(mark)
+    return effects
+
+
 async def follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, tracked, point, seen_at, reservation,
                       remote_generation, fence):
     from .leases import LeaseError
@@ -635,7 +644,8 @@ async def follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, tr
         was = False
         while mine():
             if spin and not (goal_id is not None and goals.get(rid) == goal_id):   # 목표가 가는 동안은 목표가 돌림
-                realtime.apply(arbiter.cmd(rid, voice, lease_id, r.holder.seq + 1, [0, 0, spin]))
+                realtime.apply(voice_mark(arbiter.cmd(rid, voice, lease_id, r.holder.seq + 1, [0, 0, spin]),
+                                          voice='follow', follow_fence=fence))
                 was = True
             elif was:
                 realtime.apply(arbiter.cmd(rid, voice, lease_id, r.holder.seq + 1, [0, 0, 0]))
@@ -718,6 +728,12 @@ async def follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, tr
                 seen_at = loop.time()
                 tracked = {**box, 'appearance': appearance}  # retain the original appearance across frames
                 detect.follow[rid] = tracked
+                continue
+            if (box is None and not identity_lost and loop.time() - seen_at < FOLLOW_HOLD_S
+                    and any(b.get('recheck_track') == tracked['track'] and (b.get('track_held') or b.get('track_confirmed'))
+                            for b in boxes)):
+                # 따라와 15 차: 깊이 사이 RGB 나 확인 하나째 그림에서 같은 사람이 이어 보이면 목표를 그대로 둔다
+                # (외형 · 자리가 어긋나면 지금처럼 바로 선다, 취소는 놓침 · STOP 때만)
                 continue
             point, spin = None, 0.
             detect.follow.pop(rid, None)
@@ -865,7 +881,7 @@ async def drive_loop(realtime, rid, peer, voice, previous, lease_id, axes, durat
                 # 남은 만큼 다시 돈다 (흔들림 창은 새로). 남은 것이 감속 몫보다 작으면 그 절반에서 멈춘다
                 stop_at = turn - min(TURN_LEAD_RAD, (turn - turned) / 2)
                 continue
-            realtime.apply(arbiter.cmd(rid, voice, lease_id, seq, list(axes)))
+            realtime.apply(voice_mark(arbiter.cmd(rid, voice, lease_id, seq, list(axes)), voice='drive'))
             seq += 1
             await tick()
         if r.holder is not None and r.holder.actor == voice and r.holder.lease_id == lease_id:

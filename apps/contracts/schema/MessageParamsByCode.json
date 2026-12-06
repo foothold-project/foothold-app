@@ -2826,6 +2826,60 @@
       "title": "MessageParamsInputSourceDisabled",
       "type": "object"
     },
+    "MessageParamsJointHeatGuardDown": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature"
+        },
+        "temperature_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature Text"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "temperature",
+        "temperature_text"
+      ],
+      "title": "MessageParamsJointHeatGuardDown",
+      "type": "object"
+    },
     "MessageParamsJointTempOutlier": {
       "additionalProperties": false,
       "properties": {
@@ -9556,6 +9610,9 @@
     "INPUT_SOURCE_DISABLED": {
       "$ref": "#/$defs/MessageParamsInputSourceDisabled"
     },
+    "JOINT_HEAT_GUARD_DOWN": {
+      "$ref": "#/$defs/MessageParamsJointHeatGuardDown"
+    },
     "JOINT_TEMP_OUTLIER": {
       "$ref": "#/$defs/MessageParamsJointTempOutlier"
     },
@@ -10204,6 +10261,7 @@
     "STOP_REQUEST_CONFIRMED",
     "RECORD_MARKED",
     "ROBOT_FALL_OBSERVED",
+    "JOINT_HEAT_GUARD_DOWN",
     "ROBOT_FALL_RECOVERED",
     "GAIT_CHANGED",
     "MODE_CHANGED",

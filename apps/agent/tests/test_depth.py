@@ -507,9 +507,146 @@ def test_temporary_discovery_gap_keeps_reader_and_persistent_loss_clears_selecti
     assert '선택할 영상이 아직 없습니다' in states[-1][1]['depth_notice']
 
 
+WALL = time.time() - 1.   # 시험의 가짜 단조 시계 0 이 벽시계로 이때
+
+
+def stamp(message, at, wall=WALL):
+    shot = wall + at
+    message.header.stamp.sec, message.header.stamp.nanosec = int(shot), int(shot % 1 * 1e9)
+
+
+def late_dds(plan):
+    """표식 9 차: plan 의 (종류, 센서 시각 함수) 대로 읽힌다. 표식 뒤 표본들의 follow_fence 를 돌려준다."""
+    clock = [10.]
+    token = [None]
+    rows = image_topics(endpoints(('rt/custom/depth', IMAGE)))
+    seen = []
+    plan = iter(plan)
+
+    def take():
+        kind, shot = next(plan, ('end', None))
+        if kind == 'fence':
+            token[0] = (str(uuid4()), clock[0])
+        if kind != 'sample':
+            return []
+        message = raw()
+        if shot is None:
+            message.header.stamp.sec = message.header.stamp.nanosec = 0
+        else:
+            stamp(message, shot(clock[0], token[0]))
+        return [message]
+
+    source = Source(NS(robot=str(uuid4())), now=lambda: clock[0], participant=lambda: 'shared',
+                    discovery=lambda _: NS(poll=lambda: rows, close=lambda: None),
+                    images=lambda *_: NS(take=take, close=lambda: None))
+    source.follow_capture = lambda: token[0]
+    source.wall = lambda: WALL + clock[0]
+
+    def advance(seconds):
+        if source.seq > len(seen):
+            seen.append(source.sample('depth')[1].get('follow_fence'))
+        if clock[0] > 13:
+            source.close()
+        clock[0] += seconds
+
+    source.closing.wait = advance
+    source.run()
+    return token[0][0], seen
+
+
+def test_dds_depth_with_zero_sensor_time_never_gets_the_fence():
+    # 9 차: ROS Header 시각 0 표본이 두 번째 읽기에 오면 표식을 받아 앞 2.41 m 목표가 났다
+    fence, seen = late_dds([('sample', None), ('sample', None), ('fence', None), ('empty', None),
+                            ('sample', None), ('sample', None)])
+    assert fence not in seen
+
+
+def test_dds_depth_with_steady_delay_is_judged_by_capture_time():
+    # 9 차: 전달 지연이 늘 0.42 초면 최소 지연과의 차가 0 이라 표식 20 ms 전 표본이 표식을 받았다
+    steady = lambda now, token: now - .42
+    before = lambda now, token: token[1] - .02
+    fence, seen = late_dds([('sample', steady), ('sample', steady), ('fence', None), ('empty', None),
+                            ('sample', before)])
+    assert fence not in seen
+    fence, seen = late_dds([('sample', steady), ('sample', steady), ('fence', None), ('empty', None)]
+                           + [('sample', steady)] * 6)
+    assert seen[-1] == fence   # 표식 뒤에 찍힌 표본은 같은 지연이어도 표식을 받는다 (11 차: 센서 시각 0.5 s 여유 뒤)
+
+
+def test_dds_depth_with_fast_sensor_clock_does_not_fence_a_sample_from_before():
+    # 10 차 막음 3: 센서 시계가 +400 ms 빠르고 전달이 늘 0.42 s 면, 표식 100 ms 전 촬영 표본이 센서 시각으로는
+    # 표식 뒤라 표식을 받아 앞 2.41 m 목표가 났다
+    skew = lambda now, token: now - .42 + .4
+    earlier = lambda now, token: token[1] - .1 + .4
+    fence, seen = late_dds([('sample', skew), ('sample', skew), ('fence', None), ('empty', None),
+                            ('sample', earlier)])
+    assert fence not in seen
+    fence, seen = late_dds([('sample', skew), ('sample', skew), ('fence', None), ('empty', None),
+                            ('sample', skew), ('sample', skew), ('sample', skew), ('sample', skew)])
+    assert seen[-1] == fence   # 표식 뒤에 찍혀 충분히 지나 받은 표본은 표식을 받는다
+
+
+def codex11_dds(before_ms, elapsed, skew_ms=400):
+    """VERIFY-FOLLOWME11-CODEX delayed_reader_depth (ahead_delayed_dds · ahead_prehandover_early_dds) 그대로:
+    센서 시계 +400 ms, 표식 before_ms 전 촬영 표본이 표식 뒤 elapsed 초에 도착. 표식이 붙었으면 True."""
+    from datetime import timedelta
+
+    issued = 100.
+    issued_wall = datetime.now(timezone.utc)
+    shot_time = issued_wall - timedelta(milliseconds=before_ms)
+    source_clock = [issued]
+    msg = raw()
+    rows = image_topics(endpoints(('rt/custom/depth', IMAGE)))
+    reads = []
+    shift = timedelta(milliseconds=skew_ms)
+
+    def stamped(shot):
+        n = int(shot.timestamp() * 1e9)
+        msg.header.stamp.sec, msg.header.stamp.nanosec = divmod(n, 10**9)
+        return msg
+
+    def take():
+        reads.append(source_clock[0] - issued)
+        if len(reads) == 1:
+            return [stamped(shot_time - timedelta(seconds=elapsed) + shift)]
+        if len(reads) == 2:
+            return []
+        return [stamped(shot_time + shift)]
+
+    source = Source(NS(robot=str(uuid4())), now=lambda: source_clock[0], participant=lambda: 'shared',
+                    discovery=lambda _: NS(poll=lambda: rows, close=lambda: None),
+                    images=lambda *_: NS(take=take, close=lambda: None))
+    fence = str(uuid4())
+    source.follow_capture = lambda: (fence, issued)
+    source.wall = lambda: issued_wall.timestamp() + (source_clock[0] - issued)
+    captured = []
+
+    def advance(dt):
+        if source.seq >= 2:
+            captured.append(source.sample('depth')[1])
+            source.close()
+        source_clock[0] += .3 if elapsed > .5 else dt
+
+    source.closing.wait = advance
+    source.run()
+    depth, = captured
+    return depth.get('follow_fence') == fence
+
+
+@pytest.mark.parametrize('before_ms, elapsed', [(112.7, .60), (161.3, .40)])
+def test_codex11_prehandover_depth_past_the_half_second_gets_no_fence(before_ms, elapsed):
+    # 11 차 막음 2: 표식 112.7 ms 전 촬영 · 표식 600 ms 뒤 수신 (센서 +400 ms) 표본이 표식을 받아 앞 2.41 m 목표가 났다
+    assert not codex11_dds(before_ms, elapsed)
+
+
+def test_codex12_fast_sensor_clock_beyond_the_half_second_gets_no_fence():
+    # 12 차: 센서 시계 +800 ms · 전달 약 700 ms 에서 표식 82.1 ms 전 촬영 표본을 약 600 ms 뒤 읽어 표식이 붙었다
+    assert not codex11_dds(82.1, .7, skew_ms=800)
+
+
 def test_dds_depth_proof_excludes_cached_sample_and_read_being_replaced():
     clock = [1.]
-    token = [(str(uuid4()), 1.)]
+    token = [(str(uuid4()), 0.)]   # 10 · 13 차: 표식은 FENCE_SETTLE_S (1.0 s) 넘게 지나 받은 표본만 받으므로 표식 때를 앞당김
     initial = token[0][0]
     replacement = str(uuid4())
     rows = image_topics(endpoints(('rt/custom/depth', IMAGE)))
@@ -518,15 +655,16 @@ def test_dds_depth_proof_excludes_cached_sample_and_read_being_replaced():
     def take():
         reads.append(clock[0])
         if len(reads) == 3:
-            token[0] = (replacement, clock[0])
+            token[0] = (replacement, clock[0] - .7)
         message = raw()
-        message.header.stamp.sec = len(reads)
+        stamp(message, clock[0])   # 센서 시각은 촬영 때의 벽시계 (표식 비교는 벽시계로 한다)
         return [message]
 
     source = Source(NS(robot=str(uuid4())), now=lambda: clock[0], participant=lambda: 'shared',
                     discovery=lambda _: NS(poll=lambda: rows, close=lambda: None),
                     images=lambda *_: NS(take=take, close=lambda: None))
     source.follow_capture = lambda: token[0]
+    source.wall = lambda: WALL + clock[0]
 
     def advance(seconds):
         if source.seq > len(seen):
@@ -555,3 +693,51 @@ def test_contract_rejects_fake_or_unlabelled_depth(case):
     elif case=='rgb-with-depth': header.update(channel='rgb',source='go2_front')
     elif case=='episode': header['episode_id']=str(uuid4())
     with pytest.raises(ValueError): MediaVideoFrame.model_validate(header)
+
+
+def test_dds_depth_delivered_late_after_the_fence_is_not_marked():
+    """따라와 8 차 막음 1: 표식 뒤 첫 읽기는 비고, 그 다음 읽기에 표식 전 센서 표본이 늦게 왔다."""
+    clock = [10.]
+    token = [None]
+    rows = image_topics(endpoints(('rt/custom/depth', IMAGE)))
+    seen = []
+    # 받은 시각 (clock) − 센서 시각: 앞 셋은 30 ms 만에 왔다. 표식 뒤 하나는 비고,
+    # 다음 것은 표식 100 ms 전에 찍혀 200 ms 늦게 왔다. 마지막은 표식 뒤에 찍혀 제때 왔다.
+    plan = iter([('sample', -.03), ('sample', -.03), ('sample', -.03), ('fence', None), ('empty', None),
+                 ('sample', 'stale'), ('empty', None), ('empty', None), ('empty', None), ('sample', -.03)])
+    # 13 차: 마지막 표본은 표식 1.2 s 뒤 (FENCE_SETTLE_S 1.0 s 넘음)
+
+    def take():
+        kind, offset = next(plan)
+        if kind == 'fence':
+            token[0] = (str(uuid4()), clock[0])
+            return []
+        if kind == 'empty':
+            return []
+        shot = token[0][1] - .1 if offset == 'stale' else clock[0] + offset
+        message = raw()
+        stamp(message, shot)
+        return [message]
+
+    source = Source(NS(robot=str(uuid4())), now=lambda: clock[0], participant=lambda: 'shared',
+                    discovery=lambda _: NS(poll=lambda: rows, close=lambda: None),
+                    images=lambda *_: NS(take=take, close=lambda: None))
+    source.follow_capture = lambda: token[0]
+    source.wall = lambda: WALL + clock[0]
+
+    def advance(seconds):
+        if source.seq > len(seen):
+            header = source.sample('depth')[1]
+            seen.append((header.get('follow_fence'), header['captured_at']))
+        if len(seen) == 5:
+            source.close()
+        clock[0] += seconds
+        assert clock[0] < 20
+
+    source.closing.wait = advance
+    source.run()
+    fence = token[0][0]
+    marks = [mark for mark, _ in seen]
+    assert marks[:3] == [None, None, None]
+    assert marks[3] is None          # 늦게 온 표식 전 표본: 표식 없음
+    assert marks[4] == fence         # 표식 뒤에 찍힌 표본만 표식을 받는다

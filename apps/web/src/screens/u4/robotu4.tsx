@@ -1365,7 +1365,7 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
     {/* r.sim 하나로 데모도 든다: 서버 Robot 은 CHECK(simulation OR NOT demo) · 실기에 demo 를 줄 수 없음(models.py · api.py PATCH) = 데모는 늘 simulation=true */}
     {r.sim && r.disconnectedAt && <div className="fld" style={{ marginTop: '10px', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined}
       onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>다시 연결</div>}</>}
-    {/* 운용 조: B2 시안에 없는 줄이라 운용 묶음에서 뺌(팀장 12/06 23:57). 조를 바꾸는 곳이 웹에 여기뿐이라(관제 · 로봇 목록은 읽기만) 관리 묶음 맨 끝 회색 한 줄로 남김. 바꾸기는 총괄만(서버 담당 403).
+    {/* 운용 조: B2 시안에 없는 줄이라 운용 묶음에서 뺌(팀장 12/06 23:57 · 12/07 03:08 item 7 답 1 「B2 대로 관리 자리 회색」). 조를 바꾸는 곳이 웹에 여기뿐이라(관제 · 로봇 목록은 읽기만) 관리 묶음 맨 끝 회색 한 줄로 남김. 바꾸기는 총괄만(서버 담당 403).
         보기는 담당이 아닌 운영자도(관리 묶음 may 밖 · 기준판처럼 읽기 · Codex VERIFY-B2 막음 1) */}
     {r.shiftGroup !== undefined && <div className="sshift" data-u4-shift-row>
       <span className="mu2">운용 조</span>
@@ -1499,7 +1499,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     addEventListener('keydown', esc); return () => removeEventListener('keydown', esc);
   }, [zoom]);
   const zoomDbl = (e: { target: EventTarget | null }) => { if ((e.target as Element | null)?.closest?.('[role="button"], button, a, input, select')) return; flip(!zoom); };
-  // 왼쪽 3D 칸 전체 화면(팀장 12/06 04:32 · 발표용): 오른쪽 칸 큰 보기(flip · zoomDbl)와 같은 길. 두 번 누름 · Esc · 「돌아가기」 로 돌아옴. 3D 조작 · 기본 시점(뒤 2 m)은 Stage 그대로
+  // 왼쪽 3D 칸 전체 화면(팀장 12/06 04:32 · 발표용): 오른쪽 칸 큰 보기(flip · zoomDbl)와 같은 길. 두 번 누름 · Esc · 「돌아가기」 로 돌아옴. 3D 조작 · 보던 시점은 Stage 그대로(확대만)
   const stageEl = useRef<HTMLDivElement>(null), stageFrom = useRef<DOMRect | null>(null), [stageBig, setStageBig] = useState(false);
   const bigStage = (on: boolean) => { if (stageEl.current) stageFrom.current = stageEl.current.getBoundingClientRect(); setStageBig(on); };
   useLayoutEffect(() => {
@@ -1603,12 +1603,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const noGait = !!d.gait.avail && !d.gait.avail.length;   // 쓸 수 있는 모드 빈 목록 = 바꾸기 꺼짐 · 까닭
   const sim = useSimLook()(r), demo = robotKind(r, useContext(Demo).has(r.id)) === 'demo', left = minutesLeft(s?.battery);
   const [stageView, setStageView] = useState<StageView>('front');   // 무대 시점: 기본 앞(팀장 11/30 17:24 「기본 시점은 앞」 · W95) · 뒤따라 보기는 고를 때만
-  // 화면 가득은 뒤 2 m(라이다 3D 기본과 같음 · Codex 05:40 막음 5)에서 시작하고, 돌아오면 앞 시점을 되돌림
-  const viewBefore = useRef<StageView | null>(null);
-  useEffect(() => {
-    if (stageBig) { viewBefore.current = stageView; setStageView('follow'); }
-    else if (viewBefore.current) { setStageView(viewBefore.current); viewBefore.current = null; }
-  }, [stageBig]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 화면 가득은 보던 시점(앞 · 뒤) 그대로 확대만 하고 돌아와도 그 시점(팀장 12/07 02:10 「카메라 그대로 확대만」 · 옛 뒤 2 m 전환 뺌)
   const soc = cut || (s && !online) ? null : s?.battery?.soc ?? (sim ? null : r.battery);   // W121: 끊기면(서버 끊김 · 로봇 state 가 OFFLINE) 마지막 값 대신 「없음」 · 첫 state 전은 목록 값 그대로
   const hotJ = temps && temps.hot >= 0 ? temps.joints[temps.hot] : null;
   const holder = holderOf(r), who = /* 실시간 lease 를 받았으면 그 값(null 포함 · 낡은 목록 RUN 을 쓰지 않음 · A3 22:50) */ holder?.type === 'USER' ? (holder.id === c.user.id ? (mine ? '나' : OTHER_SCREEN_SHORT) : holder.name || NONE) : EMPTY;
@@ -2113,7 +2108,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const remoteWalk = line?.at === 'remote' && moving ? <span className="g dk tag" style={{ position: 'static' }} data-u4-whyb="mode">{INFO}걷는 중 · 멈춘 뒤 바꾸기</span> : null;
   // 알림 섬(W111 · 팀장 21:52 승인안 s7_alert_*): 정지 · 경고 = 풀릴 때까지 펼침 → 지나가는 알림(say · 말하기 · pushIsland) → 주의(ISLAND_CAUTION_MS 펼친 뒤 알약) → 조종권 알약.
   //  로봇 탭 = 3D 칸 위 가운데 · 큰 보기 = 키 안내 섬 아래 가운데(옛 ztoast 자리). 큰 보기의 내 조종은 키 안내 섬 「조종 중」(W109)이 말하므로 알약을 다시 쓰지 않음
-  const holdEl = offTag || stopRow || below ? notes : null;
+  // 정지 잠금 · 멈춤 줄(stopRow · below)은 조종 탭 섬에만(팀장 12/07 03:08 item 7 답 2): 점검 · 로봇 설정 탭에는 넣지 않음. 연결 끊김 줄(offTag)은 모든 탭 그대로
+  const driveTab = tab === 'drive';
+  const holdEl = offTag || (driveTab && (stopRow || below)) ? notes : null;
   const holdTone: IslandTone | null = offTag ? 'warn' : !holdEl ? null : isleTop([stopRow ? (stopRow.tone === 'bad' ? 'stop' : stopRow.tone === 'ok' ? 'done' : 'caution') : null, below ? belowTone : null]);
   const heatHold = !zoom && !!group && heatRed(heat);   // 큰 보기는 로봇 카드 관절 줄(zc-heat)이 말함(데이터 칸 그대로)
   const heatEl = !zoom && group ? <span data-u4-hotbub data-heat={heat}><IsleText t={hotBub(group.name, group.vals)} /><small className="isub">{HEAT_SAY[heat!]}</small></span> : null;
@@ -2175,8 +2172,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 서버 끊김 줄이 있으면 아래 「서버 연결이 끊겨 조종할 수 없습니다 …」 주의 줄은 같은 뜻(W123 · 섬 한 상태 한 줄)
   const linkSaid = line?.at === 'link';
   const inoteDup = !!inote && (cutOnLink || cutBack || (!!lineTxt && headKey(inote.title) === headKey(lineTxt)) || (inote.title === LATCH_LINE && (!!stopTag || lockTag === LATCH_LINE)) || (!!lockTag && lockTag.endsWith(` ${sentence(inote.title)}`)));   // W133(mai 04:17): 잠금 줄 꼬리에 이미 있는 까닭(「로봇 연결 안 됨」 · 「웹 조종 꺼짐」)은 다시 쓰지 않음   // 잠금 줄이 이미 있으면 LATCHED 거절 알림(같은 글)은 다시 쓰지 않음(W127 · 섬 한 줄)   // 지나가는 알림이 위 줄과 같은 제목(「서버 연결 끊김 · 입력 0 전달 모름」)이면 그 줄 하나
-  const keyWhyRow = keyWhyIsle && !linkSaid && !leadHeads.has(headKey(keyWhyIsle)) ? keyWhyIsle : '', actWhyRow = actWhyShown && !linkSaid && !leadHeads.has(headKey(actWhyShown)) ? actWhyShown : '';
-  const leaseEl = remote ? <b data-u4-whyb="drive">{REMOTE_LINE}</b> : mine ? (zoom ? null : <b>{r.holder?.driving === true ? LEASE_MINE : LEASE_HELD}</b>)
+  // 점검 · 로봇 설정 탭(팀장 X4 「옛 문구 삭제」 · 12/07 02:31): 조종 단추가 없는 칸이라 조종 안내(조종하려면 … 누르세요 · 조종권 까닭 · 동작 단추 까닭)는 섬에 쓰지 않음(driveTab 은 위 holdEl 자리). 리모컨 · 경고 · 끊김 줄은 그대로
+  const keyWhyRow = driveTab && keyWhyIsle && !linkSaid && !leadHeads.has(headKey(keyWhyIsle)) ? keyWhyIsle : '', actWhyRow = driveTab && actWhyShown && !linkSaid && !leadHeads.has(headKey(actWhyShown)) ? actWhyShown : '';
+  const leaseEl = remote ? <b data-u4-whyb="drive">{REMOTE_LINE}</b> : !driveTab ? null : mine ? (zoom ? null : <b>{r.holder?.driving === true ? LEASE_MINE : LEASE_HELD}</b>)
     : holder?.type === 'USER' && holder.id === c.user.id ? <b data-u4-other-screen>{OTHER_SCREEN}</b>
     : holder?.type === 'USER' ? <b><span translate="no">{holder.name || NONE}</span> <span>조종 중</span></b>
     : !holder && can && !d.off && !zoom ? <b data-u4-isle-start>{START_NEXT}</b> : null;   // 큰 보기는 키 안내 알약 「조종 시작 전」 이 같은 말   // 아무도 안 쥔 로봇(시뮬 등)도 남이 쥔 로봇과 같은 섬 한 줄(팀장 12/02 14:30 A1)

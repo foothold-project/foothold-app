@@ -103,6 +103,11 @@ def color_histogram(cv2, np, patch):
 
 
 TRACK_MAX_GAP_S = .5
+# 따라와 12 차: 깊이로 잰 자리는 이만큼까지 오래돼도 RGB 광류로 이어 간다 (확인은 여전히 새 깊이 + 외형이 있어야
+# 하고, 자리 비교 여유는 TRACK_MAX_GAP_S 몫으로 묶는다). 에이전트는 인계 표식 뒤 0.5 s 넘어서야 깊이를 내주므로
+# 0.5 s 로는 첫 사람 ID 를 잃어 not_seen 이었다. 14 차: 첫 자리는 인계 전에 잰 것이라 인계 지연 (250 ms) 만큼 더 늙는다.
+# 따라와 탐지 대기 FOLLOW_WAIT_S (2.0 s) 에 인계 몫 1.0 s 를 더한다.
+TRACK_DEPTH_GAP_S = 3.
 TRACK_MIN_POINTS = 8
 TRACK_POSITION_NOISE_M = .08
 TRACK_MAX_RELATIVE_M_S = 2.5  # walking subject plus forward motion of the camera
@@ -113,6 +118,7 @@ TRACK_LAYOUT_MAX_BLOCK_DISTANCE = .16
 TRACK_LAYOUT_MAX_DIRECTION_CHANGE = .25
 PALETTE_QUANTIZATION_LAB = 4.5
 TORSO_COLOR_MAX_DIFFERENCE = 10.
+UPPER_MAX_BOX_DRIFT_PX = 8.  # flow-carried crop may differ from the detector box by box jitter only
 BACKGROUND_ROWS, BACKGROUND_COLUMNS = 24, 32
 BACKGROUND_MIN_TILES = 128
 
@@ -126,6 +132,7 @@ class PersonTrack:
     upper: object
     torso: object
     confirmations: int = 2
+    upper_center: tuple | None = None  # pixel centre of the upper crop, carried by measured body motion
 
 
 @dataclass
@@ -235,13 +242,36 @@ def palette_and_phase_agree(np, reference, current):
     return True
 
 
-def person_observation(image, box, source, now, *, depth_fresh=True):
+def upper_rect(shape, box):
+    h, w = shape[:2]
+    x0, y0, x1, y1 = (box[k] for k in ('x0', 'y0', 'x1', 'y1'))
+    width, height = x1 - x0, y1 - y0
+    return (int(w * (x0 + .35 * width)), int(h * (y0 + .04 * height)),
+            int(w * (x0 + .65 * width)), int(h * (y0 + .24 * height)))
+
+
+def moved_upper(image, box, center):
+    """The current box's upper crop size, placed where measured torso motion carried the reference.
+
+    Detector boxes jitter by a few pixels on the same person. The pattern check must
+    compare the same part of the body, so the crop follows optical flow of the torso
+    (an independent region), never a search for the best-fitting pattern offset."""
+    x0, y0, x1, y1 = upper_rect(image.shape, box)
+    box_center = (x0 + x1) / 2, (y0 + y1) / 2
     h, w = image.shape[:2]
+    if center is not None and math.dist(box_center, center) <= UPPER_MAX_BOX_DRIFT_PX:
+        left, top = int(round(center[0] - (x1 - x0) / 2)), int(round(center[1] - (y1 - y0) / 2))
+        if left >= 0 and top >= 0 and left + (x1 - x0) <= w and top + (y1 - y0) <= h:
+            return image[top:top + y1 - y0, left:left + x1 - x0], center
+    # No motion estimate, or it left the box: fall back to the box itself (the earlier rule).
+    return image[y0:y1, x0:x1], box_center
+
+
+def person_observation(image, box, source, now, *, depth_fresh=True):
     x0, y0, x1, y1 = (box[k] for k in ('x0', 'y0', 'x1', 'y1'))
     u, v = (x0 + x1) / 2, (y0 + y1) / 2
-    width, height = x1 - x0, y1 - y0
-    upper = image[int(h * (y0 + .04 * height)):int(h * (y0 + .24 * height)),
-                  int(w * (x0 + .35 * width)):int(w * (x0 + .65 * width))]
+    ux0, uy0, ux1, uy1 = upper_rect(image.shape, box)
+    upper = image[uy0:uy1, ux0:ux1]
     depth = box.get('m')
     position = None
     if depth_fresh and depth is not None and math.isfinite(depth) and depth > 0:
@@ -318,9 +348,10 @@ class PersonTracks:
             if len(projected) < minimum:
                 continue
             delta = projected - original[good, 0]
-            coherent = projected[np.linalg.norm(delta - np.median(delta, axis=0), axis=1) <= 4.]
+            near = np.linalg.norm(delta - np.median(delta, axis=0), axis=1) <= 4.
+            coherent = projected[near]
             if len(coherent) >= minimum:
-                yield track, coherent
+                yield track, coherent, tuple(float(d) for d in np.median(delta[near], axis=0))
 
     def update(self, key, now, image, boxes, *, depth_fresh=True):
         # A frame gap, missing person box or ambiguous crossing expires continuity.
@@ -346,32 +377,49 @@ class PersonTracks:
         colors = [np.median(patch.reshape(-1, 3), axis=0) if patch.size else None for patch in patches]
         layouts = [upper_layout(cv2, np, observation[2]) for observation in observations]
         matches = [[] for _ in people]
+        upper_centers = [None for _ in people]
         if previous and previous.at < now and previous.gray.shape == gray.shape:
-            for track, projected in self.project(previous.gray, gray, previous.tracks):
+            for track, projected, shift in self.project(previous.gray, gray, previous.tracks):
                 x, y = projected.T
                 coverage = [((x >= x0) & (x < x1) & (y >= y0) & (y < y1)).mean()
                             for x0, y0, x1, y1 in bounds]
                 candidates = [i for i, fraction in enumerate(coverage) if fraction >= .25]
-                if len(candidates) != 1 or now - track.position[0] > TRACK_MAX_GAP_S:
+                if len(candidates) != 1 or now - track.position[0] > TRACK_DEPTH_GAP_S:
                     continue
                 index = candidates[0]
                 if coverage[index] < .7:
                     continue
                 observation = observations[index]
-                confirmed = (curve is not None and colors[index] is not None and observation[1] is not None
-                             and continues_position(track, observation, now, now - previous.at)
-                             and confirms_appearance(np, track, layouts[index], colors[index]))
-                matches[index].append((track, confirmed))
+                carried = None
+                if track.upper_center is not None:
+                    carried = (track.upper_center[0] + shift[0], track.upper_center[1] + shift[1])
+                patch, upper_centers[index] = moved_upper(image, people[index], carried)
+                upper = upper_layout(cv2, np, patch)
+                agrees = (curve is not None and colors[index] is not None
+                          and continues_position(track, observation, now, now - previous.at)
+                          and confirms_appearance(np, track, upper, colors[index]))
+                matches[index].append((track, agrees and observation[1] is not None, agrees))
         tracks = []
-        for box, area, observation, patch, color, upper, candidates in zip(
-                people, bounds, observations, patches, colors, layouts, matches):
+        for box, area, observation, patch, color, upper, candidates, carried in zip(
+                people, bounds, observations, patches, colors, layouts, matches, upper_centers):
             points = self.features(gray, area)
             if points is None:
                 continue
             center, position, _ = observation
             if len(candidates) == 1:
-                previous_track, confirmed = candidates[0]
-                streak = min(2, previous_track.confirmations + 1) if confirmed else 0
+                previous_track, confirmed, agrees = candidates[0]
+                # 따라와 14 · 15 차: 깊이 없는 RGB (RGB 20 Hz · 깊이 5 Hz 사이) 는 확인도 부정도 아니다. 외형 · 자리가 맞으면
+                # 새 깊이로 얻은 확인 하나 (streak 1) 만 들고 가고, 그 그림으로 목표를 내지 않는다 (track_held: 따라가는 중이면
+                # 목표를 끊지 않음). 인계 뒤 첫 출발은 서버가 같은 인계 표식의 서로 다른 새 깊이 두 장에서 track_confirmed 를
+                # 본 뒤에만 받는다 (detect.Detect.fence_confirms).
+                if confirmed:
+                    streak = min(2, previous_track.confirmations + 1)
+                    box['track_confirmed'] = True
+                elif agrees and observation[1] is None:
+                    streak = 1 if previous_track.confirmations == 1 else 0
+                    box['track_held'] = True
+                else:
+                    streak = 0
                 if streak < 2:
                     # Keep the original evidence for a brief recheck. A provisional
                     # optical match must never be exposed as a movement target.
@@ -381,13 +429,15 @@ class PersonTracks:
                     box['track'] = previous_track.id
                     box['appearance'] = color_histogram(cv2, np, patch)
                 tracks.append(PersonTrack(previous_track.id, points, center, position, previous_track.upper,
-                                          previous_track.torso, streak))
+                                          previous_track.torso, streak, carried))
             else:
                 if curve is None or upper is None or color is None or position is None:
                     continue
                 track_id = box['track'] = uuid4().hex
                 box['appearance'] = color_histogram(cv2, np, patch)
-                tracks.append(PersonTrack(track_id, points, center, position, upper, color))
+                ux0, uy0, ux1, uy1 = upper_rect(image.shape, box)
+                tracks.append(PersonTrack(track_id, points, center, position, upper, color,
+                                          upper_center=((ux0 + ux1) / 2, (uy0 + uy1) / 2)))
         if tracks:
             self.streams[key] = TrackFrame(now, gray, tracks, background, anchor)
 

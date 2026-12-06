@@ -223,3 +223,111 @@ def test_fixed_sim_keeps_walking_and_charges_when_low(demo, seeded):
     assert ('theirs', 'BATTERY_SWAP', None) in got, got
     assert not any(n == 'theirs' and k == 'CONFIRMED' for n, k, _ in got), got
     assert a.run is not None and a.run['status'] == 'MOVING'
+
+
+def test_seat_patrol_copies_the_last_slot_whose_assignment_is_still_active(demo, seeded):
+    """12/06 21:00 관제 근무조 1 층: 현장 배정을 REMOVED 로 내린 로봇도 살아 있는 1 층 배정 칸을 본떠 순찰을 연다.
+    앞 판은 마지막 칸 (배정 REMOVED) 만 보고 그 로봇에 순찰을 다시는 열지 않았다."""
+    from uuid import UUID
+    from apps.server.fh_server.models import Assignment
+    client, sched, clock = demo
+    good = synthetic_assignment(seeded)
+    site = synthetic_assignment(seeded)   # 다른 층 (현장) 시나리오 · 배정, 아래에서 내림 (duty_factory1f)
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY'))
+    patrols(seeded, good, 'mine', [(kst(2, 20, 0), kst(2, 20, 30))])
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        removed = db.get(Assignment, UUID(site['assignment_id']))
+        removed.status, removed.removed_at = 'REMOVED', kst(3, 8, 0)
+        db.add(ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots']['mine'], kind='CONFIRMED',
+            scenario_id=UUID(site['scenario_id']), scenario_version=1, assignment_id=UUID(site['assignment_id']),
+            start_at=kst(2, 22, 0), end_at=kst(2, 23, 0), memo='현장 칸', created_by=seeded['users']['one'],
+            confirmed_by=seeded['users']['one'], duty=True))
+        db.commit()
+    assert shift.seat_write(sched.factory, seeded['org'], kst(3, 9, 0), [], [(str(seeded['robots']['mine']), 'run')]) == 1
+    with DBSession(engine) as db:
+        row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.memo == f'{shift.SEAT_MEMO} · 순찰'))
+        assert str(row.scenario_id) == good['scenario_id'] and str(row.assignment_id) == good['assignment_id']
+        assert db.get(Assignment, row.assignment_id).status == 'ACTIVE'
+    engine.dispose()
+
+
+def test_other_site_slot_of_a_crew_sim_is_recorded_without_starting_the_sim(demo, seeded, monkeypatch):
+    """12/06 22:56 팀장: 조 시뮬은 모두 큰 공장 1 층, 다른 현장 칸은 시뮬로 보내지 않고 기록만 (DONE SITE_RECORD).
+    떠 있는 월드 층이 칸 시나리오 층이 아니면 시작 요청 없이 끝나고, 같은 층 (또는 월드 층 모름) 이면 예전대로 시작한다."""
+    from uuid import UUID, uuid4
+    from apps.server.fh_server import scheduler
+    client, sched, clock = demo
+    a = synthetic_assignment(seeded)
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY'))
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        for memo in ('현장 칸', '1 층 칸'):
+            db.add(ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots']['mine'], kind='CONFIRMED',
+                scenario_id=UUID(a['scenario_id']), scenario_version=1, assignment_id=UUID(a['assignment_id']),
+                start_at=kst(2, 22, 0), end_at=kst(2, 23, 0), memo=memo, created_by=seeded['users']['one'],
+                confirmed_by=seeded['users']['one'], duty=True))
+            db.commit()
+            other = uuid4()
+            monkeypatch.setattr(scheduler.shift, 'world_floor', lambda *_: other if memo == '현장 칸' else None)
+            started = scheduler.claim_due(sched.factory, seeded['org'], kst(2, 22, 5))
+            row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.memo == memo))
+            db.refresh(row)
+            if memo == '현장 칸':
+                assert started == [] and (row.run_state, row.run_code) == ('DONE', 'SITE_RECORD')
+            else:
+                assert len(started) == 1 and row.run_state == 'STARTING'
+    engine.dispose()
+
+
+def test_other_site_slot_past_window_started_or_soon(demo, seeded, monkeypatch):
+    """Codex 3 차 2 · 4: 이미 지난 다른 현장 칸은 MISSED WINDOW_PASSED (기록만보다 먼저), 곧 시작할 다른 현장 칸은
+    upcoming 에 없음 (scheduled_run_soon 없음), 1 층으로 옮기기 전에 STARTED 가 된 다른 현장 칸은 기록으로 닫힘."""
+    from uuid import UUID, uuid4
+    from apps.server.fh_server import scheduler
+    client, sched, clock = demo
+    a = synthetic_assignment(seeded)
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY'))
+    other = uuid4()
+    monkeypatch.setattr(scheduler.shift, 'world_floor', lambda *_: other)
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        def slot(memo, start, end, **kw):
+            db.add(ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots']['mine'], kind='CONFIRMED',
+                scenario_id=UUID(a['scenario_id']), scenario_version=1, assignment_id=UUID(a['assignment_id']),
+                start_at=start, end_at=end, memo=memo, created_by=seeded['users']['one'],
+                confirmed_by=seeded['users']['one'], duty=True, **kw))
+        slot('지난 칸', kst(2, 21, 0), kst(2, 21, 30))
+        slot('도는 칸', kst(2, 21, 40), kst(2, 23, 0), run_state='STARTED', run_at=kst(2, 21, 40))
+        slot('곧 칸', kst(2, 22, 6), kst(2, 23, 0))
+        db.commit()
+        assert [s for s, _ in scheduler.upcoming(sched.factory, seeded['org'], kst(2, 22, 5))] == []
+        assert scheduler.claim_due(sched.factory, seeded['org'], kst(2, 22, 5)) == []
+        for r in db.scalars(select(ScheduleSlot)).all():
+            db.refresh(r)
+        got = {r.memo: (r.run_state, r.run_code) for r in db.scalars(select(ScheduleSlot).where(
+            ScheduleSlot.memo.in_(('지난 칸', '도는 칸', '곧 칸')))).all()}
+        assert got == {'지난 칸': ('MISSED', 'WINDOW_PASSED'), '도는 칸': ('DONE', 'SITE_RECORD'), '곧 칸': (None, None)}
+    engine.dispose()
+
+
+def test_a_crew_robot_whose_camera_is_not_ok_gets_no_new_patrol(demo, seeded):
+    """12/06 격리: 시뮬을 다시 띄운 뒤 카메라 (CAMERA_RGB) 가 MISSING 인 동안 연 순찰이 EXECUTION_UNAVAILABLE 로 실패해
+    자리 쉬기에 걸렸다. 카메라가 OK 가 아니면 'down' (일을 열지 않음), OK 면 'idle', 시작 중이면 그대로 순찰."""
+    client, sched, clock = demo
+    rid = str(seeded['robots']['mine'])
+    cam = {'key': 'sim-camera', 'kind': 'CAMERA_RGB', 'state': 'MISSING'}
+    agent = type('Peer', (), dict(state={'battery': {'soc': 90.0}, 'latched': False, 'devices': [cam]}, closing=False))()
+    sched.rt.agents[rid] = agent
+    try:
+        sched.settings = sched.settings or C.OrgSettings()
+        row = (rid, 'mine', 'DAY', 'ON_DUTY')
+        assert [b.role for b in shift.seat_bots(sched, [(*row, set())], kst(3, 9, 0))] == ['down']
+        assert [b.role for b in shift.seat_bots(sched, [(*row, {'starting'})], kst(3, 9, 0))] == ['run']
+        # Codex 3 차 3: 진행 중인 순찰 · 충전 · 점검은 카메라 MISSING 하나로 빼지 않는다 (빼면 대기조 순찰을 더 열었다)
+        for kinds, role in (({'run'}, 'run'), ({'BATTERY_SWAP'}, 'charge'), ({'MAINTENANCE'}, 'maint')):
+            assert [b.role for b in shift.seat_bots(sched, [(*row, kinds)], kst(3, 9, 0))] == [role]
+        cam['state'] = 'OK'
+        assert [b.role for b in shift.seat_bots(sched, [(*row, set())], kst(3, 9, 0))] == ['idle']
+    finally:
+        sched.rt.agents.pop(rid, None)

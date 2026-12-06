@@ -69,9 +69,12 @@ def test_params_follow_the_org_thresholds():
         drain = sim_events.params('BATTERY_DRAIN', n, s)['soc_pct']
         hot = sim_events.params('OVERHEAT', n, s)['temp_c']
         cut = sim_events.params('LINK_DROP', n, s)['seconds']
-        assert 0 < drain <= s.battery_low_pct - 2 and s.joint_temp_warning_c < hot <= s.joint_temp_warning_c + 5
+        assert 0 < drain <= s.battery_low_pct - 2
+        top = max(s.joint_temp_warning_c, sim_events.SIM_HEAT_GUARD_C)
+        assert top < hot <= top + 5  # 경고를 지나 시뮬 몸 보호 엎드림 (80 °C) 까지 오른다
         assert 8 <= cut <= 25
     assert sim_events.params('FALL', 3, s) == dict(soc_pct=None, temp_c=None, seconds=None)
+    assert sim_events.params('PUSH', 3, s) == dict(soc_pct=None, temp_c=None, seconds=None)
 
 
 def test_sim_event_contract_carries_one_value_for_its_kind():
@@ -80,8 +83,10 @@ def test_sim_event_contract_carries_one_value_for_its_kind():
     ok = adapter.validate_python(dict(t='sim.event', event_id=eid, kind='LINK_DROP', soc_pct=None, temp_c=None, seconds=12))
     assert isinstance(ok, C.AgentSimEvent) and ok.seconds == 12
     adapter.validate_python(dict(t='sim.event', event_id=eid, kind='FALL', soc_pct=None, temp_c=None, seconds=None))
+    adapter.validate_python(dict(t='sim.event', event_id=eid, kind='PUSH', soc_pct=None, temp_c=None, seconds=None))
     for bad in (dict(kind='LINK_DROP', soc_pct=None, temp_c=None, seconds=None),
                 dict(kind='FALL', soc_pct=None, temp_c=70, seconds=None),
+                dict(kind='PUSH', soc_pct=None, temp_c=None, seconds=3),
                 dict(kind='BATTERY_DRAIN', soc_pct=150, temp_c=None, seconds=None),
                 dict(kind='EXPLODE', soc_pct=None, temp_c=None, seconds=None)):
         with pytest.raises(ValidationError):
@@ -112,3 +117,25 @@ def test_day_slots_leave_out_real_robots_substitutes_and_history(seeded):
     factory = sessionmaker(engine, expire_on_commit=False)
     assert sim_events.day_slots(factory, seeded['org'], start, start + timedelta(days=1)) == [sim_id]
     engine.dispose()
+
+
+def test_handed_over_overheat_robot_is_cooled_once_and_waiting_one_is_not():
+    """12/07 조정 02:00: 과열 주입 뒤 실행이 대신 맡기로 넘어간 로봇 (handed_over_runs) 에만 식힘 값 (경고 - 5) 을 한 번 보낸다.
+    받을 로봇이 없어 넘어가지 않은 로봇은 그대로 올라 80 °C 보호 엎드림. 30 분이 지나면 잊는다."""
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from apps.server.fh_server import sim_events as S
+    at = datetime(2026, 12, 7, 2, 0, tzinfo=timezone.utc)
+    sent = []
+    peers = {r: SimpleNamespace(closing=False) for r in ('a', 'b', 'c')}
+    rt = SimpleNamespace(agents=peers, handed_over_runs={'run-a', 'run-c'},
+                         put=lambda peer, frame: sent.append((peer, frame)) or True)
+    sched = SimpleNamespace(rt=rt, settings=SimpleNamespace(joint_temp_warning_c=60),
+                            sim_event_heat={'a': ('run-a', 's-a', at), 'b': ('run-b', 's-b', at),
+                                            'c': ('run-c', 's-c', at - timedelta(minutes=31))})
+    asyncio.run(S.cool_handed_over(sched, at, '1203'))
+    assert [(p, f['kind'], f['temp_c']) for p, f in sent] == [(peers['a'], 'OVERHEAT', 55.0)]
+    assert sched.sim_event_heat == {'b': ('run-b', 's-b', at)}
+    asyncio.run(S.cool_handed_over(sched, at + timedelta(seconds=1), '1203'))
+    assert len(sent) == 1

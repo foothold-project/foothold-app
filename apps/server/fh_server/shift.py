@@ -1055,6 +1055,12 @@ def seat_bots(sched, rows, at):
             role = 'maint'
         elif 'BATTERY_SWAP' in kinds:
             role = 'charge'
+        elif any(d.get('kind') == 'CAMERA_RGB' and d.get('state') != 'OK'
+                 for d in state.get('devices') or () if isinstance(d, dict)):
+            # 새 일을 받을 로봇인데 카메라가 OK 가 아님 (MISSING · 데워지는 중): 사진 단계 순찰은 서버가 EXECUTION_UNAVAILABLE 로
+            # 거절하고 그 실패가 자리 쉬기로 세어진다 (12/06 격리 23:12 · 23:25). 진행 중인 순찰 · 충전 · 점검은 위에서 그 역할을
+            # 지킨다 (Codex 3 차 3: 카메라 하나로 빼면 자리를 더 열었다). 장치 보고가 빈 경우는 예전대로 idle (시험 몸이 빈 보고)
+            role = 'down'
         else:
             role = 'idle'
         out.append(Bot(rid, name, group or 'STANDBY', role, float(soc or 0.0), (crew == 'DAY') == bool(day)))
@@ -1086,11 +1092,22 @@ def seat_write(factory, org_id, at, regroup, jobs):
                                     end_at=at + SEAT_INSPECT, memo=f'{SEAT_MEMO} · 점검', created_by=owner))
                 opened += 1
                 continue
-            last = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot_id,
-                ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.duty.is_(True), ScheduleSlot.assignment_id.is_not(None),
-                ScheduleSlot.sim_history.is_(False)).order_by(ScheduleSlot.start_at.desc()).limit(1))
-            assignment = last and db.get(Assignment, last.assignment_id)
-            if assignment is None or assignment.status != 'ACTIVE':
+            # 본은 배정이 살아 있는 (ACTIVE) 마지막 근무조 칸. 그 가운데 로봇이 지금 떠 있는 시뮬 월드의 승인 층 칸을 먼저 고른다
+            # (팀장 12/06 21:3x: 관제 8 칸은 큰 공장 1 층, 8 칸 밖은 다른 현장). 근무조 시뮬을 1 층 월드로 옮겨도 다른 현장
+            # 배정 · 일정을 지우지 않고, 1 층 월드에 뜬 로봇은 1 층 칸을, 현장 월드에 뜬 로봇은 그 현장 칸을 본뜬다.
+            # 맞는 칸이 없으면 앞 판처럼 마지막 ACTIVE 칸 (DUTY-1F-2058.md 10 절).
+            live = (select(ScheduleSlot).join(Assignment, (Assignment.org_id == ScheduleSlot.org_id)
+                & (Assignment.id == ScheduleSlot.assignment_id)).where(ScheduleSlot.org_id == org_id,
+                ScheduleSlot.robot_id == robot_id, ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.duty.is_(True),
+                ScheduleSlot.sim_history.is_(False), Assignment.status == 'ACTIVE', Assignment.robot_id == robot_id)
+                .order_by(ScheduleSlot.start_at.desc()).limit(1))
+            last = None
+            floor = world_floor(db, org_id, robot_id)
+            if floor is not None:
+                last = db.scalar(live.join(ScenarioVersion, (ScenarioVersion.scenario_id == ScheduleSlot.scenario_id)
+                    & (ScenarioVersion.number == ScheduleSlot.scenario_version)).where(ScenarioVersion.floor_ids.any(floor)))
+            last = last or db.scalar(live)
+            if last is None:
                 continue
             db.add(ScheduleSlot(org_id=org_id, robot_id=robot_id, kind='CONFIRMED', start_at=at, end_at=at + SEAT_PATROL,
                                 scenario_id=last.scenario_id, scenario_version=last.scenario_version, gait=last.gait,
@@ -1098,6 +1115,14 @@ def seat_write(factory, org_id, at, regroup, jobs):
                                 confirmed_by=last.confirmed_by, created_by=last.created_by))
             opened += 1
     return opened
+
+
+def world_floor(db, org_id, robot_id):
+    """로봇이 떠 있는 시뮬 월드 (factory_site · site_*) 와 짝인 승인 현장 층 id, 없으면 None."""
+    from .ui1_factory import approved_yard, field_world
+    world = field_world(db.scalar(select(Robot.sim_world_id).where(Robot.org_id == org_id, Robot.id == robot_id)))
+    yard = approved_yard(db, org_id, world) if world is not None else None
+    return yard.floor_id if yard is not None else None
 
 
 def seat_jobs(jobs, relieve, hold):

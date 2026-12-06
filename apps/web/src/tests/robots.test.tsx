@@ -780,6 +780,12 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       expect(sent('PATCH', '/robots/r-a').map((c) => c.body)).toEqual([{ charge_pose: null }]);
       expect($('[data-u4-settings] .fh-msg')!.textContent).toBe('충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.');
     });
+    it('자리 이름 (서버 label · 팀장 12/07 00:07 B2 「충전소 A 앞 · 방향 0°」): 층 아래 「이름 · 방향」 한 줄 · 이름 없으면 방향만', async () => {
+      serve(signedIn(LEE, [RAP({ floor_id: 'f1', map_version_id: 'v1', x: 1.5, y: 0, yaw: 0, label: '충전소 1' })], MAPS));
+      await open('#/fleet'); await settings();
+      expect($('[data-charge-now] small')!.textContent).toBe('충전소 1 · 방향 0°');
+      expect($('[data-charge-now]')!.getAttribute('title')).toBe('본동 1층 · 충전소 1 · x 1.50 m · y 0.00 m · 방향 0°');
+    });
     it('권한 = 다른 로봇 설정과 같음: 총괄은 남의 로봇도 바꿈 · 담당 아닌 운영자는 보기만 · 옛 서버(칸 없음)는 「서버에 아직 없음」', async () => {
       serve(signedIn(KIM, [RAP(null)], MAPS));
       await open('#/fleet'); await settings();

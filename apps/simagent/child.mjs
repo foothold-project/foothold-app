@@ -96,17 +96,34 @@ let peers = makePeers(world);
 const validCmd = (v) => Array.isArray(v) && v.length === 3 && v.every((x, i) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= LIMIT[i]);
 
 // 현실 사건 모의 (서버 sim.event → 부모 mujoco_bridge node.event, fh_server/sim_events.py). 잘못된 값은 버린다 (STOP 아님).
-//   BATTERY_DRAIN: 배터리를 value % 로 · OVERHEAT: 가장 뜨거운 관절을 value °C 로 · FALL: 몸통을 옆으로 FALL_ROLL_RAD 굴린 자세로
+//   BATTERY_DRAIN: 배터리를 value % 로 · OVERHEAT: 가장 뜨거운 관절을 value °C 까지 서서히 (HEAT_RAMP_CPS) · FALL: 몸통을 옆으로 FALL_ROLL_RAD 굴린 자세로
 //   놓고 속도를 0 으로 (옆으로 밀려 쓰러진 순간). 속도만 더하면 (25 rad/s) 정책이 버텨 넘어지지 않았다 (12/03 잰 값 up 0.98).
 //   넘어짐 판정 · 일어서기는 평소 길 (world.upright · posture) 그대로.
 const FALL_ROLL_RAD = 1.75;
+//   PUSH: 옆에서 사람 · 물건에 밀림 (넘어질 뻔한 회복, 팀장 12/07 00:45 「가만히 서 있는 관절 재현」). 몸통에 몸 옆 방향 속도 충격
+//   PUSH_MPS 를 한 번 더한다. 자세는 놓지 않아 비틀거림 · 버팀 · 회복 (못 버티면 넘어짐) 이 정책과 물리로 일어난다.
+//   12/07 01:01 격리 잰 값 (sim-empty, 0.4 m/s 걷는 중): 3.0 m/s → 2 초 안 옆 1.0 m 밀림 · 기울기 21° · 몸 높이 0.29→0.18 m · 0.8 초 회복.
+const PUSH_MPS = Number(process.env.FH_SIM_PUSH_MPS) || 3.0;
+//   OVERHEAT (12/07 mai · 팀장 「실제처럼」): 한 번에 value °C 로 놓지 않고 가장 뜨거운 관절이 HEAT_RAMP_CPS °C/s 로 몇십 초에 걸쳐
+//   오른다 (경고 60 → 빨간 관절 → sitC 80 에서 Go2 X 와 같은 보호 엎드림). 닿거나 힘이 빠지면 (heatDown) 오름을 멈추고 식는 것은 열 모형.
+const HEAT_RAMP_CPS = Number(process.env.FH_SIM_HEAT_RAMP_CPS) || 0.8;
+//   OVERHEAT 값이 지금 가장 뜨거운 관절보다 낮으면 그 값까지 HEAT_COOL_CPS °C/s 로 식는다 (12/07 조정 02:00). 서버 sim_events 가 60 °C
+//   대신 맡기가 시작된 로봇 (원래 실행을 넘겨줌) 에 보낸다: 임무 짐이 빠져 더 오르지 않고 식으며 충전 자리로 걸어가 길 위에 엎드리지
+//   않는다. 대신 맡을 로봇이 없으면 보내지 않아 그대로 올라 80 °C 보호 엎드림. 그 아래는 열 모형 (tauS) 대로 천천히 식는다.
+const HEAT_COOL_CPS = Number(process.env.FH_SIM_HEAT_COOL_CPS) || 0.1;
+let heatRamp = null;
 function simEvent(m) {
   if (m.kind === 'BATTERY_DRAIN' && Number.isFinite(m.value) && m.value >= 0 && m.value <= 100) vitals.drainTo(m.value);
-  else if (m.kind === 'OVERHEAT' && Number.isFinite(m.value) && m.value >= 1 && m.value <= 150) vitals.heatTo(m.value);
+  else if (m.kind === 'OVERHEAT' && Number.isFinite(m.value) && m.value >= 1 && m.value <= 150) heatRamp = Math.min(HEAT_GUARD.maxC, m.value);
   else if (m.kind === 'FALL') {
     const q = sim.d.qpos, [w, x, y, z] = [q[3], q[4], q[5], q[6]], c = Math.cos(FALL_ROLL_RAD / 2), s = Math.sin(FALL_ROLL_RAD / 2);
     q[3] = w * c - x * s; q[4] = x * c + w * s; q[5] = y * c + z * s; q[6] = z * c - y * s; // q ⊗ (몸통 x 축 굴림)
     sim.d.qvel.subarray(0, 6).fill(0);
+  } else if (m.kind === 'PUSH') {
+    // 몸 옆 (y) 축의 수평 방향으로 속도 충격. 방향 (왼 · 오른) 은 value 의 부호 (없으면 오른쪽 = -y)
+    const q = sim.d.qpos, side = Number.isFinite(m.value) && m.value > 0 ? 1 : -1;
+    const sx = 2 * (q[4] * q[5] - q[3] * q[6]), sy = 1 - 2 * (q[4] * q[4] + q[6] * q[6]), n = Math.hypot(sx, sy) || 1;
+    sim.d.qvel[0] += side * PUSH_MPS * sx / n; sim.d.qvel[1] += side * PUSH_MPS * sy / n;
   } else warn('SIM_EVENT_IGNORED', JSON.stringify(m).slice(0, 120));
 }
 
@@ -254,6 +271,15 @@ const loop = setInterval(async () => {
     const due = Math.min(Math.floor((now() - start) / POLICY_DT), steps + 10);
     for (; steps < due; steps++) {
       if (vitals.charging() && now() >= chargeUntil) vitals.setCharging(false);
+      if (heatRamp !== null) {
+        const h = vitals.hottestC();
+        if (heatDown || Math.abs(h - heatRamp) <= 0.01) heatRamp = null;
+        else if (h < heatRamp) vitals.heatTo(Math.min(heatRamp, h + HEAT_RAMP_CPS * POLICY_DT));
+        else {
+          vitals.coolTo(Math.max(heatRamp, h - HEAT_COOL_CPS * POLICY_DT));
+          if (vitals.hottestC() >= h) heatRamp = null;  // 주변 온도 아래로는 식지 않는다
+        }
+      }
       const hot = vitals.hottestC();
       if (!heatDown && hot >= HEAT_GUARD.sitC) heatDown = true;
       else if (heatDown && hot < HEAT_GUARD.standC) heatDown = false;

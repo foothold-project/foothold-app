@@ -94,7 +94,8 @@ const KIND: Record<Kind, { name: string; make: () => Item; icon: ReactNode; hint
 };
 /** 지도 편집(시안 u7_5) 왼쪽 「학습 지형」 목록 · 오른쪽 크기 칸: 시뮬 지형 편집기가 실제로 놓는 네 종과 처음 크기(KIND.make 그대로 · 지어낸 값 없음). h = 바닥 위 높이(틈은 바닥 아래 깊이 0.5 m) */
 export const TERRAIN_KINDS = (['stairs', 'ramp', 'gap', 'box'] as Kind[]).map((kind) => {
-  const it = KIND[kind].make(), [L, W] = foot(it);
+  // 지도 위에 놓는 계단 · 경사는 오르막 + 위 평판(LANDING) + 내리막(팀장 12/07 01:4x · mapbase terrainProfile): 긴 쪽 = 2 × 오르는 길이 + 평판
+  const it = KIND[kind].make(), [L0, W] = foot(it), L = it.kind === 'stairs' ? 2 * it.steps * it.run + LANDING : it.kind === 'ramp' ? 2 * it.length + LANDING : L0;
   return { kind, name: KIND[kind].name, icon: KIND[kind].icon, L, W, it,
     h: it.kind === 'box' || it.kind === 'ramp' ? it.h : it.kind === 'stairs' ? +(it.steps * it.rise).toFixed(2) : -0.5 };
 });

@@ -52,7 +52,7 @@ describe('층 썸네일 그림', () => {
     expect(await show('m1')).toEqual(['top', expect.stringMatching(/map-renders\/m\.thumb\.mini\.webp$/)]);
     expect(await show('m2')).toEqual(['top', expect.stringMatching(/map-renders\/n\.top\.mini\.webp$/)]);
   }, 20000);
-  it('판 없는 층 줄: 목록에 층 id 로 thumb 이 있으면 그 그림 · 없으면 빈 그림 (팀장 12/07 01:12 HESAI-check)', async () => {
+  it('판 없는 층 줄: 목록에 층 id 로 thumb 이 있어도 빈 그림 (팀장 12/07 02:35 HESAI-check 빈 층)', async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     vi.stubGlobal('fetch', reply({ fl1: { thumb: 'h.thumb.mini.webp' } })); resetRenders();
     const art = async (fid: string) => {
@@ -62,7 +62,7 @@ describe('층 썸네일 그림', () => {
       const out = [box.querySelector('img')?.getAttribute('src') ?? null, !!box.querySelector('[data-th-art]')] as const;
       await act(async () => root.unmount()); box.remove(); return out;
     };
-    expect(await art('fl1')).toEqual([expect.stringMatching(/map-renders\/h\.thumb\.mini\.webp$/), false]);
+    expect(await art('fl1')).toEqual([expect.not.stringMatching(/thumb/), true]);
     expect(await art('fl2')).toEqual([expect.not.stringMatching(/thumb/), true]);
   }, 20000);
   it('새 임무 지도 카드: thumb 이 있으면 그것(큰 카드는 큰 그림) · 없으면 top (팀장 12/06 「보정해 얻은 깔끔한 Top」 · 임무 2D 는 top 그대로)', async () => {

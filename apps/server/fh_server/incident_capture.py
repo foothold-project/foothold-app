@@ -40,6 +40,7 @@ from sqlalchemy import event as orm_event, func, select
 from sqlalchemy.orm import Session
 
 from apps.contracts import models as C
+from apps.contracts.messages import DEMO_INCIDENT_CODES
 from .models import Event, Floor, Notification, Robot, now
 from .record_files import FALL_CODES, motionless, retain_joints, retain_video, retained_dir
 
@@ -58,6 +59,7 @@ MAX_PENDING = 3
 MAX_ENCODES = 2
 LATE_WAIT = timedelta(seconds=10)   # 사건 뒤 자료가 늦게 올 때 인코딩을 미루는 한도
 SIM_BASE_Z = 0.3       # the sim agent reports a map pose without height: Go2 standing body height
+SIM_MIN_Z = 0.06       # 넘어지거나 엎드린 몸통 가운데의 가장 낮은 높이 (몸통 반 높이 정도, 바닥에 닿음)
 JOINT_NAMES = [leg + part for leg in ('FR', 'FL', 'RR', 'RL') for part in ('_hip_joint', '_thigh_joint', '_calf_joint')]
 RENDERER = Path(__file__).resolve().parents[1] / 'tools' / 'incident_video.py'
 # 큰 공장 시뮬 사건은 앱 로봇 탭 앞 카메라와 같은 컬러 공장판(factory_kr.glb · runs.SITE_TEX)을 headless Chrome 으로 그린다(팀장 12/03 22:30 그림 243 · 245:
@@ -93,8 +95,22 @@ class Pending:
     handle: object = field(default=None, repr=False)
 
 
+# 팀장 12/07 02:03 (조정 할 일 4): 영상 · 관절 클립은 안전 사건에만. 임무 · 연결 · 일정 같은 시스템 줄 (8830 의 운영자 확인 없음 ·
+# 서버 닫힘 · 재시도 등, 몸이 가만히 선 15 초) 은 기록 목록에 글로만 남긴다. 안전 사건 = 기록 묶음 「안전」 (category SAFETY:
+# 넘어짐 · 관절 온도 · 과열 보호 엎드림 · 비상 정지 · 배터리 낮음 …), 현실 사건 모의 주입 (밀림 · 과열 · 넘어짐 · 방전 · 끊김,
+# 묶음은 임무), 데모 사건, 보낸 쪽이 클립을 고른 줄 (넘어짐 clip true · 지금 장면 저장). 이미 쌓인 클립은 그대로 둔다.
+CLIP_CODES = frozenset({'SIM_EVENT_INJECTED', 'RECORD_MARKED', *FALL_CODES, *DEMO_INCIDENT_CODES})
+
+
+def safety_clip(row):
+    """Is this row a safety incident (the only rows that get a clip)?"""
+    return (row['data'].get('clip') is True or row.get('category') == 'SAFETY' or row.get('code') in CLIP_CODES)
+
+
 def wanted(row):
     """The clip rule (clip_wanted) applied to a stored row; a sender's explicit choice is honoured."""
+    if not safety_clip(row):
+        return False
     chosen = row['data'].get('clip')
     try:
         return C.clip_wanted(row['severity'], chosen if isinstance(chosen, bool) else None)
@@ -386,7 +402,9 @@ class IncidentRecorder:
         if info.position is not None:
             xyz = list(info.position.xyz)
         elif pose.x is not None and pose.y is not None:
-            xyz = [pose.x, pose.y, SIM_BASE_Z]
+            # 시뮬: 에이전트가 잰 몸 높이 (sim_body_height_m) 가 있으면 그것, 없으면 선 높이. 바닥 아래로는 두지 않는다
+            h = getattr(info, 'sim_body_height_m', None)
+            xyz = [pose.x, pose.y, SIM_BASE_Z if h is None else max(SIM_MIN_Z, h)]
         else:
             xyz = [0., 0., SIM_BASE_Z]
         gait = msg.gait.gait if msg.gait is not None else None
@@ -537,7 +555,7 @@ def _collect(session, _context):
     if not RECORDERS:
         return
     rows = [dict(id=obj.id, org_id=obj.org_id, robot_id=obj.robot_id, at=obj.at or now(), code=obj.code,
-                 severity=obj.severity or 'INFO', data=dict(obj.data or {}))
+                 severity=obj.severity or 'INFO', category=obj.category, data=dict(obj.data or {}))
             for obj in session.new if isinstance(obj, Event) and obj.robot_id is not None and obj.id is not None]
     if rows:
         session.info.setdefault(_KEY, []).extend(rows)

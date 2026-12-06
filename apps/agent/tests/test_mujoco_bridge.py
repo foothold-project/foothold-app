@@ -51,7 +51,7 @@ while True:
         'wz': 0.0, 'fallen': False, 'cmd_applied': [0, 0, 0], 'battery_soc': 88.5,
         'joint_temp_c': [25.4, 31.6, 40.2, 25.0, 30.9, 39.5, 25.1, 33.2, 41.0, 24.6, 32.8, 40.4],
         'joint_q': [-0.1, 0.8, -1.5, 0.1, 0.81, -1.51, -0.11, 1.0, -1.52, 0.12, 1.01, -1.53],
-        'battery_minutes_left': 287, 'roll': 0.01, 'pitch': -0.02, 'posture': 'STANDING',
+        'battery_minutes_left': 287, 'roll': 0.01, 'pitch': -0.02, 'posture': 'STANDING', 'base_height': 0.31,
         'battery_empty': mode == 'empty', 'battery_charging': mode == 'charging', 'charge_ack': ack,
         'policy': gait[0], 'policy_ack': gait[1], 'policy_failed': None, 'policy_wait': None}), flush=True)
     time.sleep(.05)
@@ -338,6 +338,9 @@ def test_sim_body_quaternion_reaches_robot_info(tmp_path):
             assert 0 <= quaternion['age_s'] <= 1.0
             parsed = AgentState.model_validate({**session._state(), 'stop_ref': 0, 'mode': 'IDLE'})
             assert parsed.robot_info.quaternion.wxyz == quaternion['wxyz']
+            # 12/07: 사건 기록 몸 높이 (시뮬 전용 칸, 실기 position 오돔과 따로)
+            assert parsed.robot_info.position is None
+            assert parsed.robot_info.sim_body_height_m == .31
         finally:
             bridge.close()
     asyncio.run(run())

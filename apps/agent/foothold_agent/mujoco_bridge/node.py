@@ -97,12 +97,12 @@ def sim_charge(frame, now=None):
 
 
 SIM_EVENT_VALUE = {'BATTERY_DRAIN': ('soc_pct', 1, 100), 'OVERHEAT': ('temp_c', 1, 150), 'LINK_DROP': ('seconds', 1, 120),
-                   'FALL': (None, None, None)}
+                   'FALL': (None, None, None), 'PUSH': (None, None, None)}
 
 
 def sim_event(frame):
     """Server AgentSimEvent (fh_server/sim_events.py, 현실 사건 모의) -> {kind, value}, else None.
-    value: soc_pct · temp_c · seconds of that kind (None for FALL). A frame out of the contract is None (ignored)."""
+    value: soc_pct · temp_c · seconds of that kind (None for FALL · PUSH). A frame out of the contract is None (ignored)."""
     if isinstance(frame, (str, bytes)):
         if b'sim.event' not in (frame if isinstance(frame, bytes) else frame.encode('utf-8', 'replace')):
             return None
@@ -147,6 +147,13 @@ def heading_of(raw):
     return h if finite(h) and -math.pi <= h <= math.pi else raw['yaw']
 
 
+def body_height(raw):
+    """Child base_height (m, body minus the mean of the four feet, world.mjs baseHeight) -> rounded m, or None.
+    사건 기록의 몸 높이 (incident_capture): 서 있으면 약 0.3, 엎드리거나 넘어지면 0 가까이 (팀장 12/07 00:45)."""
+    h = raw.get('base_height') if isinstance(raw, dict) else None
+    return round(h, 3) if finite(h) and -1 <= h <= 2 else None
+
+
 def body_quaternion(raw):
     """Child roll · pitch · yaw (ZYX of the MuJoCo body quaternion, child.mjs) -> unit [w, x, y, z], or None.
 
@@ -171,6 +178,7 @@ class SimTelemetry(Telemetry):
     joints = None  # (12 rad SDK order, received_monotonic_s, received wall ISO UTC)
     attitude = None  # ((roll, pitch), fallen, received_monotonic_s)
     quaternion = None  # ([w, x, y, z], received_monotonic_s, received wall ISO UTC)
+    body_height = None  # (m, received_monotonic_s): child base_height, 몸통 − 네 발 평균 높이 (사건 기록 몸 높이)
     policy = None  # (policy_running bool, received_monotonic_s, policy_hz float | None)
     posture = None  # (state, body_still bool | None, received_monotonic_s)
     action_sample = None  # (child serial, action, status, code)
@@ -214,6 +222,8 @@ class SimTelemetry(Telemetry):
             if self._fresh(self.quaternion, 1):
                 info['quaternion'] = dict(received_at=self.quaternion[2], age_s=self.now() - self.quaternion[1],
                                           wxyz=list(self.quaternion[0]))
+            if self._fresh(self.body_height, 1):
+                info['sim_body_height_m'] = self.body_height[0]
             snapshot['robot_info'] = info
         return snapshot
 
@@ -243,6 +253,9 @@ class SimInputs(Inputs):
         quaternion = bundle.pop('quaternion', None)
         if quaternion is not None:
             self.telemetry.quaternion = quaternion
+        height = bundle.pop('body_height', None)
+        if height is not None:
+            self.telemetry.body_height = height
         policy = bundle.pop('policy', None)
         if policy is not None:
             self.telemetry.policy = policy
@@ -468,6 +481,9 @@ class MujocoNode:
                 pose = attitude(raw)
                 if pose is not None:
                     self.inputs.mailbox.put(attitude=(*pose, received))
+                height = body_height(raw)
+                if height is not None:
+                    self.inputs.mailbox.put(body_height=(height, received))
                 wxyz = body_quaternion(raw)
                 if wxyz is not None:
                     self.inputs.mailbox.put(quaternion=(wxyz, received, datetime.now(timezone.utc).isoformat()))

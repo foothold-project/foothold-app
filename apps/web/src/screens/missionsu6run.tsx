@@ -60,7 +60,7 @@ function useChecks(run: RunSnapshot | null, cancel?: AbortSignal) {
   return c;
 }
 /** RUN_WAYPOINT_SKIPPED 의 까닭(지점 할 일은 안 돎) */
-const SKIP_WHY: Record<string, string> = { MANUAL_CONTROL: '멈춘 동안 사람 조종으로 이미 닿은 지점이라 할 일 안 함', OPERATOR_RETURN: '복귀를 눌러 가지 않음', OPERATOR_SELECTED: '이어 갈 지점을 골라 가지 않음' };
+const SKIP_WHY: Record<string, string> = { MANUAL_CONTROL: '멈춘 동안 사람 조종으로 이미 닿은 지점이라 할 일 안 함', OPERATOR_RETURN: '복귀를 눌러 가지 않음', OPERATOR_SELECTED: '이어 갈 지점을 골라 가지 않음', ROUTE_RECOVERY: '길이 막혀 빠져나오고 다시 찾아도 닿지 못해 건너뜀' };
 /** 배속: 서버에 배속 값이 없어 시뮬은 실제 속도(1 배) 로만 돈다. 위 띠 · 배속 칸이 같은 값을 쓴다 */
 export const SPEEDS = [1, 10, 30, 60] as const, SPEED = 1;
 /** 진행 칸 시간 눈금: 일정 칸의 시작 ~ 끝(HH:MM)을 셋으로 나눈 네 눈금 (시안 15:00 · 15:10 · 15:20 · 15:30). 끝이 시작보다 이르면 다음 날로 본다 */

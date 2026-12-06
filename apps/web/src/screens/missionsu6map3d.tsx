@@ -283,7 +283,7 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
         const approved = await decodeMapModel(buf);
         if (!live) { disposeMapScene(approved); return; }
         // 컬러 모형(관제 지도 보기와 같은 질감 glb): 큰 공장 1 층 = factory_kr.glb · 다른 층(2 층 · 지붕 · 다른 현장)은 /map-renders/index.json 그 판 줄의 "glb"(렌더 작업이 넣음). 없으면 점토
-        const painted = factory ? await readFactoryModel(stop.signal).catch(() => null) : await colorModel(v.id, stop.signal);
+        const painted = factory ? await readFactoryModel(stop.signal).catch(() => null) : await colorModel(v, stop.signal);
         if (!live) { disposeMapScene(approved); if (painted) disposeMapScene(painted); return; }
         const root = painted ?? approved;
         const z = floorZ(approved, v), model = worldGroup();

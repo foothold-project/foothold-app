@@ -420,15 +420,7 @@ export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
     setBusy(true); setMsg(null);
     const at = base;
     // 단추 전수 F7(12/06 17:33): 배정 없는 칸은 서버가 그 시각에 NO_ASSIGNMENT 로 건너뜀(scheduler.py). 이 로봇 · 이 판의 ACTIVE 배정을 찾고, 없으면 만들어 칸에 붙인다
-    const same = (a: Assignment) => a.status === 'ACTIVE' && a.robot_id === rid && a.scenario_id === x.id && a.scenario_version === x.number;
-    const assignment = async () => {
-      const found = (await api.assignments(rid, cancel)).find(same);
-      if (found) return found.id;
-      const made = await api.assign({ scenario_id: x.id, scenario_version: x.number, robot_id: rid }, crypto.randomUUID(), cancel)
-        .catch(async (e: ApiFail) => { if (e.code !== 'ASSIGNMENT_EXISTS') throw e; const again = (await api.assignments(rid, cancel)).find(same); if (!again) throw e; return again; });
-      if (!same(made)) throw Object.assign(new Error('배정이 결재를 기다립니다. 결재가 끝난 뒤 일정에 넣으세요.'), { code: 'ASSIGNMENT_PENDING' });
-      return made.id;
-    };
+    const assignment = () => activeAssignment(rid, x.id, x.number, cancel);
     assignment().then((assignment_id) => api.addSlot({ robot_id: rid, scenario_id: x.id, scenario_version: x.number, gait, start: isoAt(start), end: isoAt(end), kind: 'CONFIRMED', assignment_id }, crypto.randomUUID(), cancel))
       .then((r) => { setBusy(false); setClash([]); setMade({ key: at, id: r.id }); setMsg({ text: `일정에 넣었습니다 (${start}~${end}).`, ok: true }); setDn((k) => k + 1); },
         (e: ApiFail) => { if (e.code === 'CANCELED') return; setBusy(false);
@@ -442,6 +434,33 @@ export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
     avail, availErr, est, estErr, slots, dayErr, clash, msg, busy, add, again: () => setDn((k) => k + 1), made: made?.id ?? null, setFloor };
 }
 export type Plan = ReturnType<typeof usePlan>;
+/** 이 로봇 · 이 임무 판의 ACTIVE 배정 id. 없으면 만든다(일정에 추가 · 예행 「이대로 배정」 같은 길 · 단추 전수 F7). 결재 대기면 ASSIGNMENT_PENDING */
+export async function activeAssignment(rid: string, scen: string, ver: number, cancel?: AbortSignal) {
+  const same = (a: Assignment) => a.status === 'ACTIVE' && a.robot_id === rid && a.scenario_id === scen && a.scenario_version === ver;
+  const found = (await api.assignments(rid, cancel)).find(same);
+  if (found) return found.id;
+  const made = await api.assign({ scenario_id: scen, scenario_version: ver, robot_id: rid }, crypto.randomUUID(), cancel)
+    .catch(async (e: ApiFail) => { if (e.code !== 'ASSIGNMENT_EXISTS') throw e; const again = (await api.assignments(rid, cancel)).find(same); if (!again) throw e; return again; });
+  if (!same(made)) throw Object.assign(new Error('배정이 결재를 기다립니다. 결재가 끝난 뒤 일정에 넣으세요.'), { code: 'ASSIGNMENT_PENDING' });
+  return made.id;
+}
+/** 예행 「이대로 배정」 할 칸: 아직 확정 · 배정이 안 된 것(DRAFT · 배정 없는 칸 · 오른쪽 칸에서 고르던 칸) · 시작 전 · 실행 전 */
+export const toConfirm = (slots: ScheduleSlot[], now = Date.now()) => slots.filter((s) => s.scenario_id && s.scenario_version != null && !s.run_state && Date.parse(s.start) > now
+  && (s.kind === 'DRAFT' || !s.assignment_id));
+/** 예행 결과대로 그날 일정을 실제 배정으로 확정(임무 탭 「일정에 추가」 와 같은 API: 배정 찾기 · 만들기 → 칸 확정).
+ *  draft = 서버에 없는 칸(오른쪽 칸 고르던 것)은 POST /schedule/slots · 서버 칸은 PATCH kind CONFIRMED + assignment_id. 칸마다 결과(하나가 실패해도 나머지는 감) */
+export async function confirmDay(slots: ScheduleSlot[], draftId: string | null, cancel?: AbortSignal) {
+  const out: { id: string; ok: boolean; why?: string }[] = [];
+  for (const s of slots) {
+    try {
+      const assignment_id = await activeAssignment(s.robot_id, s.scenario_id!, s.scenario_version!, cancel);
+      if (s.id === draftId) await api.addSlot({ robot_id: s.robot_id, scenario_id: s.scenario_id, scenario_version: s.scenario_version, gait: s.gait ?? undefined, start: s.start, end: s.end, kind: 'CONFIRMED', assignment_id }, crypto.randomUUID(), cancel);
+      else await api.moveSlot(s.id, { kind: 'CONFIRMED', assignment_id }, cancel);
+      out.push({ id: s.id, ok: true });
+    } catch (e) { if ((e as ApiFail).code === 'CANCELED') throw e; out.push({ id: s.id, ok: false, why: (e as ApiFail).message }); }
+  }
+  return out;
+}
 
 /** 오른쪽 칸: 고른 임무 · 시작/마감 · 이 시간에 쓸 수 있는 로봇 · 걷기 모드 · 예상 끝 · 여유 · 끝 배터리 · 모의 실행(회색) · 일정에 추가 */
 function Side({ x, robots, p, run }: { x?: Scenario; robots: Robot[]; p: Plan; run?: ReactNode }) {

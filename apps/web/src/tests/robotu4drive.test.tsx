@@ -1272,6 +1272,30 @@ describe('W109 섬: 조종 중 · 조종권 없이 입력하면 잠깐 펼침', 
     zoomIn(); tick(ISLAND_CAUTION_MS + 100);
     expect($('[data-u4-isle-start]')).toBeNull();
   });
+  it('X4(팀장 12/07 02:31): 점검 · 로봇 설정 탭은 조종 단추가 없는 칸이라 섬에 조종 안내(「조종하려면 …」) 없음 · 조종 탭으로 오면 다시', () => {
+    mount('u-park'); serve('r7'); act(() => push('r7', { latched: false })); tick(ISLAND_CAUTION_MS + 100);
+    expect($('[data-u4-isle-start]')!.textContent).toBe('조종하려면 조종 시작을 누르세요');
+    const tabBtn = (t: string) => Array.from(document.querySelectorAll<HTMLElement>('.hdr .seg2 span')).find((e) => e.textContent === t)!;
+    for (const t of ['점검', '로봇 설정']) {
+      click(tabBtn(t)); tick(ISLAND_CAUTION_MS + 100);
+      expect($('[data-u4-isle-start]')).toBeNull();
+      expect($('[data-u4-alert]')?.textContent ?? '').not.toContain('조종하려면');
+    }
+    click(tabBtn('조종')); tick(ISLAND_CAUTION_MS + 100);
+    expect($('[data-u4-isle-start]')!.textContent).toBe('조종하려면 조종 시작을 누르세요');
+  });
+  it('팀장 12/07 03:08 item 7 답 2: 정지 잠금 줄은 조종 탭 섬에만 · 점검 · 로봇 설정 탭 섬에는 없음 · 조종 탭으로 오면 다시', () => {
+    mount('u-park'); serve('r7'); tick(ISLAND_CAUTION_MS + 100);   // 기본 = 정지 잠금
+    expect($('[data-u4-isle-hold]')).not.toBeNull();
+    const tabBtn = (t: string) => Array.from(document.querySelectorAll<HTMLElement>('.hdr .seg2 span')).find((e) => e.textContent === t)!;
+    for (const t of ['점검', '로봇 설정']) {
+      click(tabBtn(t)); tick(ISLAND_CAUTION_MS + 100);
+      expect($('[data-u4-isle-hold]')).toBeNull();
+      expect($('[data-u4-alert] [data-a23="stop-line"]')).toBeNull();
+    }
+    click(tabBtn('조종')); tick(ISLAND_CAUTION_MS + 100);
+    expect($('[data-u4-isle-hold]')).not.toBeNull();
+  });
   it('큰 보기: 접힌 섬 「조종 시작 전」 → 입력하면 펼침 → 다시 접힌 꼴 · 조종 중이면 「조종 중」 만 · 조종 중 입력은 펼치지 않음', () => {
     mount('u-park'); serve('r7'); act(() => push('r7', { latched: false }));   // 정지 잠금이면 그 잠금 줄이 이 자리를 씀(W118) · 여기는 잠금 없는 「조종 시작 전」
     zoomIn(); tick(Math.max(KEY_SHOW_MS, ISLAND_CAUTION_MS) + 100);   // 들어올 때 주의(6 초 펼침)가 같은 자리를 쓰므로 그 뒤
