@@ -304,11 +304,12 @@ describe('총괄 — 계정 관리', () => {
     expect(calls.filter((c) => c.method === 'PATCH' && c.path.startsWith('/users'))).toEqual([]);
   });
 
+  // 만료 판정은 서버(active=true · 앱은 갱신 기한) 몫이라 만료된 세션은 응답에 없음. 웹은 끊긴 것만 한 번 더 거름(Codex 12/06 A2)
   it('기기 목록: 지금 쓰는 기기만, 로그아웃시키기 → 확인 → DELETE 후 다시 받음', async () => {
     let ended = false;
     serve(signedIn(KIM, {
       'GET /users/o1/sessions': () => ({ status: 200, body: { items: [sess('s1', '웹 브라우저', ended ? { revoked_at: past } : {}), sess('s2', '현장 폰', { client: 'app' }),
-        sess('s3', '옛 노트북', { revoked_at: past }), sess('s4', '만료된 폰', { expires_at: past }), sess('s5', 'FOOTHOLD 앱 1.2.4'), sess('s6', '휴대폰 브라우저')], next_cursor: null } }),
+        sess('s3', '옛 노트북', { revoked_at: past }), sess('s5', 'FOOTHOLD 앱 1.2.4'), sess('s6', '휴대폰 브라우저')], next_cursor: null } }),
       'DELETE /users/o1/sessions/s1': () => { ended = true; return { status: 204 }; },
     }));
     await open();

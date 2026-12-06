@@ -44,6 +44,9 @@ export const EN_MAP: Record<string, string> = {
   '빈 공간': 'Empty Space',
   '장애물': 'Obstacles',
   '공정 구역': 'Process Area',
+  // 영어 설정 전수 (N8 · 12/06 17:10 공개 판 크롤): 시뮬 지도 「무너진 집」 · 사용자가 만든 시험 층 「스캔 테스트」
+  '무너진 집': 'Collapsed House',
+  '스캔 테스트': 'Scan Test',
 };
 export const EN: Record<string, string> = {
   ...EN_MAP,
@@ -874,6 +877,10 @@ export const EN: Record<string, string> = {
   '이 브라우저에 이 지형의 다른 편집본이 있어 덮지 않습니다 · 지도 탭의 지형 만들기에서 저장하거나 서버 판을 연 뒤 다시 누르세요.': 'This browser has another edit of this terrain, so it is not overwritten. Save it from Make terrain in the Maps tab, or open the server version, then press again.',
   '방금 이 브라우저에 이 지형의 다른 편집본이 생겼습니다 · 덮지 않고 멈췄습니다. 지도 탭의 지형 만들기에서 저장하거나 서버 판을 연 뒤 다시 누르세요.': 'Another edit of this terrain just appeared in this browser, so it stopped without overwriting. Save it from Make terrain in the Maps tab, or open the server version, then press again.',
   '이 브라우저 저장소에 지형을 쓰지 못했습니다(사생활 창일 수 있음).': 'Could not write the terrain to browser storage (it may be a private window).', '임무 목록을 받는 중입니다.': 'Loading the mission list.',
+  // 설정 › 계정 · 사용자와 권한 · 서버 지도 글 (N8 · 12/06 영어 설정 전수)
+  '로그인 기기 목록을 받는 중입니다.': 'Loading signed-in devices.', '로그인한 기기 0 대 · 기기에서 로그인하면 여기 보이고 끊을 수 있습니다.': 'No signed-in devices · devices appear here after they sign in, and you can disconnect them.',
+  '바꾼 기록을 받는 중입니다.': 'Loading the change history.', '사용자를 추가하거나 이름 · 역할 · 담당 로봇을 고치면 누가 언제 바꿨는지 여기 남습니다.': 'When someone adds a user or changes a name, role or assigned robots, who changed it and when is kept here.',
+  '3D 모형 파일을 찾을 수 없습니다.': 'The 3D model file could not be found.',
   '저장한 시나리오만 시뮬에서 실행합니다 · 먼저 저장을 누르세요.': 'Only saved scenarios run in the sim. Press Save first.', '저장하지 않은 편집이 있습니다 · 저장한 뒤 실행하세요.': 'There are unsaved edits. Save, then run.', '지점이 없습니다.': 'No points.',
   '층을 찾지 못했습니다.': 'Floor not found.', '여러 층 시나리오는 시뮬에서 실행할 수 없습니다.': 'Multi-floor scenarios cannot run in the sim.', '지도를 불러오는 중입니다.': 'Loading the map.',
   '지도가 바뀌었습니다 · 지금 지도로 다시 저장한 뒤 실행하세요.': 'The map changed. Save again with the current map, then run.', '서버 응답을 읽지 못했습니다.': 'Could not read the server response.',
@@ -2200,7 +2207,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^지난 점검이 끝난 시각 (\d{2}:\d{2}|--:--)$/, (m) => `Last inspection ended at ${m[1]}`],
   [/^겹치지 않고 시작할 수 있는 시각 (\d{2}:\d{2}|--:--)$/, (m) => `No overlap from ${m[1]}`],
   // 일정 칸 title(GATE c2878d44 X01): 「임무 이름 · 08:15~09:00 · 확정」 · 이름은 사전에 있으면 바꾸고 없으면 그대로(사용자 이름)
-  [/^(.+) · (\d{2}:\d{2}~\d{2}:\d{2}) · (확정|작성 중|배터리 교체|점검|진행 중)$/, (m) => `${part(m[1])} · ${m[2]} · ${EN[m[3]] ?? m[3]}`],
+  [/^(.+) · (\d{2}:\d{2}~\d{2}:\d{2}) · (확정|작성 중|배터리 교체|점검|진행 중)(?: · 실패 (\d+) 번)?$/, (m) => `${part(m[1])} · ${m[2]} · ${EN[m[3]] ?? m[3]}${m[4] ? ` · failed ${m[4]} ${m[4] === '1' ? 'time' : 'times'}` : ''}`],   // 실패 꼬리(임무 일정 칸 title · N8)
   [/^저장하면 (\d+) 일보다 오래된 영상이 지워지고, 지운 영상은 되살릴 수 없습니다\.$/, (m) => `Once saved, videos older than ${m[1]} days are deleted, and deleted videos can't be recovered.`],
   [/^시뮬 로봇을 만들었습니다\. 이름을 저장하지 못했습니다\. (.+)$/, (m) => `Sim robot created. Could not save its name. ${part(m[1])}`],
   [/^(\d+)층$/, (m) => `Floor ${m[1]}`],
@@ -2890,6 +2897,9 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 지도 비교 · 편집 글의 구역 · 지점 이름(mapdiff nameOf · mapedit) · 이름을 묶던 괄호를 뺐으므로 다른 규칙이 모두 지난 뒤에만(W143)
   [/^(?:(접근 금지|감속) )?구역 ((?:(?! · ).)+?)(:?)$/, (m) => `${m[1] ? part(m[1]) + ' zone' : 'Zone'} ${m[2]}${m[3]}`],
   [/^지점 ((?:(?! · ).)+?)(:?)$/, (m) => `Point ${m[1]}${m[2]}`],
+  // 영어 설정 전수 (N8 · 12/06): 혼잡 시간 한 칸(orgbusy busyText 「이름 HH:MM~HH:MM」, 기본 이름만) · 관제 타일 읽기 이름 「<로봇> 타일」
+  [/^(아침 교대|출근 집중|점심 집중|저녁 교대) (\d{1,2}:\d{2}~\d{1,2}:\d{2})$/, (m) => `${EN[m[1]]} ${m[2]}`],
+  [/^(.+) 타일$/, (m) => `${m[1]} tile`],
   [MAP_PAIR, (m) => { const p = placeEn(m[0]); return p === m[0] ? (null as unknown as string) : p; }],   // 「건물 층」 지도 이름(M17)
   [JOIN, (m) => join(m[0])],
 ];

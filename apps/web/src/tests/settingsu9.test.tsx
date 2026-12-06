@@ -158,6 +158,7 @@ describe('계정(u9_1)', () => {
     serve({ ...base(), 'DELETE /users/u-a/sessions/s2': { status: 204 } }); await open();
     expect(texts('[data-u9-dev]').map((t) => t!.replace('끊기', ''))).toEqual([`PC · 나${when(T1)}`, `폰 · 운영자 A${when(T2)}`]);   // 늦게 본 것부터, 끝난 세션은 뺌
     const n = calls.filter((c) => c.url.pathname.endsWith('/sessions')).length;
+    expect(calls.filter((c) => c.url.pathname.endsWith('/sessions')).every((c) => c.url.searchParams.get('active') === 'true')).toBe(true);   // N7: 끝난 세션 수천 건을 받지 않음
     await click([...pane('로그인 기기').querySelectorAll('button')].filter((b) => b.textContent === '끊기')[1]);
     expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.url.pathname)).toEqual(['/api/v1/users/u-a/sessions/s2']);
     expect(calls.filter((c) => c.url.pathname.endsWith('/sessions')).length).toBeGreaterThan(n);
@@ -165,6 +166,13 @@ describe('계정(u9_1)', () => {
     serve(base()); await open(OP);
     expect(box.querySelector('[aria-label="로그인 기기"]')).toBeNull();
     expect(calls.some((c) => c.url.pathname.includes('/users'))).toBe(false);
+  });
+  it('살아 있음은 서버 판정 그대로: 브라우저 시계가 2 시간 빨라도(access 기한이 브라우저 기준 지남) 지금 기기가 남는다 (Codex 12/06 A2)', async () => {
+    const soon = new Date(Date.now() + 3600000).toISOString(), real = Date.now;
+    serve({ ...base(), 'GET /users/u-lead/sessions': list([{ ...S('s1', 'web', T1), expires_at: soon }]), 'GET /users/u-a/sessions': list([{ ...S('s2', 'app', T2), expires_at: new Date(Date.now() - 60000).toISOString() }]) });
+    Date.now = () => real() + 2 * 3600000;
+    try { await open(); } finally { Date.now = real; }
+    expect(texts('[data-u9-dev]').length).toBe(2);   // 서버가 active=true 로 준 PC · 폰(앱은 갱신 기한까지 산 세션) 둘 다
   });
   it('최근 활동이 여섯 줄보다 많으면 쪽을 넘긴다(스크롤 없음)', async () => {
     serve({ ...base(), 'GET /events': list(Array.from({ length: 8 }, (_, i) => E(`l${i}`, 'LOGIN', `2026-11-${10 + i}T01:00:00Z`))) }); await open();

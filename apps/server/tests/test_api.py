@@ -333,6 +333,37 @@ def test_user_list_carries_last_seen_from_sessions_in_one_query(client):
     assert 'last_seen_at' not in client.get(P + '/me').json()
 
 
+def test_sessions_active_lists_only_live_sessions(client):
+    # 설정 › 로그인 기기 (N7 · 12/06): active=true 는 끊긴 · 끝난 세션을 빼고 준다. 빼면 예전처럼 전부
+    csrf(client, 'one')
+    csrf(client, 'one')
+    headers = csrf(client, 'admin')
+    one = {u['username']: u for u in client.get(P + '/users').json()['items']}['one']['id']
+    every = client.get(P + f'/users/{one}/sessions').json()['items']
+    assert len(every) >= 2
+    assert client.delete(P + f"/users/{one}/sessions/{every[0]['id']}", headers=headers).status_code == 204
+    live = client.get(P + f'/users/{one}/sessions?active=true').json()['items']
+    assert {s['id'] for s in live} == {s['id'] for s in every[1:]}
+    assert all(s['revoked_at'] is None for s in live)
+    assert len(client.get(P + f'/users/{one}/sessions').json()['items']) == len(every)
+
+
+def test_sessions_active_keeps_app_session_until_refresh_expiry(client, seeded):
+    # Codex 12/06 A1: 앱 세션은 access 기한(15 분)만 지나도 refresh 가 200 이라 로그인 기기에 남아야 한다
+    app = login(client, client='app').json()
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        row = db.scalar(select(Session).where(Session.client == 'app'))
+        row.expires_at = now() - timedelta(minutes=5)
+        db.commit()
+        sid = str(row.id)
+    engine.dispose()
+    csrf(client, 'admin')
+    one = {u['username']: u for u in client.get(P + '/users').json()['items']}['one']['id']
+    assert sid in {s['id'] for s in client.get(P + f'/users/{one}/sessions?active=true').json()['items']}
+    assert client.post(P + '/auth/refresh', json={'refresh_token': app['refresh_token']}).status_code == 200
+
+
 def test_me_returns_own_notify_prefs_but_user_list_does_not(client):
     headers = csrf(client, 'one')
     assert client.get(P + '/me').json()['notify_prefs'] == {}

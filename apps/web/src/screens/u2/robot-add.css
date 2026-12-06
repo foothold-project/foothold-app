@@ -194,7 +194,8 @@
 .u4 .addf-empty i{position:absolute;left:-20%;right:-20%;top:46%;bottom:-30%;background-image:radial-gradient(rgba(0,195,137,.45) 1.4px,transparent 1.6px);background-size:26px 26px;transform:perspective(420px) rotateX(58deg);transform-origin:50% 0}
 .u4.light .addf-empty i{background-image:radial-gradient(rgba(31,36,33,.28) 1.4px,transparent 1.6px)}
 .u4 .addf-empty img{position:absolute;left:50%;top:54%;width:46%;transform:translate(-50%,-50%);filter:drop-shadow(0 18px 18px rgba(0,0,0,.45))}
-.u4 .addf-map-lidar{display:block;position:relative;height:78px;overflow:hidden;pointer-events:none}
+/* 빈 공간 카드 그림 칸: 다른 지도 카드 그림(svg 78 px)과 같은 높이. 「.addf-map span」(40 px) 보다 앞서게 한 단계 더 좁힘 = 환경을 바꿔도 이름 칸 · 만들기 자리 그대로 (N10 · 12/06 공개 판 「빈 공간」 만 이름 칸 38 px 위) */
+.u4 .addf-map > .addf-map-lidar{display:block;position:relative;height:78px;padding:0;overflow:hidden;pointer-events:none}
 .u4 .addf-board-none{position:absolute;inset:0 0 auto;display:flex;flex-direction:column;gap:10px;padding:22px;color:var(--af-mu)}
 .u4 .addf-wp{cursor:pointer}
 .u4 .addf-wp circle{fill:var(--af-ok);stroke:#fff;stroke-width:1.5px;vector-effect:non-scaling-stroke}
