@@ -26,6 +26,7 @@ import { SD_NOTE } from '../serverdrive';
 import { LATCH_HEAD } from '../stopcopy';
 import u4src from '../screens/u4/robotu4.tsx?raw';
 import { chipCut } from '../screens/u4/barchip';
+import { rt as rt0 } from '../rt';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -49,6 +50,8 @@ afterEach(() => { act(() => { setLang('ko'); root?.unmount(); }); settingsMock.m
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const $$ = (s: string) => [...box.querySelectorAll<HTMLElement>(s)];
 const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+/** 팀장 12/06 19:38 「조종 시작」 한 번: 풀기 확인 창은 없어짐. 다른 확인 창(일어서기 · 재개)이 열려 있으면 누름 */
+const goIf = () => { const b = $('[data-u4-restart-go]'); if (b) click(b); };
 const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r, { stop_applied: true, field_gate: 'OPEN' } as Partial<ScreenState>)), ...p }; w.recv(st[r]); };
 const rtSock = () => FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!;
@@ -64,7 +67,8 @@ function serve(...ids: string[]) {
   act(() => { w.open(); ids.forEach((id) => push(id)); });
 }
 const drive = () => $('[data-u4-drive]')!;
-const take = () => { click(drive()); tick(100); };
+/** 잠긴 채 조종권만 받음 (한 번 누름은 받고 바로 풀어 버리므로, 잠금 중 화면을 보는 시험은 이 길) */
+const take = () => { act(() => { rt0.take('r7', false); }); tick(100); };
 
 describe('W133 (1) 정지 뒤 「힘 빼기」 한국어 하나', () => {
   it('잠금 · 내 조종 · 서 있음 → 「힘 빼기」 · 영어판은 Damping 그대로', () => {
@@ -96,9 +100,9 @@ describe('W133 (2) 조종 단추 한 자리', () => {
     expect(w.of('lease.release').length).toBe(1);
     expect(drive().textContent).toBe('조종 시작');
   });
-  it('섬 「조종 시작」 누름 → 확인 창 → unlock 한 번 · 풀린 뒤 조종 중 = 같은 단추 「조종 놓기」', () => {
+  it('섬 「조종 시작」 누름 → (확인 창 없음) unlock 한 번 · 풀린 뒤 조종 중 = 같은 단추 「조종 놓기」', () => {
     mount('u-park'); serve('r7'); take();
-    click($('[data-u4-isle-go]')!); click($('[data-u4-restart-go]')!); tick(100);
+    click($('[data-u4-isle-go]')!); goIf(); tick(100);
     expect(w.of('unlock').length).toBe(1);
     expect(w.of('lease.release').length).toBe(0);
     expect(drive().getAttribute('data-u4-drive')).toBe('mine');

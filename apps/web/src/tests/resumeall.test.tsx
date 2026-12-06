@@ -33,6 +33,8 @@ beforeEach(() => {
 afterEach(() => { controlPick.set(''); act(() => root?.unmount()); root = null; box?.remove(); pcBoard.on = false; settingsMock.mockRestore(); vi.useRealTimers(); vi.restoreAllMocks(); localStorage.clear(); });
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+/** 팀장 12/06 19:38 「조종 시작」 한 번: 풀기 확인 창은 없어짐. 다른 확인 창(일어서기 · 재개)이 열려 있으면 누름 */
+const goIf = () => { const b = $('[data-u4-restart-go]'); if (b) click(b); };
 const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 /** 50 ms 씩(그 사이 화면이 다시 그려짐 · 실제 브라우저처럼 effect 가 돈 뒤 다음 시간) */
 const walk = (ms: number) => { for (let t = 0; t < ms; t += 50) tick(50); };
@@ -690,17 +692,12 @@ describe('로봇 탭 「조종 시작」 = 잠금 풀기(W95)', () => {
       act(() => root?.unmount()); root = null; box.remove();
     }
   });
-  it('실기: 받은 뒤 정지 확인이면 확인 창 「풀고 조종 시작」 · 창에서 누른 뒤에야 unlock · 취소면 0', () => {
+  it('실기: 「조종 시작」 한 번 = 받기 · 정지 확인이면 확인 창 없이 unlock 한 번(팀장 12/06 19:38)', () => {
     u4(R('k1', {}));
     expect(btn()?.textContent).toBe('조종 시작');
     click(btn()!); tick(100);
     expect(of('k1')).toContain('lease.take');
-    expect($('[data-u4-restart-ask]')).not.toBeNull(); expect(of('k1')).not.toContain('unlock');
-    expect($('[data-u4-restart-go]')!.textContent).toBe('풀고 조종 시작');
-    click($('[data-u4-restart-cancel]')!); tick(10); expect(of('k1')).not.toContain('unlock');
-    click(btn()!); tick(10);
-    expect($('[data-u4-restart-ask]')).not.toBeNull();
-    click($('[data-u4-restart-go]')!); tick(10);
+    expect($('[data-u4-restart-ask]')).toBeNull();
     expect(of('k1').filter((x) => x === 'unlock')).toHaveLength(1);
   });
   it('멈춘 임무가 있어도 「조종 시작」 은 풀기만(resume 없음) · 풀린 뒤 「임무 이어 가기」 가 임무 단추 맨 위', () => {
@@ -729,7 +726,7 @@ describe('로봇 탭 「조종 시작」 = 잠금 풀기(W95)', () => {
     u4(R('k1', {}), true, true);
     click($('[data-u4-return]')!); tick(10);
     expect($('[data-u4-restart-ask] .ttl')!.textContent).toBe('K1 을 일으킬까요?');
-    click($('[data-u4-restart-go]')!); walk(800);
+    goIf(); walk(800);
     expect(order.filter((m) => m.t === 'run.control').map((m) => m.op)).toEqual(['return']);
   });
   it('풀린 뒤 멈춘 임무의 단추 글은 「임무 이어 가기」', () => {

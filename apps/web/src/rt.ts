@@ -120,6 +120,7 @@ export const HANDOVER_ASK: Record<DeviceKind, string> = { app: '다른 연결에
 export const VOICE_TAKE = '음성 명령으로 조종권이 잠시 넘어갔습니다', VOICE_BACK = '조종권이 돌아왔습니다';
 /** 음성이 잠깐 쥔 로봇(돌려받는 lease 프레임에서 VOICE_BACK 한 번) */
 const voiceTook = new Set<string>();
+export const TAKEN_OTHER = '다른 화면이 조종권을 가져갔습니다';
 export const HANDED: Record<DeviceKind, string> = { web: '다른 화면으로 조종이 넘어갔습니다', app: '다른 연결로 조종이 넘어갔습니다', phone: '휴대폰으로 조종이 넘어갔습니다', none: '다른 기기로 조종이 넘어갔습니다' };
 export type LeaseAction = 'none' | 'take' | 'request' | 'cancel' | 'recall' | 'return';   // take = 바로 받음(app-lx s20 · 결정 81 · 총괄)
 const LEASE_ACTIONS: readonly string[] = ['none', 'take', 'request', 'cancel', 'recall', 'return'];
@@ -745,11 +746,14 @@ function onLease(m: ScreenLeaseUpdate) {
   }
   if (lease && leftStops.some((x) => x.robot === m.robot)) leftStops = leftStops.filter((x) => x.robot !== m.robot);   // 다시 조종권을 받음 = 「세웠습니다」 띠 끝
   if (lease && lease !== l.lease) Object.assign(p, {
+    ...(l.stop && l.stop.phase !== 'sending' ? { stop: null } : {}),   // 새 조종권 = 앞 STOP 요청 줄은 끝(지금 잠금은 로봇 보고 · 정지 잠금 칩이 말함 · 팀장 12/06 19:50)
     rev: l.rev + 1, neutral: false, busy: null, failed: false, fail: null, outgoing: null, incoming: l.incoming?.route ? l.incoming : null,   // 담당자 · 총괄 경로 허가 창은 조종권과 따로(D11 검토 ④)
     notice: l.busy === 'take' || l.outgoing ? GRANT_TEXT : undefined,
   });
   if (lease && voiceTook.has(m.robot)) { voiceTook.delete(m.robot); p.notice = VOICE_BACK; }
   else if (x.cause && x.cause !== 'voice_takeover') voiceTook.delete(m.robot);
+  // 내 조종권이 까닭 없이 다른 사람 · 화면으로 감(넘김 · 회수 · 받기): 저절로 끝난 것처럼 보이지 않게 누가 가져갔는지 한 줄(팀장 12/06 19:39)
+  if (!lease && l.lease && !p.notice && holder?.type === 'USER' && !x.cause) p.notice = holder.name ? `${holder.name} 님이 조종권을 가져갔습니다` : TAKEN_OTHER;
   if (!lease && l.lease) Object.assign(p, { neutral: false, incoming: l.incoming?.route ? l.incoming : null, ...(granted(l.notice) && !p.notice ? { notice: undefined } : {}) });   // 담당자 · 총괄 허가 요청은 조종권과 따로(D11)
   // 내가 요청한 로봇의 조종권이 비면 넘김이 시작된 것 — 수락이면 곧 내 lease, 아니면 CANCELED 결과가 뒤따른다.
   // 정지 확인 중(최대 2 s)에도 서버가 취소를 받으므로 요청(outgoing)은 확정(내 lease)·결과까지 남긴다
@@ -1075,14 +1079,14 @@ export const rt = {
     const l = get(id), gen = l.state?.stop_gen;
     if (!l.lease) return done?.(say());
     if (gen == null) { const t = '로봇 상태를 아직 받지 못했습니다. 잠시 뒤 다시 누르세요.'; set(id, { notice: t }); return done?.(t); }
-    // 풀기가 받아들여지면 앞 STOP 의 결과 줄 (l.stop) 도 끝: 남겨 두면 풀린 로봇에 「정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다.」 가
-    // 조종 내내 남았다 (12/06 19:49 ~ 19:58 실기, STOP 을 누르지 않은 조종 시작 뒤). 거절이면 그대로 둔다.
-    // 지우는 것은 풀기를 보낸 때의 그 STOP 이 접수된 (sent · fallback) 경우만. 풀기 답보다 늦게 누른 새 STOP 은 늦은 풀기 답이 지울 수 없고
-    // (final9c: 지우면 stopPending 이 꺼져 이동 축 0.4 가 나감, Codex LIVE9 재현), 실패 · 불확실 줄은 현장 확인 경고라 남긴다.
+    // 풀기 접수 = 로봇이 잠금을 알리지 않은 앞 STOP 요청 줄은 끝(팀장 12/06 19:50: 「정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다」 가 풀린 뒤 내내 남음).
+    // 잠금을 알린 STOP(stop.latched)은 로봇이 풀림을 알릴 때 onState 가 지운다(그 사이 「풀리지 않음」 · 거절 까닭은 타일 · 섬에 남음)
+    // 지우는 것은 풀기를 보낸 때의 그 STOP(n) 만: 풀기 답보다 늦게 누른 새 STOP 은 늦은 풀기 답이 지울 수 없다
+    // (final9c · Codex LIVE9 막음 1: 지우면 stopPending 이 꺼져 이동 축 0.4 가 나감)
     const s0 = l.stop?.n;
     send({ t: 'unlock', robot: id, lease_id: l.lease, stop_gen: gen }, (r) => {
-      const p = get(id).stop, clear = r.ok && p != null && p.n === s0 && (p.phase === 'sent' || p.phase === 'fallback');
-      set(id, r.ok ? { neutral: false, notice: undefined, ...(clear ? { stop: null } : {}) } : { neutral: false, notice: say(r.error) });
+      const p = get(id).stop, clear = r.ok && p != null && p.n === s0 && p.phase !== 'sending' && !p.latched;
+      set(id, { neutral: false, notice: r.ok ? undefined : say(r.error), ...(clear ? { stop: null } : {}) });
       done?.(r.ok ? null : say(r.error));
     });
   },
