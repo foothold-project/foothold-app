@@ -82,8 +82,9 @@ def test_start_and_sigint_reap_keep_files_and_log_identity(recorder, caplog):
     args, kwargs = lane.calls[0]
     assert args[:8] == ['taskset','--cpu-list','0-3','nice','-n','10','ros2','bag']
     # LiDAR, IMU, odom (server stand-up cut) and the front camera the server 3DGS stage reads.
-    assert args[-5:] == ['/utlidar/cloud', '/utlidar/imu', '/utlidar/robot_odom',
-                         '/camera/camera/color/image_raw/compressed', '/camera/camera/color/camera_info']
+    # 그 시각 로봇 Point-LIO 자세도 (조정 12/06 18:55 · 3DGS 재료)
+    assert args[-6:] == ['/utlidar/cloud', '/utlidar/imu', '/utlidar/robot_odom',
+                         '/camera/camera/color/image_raw/compressed', '/camera/camera/color/camera_info', '/aft_mapped_to_init']
     assert kwargs['start_new_session'] is True and kwargs['stdin'] == subprocess.DEVNULL
     assert kwargs['stderr'] == subprocess.STDOUT
     rec.stop('save_requested')
@@ -399,7 +400,7 @@ def test_old_files_preserved_and_configured_topics(recorder):
     rec.env.update(FH_MAPPING_RAW_CLOUD_TOPIC='/custom/cloud', FH_MAPPING_RAW_IMU_TOPIC='/custom/imu')
     rec.start(str(uuid4()))
     wait_for(lambda:rec.snapshot()['status']=='RECORDING')
-    assert lane.calls[-1][0][-5:-2]==['/custom/cloud','/custom/imu','/utlidar/robot_odom']
+    assert lane.calls[-1][0][-6:-3]==['/custom/cloud','/custom/imu','/utlidar/robot_odom']
     rec.env.update(FH_MAPPING_RAW_EXTRA_TOPICS='')
     rec.start(str(uuid4()))
     wait_for(lambda:lane.calls[-1][0][-1]=='/utlidar/robot_odom')

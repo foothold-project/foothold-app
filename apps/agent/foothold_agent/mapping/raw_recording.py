@@ -64,7 +64,9 @@ def recording_size(folder):
 # (a manual `python -m foothold_agent.mapping.raw_upload <session>` resumes it).
 NO_UPLOAD_CAUSES = ('cancelled', 'agent_closed')
 
-CAMERA_TOPICS = '/camera/camera/color/image_raw/compressed,/camera/camera/color/camera_info'
+# 3DGS 재료: D435i 컬러 · 내부값 + 그 시각 로봇 Point-LIO 자세 (slam_source 기본 odom 주제 · 조정 12/06 18:55).
+# 서버는 원본 라이다 · IMU 로 경로를 다시 만들고 train_splat 은 그 경로를 쓴다. /aft_mapped_to_init 는 맞춤 확인 · 대조용.
+CAMERA_TOPICS = '/camera/camera/color/image_raw/compressed,/camera/camera/color/camera_info,/aft_mapped_to_init'
 
 class RawRecorder:
     def __init__(self, env, allowed, services, *, popen=None,
