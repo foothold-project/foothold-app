@@ -72,20 +72,16 @@ class CameraBuffer:
     def __init__(self):
         self.recent = deque(maxlen=CAMERA_FRAMES)
         self.size = None
-        self.before = deque()   # 크기가 바뀌기 전 판 (D435i 480×360 ↔ go2_front 640×360 전환 · 사건 10 초 전 영상을 잃지 않게)
 
     def frame(self, at, jpeg, size):
-        if size != self.size:
-            self.before, self.recent = self.recent, deque(maxlen=CAMERA_FRAMES)
-            self.size = size
+        # 원천이 바뀌어 크기가 달라져도 (D435i ↔ go2_front · Codex 19:17 1) 한 줄로 둔다. 크기는 encode_camera 가 맞춘다.
+        self.size = size
         if self.recent and at - self.recent[-1][0] < timedelta(seconds=0.18):
             return
         self.recent.append((at, jpeg))
 
     def between(self, start, end):
-        """한 클립은 한 크기: 창 안에 더 많이 든 판 (지금 판 · 바뀌기 전 판)."""
-        now_, old = ([f for f in q if start <= f[0] <= end] for q in (self.recent, self.before))
-        return old if len(old) > len(now_) else now_
+        return [f for f in self.recent if start <= f[0] <= end]
 
 
 @dataclass
@@ -138,6 +134,9 @@ def uniform(samples, start, end, rate=JOINT_RATE_HZ):
     return out
 
 
+CLIP_SCALE = 'scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,setsar=1'
+
+
 def encode_camera(ffmpeg, frames, directory):
     """MJPEG frames -> H.264 MP4 at 5 fps; each frame stays on screen until the next was captured."""
     payload = bytearray()
@@ -150,7 +149,8 @@ def encode_camera(ffmpeg, frames, directory):
     payload.extend(frames[-1][1])
     video = Path(directory) / 'camera.mp4'
     subprocess.run([ffmpeg, '-hide_banner', '-loglevel', 'error', '-f', 'mjpeg',
-        '-framerate', '5', '-i', 'pipe:0', '-an', '-c:v', 'libx264', '-threads', '2',
+        # 출처가 바뀌면 장 크기가 섞인다 (D435i 480x270 · 1280x720 ↔ go2_front 640x360): 한 크기로 맞춰 넣는다
+        '-framerate', '5', '-i', 'pipe:0', '-an', '-vf', CLIP_SCALE, '-c:v', 'libx264', '-threads', '2',
         '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(video)],
         input=bytes(payload), capture_output=True, check=True, timeout=30)
     return video, stamp + FRAME_INTERVAL
