@@ -3,7 +3,7 @@
 // 동작은 옛 창과 같은 useMakeMap: 시작 · 저장(= 스캔 끝내기) · 취소. 서버에 없는 값(남은 시간 · 출발점까지 · 닫은 바퀴 · 길 어긋남)은 「확인 안 됨」. 카메라 사진 = 3DGS 작업 보고 splat.frames(없으면 「확인 안 됨」).
 import { useLang } from '../../lang';
 import { mapName, placeLabel } from './map-names';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { batPct, lost as robotLost } from '../../fake';
 import type { MapVersion, MappingPostJob, MappingProgress, SimStartRequest } from '../../../../contracts/ts';
 import type { Robot, User } from '../../fake';
@@ -303,7 +303,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const clockS = !p || nost ? null : st === 'RUNNING' ? p.elapsed_s : ran.current?.sid === p.session_id ? ran.current.t : null;
   const big = (k: string, name: string, v: unknown, f: (n: number) => string, unit: string) => fin(v) && <div data-scan-walk={k}><div className="mu2" style={{ fontSize: '12.5px', fontWeight: '600' }}>{name}</div>
     <div className="big">{f(v)}<small>{unit}</small></div></div>;
-  const chip = (k: string, d: string, text: string, small: string, warn?: boolean, mute?: boolean) => <span key={k} className="g dk st" style={{ position: 'relative', ...(warn ? { borderColor: 'rgba(242,183,5,.7)' } : {}), ...(mute ? { color: 'var(--mu2)' } : {}) }} data-chip={k} data-tone={mute ? 'none' : undefined}><Ic d={d} />{text}{small && <small>{small}</small>}</span>;
+  // 머리줄 맞춤: 제목이 넘치면 1 = 칩 보조 글 숨김 · 2 = 칩을 아이콘 + 값으로 좁힘. 단추 · 이전 단추는 그대로(useFitHead)
+  const headRef = useFitHead();
+  const chip = (k: string, d: string, text: string, small: string, warn?: boolean, mute?: boolean) => <span key={k} className="g dk st" style={{ position: 'relative', ...(warn ? { borderColor: 'rgba(242,183,5,.7)' } : {}), ...(mute ? { color: 'var(--mu2)' } : {}) }} data-chip={k} data-tone={mute ? 'none' : undefined}><Ic d={d} /><span className="v">{text}</span>{small && <small>{small}</small>}</span>;
   // 서버 끊김 = 동작 단추 모두 회색 · 누름 없음(섬은 앱 「서버 연결 끊김」 하나 · W139 S2-2)
   const linkAt = rt.link().at, serverDown = linkAt === 'lost' || linkAt === 'denied';
   // free = 답을 기다리는 중에도 누름(취소 · W134: 저장 답이 늦어도 취소는 보냄)
@@ -478,15 +480,16 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         {notes.length || (!mock && m.got?.map_version_id) ? noteList : walking ? (d.can ? '방향키와 A D, 조이스틱으로 천천히 걸으세요.' : '리모컨이나 폰으로 천천히 걸으세요.') : null}
         {(say || dWhy(d)) && <span role="status" style={{ display: 'block', marginTop: '6px' }} data-scan-drive-why>{say || dWhy(d)}</span>}</div>
     </div>
-    <div className="head"><span className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="지도로" data-u7-back onClick={leave}>
+    <div className="head" ref={headRef} data-scan-head><span className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="지도로" data-u7-back onClick={leave}>
       <svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}><path d="m15 18-6-6 6-6" /></svg></span>
-      <span className="ttl" style={{ fontSize: '24px', marginRight: '6px' }}>{place ? `새 지도 · ${title}` : '새 지도'}</span>
+      {/* 제목은 한 줄 · 넘치면 말줄임 · 전체 이름은 마우스를 올리면(title) · 머리줄 단추는 줄이지 않음(Codex VERIFY-SCANBTN 12/07 00:04 막음) */}
+      <span className="ttl" style={{ fontSize: '24px', marginRight: '6px' }} title={place ? `새 지도 · ${title}` : undefined} data-scan-title>{place ? `새 지도 · ${title}` : '새 지도'}</span>
       {!place && <span className="g dk st" style={{ position: 'relative' }} data-chip="floor"><Ic d={I.pin} />
         <select className="u7-select" value="" aria-label="지도 만들 층" onChange={(e) => e.target.value && pick?.(e.target.value)}>
           <option value="">층 고르기</option>{floors.map((x) => <option key={x.floor.id} value={x.floor.id}>{placeLabel(x, lang)}</option>)}</select>
         <small>지도 만들 층</small></span>}
       <span className="g dk st" style={{ position: 'relative' }} data-chip="robot" role={canPick ? 'button' : undefined} tabIndex={canPick ? 0 : undefined} aria-label={canPick ? '로봇 바꾸기' : undefined}
-        onClick={canPick ? () => setPicking(true) : undefined}><Ic d={I.robot} />{cur?.name ?? '로봇 고르기'}
+        onClick={canPick ? () => setPicking(true) : undefined}><Ic d={I.robot} /><span className="v" title={cur?.name}>{cur?.name ?? '로봇 고르기'}</span>
         <small>{cur && scanOff(cur) && !linkSaid ? '연결 안 됨' : canPick ? '바꾸기' : '스캔 로봇'}</small></span>
       {/* 실기 스캔은 서버가 slam/start 안에서 Classic 으로 바꿈(NOT_CLASSIC · mai 03:06). 모의 스캔은 slam/start 를 부르지 않아 시뮬 로봇의 지금 걸음 그대로 */}
       {gait && (mock ? chip('mode', I.mode, `${mode} Mode`, '지금 걸음') : chip('mode', I.mode, `${mode} Mode`, gait === 'classic' ? '지도 만들기 걸음' : 'Classic 아님', gait !== 'classic'))}
@@ -707,4 +710,19 @@ export function FloorPost({ floor, user, robots, demo = false }: { floor: string
     {!!got.e && <span role="alert" style={{ fontSize: '12.5px', color: '#ff4d4f' }} data-post-stop>{got.e}</span>}
     {!!msg && <span role="alert" style={{ fontSize: '12.5px', color: '#ff4d4f' }} data-post-msg>{msg}</span>}
   </div>;
+}
+
+/** 스캔 머리줄: 제목이 한 줄에 다 안 들어가면 칩부터 줄인다(0 → 1 보조 글 숨김 → 2 아이콘 + 값). 렌더마다 · 창 크기 · 단추 묶음 폭이 바뀔 때 다시 잰다.
+ *  data-fit 은 DOM 에 바로 써서(React 상태 아님) 한 번의 레이아웃 안에서 끝남 · 깜박임 없음 */
+export function useFitHead() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const head = ref.current, ttl = head?.querySelector<HTMLElement>('[data-scan-title]');
+    if (!head || !ttl) return;
+    const fit = () => { for (const lv of ['0', '1', '2']) { head.dataset.fit = lv; if (ttl.scrollWidth <= ttl.clientWidth + 1) return; } };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(fit); ro.observe(head); const acts = head.querySelector('[data-scan-acts]'); if (acts) ro.observe(acts); return () => ro.disconnect();
+  });
+  return ref;
 }
