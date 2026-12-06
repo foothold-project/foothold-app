@@ -8,7 +8,6 @@
 옛 판으로 내리기 전에 downgrade 를 먼저 건다.
 """
 import json
-import math
 
 from alembic import context, op
 import sqlalchemy as sa
@@ -21,18 +20,30 @@ depends_on = None
 LIMIT_M = 15.0
 
 # 오프라인 (alembic upgrade --sql) 은 SELECT 결과를 읽을 수 없어 같은 규칙을 SQL 한 문장으로 낸다 (Codex VERIFY-CHARGE2 1 절).
-# numeric 으로 재서 아주 큰 유한 좌표도 넘치지 않는다. 형 검사는 CASE 안에서 먼저 해 캐스트가 숫자 아닌 값에 닿지 않는다.
-# 같은 거리면 이름을 코드 포인트 순 (COLLATE "C") 으로 골라 파이썬 (d, name) 순서와 맞춘다. 온라인 경로는 이 SQL 을 쓰지 않는다.
-OFFLINE_SQL = """
+# 판정은 온라인 nearest() 와 같은 float8 식이다: dx = abs(float8 - float8), (dx*dx)+(dy*dy) <= 225 (VERIFY-CHARGE3 2 절:
+# numeric 으로 재면 -46.999 / -31.999 가 15.000 으로 붙고 파이썬 float 는 15.000000000000004 로 빠졌다).
+# float8 뺄셈이 넘치는 경우 (부호가 다르고 합이 1e308 이상) 는 파이썬에서 inf 로 빠지므로 SQL 에서도 NULL 로 뺀다.
+# float8 범위 밖 jsonb 수 (1e400 등) 는 파이썬에서 inf 가 되어 빠지므로 SQL 에서도 뺀다. 캐스트는 중첩 CASE 로 형 검사 뒤에만 한다.
+# 같은 거리면 이름을 코드 포인트 순 (COLLATE "C") 으로 골라 파이썬 (d2, name) 순서와 맞춘다. 온라인 경로는 이 SQL 을 쓰지 않는다.
+MAX_F8 = '1.7976931348623157e308'
+
+
+def _axis(a):
+    w, r = f"(w->>'{a}')", f"(r2.charge_pose->>'{a}')"
+    return f"""CASE WHEN jsonb_typeof(w->'{a}') = 'number' AND jsonb_typeof(r2.charge_pose->'{a}') = 'number' THEN
+             CASE WHEN abs({w}::numeric) <= {MAX_F8} AND abs({r}::numeric) <= {MAX_F8} THEN
+               CASE WHEN sign({w}::numeric) = sign({r}::numeric) OR abs({w}::numeric) + abs({r}::numeric) < 1e308
+                    THEN abs({w}::float8 - {r}::float8) END END END"""
+
+
+OFFLINE_SQL = f"""
 UPDATE robots r SET charge_pose = r.charge_pose || jsonb_build_object('label', left(n.name, 128))
 FROM (
   SELECT DISTINCT ON (c.id) c.id, c.name
   FROM (
     SELECT r2.id, w->>'name' AS name,
-           CASE WHEN jsonb_typeof(w->'x') = 'number' AND jsonb_typeof(r2.charge_pose->'x') = 'number'
-                THEN abs((w->>'x')::numeric - (r2.charge_pose->>'x')::numeric) END AS dx,
-           CASE WHEN jsonb_typeof(w->'y') = 'number' AND jsonb_typeof(r2.charge_pose->'y') = 'number'
-                THEN abs((w->>'y')::numeric - (r2.charge_pose->>'y')::numeric) END AS dy
+           {_axis('x')} AS dx,
+           {_axis('y')} AS dy
     FROM robots r2
     JOIN scenario_versions sv ON sv.org_id = r2.org_id
     CROSS JOIN LATERAL jsonb_array_elements(
@@ -43,8 +54,8 @@ FROM (
       AND w->>'map_version_id' = r2.charge_pose->>'map_version_id'
       AND strpos(w->>'name', '충전') > 0
   ) c
-  WHERE c.dx <= 15 AND c.dy <= 15 AND sqrt(c.dx * c.dx + c.dy * c.dy) <= 15
-  ORDER BY c.id, sqrt(c.dx * c.dx + c.dy * c.dy), c.name COLLATE "C"
+  WHERE c.dx <= 15 AND c.dy <= 15 AND c.dx * c.dx + c.dy * c.dy <= 225
+  ORDER BY c.id, c.dx * c.dx + c.dy * c.dy, c.name COLLATE "C"
 ) n
 WHERE r.id = n.id
 """
@@ -59,9 +70,9 @@ def nearest(points, x, y):
             continue
         if dx > LIMIT_M or dy > LIMIT_M:
             continue
-        d = math.hypot(dx, dy)
-        if d <= LIMIT_M and (best is None or (d, name) < best):
-            best = (d, name)
+        d2 = dx * dx + dy * dy   # 오프라인 SQL 과 같은 float8 식 · 같은 경계 (<= 225)
+        if d2 <= LIMIT_M * LIMIT_M and (best is None or (d2, name) < best):
+            best = (d2, name)
     return best and best[1]
 
 

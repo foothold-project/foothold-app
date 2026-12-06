@@ -451,3 +451,54 @@ def test_charge_label_offline_sql_generation(monkeypatch):
     assert "UPDATE robots r SET charge_pose = r.charge_pose || jsonb_build_object('label'" in out
     assert "::numeric" in out and '%%' not in out
     assert "version_num='charge_label_1207'" in out
+
+
+def test_charge_label_online_and_offline_agree_at_15m_boundary(monkeypatch):
+    """Codex VERIFY-CHARGE3 2 절: 오프라인 SQL (numeric) 만 -46.999 / -31.999 (float 15.000000000000004) 에 이름을 붙였다.
+    두 경로 모두 float8 (dx*dx)+(dy*dy) <= 225 로 맞춤: 정확히 15 · 바로 안 · 대각 15 는 붙고, 바로 밖 · Codex 입력은 안 붙는다."""
+    import io, json, math
+    floor, mv = '977c50ed-1488-4ea2-a792-4594fa4826d8', 'd0ec24f0-a2b9-4ba5-80e2-ce557196e03a'
+    cases = {   # 이름: (로봇 x, y, 지점 x, y, 붙는가)
+        'K-EX': (0.0, 0.0, 15.0, 0.0, True),
+        'K-IN': (0.0, 1000.0, math.nextafter(15.0, 0.0), 1000.0, True),
+        'K-OUT': (0.0, 2000.0, math.nextafter(15.0, 99.0), 2000.0, False),
+        'K-CDX': (-46.999, 3000.0, -31.999, 3000.0, False),
+        'K-DIAG': (0.0, 4000.0, 9.0, 4012.0, True),
+    }
+    with temporary_postgres() as urls:
+        monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', urls['migrate'])
+        buf = io.StringIO()
+        command.upgrade(Config(str(CONFIG), output_buffer=buf), 'merge_duty_rehearsal_1203:charge_label_1207', sql=True)
+        offline = next(s for s in buf.getvalue().split(';') if 'UPDATE robots r SET charge_pose' in s)
+        config = Config(str(CONFIG))
+        engine = create_engine(urls['migrate'])
+        try:
+            command.upgrade(config, 'merge_duty_rehearsal_1203')
+            pose = lambda x, y: json.dumps(dict(floor_id=floor, map_version_id=mv, x=x, y=y, yaw=0.0))
+            with engine.begin() as conn:
+                org = conn.scalar(text("INSERT INTO organizations(name) VALUES ('charge edge') RETURNING id"))
+                user = conn.scalar(text("""INSERT INTO users(org_id,username,display_name,role,password_hash)
+                    VALUES (:org,'ce','ce','ORG_ADMIN','x') RETURNING id"""), {'org': org})
+                scenario = conn.scalar(text("""INSERT INTO scenarios(org_id,name,latest_version,version,created_by)
+                    VALUES (:org,'충전',1,1,:u) RETURNING id"""), {'org': org, 'u': user})
+                points = [dict(name=f'충전 {n}', x=px, y=py, yaw=0.0, floor_id=floor, map_version_id=mv)
+                          for n, (_, _, px, py, _) in cases.items()]
+                conn.execute(text("""INSERT INTO scenario_versions(org_id,scenario_id,name,number,required_devices,waypoints,finish,
+                    notes,floor_ids,map_version_ids,est_distance_m,created_by)
+                    VALUES (:org,:s,'충전',1,'{}',CAST(:w AS jsonb),'{"mode":"STAY"}','',ARRAY[CAST(:f AS uuid)],ARRAY[CAST(:mv AS uuid)],0,:u)"""),
+                    {'org': org, 's': scenario, 'u': user, 'f': floor, 'mv': mv, 'w': json.dumps(points)})
+                for n, (x, y, _, _, _) in cases.items():
+                    conn.execute(text("""INSERT INTO robots(org_id,name,model,agent_token_hash,simulation,charge_pose)
+                        VALUES (:org,:name,'unitree_go2',decode('00','hex'),true,CAST(:p AS jsonb))"""), {'org': org, 'name': n, 'p': pose(x, y)})
+            labels = lambda conn: dict(conn.execute(text("SELECT name, charge_pose->>'label' FROM robots WHERE org_id=:org"), {'org': org}).all())
+            expected = {n: (f'충전 {n}' if hit else None) for n, (*_, hit) in cases.items()}
+            with engine.connect() as conn:
+                tx = conn.begin()
+                conn.exec_driver_sql(offline)
+                assert labels(conn) == expected
+                tx.rollback()
+            command.upgrade(config, 'charge_label_1207')
+            with engine.connect() as conn:
+                assert labels(conn) == expected
+        finally:
+            engine.dispose()

@@ -1,5 +1,4 @@
 """Robot presentation and durable hello inventory; no inferred telemetry."""
-import math
 from datetime import timedelta
 from uuid import UUID
 
@@ -34,9 +33,9 @@ def nearest_charge_name(points, x, y):
             continue
         if dx > CHARGE_LABEL_M or dy > CHARGE_LABEL_M:
             continue
-        d = math.hypot(dx, dy)
-        if d <= CHARGE_LABEL_M and (best is None or (d, name) < best):
-            best = (d, name)
+        d2 = dx * dx + dy * dy   # 제곱 거리 · 이전 오프라인 SQL 의 float8 (dx*dx)+(dy*dy) <= 225 와 같은 판정 (Codex VERIFY-CHARGE3 2 절)
+        if d2 <= CHARGE_LABEL_M * CHARGE_LABEL_M and (best is None or (d2, name) < best):
+            best = (d2, name)
     return best and best[1]
 
 
