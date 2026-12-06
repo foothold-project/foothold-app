@@ -3,7 +3,7 @@
  *  일정 · 가용 · 예상은 폰 판(missiontab.tsx)과 같은 훅(usePlan · useRoute · useMissionList), 배정 · 실행은 시안 u15_2 창(missionsu6pre.tsx).
  *  탭 안의 모든 단추는 시안 화면 흐름(u6_1 ~ u6_9 · u15_1 · u15_2)으로만 간다 */
 import { UPPER_TAG, isUpper, jobTitle, missionKind, plainName } from './missionkinds';
-import { useRender } from './u7/renders';
+import { fieldScan, useDarkBg, useRender } from './u7/renders';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { tabTop } from '../menu';
 import { dayBack, dayBackFloor } from '../rehearseisle';
@@ -1060,7 +1060,7 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
       style={{ position: 'relative', borderRadius: '18px', overflow: 'hidden', ...(on ? { border: '1.5px solid rgba(0,195,137,.7)', boxShadow: '0 0 0 4px rgba(0,195,137,.12)' } : { border: '1px solid var(--line)' }), background: 'rgba(255,255,255,.03)' }}>
       <div style={{ height: big ? '356px' : '150px', position: 'relative', overflow: 'hidden' }}>{/* 큰 카드 370 → 356: 칸 맨 아래 쪽 넘김(52 px) 자리 */}
         {/* 지도 카드 = 위에서 내려다본 3D(Map3D still top · 공장은 관제 질감판 factory_kr, 팀장 12/02 「3D Top 뷰 컬러」). 모형이 없거나 못 그리면 썸네일 */}
-        <SetupTop id={v?.id} big={big}>{modelOf(v) && !no3.includes(v!.id) ? <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }} data-setup-3d><Map3D key={v!.id} v={v!} still top bright robots={[]} factory={factoryOf(x)} missing={() => setNo3((o) => [...o, v!.id])} /></div>
+        <SetupTop id={v?.id} big={big} field={!!v && fieldScan(v)}>{modelOf(v) && !no3.includes(v!.id) ? <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }} data-setup-3d><Map3D key={v!.id} v={v!} still top bright robots={[]} factory={factoryOf(x)} missing={() => setNo3((o) => [...o, v!.id])} /></div>
           : <Thumb id={x.floor.approved_version_id} v={v ?? undefined} className="u6-mapimg" overview={big} />}</SetupTop>
       </div>
       {on && <span style={{ position: 'absolute', right: '14px', top: '14px', color: '#00c389', width: '34px', height: '34px', borderRadius: '50%', background: 'rgba(12,15,20,.6)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IC.check} s={22} /></span>}
@@ -1151,8 +1151,9 @@ export function RobotPill({ robot, route, label, bad }: { robot: Robot; route: R
 
 /** 새 임무 지도 카드 바탕 = /map-renders 컬러 탑뷰(팀장 12/02 14:30 「3D Top 뷰로 찍힌 컬러 지도」 · 12/03 12:07). 렌더 없는 판만 지금 그림(children) */
 // img6(팀장 12/06): 지도 탭 층 줄과 같은 보정 Top 렌더를 자르지 않고 통째로(cover 는 2층 · 지붕 · 공동구를 잘라 다른 그림처럼 보였음)
-function SetupTop({ id, big, children }: { id?: string; big: boolean; children: ReactNode }) {
-  const top = useRender(id, 'top'), [bad, setBad] = useState(false);
-  if (top === null) return null;
-  return top && !bad ? <img className="u6-mapimg" src={big ? top.replace('.top.mini.', '.top.') : top} alt="" data-render="top" style={{ objectFit: 'contain', background: 'rgba(255,255,255,.04)' }} onError={() => setBad(true)} /> : <>{children}</>;
+// 실측 판(현장 스캔)은 그림 둘레 흰 바탕만 카드 톤으로(useDarkBg · 조정 12/07 00:49 공개 final9e 「흰 바탕」) · 크기 · contain 그대로
+function SetupTop({ id, big, field = false, children }: { id?: string; big: boolean; field?: boolean; children: ReactNode }) {
+  const top0 = useRender(id, 'top'), [bad, setBad] = useState(false), top = useDarkBg(top0 && big ? top0.replace('.top.mini.', '.top.') : top0, field);
+  if (top0 === null || (top0 && top === null)) return null;
+  return top && !bad ? <img className="u6-mapimg" src={top} alt="" data-render="top" data-render-bg={field ? 'dark' : undefined} style={{ objectFit: 'contain', background: 'rgba(255,255,255,.04)' }} onError={() => setBad(true)} /> : <>{children}</>;
 }
