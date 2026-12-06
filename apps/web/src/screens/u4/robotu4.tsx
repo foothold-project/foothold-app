@@ -778,6 +778,8 @@ export const lineShort = (f: { at: string; title: string; sub: string } | null, 
   : f.title.replace(/^조종권을 (.+) 님에게 넘겼습니다$/, '$1 님에게 조종권 넘김');
 /** 조종권 알약 글(내 조종 · 로봇 탭. 큰 보기는 키 안내 섬 「조종 중」) */
 export const LEASE_MINE = '내가 조종 중';
+/** 내 조종권 · 입력 없음(서버 lease.driving 아님 · 팀장 01:4x 조종 중 = 입력 2 초 안 · Codex UI3 2) */
+export const LEASE_HELD = '내 조종권';
 /** 아무도 조종권을 쥐지 않은 로봇의 섬 한 줄(남이 쥐면 「총괄 조종 중」 · 회수 글과 같은 자리 · 팀장 12/02 14:30 A1) */
 export const START_NEXT = '조종하려면 조종 시작을 누르세요';
 /** 섬 지나가는 알림 한 장 + 옛 자리 표지(why = 옛 조이스틱 칸 위 글 data-u4-why · voice = 말하기 답) */
@@ -2079,7 +2081,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const linkSaid = line?.at === 'link';
   const inoteDup = !!inote && (cutOnLink || cutBack || (!!lineTxt && headKey(inote.title) === headKey(lineTxt)) || (inote.title === LATCH_LINE && (!!stopTag || lockTag === LATCH_LINE)) || (!!lockTag && lockTag.endsWith(` ${sentence(inote.title)}`)));   // W133(mai 04:17): 잠금 줄 꼬리에 이미 있는 까닭(「로봇 연결 안 됨」 · 「웹 조종 꺼짐」)은 다시 쓰지 않음   // 잠금 줄이 이미 있으면 LATCHED 거절 알림(같은 글)은 다시 쓰지 않음(W127 · 섬 한 줄)   // 지나가는 알림이 위 줄과 같은 제목(「서버 연결 끊김 · 입력 0 전달 모름」)이면 그 줄 하나
   const keyWhyRow = keyWhyIsle && !linkSaid && !leadHeads.has(headKey(keyWhyIsle)) ? keyWhyIsle : '', actWhyRow = actWhyShown && !linkSaid && !leadHeads.has(headKey(actWhyShown)) ? actWhyShown : '';
-  const leaseEl = remote ? <b data-u4-whyb="drive">{REMOTE_LINE}</b> : mine ? (zoom ? null : <b>{LEASE_MINE}</b>)
+  const leaseEl = remote ? <b data-u4-whyb="drive">{REMOTE_LINE}</b> : mine ? (zoom ? null : <b>{r.holder?.driving === true ? LEASE_MINE : LEASE_HELD}</b>)
     : holder?.type === 'USER' ? <b><span translate="no">{holder.name || NONE}</span> <span>조종 중</span></b>
     : !holder && can && !d.off && !zoom ? <b data-u4-isle-start>{START_NEXT}</b> : null;   // 큰 보기는 키 안내 알약 「조종 시작 전」 이 같은 말   // 아무도 안 쥔 로봇(시뮬 등)도 남이 쥔 로봇과 같은 섬 한 줄(팀장 12/02 14:30 A1)
   // 알약은 보일 줄이 있을 때만(W118 · 팀장 「조종 시작 전 아래 빈 알약」): 주의가 덧말(d.notes)뿐이면 알약 꼴에서 덧말을 숨기므로 빈 알약이 됐음 → 조종권 줄로, 그것도 없으면 섬 없음

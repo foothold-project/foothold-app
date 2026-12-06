@@ -790,7 +790,7 @@ export const EN: Record<string, string> = {
   '연결이 끊겨 반납을 보내지 못했습니다 · 조종권은 15 초 안에 풀립니다': 'Connection lost, so the release could not be sent · control is released within 15 s',
   '서버 접수 · 로봇 상태 모름 · 정지가 닿지 않을 수 있음 · 현장에서 확인하세요.': 'received by server · robot status unknown · the stop may not arrive · check on site.', '다시 누르기': 'Press again',
   '다른 탭으로 옮겼다가 돌아오거나 새로고침하세요. STOP 은 그대로 쓸 수 있습니다.': 'Switch to another tab and back, or reload. STOP still works.',
-  '(내가 조종 중)': '(I am driving)', '(반납 확인 중)': '(confirming release)',
+  '(내가 조종 중)': '(I am driving)', '내 조종권': 'I have control', '(반납 확인 중)': '(confirming release)',
   '대는 모두 정지에서 빠짐 · 운영자 폰이나 현장에서 멈추세요': 'are left out of Stop all · stop them from the operator phone or on site', '대 · 정지를 보낼 수 없음': '· cannot send a stop',
   '명령이 닿지 않았습니다': 'Command did not arrive', '초 지남': 's elapsed', '조종권 반납 확인 못함': 'Control release not confirmed',
   '확인되면 내 로봇 화면으로 돌아갑니다.': 'Returns to My robots once confirmed.', '조종권을 반납하는 중입니다…': 'Releasing control…', '연결이 끊겨 조종할 수 없습니다. 현장에서 로봇 전원을 확인하세요.': 'Disconnected, so you cannot drive. Check the robot power on site.',

@@ -12,7 +12,7 @@ import { api } from '../api';
 import { WALK_MIN_SPEED } from '../proto/u5';
 import { ISLAND_CAUTION_MS, ISLAND_DONE_MS, clearLocalBell, pushIsland } from '../proto/toasts';
 import { ISLE_GROW_AT } from '../screens/u4/island';
-import { LEASE_MINE } from '../screens/u4/robotu4';
+import { LEASE_HELD, LEASE_MINE } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
@@ -81,7 +81,8 @@ describe('W111 알림 섬 한 자리(로봇 탭)', () => {
     act(() => { w.recv({ ...lease('r7', PARK, 'LP'), lease_actions: 'none' }); push('r7', { latched: false }); });
     if ($('.right[data-u4-zoom]')) click($('[data-u4-zback]')!);
     tick(ISLAND_CAUTION_MS + 50);
-    expect($('[data-u4-isle-lease]')!.textContent).toBe(LEASE_MINE);
+    expect($('[data-u4-isle-lease]')!.textContent).toBe(LEASE_HELD);   // 조종권만 · 입력 없음(서버 lease.driving 아님) = 「내 조종권」(Codex UI3 2)
+    expect(LEASE_MINE).toBe('내가 조종 중');   // lease.driving 참일 때 글(목록 「조종 중」 과 같은 기준)
     expect(form()).toBe('pill');
   });
   it('정보: 로봇 뷰 아래 한 줄(foot) · 리모컨은 섬 알약', () => {
