@@ -1085,8 +1085,9 @@ export function RobotPill({ robot, route, label, bad }: { robot: Robot; route: R
 }
 
 /** 새 임무 지도 카드 바탕 = /map-renders 컬러 탑뷰(팀장 12/02 14:30 「3D Top 뷰로 찍힌 컬러 지도」 · 12/03 12:07). 렌더 없는 판만 지금 그림(children) */
+// img6(팀장 12/06): 지도 탭 층 줄과 같은 보정 Top 렌더를 자르지 않고 통째로(cover 는 2층 · 지붕 · 공동구를 잘라 다른 그림처럼 보였음)
 function SetupTop({ id, big, children }: { id?: string; big: boolean; children: ReactNode }) {
   const top = useRender(id, 'top'), [bad, setBad] = useState(false);
   if (top === null) return null;
-  return top && !bad ? <img className="u6-mapimg" src={big ? top.replace('.top.mini.', '.top.') : top} alt="" data-render="top" style={{ objectFit: 'cover' }} onError={() => setBad(true)} /> : <>{children}</>;
+  return top && !bad ? <img className="u6-mapimg" src={big ? top.replace('.top.mini.', '.top.') : top} alt="" data-render="top" style={{ objectFit: 'contain', background: 'rgba(255,255,255,.04)' }} onError={() => setBad(true)} /> : <>{children}</>;
 }
