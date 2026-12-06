@@ -105,8 +105,9 @@ def color_histogram(cv2, np, patch):
 TRACK_MAX_GAP_S = .5
 # 따라와 12 차: 깊이로 잰 자리는 이만큼까지 오래돼도 RGB 광류로 이어 간다 (확인은 여전히 새 깊이 + 외형이 있어야
 # 하고, 자리 비교 여유는 TRACK_MAX_GAP_S 몫으로 묶는다). 에이전트는 인계 표식 뒤 0.5 s 넘어서야 깊이를 내주므로
-# 0.5 s 로는 첫 사람 ID 를 잃어 not_seen 이었다. 탐지 대기 GOAL_WAIT_S (1.5 s) 와 같게 둔다.
-TRACK_DEPTH_GAP_S = 1.5
+# 0.5 s 로는 첫 사람 ID 를 잃어 not_seen 이었다. 14 차: 첫 자리는 인계 전에 잰 것이라 인계 지연 (250 ms) 만큼 더 늙는다.
+# 따라와 탐지 대기 FOLLOW_WAIT_S (2.0 s) 에 인계 몫 1.0 s 를 더한다.
+TRACK_DEPTH_GAP_S = 3.
 TRACK_MIN_POINTS = 8
 TRACK_POSITION_NOISE_M = .08
 TRACK_MAX_RELATIVE_M_S = 2.5  # walking subject plus forward motion of the camera
@@ -394,10 +395,10 @@ class PersonTracks:
                     carried = (track.upper_center[0] + shift[0], track.upper_center[1] + shift[1])
                 patch, upper_centers[index] = moved_upper(image, people[index], carried)
                 upper = upper_layout(cv2, np, patch)
-                confirmed = (curve is not None and colors[index] is not None and observation[1] is not None
-                             and continues_position(track, observation, now, now - previous.at)
-                             and confirms_appearance(np, track, upper, colors[index]))
-                matches[index].append((track, confirmed))
+                agrees = (curve is not None and colors[index] is not None
+                          and continues_position(track, observation, now, now - previous.at)
+                          and confirms_appearance(np, track, upper, colors[index]))
+                matches[index].append((track, agrees and observation[1] is not None, agrees))
         tracks = []
         for box, area, observation, patch, color, upper, candidates, carried in zip(
                 people, bounds, observations, patches, colors, layouts, matches, upper_centers):
@@ -406,8 +407,16 @@ class PersonTracks:
                 continue
             center, position, _ = observation
             if len(candidates) == 1:
-                previous_track, confirmed = candidates[0]
-                streak = min(2, previous_track.confirmations + 1) if confirmed else 0
+                previous_track, confirmed, agrees = candidates[0]
+                # 따라와 14 차: 깊이 없는 RGB (RGB 20 Hz · 깊이 5 Hz 사이) 는 확인도 부정도 아니다. 외형 · 자리가 맞으면
+                # 새 깊이로 얻은 확인 하나 (streak 1) 만 들고 간다. 처음 잡은 자리 (기본 2) 나 노출된 2 는 들고 가지 않아,
+                # 목표는 늘 새 깊이 두 장으로 확인한 그림에서만 나온다.
+                if confirmed:
+                    streak = min(2, previous_track.confirmations + 1)
+                elif agrees and observation[1] is None and previous_track.confirmations == 1:
+                    streak = 1
+                else:
+                    streak = 0
                 if streak < 2:
                     # Keep the original evidence for a brief recheck. A provisional
                     # optical match must never be exposed as a movement target.

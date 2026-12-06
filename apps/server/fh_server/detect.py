@@ -33,6 +33,9 @@ READY_TIMEOUT = 180
 INFER_TIMEOUT = 2.
 RESTARTS = 3
 GOAL_WAIT_S = 1.5  # go_to: how long to wait for one detection made after the words arrived
+# 따라와 14 차: 인계 표식 뒤 깊이는 에이전트 여유 FENCE_SETTLE_S (1.0 s) 뒤에야 오고, 확인에는 새 깊이 두 장
+# (5 Hz 면 0.4 s) 과 추론이 든다. 1.5 s 로는 정상 장비에서 not_seen 이었다.
+FOLLOW_WAIT_S = 2.0
 FOLLOW_FRAME_MAX_AGE_S = .5  # from relay receipt to detection result
 FOLLOW_DEPTH_PAIR_S = .25  # RGB and metric depth receipts must describe the same recent scene
 # Backends (FH_DETECT_BACKEND, 팀장 12/06 02:47 · BENCH-1206): rfdetr (default) = RF-DETR-S, COCO 80 classes, CUDA
@@ -281,25 +284,26 @@ class Detect:
         return ('ok', point, best) if point else ('no_depth', None, best)
 
     async def boxes(self, rid, name, *, capture_fence=None, confirm_track=None):
-        """Every box named name in the first detection made after this call (waits up to GOAL_WAIT_S):
+        """Every box named name in the first detection made after this call (waits up to GOAL_WAIT_S, FOLLOW_WAIT_S with a fence):
         (boxes, rgb_source), ([], None) on timeout. A fence requires a newly acquired
         RGB picture and only paired depth with the same proof can inform movement."""
         if self.off:
             return [], None
         asked = time.monotonic()
         query = name not in self.engine.labels
+        wait = FOLLOW_WAIT_S if capture_fence else GOAL_WAIT_S
         if query and not (self.engine.owl and name in PROMPTS):
             return [], None      # no OWLv2 configured: the detector cannot name it
         if query:   # OWLv2 for this one name on the pictures after now; its boxes stay on screen while it lasts
-            self.queries[rid] = name, PROMPTS[name], asked + GOAL_WAIT_S + 1
-        self.asked[rid] = name, asked + GOAL_WAIT_S + 1
-        self.wanted[rid] = asked + GOAL_WAIT_S + 1
+            self.queries[rid] = name, PROMPTS[name], asked + wait + 1
+        self.asked[rid] = name, asked + wait + 1
+        self.wanted[rid] = asked + wait + 1
         if capture_fence:
             self.capture_fences[rid] = capture_fence
         else:
             self.capture_fences.pop(rid, None)
         self.wake()
-        end = asked + GOAL_WAIT_S
+        end = asked + wait
         while time.monotonic() < end:
             found = self.found.get(rid)
             if (found is not None and found[0] >= asked and (not query or found[2] == name)
