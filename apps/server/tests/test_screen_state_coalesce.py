@@ -115,6 +115,8 @@ def test_sendqueue_wire(client, seeded, rt, monkeypatch, scenario):
             states = [item for item in queued if item.get('t') == 'state']
             return {'close_reason': peer.close_reason, 'q': len(queued),
                     'states': len(states), 'robots': len({item['robot'] for item in states}),
+                    'per_other': max([sum(1 for x in states if x['robot'] == r) for r in {x['robot'] for x in states}
+                                      if r != robot] or [0]),
                     'focus': [(x['stop_gen'], x['latched'], x['stop_applied'],
                                bool(x['run_result'])) for x in states if x['robot'] == robot],
                     'duration': round(rt.clock() - control['blocked_at'], 3)}
@@ -192,13 +194,17 @@ def test_sendqueue_wire(client, seeded, rt, monkeypatch, scenario):
                 json.dumps({'robot': robot, 'reply': stop_ack, 'states': focused_frames}) + '\n')
 
         assert measured['close_reason'] is None
-        # 큐에는 연속 state 가 없고 이 로봇의 전이 (STOP 잠금 확인 · 임무 결과 사라짐 · 해제) 만 남는다
-        assert measured['states'] <= 3 and measured['robots'] <= 1, measured
+        # 큐의 state 는 이 로봇의 전이 (STOP 잠금 확인 · 임무 결과 사라짐 · 해제) 와, 대기 메시지가 있는 로봇마다 사본 하나뿐
+        # (5 차 검증 뒤: 사건이 꾸준한 로봇이 굶지 않게 대기 메시지 뒤에 지금 state 사본을 하나 둔다). 연속 state 는 쌓이지 않는다
+        focus = sum(1 for _ in measured['focus'])
+        assert focus <= 3 and measured['per_other'] <= 2, measured
         # 사건 · 조종권 순서 그대로, 전이 state 는 그 사이 제자리에
         assert [x for x in wire if x[0] != 'state'] == [['event', 1], ['event', 2], ['lease']], wire
         confirm = ['state', 21, True, True, True, 'INPUT_GAP']
         assert confirm in wire, wire
         assert wire.index(['event', 1]) < wire.index(confirm) < wire.index(['event', 2]), wire
         wire_states = [x for x in wire if x[0] == 'state']
-        assert wire_states[0] == ['state', 20, False, None, False, None]
+        # 사건 1 · 잠금 확인보다 앞선 state 는 세대 20 뿐 (미래 state 가 앞지르지 않음). 막힌 프레임이 다른 로봇이면 세대 20
+        # 은 낡은 값이라 대기 메시지 뒤의 지금 사본으로 대신 가고, 앞에는 아무 state 도 없을 수 있다 (부하 때)
+        assert all(x == ['state', 20, False, None, False, None] for x in wire[:wire.index(confirm)] if x[0] == 'state'), wire
         assert wire_states[-1] == ['state', 21, latched, True if latched else None, False, None]

@@ -72,9 +72,9 @@ CLEAN_CLOSE_CODES = frozenset({1000, 1001, 1012})  # normal · going away · ser
 SIM_RECONNECT_GRACE_S = 30.0
 DB_READ_TIMEOUT = 2.0
 # 화면에 로봇 프레임을 보내는 순간 (writer) 의 ROBOT_READ 확인이 받아 주는 권한 스냅숏 나이 (8830 12/06 send_queue_full).
-# 움직임 · 조종권은 그대로 0.5 초. 보기만 이 짧은 캐시로 두어, 권한 DB 읽기가 0.3~1.4 초 걸리는 동안 writer 가 프레임마다
-# DB 를 기다리며 화면 큐를 채우지 않게 한다. 알려진 회수 · 삭제 · 담당 변경은 나이와 상관없이 그대로 막는다.
-SCREEN_READ_STALE_S = 2.0
+# 3 절에서 2 초로 늘렸다가, 권한을 뺏긴 화면이 최대 약 2 초 더 보이는 것을 줄이려 예전 0.5 초로 되돌림 (5 차 검증 12/06).
+# 주기 state 는 큐 밖 표시라, DB 읽기가 늦어 writer 가 기다리는 동안에도 화면 큐는 차지 않는다 (늦을 뿐).
+SCREEN_READ_STALE_S = 0.5
 SCREEN_QUEUE = 1024  # 화면 순서 큐 칸 (전이 · 사건 · 응답만). 이것이 차는 것은 writer 가 수 초 멈춘 고장이라 그때만 1013
 PHONE_ACK_STORAGE_TIMEOUT = 5.0
 TRANSIENT_DB = (DBAPIError, OSError, asyncio.TimeoutError, PoolTimeout)
@@ -414,6 +414,7 @@ class Peer:
     state_keys: dict = field(default_factory=dict)
     state_dirty: dict = field(default_factory=dict)  # 순서 있는 집합 (로봇 차례 돌림)
     state_slot_queued: bool = False
+    state_snapped: set = field(default_factory=set)  # 대기 메시지 뒤에 state 사본을 넣어 둔 로봇 (로봇마다 하나)
     state_received_at: float = float('-inf')
     delivery_epochs: dict = field(default_factory=dict)
     revoked_robots: set = field(default_factory=set)
@@ -2422,23 +2423,33 @@ class Realtime:
                             await self.deny_screen(peer, 4401)
                             return
                     continue
+                if '_state_snap' in queued:
+                    peer.state_snapped.discard(queued['_state_snap'])
+                    self.queue_state_slot(peer)
                 if '_state_slot' in queued:
                     # 연속 state 차례: 로봇 하나의 지금 최신 state. 남은 로봇은 표를 큐 끝에 다시 두어 사건과 번갈아 간다.
                     peer.state_slot_queued = False
                     # 최신 state 는 그 로봇의 한 번뿐인 메시지 (사건 · 전이 · STOP · 조종권) 가 큐에 남아 있으면 앞지르지 않는다
                     # (Claude 4 차 검증 12/06: 표가 큐 앞에 남아 세대 21 해제가 사건 1 · 잠금 확인보다 먼저 나가 해제 → 잠김 → 해제).
-                    # 그런 로봇은 건너뛰고, 표는 큐 끝에 다시 두어 그 메시지들 뒤에서 보낸다.
-                    waiting = {str(item.get('_delivery', item.get('_revocation', item.get('_notice', item))).get('robot'))
-                               for item in list(peer.queue._queue) if '_state_slot' not in item}
-                    rid = next((key for key in peer.state_dirty if key not in waiting), None)
+                    # 그런 로봇은 지금 state 의 사본을 큐 끝 (그 메시지들 뒤) 에 하나 넣는다. 사본은 지금 만들므로 앞 메시지보다
+                    # 새롭고 뒤에 올 메시지보다 오래되어 순서가 맞다. 건너뛰기만 하면 사건이 꾸준한 로봇의 state 가 끝없이
+                    # 밀렸다 (Claude 5 차 검증 12/06: 0.2 초 화면 · 사건 2 Hz 에서 8 초에 1 프레임).
+                    rid = next((key for key in peer.state_dirty if key not in peer.state_snapped), None)
                     if rid is None:
-                        self.queue_state_slot(peer)
                         continue
                     del peer.state_dirty[rid]
                     self.queue_state_slot(peer)
                     if 'state' not in peer.subscriptions.get(rid, ()) or rid in peer.revoked_robots:
                         continue
                     queued = {'_delivery': self.shared_screen_state(rid), '_epoch': peer.delivery_epochs.get(rid, 0)}
+                    if any(str(item.get('_delivery', item.get('_revocation', item.get('_notice', item))).get('robot')) == rid
+                           for item in list(peer.queue._queue) if '_state_slot' not in item):
+                        try:
+                            peer.queue.put_nowait({**queued, '_state_snap': rid})
+                            peer.state_snapped.add(rid)
+                        except asyncio.QueueFull:
+                            peer.state_dirty[rid] = True
+                        continue
                 body = queued.get('_delivery', queued.get('_revocation', queued))
                 private = '_delivery' in queued or (screen and 'robot' in body
                     and body.get('t') != 'subscription.revoked' and '_revocation' not in queued)

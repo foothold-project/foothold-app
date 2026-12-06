@@ -135,8 +135,8 @@ def test_fleet_of_16_stalled_screen_is_not_closed(client, rt, monkeypatch):
 
 def test_screen_writer_sends_state_on_a_short_cached_read_without_waiting_for_db(client, seeded, rt):
     """뿌리 (Codex 11:45 · 팀장): 권한 DB 읽기가 0.3~1.4 초 걸리면 스냅숏이 0.5 초를 넘겨, 화면 writer 가 프레임마다
-    refresh_policy (DB) 를 기다리며 큐를 채웠다. 보기 프레임은 SCREEN_READ_STALE_S (2 초) 안의 스냅숏이면 DB 를 기다리지 않고
-    보낸다. 그보다 오래되면 예전처럼 새 권한을 기다린다 (보내지 않음)."""
+    refresh_policy (DB) 를 기다리며 큐를 채웠다. 보기 프레임은 SCREEN_READ_STALE_S (0.5 초, 5 차 검증 뒤 예전 값) 안의 스냅숏이면
+    DB 를 기다리지 않고 보낸다. 그보다 오래되면 새 권한을 기다린다 (보내지 않음). 주기 state 는 큐 밖이라 기다려도 큐는 차지 않는다."""
     from dataclasses import replace
     from apps.server.fh_server.realtime import SCREEN_READ_STALE_S
     rid = str(seeded['robots']['mine'])
@@ -160,11 +160,11 @@ def test_screen_writer_sends_state_on_a_short_cached_read_without_waiting_for_db
                 rt.refresh_policy = blocked
             await asyncio.sleep(.05)
             peer.policy = replace(peer.policy, checked=rt.clock() - age)
-            body = dict(rt.shared_screen_state(rid), stop_gen=99 if age < 1 else 98)
+            body = dict(rt.shared_screen_state(rid), stop_gen=99 if age < SCREEN_READ_STALE_S else 98)
             assert rt.put(peer, body)
             return peer
 
-        peer = run(client, lambda: stall_db(.9))
+        peer = run(client, lambda: stall_db(SCREEN_READ_STALE_S - .25))
         got = receive(ws, 'state')  # DB 를 기다리지 않고 바로 간다
         while got.get('stop_gen') != 99:
             got = receive(ws, 'state')
