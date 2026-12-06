@@ -51,3 +51,52 @@ def test_fixed_walk_still_opens_without_user_slot(seeded):
                                  'walk') is not None
     finally:
         engine.dispose()
+
+
+def test_running_fixed_walk_finishes_and_user_slot_starts_without_stop(seeded):
+    """도는 상시 걷기 중에 사용자 칸 시각이 오면: 서버가 run.control finish (STOP · 잠금 없음) → 에이전트가 COMPLETED
+    → 고정 칸 DONE → 사용자 칸 STARTED. 그 사이 STOP 세대 그대로 (12/06 19:00 조정)."""
+    from contextlib import ExitStack
+    from .test_fixed_walk_rest_db4 import attach, auto_slots, server
+    from .test_mission_handover import tick
+    from .test_run_scheduler import slot_row
+    configure_fixed(seeded, 'mine')
+    good = synthetic_assignment(seeded, robot='mine')
+    previous = add_slot(seeded, good, start=T0, minutes=30)
+    with migrate_db(seeded) as db:
+        row = db.get(ScheduleSlot, previous)
+        row.run_state, row.run_at, row.run_id = 'DONE', T0, scheduler.run_id_for(previous)
+    due = T0 + timedelta(minutes=40)
+    clock = [due]
+    with server(seeded, clock) as (client, sched), ExitStack() as stack:
+        agent = attach(stack, client, seeded, 'mine', good)
+        for seconds in range(0, 13):
+            clock[0] = due + timedelta(seconds=seconds)
+            tick(client, sched, agent)
+        [(rid, opened_at)] = auto_slots(sched)
+        with sched.factory() as db:
+            fixed = db.scalar(select(ScheduleSlot).where(ScheduleSlot.memo == shift.FIXED_MEMO))
+        assert fixed.run_state == 'STARTED' and agent.run and agent.run['status'] not in ('COMPLETED',)
+        gen, latched = agent.gen, agent.latched
+        # 도는 중에 사람이 2 분 뒤 칸을 새로 넣는다
+        user = add_slot(seeded, good, start=clock[0] + timedelta(minutes=2), minutes=30)
+        clock[0] += timedelta(minutes=2, seconds=1)
+        before = len(agent.seen)
+        tick(client, sched, agent)
+        finish = [f for f in agent.seen[before:] if f.get('t') == 'run.control']
+        assert [f['op'] for f in finish] == ['finish'], agent.seen[before:]
+        assert slot_row(seeded, user)['state'] == 'STARTING'
+        assert not [f for f in agent.seen[before:] if f.get('t') == 'stop']
+        # 에이전트: 지금 지점을 마치고 COMPLETED (보통 끝)
+        agent.run = {**agent.run, 'status': 'COMPLETED'}
+        agent.state()
+        for _ in range(12):
+            clock[0] += timedelta(seconds=1)
+            tick(client, sched, agent)
+            if slot_row(seeded, user)['state'] == 'STARTED':
+                break
+        with sched.factory() as db:
+            assert db.get(ScheduleSlot, fixed.id).run_state == 'DONE'
+        assert slot_row(seeded, user)['state'] == 'STARTED'
+        assert agent.gen == gen and agent.latched == latched
+        assert len(auto_slots(sched)) == 1  # 새 상시 걷기를 열지 않음

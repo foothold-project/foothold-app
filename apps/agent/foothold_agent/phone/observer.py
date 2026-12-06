@@ -512,7 +512,7 @@ class Observer:
             return
         op = 'start' if f['t'] == 'run.start' else f.get('op')
         body = {k: v for k, v in f.items() if k not in ('request_id', 'user_id', 't')}
-        answer = dict(request_id=request_id, op=op if op in ('start', 'pause', 'resume', 'abort', 'return') else 'start',
+        answer = dict(request_id=request_id, op=op if op in ('start', 'pause', 'resume', 'abort', 'return', 'finish') else 'start',
                       run_id=f.get('run_id'), status='REJECTED', code='VALIDATION')
         def done(code):
             self.run_result = {**answer, 'status': 'REJECTED' if code else 'SUCCEEDED', 'code': code or 'OK'}
@@ -521,7 +521,7 @@ class Observer:
         try:
             phone_frame(json.dumps({**body, 't': f['t'], 'id': request_id, 'robot': h.robot}), h.robot)
             user = f.get('user_id')
-            if op not in ('start', 'pause', 'resume', 'abort', 'return') or 'resume_token' in f or uuid(user) != user:
+            if op not in ('start', 'pause', 'resume', 'abort', 'return', 'finish') or 'resume_token' in f or uuid(user) != user:
                 raise ValueError('VALIDATION')
         except (ValueError, TypeError, OverflowError, RecursionError):
             self.run_result = answer if isinstance(answer['run_id'], str) else None
@@ -530,6 +530,9 @@ class Observer:
         # The server's low-battery policy is the only RUN-lease exception.
         scheduled_return = (h.simulation is True and op == 'return'
                             and request_id == f"sim-low-battery-return:{f.get('run_id')}")
+        # 고정 시뮬 상시 걷기를 사용자 칸에 비켜 주는 서버 finish (12/06 19:00): 그 실행 · 그 요청 id 하나만
+        scheduled_return = scheduled_return or (h.simulation is True and op == 'finish'
+                                                and request_id == f"fixed-walk-finish:{f.get('run_id')}")
         self.relay.verified = f['lease_id'] == self.server_lease and (
             self.server_run is None or ((op == 'start' or scheduled_return) and f.get('run_id') == self.server_run))
         if not self.relay.verified:

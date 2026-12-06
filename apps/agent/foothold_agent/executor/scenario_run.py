@@ -381,6 +381,16 @@ class ScenarioRun:
             return 'RECORDING_UNAVAILABLE', None
         if op == 'return':
             return self._return(peer, f)
+        if op == 'finish':
+            # 서버 예약기만 (ServerRelay · 그 실행을 시작한 쪽): 고정 시뮬 상시 걷기가 사용자 칸에 비켜 줌 (12/06 19:00).
+            # 지금 지점의 도착 · 기록이 끝나면 COMPLETED. 멈춤 중이면 바로 COMPLETED. STOP · 잠금 없음 (hold).
+            if not (isinstance(peer, ServerRelay) and self.owns(peer, f)):
+                return 'FORBIDDEN', None
+            if c['status'] == 'PAUSED' or c['plan'] is None:
+                self._halt('COMPLETED', hold=True)
+            else:
+                c['finish_requested'] = True
+            return None, None
         if op == 'pause':
             if c['status'] == 'PAUSED':
                 return None, None
@@ -918,7 +928,9 @@ class ScenarioRun:
         if not self.active or self.storage_failed:
             return
         c['progress']['done'] += 1
-        if c['progress']['done'] < c['progress']['total']:
+        if c.get('finish_requested'):
+            self._halt('COMPLETED', hold=True)  # 서버 finish: 이 지점까지로 끝 (사용자 칸에 비켜 줌)
+        elif c['progress']['done'] < c['progress']['total']:
             c['step'] += 1
             s.run['step'] = c['step']
             self._goal()

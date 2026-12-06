@@ -2227,6 +2227,14 @@ class Realtime:
                     return True
                 lease = managed_lease(self, rid, peer, run_id)
                 return lease is None or body.get('lease_id') != lease
+            if body.get('t') == 'run.control' and body.get('op') == 'finish':
+                # 고정 시뮬 상시 걷기를 사용자 칸에 비켜 줌 (scheduler.yield_fixed): 시뮬 · 그 칸의 run · 그 요청 id · 지금 RUN lease 만
+                from .scheduler import fixed_finish_request_id
+                return not (peer.simulation and same_run and scheduled.get('fixed') and holder
+                            and holder.holder_type == 'RUN' and holder.actor is None
+                            and body.get('request_id') == fixed_finish_request_id(run_id)
+                            and holder.lease_id == body.get('lease_id') and rid not in self.robot_changes
+                            and not self.owner_uncertain and self.clock() - peer.auth_checked <= .5)
             if body.get('t') == 'run.control' and body.get('op') == 'resume' and holder and holder.holder_type == 'RUN':
                 # 시뮬 · 데모 재접속 이어 가기 (scheduler.relink): 그 칸의 run, 그 요청 id, 지금 RUN lease 만.
                 from .scheduler import relink_request_id

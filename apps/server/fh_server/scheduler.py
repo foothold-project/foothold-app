@@ -87,6 +87,13 @@ def gait_request_id_for(slot_id):
     return 'schedule-gait:' + str(slot_id)
 
 
+FIXED_YIELD_WAIT = timedelta(minutes=10)  # 상시 걷기가 finish 뒤 지점 하나를 마칠 시간. 넘으면 사용자 칸 SKIPPED RUN_ACTIVE
+
+
+def fixed_finish_request_id(run_id):
+    return f'fixed-walk-finish:{run_id}'
+
+
 def note(db, org_id, row, code, *, user=None, severity='INFO', at=None, **data):
     # at: 일정기 시계 (claim_due · write 가 db.info['at'] 로 줌). 끝 사건의 이 시각이 고정 시뮬 쉼의 기준 (shift.fixed_rows)
     at = at or db.info.get('at')
@@ -220,7 +227,7 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
                 user_id=row.confirmed_by, assignment_id=row.assignment_id, scenario_id=row.scenario_id,
                 scenario_version=row.scenario_version, floor_id=version.floor_ids[0],
                 map_version_id=version.map_version_ids[0], gait=row.gait or robot_gait(db, robot), preempt=True,
-                duty=shift.duty_slot(robot, row)))
+                duty=shift.duty_slot(robot, row), fixed=row.memo == shift.FIXED_MEMO))
     if ends is not None:  # 놓침 · 건너뜀 · 재시작으로 닫은 칸: 닫은 이 틱 시각 (shift.fixed_ended)
         for sid, rid in db.info.pop('fixed_ended', ()):
             shift.fixed_ended(ends, sid, rid, at)
@@ -411,12 +418,25 @@ class Scheduler:
         for slot_id, run_id, *why in charging_skips:  # 대기조가 이 순찰을 맡는다 (shift.tick)
             self.failed_runs[slot_id] = (run_id, 0, why[0] if why else 'BATTERY_LOW')
         outcomes = []
+        yielding = self.__dict__.setdefault('yielding', {})
         for item in claimed:
+            if self.yield_fixed(item, at):
+                yielding[item['slot_id']] = dict(item, yield_deadline=at + FIXED_YIELD_WAIT)
+                continue
             begun = self.begin(item, at)
             if item.get('duty') and begun and begun[0][1:] == ('SKIPPED', 'RUN_ACTIVE'):
                 # 근무조 순찰인데 로봇이 아직 다른 실행 중 (끊김 뒤 멈춘 실행 등): 대기조가 맡는다 (shift.tick)
                 self.failed_runs[item['slot_id']] = (str(item['run_id']), 0, 'RUN_ACTIVE')
             outcomes += begun
+        for slot_id, item in list(yielding.items()):
+            # 비켜 주는 중인 상시 걷기가 끝나면 (watch 가 끝을 받아 scheduled_runs 에서 뺌) 사용자 칸을 시작한다
+            if (self.rt.scheduled_runs.get(item['robot_id']) or {}).get('fixed'):
+                if at >= item['yield_deadline']:
+                    yielding.pop(slot_id)
+                    outcomes.append((slot_id, 'SKIPPED', 'RUN_ACTIVE'))
+                continue
+            yielding.pop(slot_id)
+            outcomes += self.begin(item, at)
         for slot_id, p in list(self.pending.items()):
             outcomes += self.step(slot_id, p, at)
         outcomes = [o for o in outcomes if not self.handed(o)]
@@ -634,6 +654,29 @@ class Scheduler:
             return 'SKIPPED', 'SAFETY_STOP'
         return None
 
+    def yield_fixed(self, item, at):
+        """사용자 칸이 왔는데 그 로봇이 고정 시뮬 상시 걷기 중이면 (12/06 19:00 조정 · 12/03 「예약 칸 건너뛰지 않음」)
+        상시 걷기에 run.control finish 를 보내고 True: 에이전트가 지금 지점의 도착 · 기록 뒤 COMPLETED 로 닫는다.
+        STOP · 잠금 · StopMove 없는 보통 끝. 끝 보고가 오면 다음 틱에 사용자 칸을 시작한다 (FIXED_YIELD_WAIT 넘으면 RUN_ACTIVE)."""
+        rt, rid = self.rt, item['robot_id']
+        running = rt.scheduled_runs.get(rid) or {}
+        if item.get('fixed') or not running.get('fixed'):
+            return False
+        peer = rt.agents.get(rid)
+        holder = rt.arbiter.robot(rid).holder
+        if (peer is None or peer.closing or not peer.simulation or holder is None or holder.holder_type != 'RUN'
+                or holder.actor is not None):
+            return False
+        if not running.get('finish_sent'):
+            body = C.AgentRunControl(request_id=fixed_finish_request_id(running['run_id']), user_id=running['user_id'],
+                lease_id=holder.lease_id, run_id=running['run_id'], screen_id=screen_id_for(running['slot_id']),
+                op='finish').model_dump(mode='json')
+            if rt.blocked_agent_control(peer, body) or not rt.put(peer, body):
+                return False
+            running['finish_sent'] = True
+            log.info('fixed walk %s yields to user slot %s (finish sent)', running['run_id'], item['slot_id'])
+        return True
+
     def begin(self, item, at):
         rt, rid, slot_id = self.rt, item['robot_id'], item['slot_id']
         blocked = self.unready(rid, preempt=item.get('preempt'))
@@ -647,6 +690,8 @@ class Scheduler:
         else:
             rt.apply(rt.arbiter.begin(rid, None, op=None, cause='scheduled_run'))  # lease null first, then STOP
         rt.scheduled_runs[rid] = {'run_id': str(item['run_id']), 'slot_id': str(slot_id)}
+        if item.get('fixed') and item.get('user_id') is not None:  # 고정 시뮬 상시 걷기: 사용자 칸이 오면 finish 로 비켜 준다
+            rt.scheduled_runs[rid].update(fixed=True, user_id=str(item['user_id']))  # (yield_fixed)
         if item.get('sim_only'):
             rt.scheduled_runs[rid]['sim_only'] = True
         if item.get('preempt') and rt.agents[rid].simulation:

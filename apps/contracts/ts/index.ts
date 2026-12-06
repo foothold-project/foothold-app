@@ -304,7 +304,7 @@ export interface AgentRunControl {
   lease_id: string;
   run_id: string;
   screen_id: string;
-  op: "pause" | "resume" | "abort" | "return";
+  op: "pause" | "resume" | "abort" | "return" | "finish";
   resume_from?: number | null;
 }
 
@@ -4840,7 +4840,7 @@ export interface RunChecks {
 
 export interface RunCommandResult {
   request_id: string;
-  op: "start" | "pause" | "resume" | "abort" | "return";
+  op: "start" | "pause" | "resume" | "abort" | "return" | "finish";
   run_id: string;
   status: "SUCCEEDED" | "REJECTED";
   code: string;
