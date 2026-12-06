@@ -634,7 +634,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     const at = (t: number) => JT.map((v, i) => (i === 0 ? t : v));
     const tag = () => $('[data-u4-hot]')?.textContent ?? null, bub = () => $('[data-u4-hotbub]')?.textContent ?? null;
     put(at(59)); expect(temp().className).toBe('g dk st'); expect(tag()).toBeNull(); expect(bub()).toBeNull();
-    put(at(60)); expect(temp().className).toBe('g dk st warn'); expect(tag()).toBe('오른쪽 앞다리 고관절 60 °C · 주의'); expect(bub()).toContain('70 °C 넘으면 주저앉습니다');
+    put(at(60)); expect(temp().className).toBe('g dk st warn'); expect(tag()).toBe('오른쪽 앞다리 고관절 60 °C · 주의'); expect(bub()).toContain('80 °C 가까이 되면 스스로 주저앉습니다');
     put(at(69)); expect(temp().className).toBe('g dk st warn'); expect(tag()).toBe('오른쪽 앞다리 고관절 69 °C · 주의');
     put(at(70)); expect(temp().className).toBe('g dk st bad warncell'); expect(tag()).toBe('오른쪽 앞다리 고관절 70 °C · 위험'); expect(bub()).toContain('곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요');
     put(at(79)); expect(tag()).toBe('오른쪽 앞다리 고관절 79 °C · 위험');   // 서 있으면 위험(보호 동작 판정은 엎드림까지)

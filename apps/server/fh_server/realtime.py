@@ -2442,6 +2442,10 @@ class Realtime:
             with suppress(Exception):
                 await peer.socket.close(code=1013)
         except (RuntimeError, asyncio.TimeoutError) as exc:
+            if isinstance(exc, RuntimeError) and peer.close_reason is None:
+                # 8830 12/06 15:00~16:06: 시뮬 에이전트 링크 156 번이 1013 send_failed 로 닫혀 실행이 LINK_LOST 로 멈췄는데
+                # 어떤 RuntimeError 인지 기록이 없었다 (SIM-REAL-1556). 닫기 전에 한 번 남긴다.
+                log.warning('Realtime send failed before 1013 close: %s', self.peer_label(peer), exc_info=exc)
             await self.close_retry(peer, 'send_timeout' if isinstance(exc, asyncio.TimeoutError) else 'send_failed')
 
     async def receive(self, ws, *, agent=False):

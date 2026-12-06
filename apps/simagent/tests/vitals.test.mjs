@@ -1,7 +1,7 @@
 // 시뮬 배터리 · 관절 온도 모형 (vitals.mjs). 물리 없이 토크 · 속도 입력만으로 잰다. FH_SIM_SRC 필요 없음.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BATTERY, CHARGER, THERMAL, WEAK, SDK_FROM_MJ, POWER_WINDOW_S, AMBIENT_C, SPREAD, individualThermal, createVitals, sdkOrder } from '../vitals.mjs';
+import { BATTERY, CHARGER, THERMAL, WEAK, SDK_FROM_MJ, POWER_WINDOW_S, AMBIENT_C, SPREAD, individualThermal, createVitals, sdkOrder, HEAT_GUARD } from '../vitals.mjs';
 import { MJ_J } from '../../../mobile/sim/sim.js';
 
 const DT = 0.005; // 시뮬 물리 주기 (start 정책 200 Hz)
@@ -269,17 +269,28 @@ test('재기동 식히기는 그 로봇의 개체 주변 온도를 향한다 (re
   }
 });
 
-test('내보내는 관절 온도는 계약 범위 (1~150 °C) 에서 자른다 · 모형 값은 그대로 이어진다', () => {
-  // Codex 11/29: warn 약한 관절에 8 N·m 5 분이면 모형 156.5 °C. 계약 Go2TemperatureReading 은 150 넘으면 null 이라 관절이 사라졌다.
+test('관절 온도 모형은 과열 보호 상한 (HEAT_GUARD.maxC 85 °C) 을 넘지 않는다 · 식히기는 그 값에서 이어진다', () => {
+  // Codex 11/29: warn 약한 관절에 8 N·m 5 분이면 모형 156.5 °C 였다. 팀장 12/06 15:52 「150 도면 불나. Go2 X 는 80 도 정도면
+  // 주저앉아」: 실기는 보호 동작으로 힘을 빼 그 위로 오르지 않는다 (child.mjs heatDown). 모형도 maxC 에서 멈춘다.
   const v = createVitals({ ambientC: 25, weak: 'warn' }), tau = zeros();
   tau[6] = 8; // MuJoCo 6 = RL 엉덩이
   run(v, 300, () => tau, zeros);
-  assert.equal(v.jointTempsC()[RL_HIP], 150);
-  run(v, 120, zeros, zeros); // 식히기는 잘리지 않은 모형 값에서: 156.5 → 25 + 131.5·e^(−0.5) ≈ 104.8
+  assert.equal(v.jointTempsC()[RL_HIP], HEAT_GUARD.maxC);
+  assert.equal(v.hottestC(), HEAT_GUARD.maxC);
+  run(v, 120, zeros, zeros); // 85 → 25 + 60·e^(−0.5) ≈ 61.4
   const cooled = v.jointTempsC()[RL_HIP];
-  assert.ok(Math.abs(cooled - 104.8) < 2, `${cooled}`); // 모형을 150 에서 잘랐다면 25 + 125·e^(−0.5) ≈ 100.8
+  assert.ok(Math.abs(cooled - 61.4) < 0.5, `${cooled}`);
   const cold = createVitals({ ambientC: -30 });
   assert.ok(cold.jointTempsC().every((c) => c === 1), `${cold.jointTempsC()}`);
+});
+
+test('옛 판이 남긴 150 °C 시작값 · OVERHEAT 사건 값도 상한 안으로 (12/06 관제 「가장 높음 150 °C」)', () => {
+  const v = createVitals({ ambientC: 25, jointStartC: new Array(12).fill(150), restS: 0 });
+  assert.ok(v.jointTempsC().every((c) => c === HEAT_GUARD.maxC), `${v.jointTempsC()}`);
+  const w = createVitals({ ambientC: 25 });
+  w.heatTo(150);
+  assert.equal(w.hottestC(), HEAT_GUARD.maxC);
+  assert.ok(HEAT_GUARD.sitC === 80 && HEAT_GUARD.standC < HEAT_GUARD.sitC && HEAT_GUARD.sitC < HEAT_GUARD.maxC);
 });
 
 // reviewer 11/29 살아남은 뮤테이션 (W1 · W4 · 폭) 을 잡는 시험. 코드 동작은 그대로.
