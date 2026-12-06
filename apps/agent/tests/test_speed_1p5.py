@@ -60,8 +60,10 @@ def test_physical_phone_1p5_stops_and_never_restores_old_input(physical_h, event
     if event == 'deadman':
         h.hub.tick()
         assert h.outputs[-1].velocity == Z  # the old input is not restored by itself
-        assert not h.hub.session.core.need_neutral  # 12/05: an input gap only stands at 0
-        assert h.cmd(owner, 1.5)['applied'] == [1.5, 0, 0]  # the held stick sent again moves at once
+        assert h.hub.session.core.need_neutral  # 12/06 NOLATCH4: 입력 공백으로 섰으면 중립 한 번 뒤에만
+        assert h.cmd(owner, 1.5)['applied'] == list(Z)
+        h.cmd(owner, 0)
+        assert h.cmd(owner, 1.5)['applied'] == [1.5, 0, 0]
         return
     assert h.hub.session.core.need_neutral
     if event != 'disconnect':

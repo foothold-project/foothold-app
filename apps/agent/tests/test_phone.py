@@ -311,7 +311,9 @@ def test_phone_deadman_boundary_and_held_input_resumes(h):
     h.clock.t = .30001
     h.hub.tick()
     assert h.hub.session.core.out == Z and not h.hub.session.core.latch
-    assert not h.hub.session.core.need_neutral  # 12/05: an input gap only stands at 0
+    assert h.hub.session.core.need_neutral  # 12/06 NOLATCH4: 입력 공백으로 섰으면 중립 한 번 뒤에만
+    assert h.cmd(a)['applied'] == list(Z)
+    h.cmd(a, 0)
     assert h.cmd(a)['applied'] == [.6, 0, 0]
 
 

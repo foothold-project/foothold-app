@@ -50,9 +50,10 @@ def test_deadman_boundary_discards_intent_without_setting_latch():
     clock[0] = DEAD
     assert core.applied() == (0.6, 0, 0)
     clock[0] += 0.000001
-    assert core.applied() == Z and not core.need_neutral and core.intent == Z
+    assert core.applied() == Z and core.need_neutral and core.intent == Z
     assert not core.latch  # SF-03: zero, no latch
-    core.cmd("driver", (1, 0, 0))   # 누른 채 다시 온 입력: 손 떼기 없이 바로 (팀장 12/05)
+    core.cmd("driver", (1, 0, 0)); assert core.applied() == Z   # 12/06 NOLATCH4: 입력 공백으로 섰으면 중립 한 번 뒤에만
+    core.cmd("driver", Z); core.cmd("driver", (1, 0, 0))
     assert core.applied() == (0.6, 0, 0)
 
 

@@ -176,12 +176,13 @@ def test_deadman_runs_while_reader_waits_and_ping_cannot_keep_cmd_alive():
                     state(session)
                     await asyncio.sleep(0.05)
                 assert sink.commands[-1][1].velocity == Z
-                assert not session.core.latch and not session.core.need_neutral  # 12/05: gap only zeroes
-                await ws.send(json.dumps({"t": "cmd", "lease_id": "a", "seq": 3, "axes": [1, 0, 0]}))
+                assert not session.core.latch and session.core.need_neutral  # 12/06 NOLATCH4: 입력 공백으로 섰으면 중립 한 번 뒤에만
+                for seq, axes in ((3, [0, 0, 0]), (4, [1, 0, 0])):
+                    await ws.send(json.dumps({"t": "cmd", "lease_id": "a", "seq": seq, "axes": axes}))
                 ack = await until_message(ws, "cmd.ack")
-                while ack["seq"] != 3:
+                while ack["seq"] != 4:
                     ack = await until_message(ws, "cmd.ack")
-                assert ack["applied"] == [0.6, 0, 0]  # held stick sent again moves at once
+                assert ack["applied"] == [0.6, 0, 0]  # moves after one neutral
                 completed.set_result(True)
                 await ws.wait_closed()
             except Exception as exc:

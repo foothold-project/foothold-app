@@ -146,8 +146,10 @@ def test_deadman_exact_boundary_no_new_lock_and_held_cmd_resumes_at_once():
     assert zero(h.s.tick())  # strict > 0.3 s expiry
     assert zero(h.s.tick())  # the old intent is not restored by itself
     assert not h.s.core.latch and h.s.core.stop_gen == gen
-    assert not h.s.core.need_neutral  # 12/05: an input gap only stands at 0
-    assert not zero(h.cmd(F))  # the held stick sent again moves at once, no zero cmd needed
+    assert h.s.core.need_neutral  # 12/06 NOLATCH4: 입력 공백으로 섰으면 중립 한 번 뒤에만
+    assert zero(h.cmd(F))  # the held stick alone does not move
+    h.cmd([0, 0, 0])
+    assert not zero(h.cmd(F))
 
 
 @pytest.mark.parametrize("wait", [0, 3, 30])

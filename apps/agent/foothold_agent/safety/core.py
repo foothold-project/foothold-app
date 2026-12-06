@@ -189,6 +189,9 @@ class Core:
         # 한 번이라도 걸리면 꺼지고, 풀기가 확인돼도 꺼진다. 사람 STOP · 넘어짐 · 고장 · 리셋은 그대로 잠근다.
         self.boot_release = False
         self.boot_unlock_at = None  # 시뮬 기동 STOP 풀기 (boot_resume) 를 보낸 때. 시뮬이 stop_requested=false 를 보내면 끝
+        # 출력기가 스스로 낸 STOP (halt_sequence) 은 다리 STOP 확인이 오기 전까지 늦게 온 주행 상태 (stop_requested=false) 로
+        # 풀기 창을 닫지 않는다 (12/06 Codex NOLATCH4 1). STOP 확인을 보면 지우고, 끝내 안 오면 이 시각에 닫는다.
+        self.halt_release_until = None
         self.stale_resume = False   # 시뮬 Hub 만 True: 상태 끊김은 0 만, 입력 유지 (_gap_only)
         self.reconnect_watch = None   # None: 안 봄 · True: 끊긴 뒤 RECONNECT_LOCK_CAUSES 잠금만 있었음 · False: 다른 잠금이 낌
         self.stop_gen = 0           # 잠금 세대(N1 10-15): 잠그는 모든 일(STOP — 이미 잠겼어도·조종권 해제·리셋·episode 변경·시뮬 STOP·시뮬 바쁨)마다 +1.
@@ -230,7 +233,7 @@ class Core:
         if cause in HUMAN_STOP_CAUSES:
             self.human_latch = True
         if cause not in BOOT_LOCK_CAUSES:
-            self.boot_release = False
+            self.boot_release = False; self.halt_release_until = None
         if self.reconnect_watch and cause not in RECONNECT_LOCK_CAUSES:
             self.reconnect_watch = False
         self.lock_log.emit('stop', cause, source)
@@ -301,7 +304,12 @@ class Core:
             # 시뮬 기동 STOP (다리 출력이 켜질 때 낸 STOP) 은 잠금이 아니다 (12/06 08:10 · 팀장 12/01 · 12/04): 앱은 잠그지 않고
             # Hub 가 boot_resume 으로 다리를 풀며, 시뮬이 STOP 을 내려놓으면 (stop_requested=false) 기동 풀기가 끝난다.
             # 첫 상태부터 STOP 이 없었어도 끝난다: 그 뒤 시뮬 STOP (리셋 뒤 등) 은 예전처럼 robot_stop 으로 본다.
-            if not d['stop_requested']:
+            if d['stop_requested']:
+                self.halt_release_until = None
+            elif self.halt_release_until is not None and self.now() < self.halt_release_until:
+                pass   # 출력기 STOP 이 다리에 닿기 전에 만든 묵은 상태: 잠그지도 창을 닫지도 않는다 (속도 0 유지)
+            else:
+                self.halt_release_until = None
                 if self.boot_unlock_at is not None:
                     self._safety_log.emit('resume', 'sim_boot_confirmed', _log_source(), stop_gen=self.stop_gen)
                 self.boot_release = False; self.boot_unlock_at = None
@@ -491,8 +499,9 @@ class Core:
             if self.intent != Z:
                 self.lock_log.emit('stop', 'input_deadman')
                 self.ev('warn', '입력 끊김 0.3 s → 명령 0')
-            # 입력 끊김은 0 으로 서기만: 누른 채 다시 오는 입력은 손 떼기 없이 바로 움직인다 (팀장 12/05 · task_984d).
-            # 손 떼기 (need_neutral) 는 앱 STOP 해제 · 조종권 바뀜 같은 사람 조작 경계에만 남는다 (_lock · take)
+                # 입력 끊김으로 스스로 섰으면 잠금 없이 0, 다시 움직임은 중립 (0) 입력 한 번 뒤 (12/06 Codex NOLATCH4 2 ·
+                # 3102 유무와 상관없이 같은 규칙). 12/05 task_984d 의 「누른 채 다시 오는 입력은 바로 움직임」 을 대신한다.
+                self.need_neutral = True
             self.intent = Z; self.intent_t = -1e9; self.reason = ''; return Z
         c, why = self.velocity_projection(*self.intent)
         if self.need_neutral and c != Z:

@@ -24,6 +24,7 @@ from foothold_agent import AGENT_VERSION
 
 LINK_TIMEOUT = 3.0
 RECONNECT_RETRY_S = 0.2
+HALT_RELEASE_S = 1.0     # 출력기 스스로 STOP 뒤 다리 STOP 확인을 기다리는 창: 그 전에 온 주행 상태로 풀기 창을 닫지 않음 (NOLATCH4)
 LOCAL_RECONNECT = '_local_reconnect'   # 내부 풀기 표지: 서버 프레임에서 오면 지운다 (go2_direct.server)
 # 같은 조종권 재연결을 기다리는 중에 와도 빼앗김이 아닌 lease null 이름 (reviewer 12/01 02:33 C1): 서버가 에이전트
 # 연결 쪽으로 거둔 것 · 넘김 · 권한 확인 늦음 · 화면 닫힘.
@@ -389,6 +390,7 @@ class Session:
                 # 같이 사람 없이 풂 (boot_resume) (12/06 Codex NOLATCH3 2 · 팀장 12/01 · 12/04)
                 self.core.boot_release = True
                 self.core.boot_unlock_at = None
+                self.core.halt_release_until = self.core.now() + HALT_RELEASE_S
         if self.output_safety is None:
             return
         sequence, self._output_feedback_held = self.output_safety()

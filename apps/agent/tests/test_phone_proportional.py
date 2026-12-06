@@ -80,8 +80,10 @@ def test_low_speed_deadman_resumes_held_and_unlock_still_requires_fresh_release(
     assert h.cmd(peer, .3)['applied'] == [.3, 0, 0]
     h.clock.t = .30001
     h.hub.tick()
-    assert h.outputs[-1].velocity == Z and not h.hub.session.core.need_neutral  # 12/05: gap only zeroes
-    assert h.cmd(peer, .3)['applied'] == [.3, 0, 0]  # held stick sent again moves at once
+    assert h.outputs[-1].velocity == Z and h.hub.session.core.need_neutral  # 12/06 NOLATCH4: 입력 공백으로 섰으면 중립 한 번 뒤에만
+    assert h.cmd(peer, .3)['applied'] == list(Z)
+    h.cmd(peer, 0)
+    assert h.cmd(peer, .3)['applied'] == [.3, 0, 0]
     h.send(peer, 'stop')
     h.unlock(peer)  # the human boundary that remains: after unlock a fresh release first
     assert h.hub.session.core.need_neutral

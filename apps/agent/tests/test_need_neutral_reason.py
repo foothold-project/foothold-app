@@ -26,11 +26,13 @@ def test_deadman_held_stick_moves_at_once_and_unlock_reports_need_neutral_until_
     h.t += 0.36
     h.state()
     assert zero(h.s.tick())                      # input_deadman: stand at 0
-    assert not h.s.core.need_neutral and not h.s.core.latch
-    assert h.s._state()["safety_reason"] is None
+    assert h.s.core.need_neutral and not h.s.core.latch   # 12/06 NOLATCH4: 입력 공백 뒤 중립 한 번
     h.t += 0.05
     h.state()
-    assert not zero(h.cmd(M))                    # held stick sent again moves at once, no zero cmd
+    assert zero(h.cmd(M))                        # held stick alone does not move
+    assert h.s._state()["safety_reason"] == "NEED_NEUTRAL"
+    h.cmd(N)
+    assert not zero(h.cmd(M))
     assert h.s._state()["safety_reason"] is None
 
     h.s.core.stop("test", cause="user_stop")   # 사람 STOP (안쪽 잠금은 스스로 풀려 「조종 시작」 이 없음)                        # STOP then unlock: a fresh release is still needed
@@ -59,8 +61,7 @@ def test_need_neutral_not_reported_without_held_input_or_when_latched():
     h = sim_harness()
     h.t += 0.36
     h.state()
-    h.s.tick()                                   # deadman: intent zeroed, nothing held, no neutral needed
-    assert not h.s.core.need_neutral
+    h.s.tick()                                   # deadman: intent zeroed, nothing held
     assert h.s._state()["safety_reason"] is None
     h.s.core.stop("test", cause="user_stop")   # 사람 STOP (안쪽 잠금은 스스로 풀려 「조종 시작」 이 없음)
     h.unlock()                                   # unlock: neutral needed, but nothing held
