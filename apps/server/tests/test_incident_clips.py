@@ -612,7 +612,7 @@ def test_heat_guard_lie_down_is_one_warn_safety_row_until_cooled():
     from apps.server.fh_server.realtime import Realtime
     sent = []
     host = SimpleNamespace(audit=None, queue_audit=lambda e: sent.append(e) or True)
-    peer = SimpleNamespace(state={})
+    peer = SimpleNamespace(state={}, simulation=True)  # 시뮬 몸 (보호 80 °C). 실기 79 °C 는 아래 시험
     state = lambda posture, hot: {'posture': {'state': posture, 'mode': None},
                                   'robot_info': {'temperature': {'joints': [40.0] * 11 + [hot]}}}
     steps = (('LYING', 82.), ('STANDING', 79.), ('TRANSITIONING', 79.), ('SITTING', 79.), ('STANDING', 79.),  # Codex 재현: 없음
@@ -627,6 +627,28 @@ def test_heat_guard_lie_down_is_one_warn_safety_row_until_cooled():
     assert CATEGORIES['JOINT_HEAT_GUARD_DOWN'] == 'SAFETY'
     assert '관절 과열 보호로 엎드렸습니다' in render_ko('JOINT_HEAT_GUARD_DOWN', {'time': '02:00', 'robot': 'K-20', 'temperature': 80.8,
                                                                          'temperature_text': '80.8'})
+
+
+@pytest.mark.parametrize('simulation, steps, want', [
+    # 실기 Go2 X: 79 °C 에서 실제로 엎드리면 남는다 (11/30 실기 관측 · Codex 4 차), 앉기 · 자세 바꾸는 중은 아니다
+    (False, (('STANDING', 79.), ('LYING', 79.)), [79.0]),
+    (False, (('STANDING', 79.), ('TRANSITIONING', 79.), ('LYING', 79.2)), [79.2]),
+    (False, (('STANDING', 79.), ('TRANSITIONING', 79.), ('SITTING', 79.), ('STANDING', 79.)), []),
+    (False, (('STANDING', 78.9), ('LYING', 78.9)), []),
+    # 시뮬 몸: 80 °C 에서 스스로 엎드린다. 79 °C 앉기 · 엎드리기 · 자세 바꾸는 중은 보호 동작이 아니다
+    (True, (('STANDING', 79.), ('TRANSITIONING', 79.), ('SITTING', 79.), ('STANDING', 79.)), []),
+    (True, (('STANDING', 79.), ('LYING', 79.5)), []),
+    (True, (('STANDING', 80.), ('TRANSITIONING', 80.), ('LYING', 80.)), [80.0]),
+])
+def test_heat_guard_uses_each_body_own_guard_and_real_lying(simulation, steps, want):
+    from apps.server.fh_server.realtime import Realtime
+    sent = []
+    host = SimpleNamespace(audit=None, queue_audit=lambda e: sent.append(e) or True)
+    peer = SimpleNamespace(state={}, simulation=simulation)
+    for posture, hot in steps:
+        Realtime.watch_heat_guard(host, 'r', peer, {'posture': {'state': posture, 'mode': None},
+                                                    'robot_info': {'temperature': {'joints': [40.0] * 11 + [hot]}}})
+    assert [e.body['data']['temperature_c'] for e in sent] == want
 
 
 @pytest.mark.parametrize('row, clip', [

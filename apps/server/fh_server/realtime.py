@@ -491,8 +491,10 @@ STATE_TRANSITION_FIELDS = ('connection', 'status', 'latched', 'stop_gen', 'stop_
 STOP_SPEED_ZERO = 0.05  # apps/web stopLine 의 수평 속도 0 기준 (m/s 미만)
 SCREEN_STATE_SHARE_S = .09  # 화면 state 공유 주기: 화면 보내기 주기 0.1 초보다 조금 짧게 (같은 차례의 화면들만 나눔)
 
-# 관절 과열 보호 엎드림 사건 (watch_heat_guard): 시뮬 몸 80 °C 에서 엎드림 (vitals HEAT_GUARD.sitC), 50 °C 아래에서 다시 선다
-HEAT_GUARD_C, HEAT_GUARD_RESET_C = 80.0, 50.0
+# 관절 과열 보호 엎드림 사건 (watch_heat_guard): 그 몸이 스스로 엎드리는 온도. 실기 Go2 X 79 °C (11/30 실기 관측),
+# 시뮬 몸 80 °C (apps/simagent/vitals.mjs HEAT_GUARD.sitC). 50 °C 아래로 식으면 다시 남길 수 있다
+HEAT_GUARD_C = {False: 79.0, True: 80.0}  # peer.simulation → °C
+HEAT_GUARD_RESET_C = 50.0
 
 class Realtime:
     def __init__(self, settings, factory, authorize, api_error, clock=time.monotonic):
@@ -4569,7 +4571,7 @@ class Realtime:
 
     def watch_heat_guard(self, rid, peer, data):
         """관절 과열 보호 엎드림 (JOINT_HEAT_GUARD_DOWN, 12/07 조정 02:00): 서 있던 (또는 자세를 바꾸던) 몸이 가장 뜨거운 관절
-        HEAT_GUARD_C (80 °C) 이상에서 엎드림 (LYING) 에 닿으면 사건 줄 하나 (WARN · 안전). 사건 클립이 그 장면 (10 초 전 · 5 초 뒤) 을 남긴다.
+        그 몸의 보호 온도 (HEAT_GUARD_C: 실기 79 · 시뮬 80 °C) 이상에서 엎드림 (LYING) 에 닿으면 사건 줄 하나 (WARN · 안전). 사건 클립이 그 장면 (10 초 전 · 5 초 뒤) 을 남긴다.
         시뮬 몸은 80 °C 에서 스스로 엎드린다 (apps/simagent/vitals.mjs HEAT_GUARD · 팀장 12/06 15:52).
         한 번 남기면 HEAT_GUARD_RESET_C 아래로 식을 때까지 다시 남기지 않는다. 새로 붙은 연결의 첫 상태에서는 남기지 않는다."""
         state = (data.get('posture') or {}).get('state')
@@ -4581,9 +4583,10 @@ class Realtime:
         if hot < HEAT_GUARD_RESET_C:
             peer.heat_guard_down = False
             return
-        # 엎드림 자세 (LYING) 에 닿았을 때만: 자세를 바꾸는 중 (TRANSITIONING) · 앉기 (SITTING) 는 과열 보호 엎드림이 아니다
-        # (Codex 12/07 02:30 막음 2: 79 °C 에서 앉기만 해도 남았다)
-        if (hot < HEAT_GUARD_C or getattr(peer, 'heat_guard_down', False) or state != 'LYING'
+        # 보호 동작으로 엎드림 자세 (LYING) 에 실제로 닿았을 때만: 자세를 바꾸는 중 (TRANSITIONING) · 앉기 (SITTING) 는 아니다
+        # (Codex 12/07 02:30 막음 2). 기준 온도는 몸마다 (Codex 03:2x 4 차: 공통 80 °C 로 올려 실기 79 °C 엎드림이 빠졌다)
+        guard = HEAT_GUARD_C[getattr(peer, 'simulation', None) is True]
+        if (hot < guard or getattr(peer, 'heat_guard_down', False) or state != 'LYING'
                 or before not in ('STANDING', 'TRANSITIONING')):
             return
         if isinstance(self.audit, FairAuditQueue) and not self.audit.admission_open(rid):
