@@ -278,3 +278,22 @@ def test_other_site_slot_of_a_crew_sim_is_recorded_without_starting_the_sim(demo
             else:
                 assert len(started) == 1 and row.run_state == 'STARTING'
     engine.dispose()
+
+
+def test_a_crew_robot_whose_camera_is_not_ok_gets_no_new_patrol(demo, seeded):
+    """12/06 격리: 시뮬을 다시 띄운 뒤 카메라 (CAMERA_RGB) 가 MISSING 인 동안 연 순찰이 EXECUTION_UNAVAILABLE 로 실패해
+    자리 쉬기에 걸렸다. 카메라가 OK 가 아니면 'down' (일을 열지 않음), OK 면 'idle', 시작 중이면 그대로 순찰."""
+    client, sched, clock = demo
+    rid = str(seeded['robots']['mine'])
+    cam = {'key': 'sim-camera', 'kind': 'CAMERA_RGB', 'state': 'MISSING'}
+    agent = type('Peer', (), dict(state={'battery': {'soc': 90.0}, 'latched': False, 'devices': [cam]}, closing=False))()
+    sched.rt.agents[rid] = agent
+    try:
+        sched.settings = sched.settings or C.OrgSettings()
+        row = (rid, 'mine', 'DAY', 'ON_DUTY')
+        assert [b.role for b in shift.seat_bots(sched, [(*row, set())], kst(3, 9, 0))] == ['down']
+        assert [b.role for b in shift.seat_bots(sched, [(*row, {'starting'})], kst(3, 9, 0))] == ['run']
+        cam['state'] = 'OK'
+        assert [b.role for b in shift.seat_bots(sched, [(*row, set())], kst(3, 9, 0))] == ['idle']
+    finally:
+        sched.rt.agents.pop(rid, None)
