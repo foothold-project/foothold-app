@@ -1242,6 +1242,14 @@ def fixed_write(factory, org_id, robot_id, at, kind, soc=None):
                                end_at=at + charge_minutes(soc or 0.0), memo=f'{FIXED_MEMO} · 충전 {round(soc or 0)} %',
                                created_by=robot.owner_user_id)
         else:
+            # 사용자가 일정에 넣은 칸이 늘 이긴다 (12/06 18:00 조정 · 12/03 결정 「예약 칸 건너뛰지 않음」). 걷기는 칸 끝에
+            # 멈추지 않으므로, 걷기 한 번 길이 (80 분) 안에 시작하는 사람 칸이 있으면 열지 않고 비켜 준다. 열면 그 칸이
+            # SKIPPED RUN_ACTIVE 가 된다 (17:35:34 고정 걷기 → 17:40 사용자 칸, MISSION-FLOW-1656 K-19).
+            if db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id,
+                    ScheduleSlot.start_at < at + FIXED_WALK, ScheduleSlot.end_at > at,
+                    ScheduleSlot.kind.in_(('CONFIRMED', 'MAINTENANCE', 'BATTERY_SWAP')),
+                    ScheduleSlot.memo.is_distinct_from(FIXED_MEMO), ScheduleSlot.run_state.is_(None)).limit(1)) is not None:
+                return None
             last = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot.id,
                 ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.assignment_id.is_not(None),
                 ScheduleSlot.sim_history.is_(False)).order_by(ScheduleSlot.start_at.desc()).limit(1))
