@@ -257,10 +257,6 @@ class LocalNav:
         self.short = False
         self.target_yaw = self.yaw_deadline = None
         self.yaw_aligning = False
-        # Walking mode now (__main__: SimGait.current) and whether a goal is the run's last one (ScenarioRun step).
-        # Defaults keep the plain follower: every mode but ame2 is unchanged.
-        self.gait = lambda: None
-        self.is_final = lambda binding: True
         self.active = self.path = self.planning = None
         self.log = RecentLog()  # (event, run_id, goal_id, detail) for validation tools · 최근 것만 (며칠 돌아도 늘지 않게)
         from concurrent.futures import ThreadPoolExecutor
@@ -347,13 +343,7 @@ class LocalNav:
             else:
                 self._finish(self.active, 'ABORTED', 'YAW_TIMEOUT')
             return
-        ame2 = self.gait() == 'ame2'
-        reach_m = self.AME2_REACH_M if ame2 else self.follower.reach
-        if ame2 and self.yaw_aligning and self.yaw_deadline is not None and not self.is_final(self.active) \
-                and self.now() >= self.yaw_deadline - self.yaw_timeout_s + self.AME2_YAW_TRY_S:
-            # AME-2 barely turns on the spot (12/06 iso K-18): a middle waypoint's heading is skipped after a short try.
-            self._finish(self.active, 'SUCCEEDED', dict(pose=pose[1:4], yaw='SKIPPED'))
-            return
+        reach_m = self.follower.reach
         if self.short:
             velocity = self.follower.command(pose[1:4], self.path)
             if velocity is None:  # at the foot of what it cannot climb: the waypoint is out of reach, not reached
@@ -361,16 +351,14 @@ class LocalNav:
                 self._finish(self.active, 'ABORTED', 'STUCK')
                 return
         elif self.target_yaw is None:
-            velocity = self.follower.command(pose[1:4], self.path, reach_m=reach_m if ame2 else None)
+            velocity = self.follower.command(pose[1:4], self.path)
         else:
             gx, gy = self.path[-1]
             if math.hypot(pose[1] - gx, pose[2] - gy) > reach_m:
                 self.yaw_aligning = False
             # Leave room for the gait's small translation while it turns.
             # If it steps outside the arrival radius, approach the center again.
-            # AME-2 stands about .2 m short of a goal: .6 x .25 m never let it reach the turn (yaw_soft never started).
-            velocity = None if self.yaw_aligning else self.follower.command(
-                pose[1:4], self.path, reach_m=reach_m if ame2 else .6 * reach_m)
+            velocity = None if self.yaw_aligning else self.follower.command(pose[1:4], self.path, reach_m=.6 * reach_m)
             if velocity is None:
                 self.yaw_aligning = True
                 velocity = self.follower.align(pose[3], self.target_yaw, self.yaw_tolerance_rad)
@@ -383,7 +371,6 @@ class LocalNav:
             return
         self.nav.intent(self.active, velocity)
 
-    AME2_REACH_M, AME2_YAW_TRY_S = .35, 3.  # ame2 only: arrival radius · middle-waypoint heading try
     STUCK_S, STUCK_M, STUCK_TURN_RAD = 12., .3, .5  # no .3 m and no .5 rad of turn in 12 s while driving a goal
     # then the way out (SIMULATION_LIMITS reverse · lateral): back, side, back, other side, until it is 1 m off the
     # stuck pose (12/06 iso: -0.3 m/s alone left the body on the oa-14 stairs, 7 cm in 3 s)
