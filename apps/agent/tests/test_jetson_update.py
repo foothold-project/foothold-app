@@ -165,3 +165,33 @@ def test_new_install_without_unit_writes_no_unit(tmp_path):
     assert I.install_or_update(root, V1, fake_install('v1'), ctl=ctl, enabled=lambda: False) == 'installed'
     assert not auto.unit_paths(tmp_path)[0].exists() and ctl.calls == []
     assert not (tmp_path/'foothold-robot.service-pre').exists()
+
+
+def test_mixed_drop_in_after_a_model_only_one_moves_nothing(tmp_path):
+    """VERIFY-HIPAN-E5750B 막음: hipan-model.conf (모델만) 가 섞인 덧붙임보다 이름이 앞서도, 검사를 먼저 끝내 아무것도 옮기지 않는다."""
+    root, ctl = tmp_path/'foothold-robot', Ctl()
+    root.mkdir()
+    (root/'code.txt').write_text('old')
+    mixed = '[Service]\nEnvironment="FH_HIPAN_MODEL=/m3200" "FOOTHOLD_VOICE_NAME=x"\n'
+    unit, drop = service(tmp_path, **{'hipan-model': ROLLBACK, 'zz-hipan-mixed': mixed, 'zz-voice-a25': VOICE})
+    with pytest.raises(ValueError, match='mixes'):
+        I.install_or_update(root, V2, fake_install('v2'), ctl=ctl, enabled=lambda: False, clock=CLOCK)
+    assert (drop/'hipan-model.conf').read_text() == ROLLBACK and (drop/'zz-hipan-mixed.conf').read_text() == mixed
+    assert (drop/'zz-voice-a25.conf').read_text() == VOICE and unit.read_text() == OLD_UNIT
+    assert (root/'code.txt').read_text() == 'old' and not (root/I.SERVICE_BACKUP).exists()
+
+
+def test_error_while_moving_puts_moved_drop_ins_back(tmp_path, monkeypatch):
+    root = tmp_path/'foothold-robot'
+    root.mkdir()
+    unit, drop = service(tmp_path, **{'a-hipan': ROLLBACK, 'b-hipan': ROLLBACK})
+    real = Path.unlink
+    def unlink(self, *a, **k):
+        if self.name == 'b-hipan.conf':
+            raise OSError('disk')
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, 'unlink', unlink)
+    with pytest.raises(OSError):
+        I.refresh_service(root, tmp_path/'keep')
+    assert (drop/'a-hipan.conf').read_text() == ROLLBACK and (drop/'b-hipan.conf').read_text() == ROLLBACK
+    assert unit.read_text() == OLD_UNIT

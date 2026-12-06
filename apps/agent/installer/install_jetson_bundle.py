@@ -125,31 +125,47 @@ SERVICE_BACKUP = 'service-backup'   # 앞 판 백업 폴더 안: 설치 전 유�
 def refresh_service(root, keep):
     """12/06 Codex VERIFY-HIPAN-E5750 막음 1 · 2: 사용자 유닛이 있으면 새 판 본문으로 다시 쓰고 (옛 판 유닛의
     FH_HIPAN_MODEL 이 새 런처 기본값을 이기지 않게), FH_HIPAN_MODEL 을 주는 덧붙임은 keep 폴더로 옮긴다. 다른 덧붙임 (음성 등)
-    은 그대로. 덧붙임에 FH_HIPAN_MODEL 과 다른 값이 섞여 있으면 손대지 않고 멈춘다. 되돌릴 (경로, 바이트) 목록을 돌려준다."""
+    은 그대로. 되돌릴 (경로, 바이트) 목록을 돌려준다.
+    VERIFY-HIPAN-E5750B 막음: 덧붙임을 하나라도 바꾸기 전에 전부 검사한다. FH_HIPAN_MODEL 과 다른 값이 섞인 덧붙임이 하나라도
+    있으면 아무것도 옮기지 않고 멈춘다. 바꾸는 도중 오류가 나면 이미 바꾼 파일을 모두 되돌리고 다시 올린다."""
     unit, _ = autostart_unit.unit_paths(root.parent)
-    undo = []
+    moves = []
     for path in autostart_unit.hipan_drop_ins(root.parent):
         lines = [l for l in path.read_text().splitlines() if l.strip() and not l.strip().startswith('#')]
         if any(l.strip() != '[Service]' and not (l.startswith('Environment=') and l.count('=') == 2
                                                   and autostart_unit.HIPAN_KEY+'=' in l) for l in lines):
             raise ValueError('drop-in mixes FH_HIPAN_MODEL with other settings: '+str(path))
-        data = path.read_bytes()
-        keep.mkdir(parents=True, exist_ok=True)
-        (keep/path.name).write_bytes(data)
-        undo.append((path, data))
-        path.unlink()
-    if unit.is_file() and not unit.is_symlink():
-        data = unit.read_bytes()
-        keep.mkdir(parents=True, exist_ok=True)
-        (keep/unit.name).write_bytes(data)
-        text = autostart_unit.unit_text(root).encode()
-        if text != data:
-            undo.append((unit, data))
-            temporary = unit.with_name(unit.name+'.hipan.tmp')
-            temporary.write_bytes(text)
-            temporary.chmod(0o600)
-            temporary.replace(unit)
+        moves.append((path, path.read_bytes()))
+    old_unit = unit.read_bytes() if unit.is_file() and not unit.is_symlink() else None
+    undo = []
+    try:
+        for path, data in moves:
+            keep.mkdir(parents=True, exist_ok=True)
+            (keep/path.name).write_bytes(data)
+            undo.append((path, data))
+            path.unlink()
+        if old_unit is not None:
+            keep.mkdir(parents=True, exist_ok=True)
+            (keep/unit.name).write_bytes(old_unit)
+            text = autostart_unit.unit_text(root).encode()
+            if text != old_unit:
+                undo.append((unit, old_unit))
+                temporary = unit.with_name(unit.name+'.hipan.tmp')
+                temporary.write_bytes(text)
+                temporary.chmod(0o600)
+                temporary.replace(unit)
+    except BaseException:
+        restore_service(undo)
+        raise
     return undo
+
+
+def restore_service(undo):
+    """refresh_service 가 바꾼 유닛 · 덧붙임을 설치 전 바이트로 (0600)."""
+    for path, data in reversed(undo):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        path.chmod(0o600)
 
 
 def hipan_selected(root):
@@ -193,9 +209,7 @@ def install_or_update(root, version, do_install, *, ctl=systemctl, enabled=autos
         if was_on or autostart:
             turn_on(root)
     except BaseException:
-        for path, data in reversed(undo):   # 유닛 · 덧붙임을 설치 전 바이트로
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
+        restore_service(undo)   # 유닛 · 덧붙임을 설치 전 바이트로
         if undo:
             ctl('daemon-reload')
         if backup is not None:
