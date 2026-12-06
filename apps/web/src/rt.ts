@@ -1077,7 +1077,14 @@ export const rt = {
     if (gen == null) { const t = '로봇 상태를 아직 받지 못했습니다. 잠시 뒤 다시 누르세요.'; set(id, { notice: t }); return done?.(t); }
     // 풀기가 받아들여지면 앞 STOP 의 결과 줄 (l.stop) 도 끝: 남겨 두면 풀린 로봇에 「정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다.」 가
     // 조종 내내 남았다 (12/06 19:49 ~ 19:58 실기, STOP 을 누르지 않은 조종 시작 뒤). 거절이면 그대로 둔다.
-    send({ t: 'unlock', robot: id, lease_id: l.lease, stop_gen: gen }, (r) => { set(id, r.ok ? { neutral: false, notice: undefined, stop: null } : { neutral: false, notice: say(r.error) }); done?.(r.ok ? null : say(r.error)); });
+    // 지우는 것은 풀기를 보낸 때의 그 STOP 이 접수된 (sent · fallback) 경우만. 풀기 답보다 늦게 누른 새 STOP 은 늦은 풀기 답이 지울 수 없고
+    // (final9c: 지우면 stopPending 이 꺼져 이동 축 0.4 가 나감, Codex LIVE9 재현), 실패 · 불확실 줄은 현장 확인 경고라 남긴다.
+    const s0 = l.stop?.n;
+    send({ t: 'unlock', robot: id, lease_id: l.lease, stop_gen: gen }, (r) => {
+      const p = get(id).stop, clear = r.ok && p != null && p.n === s0 && (p.phase === 'sent' || p.phase === 'fallback');
+      set(id, r.ok ? { neutral: false, notice: undefined, ...(clear ? { stop: null } : {}) } : { neutral: false, notice: say(r.error) });
+      done?.(r.ok ? null : say(r.error));
+    });
   },
   /** 자세 명령(contracts ScreenPosture: 일어서기 stand_up·엎드리기 stand_down) — 조종권자만. done(null) = 서버 접수, done(글) = 거부 이유.
    *  로봇이 한 결과는 state.posture_result 로 온다 */
