@@ -170,6 +170,9 @@ def _held(cue):
     """사람 · 시스템 잠금으로 잠겨 있음 (동작 앞 정지 묶음은 빼고)."""
     return bool(cue['latch']) and cue.get('cause') not in INTERNAL_HOLD
 
+# 조종권이 다른 사람 · 화면으로 넘어간 까닭 (서버 leases.begin): 조종은 이어지므로 「조종을 종료하겠습니다」 를 말하지 않는다
+LEASE_HANDOFF = frozenset({'lease_transfer', 'same_user_handover', 'admin_takeover', 'lease_take', 'run_takeover'})
+
 
 def quiet_span(spec):
     """'HH:MM-HH:MM' (로봇 쪽 지역 시각, 자정을 넘을 수 있음) → (시작 분, 끝 분). 틀리거나 시작 = 끝이면 None."""
@@ -691,7 +694,9 @@ class Runner:
                               # 손 리모컨 조종 (팀장 12/03 21:19 「딱 처음만」 · 12/05 14:54 「최초 리모컨 조작시 딱 한 번」):
                               # 켜진 뒤 처음 리모컨을 만진 때 한 번. 놓았다 다시 잡아도 · 시간이 지나도 다시 말하지 않는다
                               ('remote', now.get('remote') is True and not self.remote_said),
-                              ('control-end', now.get('lease') is False and prev.get('lease') is True),
+                              # 다른 사람 · 화면이 이어 받은 넘김 · 회수는 조종이 끝난 것이 아니다 (팀장 12/06 19:39 「엎드려 있는데 조종을 종료하겠습니다」)
+                              ('control-end', now.get('lease') is False and prev.get('lease') is True
+                               and now.get('lease_end') not in LEASE_HANDOFF),
                               # 정책: 상태가 신선한 채로 꺼짐 → 켜짐만 (상태가 끊겼다 이어진 것은 켬이 아님)
                               # 순정 걸음 바뀜 (1002 → 2010 · 100) 도 policy_running (walkable) 을 켠다: 그때는 걸음 말 하나만.
                               # 실기 Go2 는 우리 저수준 실행기가 쥘 때만 (lowlevel False = 순정). 시뮬 · 데모는 칸이 없어 (None) 옛대로

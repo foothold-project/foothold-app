@@ -110,6 +110,7 @@ class Session:
         self._devices = []
         self.update_devices(self.identity["devices"])
         self.lease_id = None
+        self.lease_end_cause = None
         self.holder_type = None
         self.holder_run_id = None
         self._run_server_cmd_reported = False
@@ -805,6 +806,11 @@ class Session:
             self.last_seq = -1
             self.ack_pending = False
             self._run_server_cmd_reported = False
+        # 조종권이 비게 된 까닭 (음성 control-end 가 넘김 · 회수에서는 말하지 않게, 팀장 12/06 19:39)
+        if lease is None and self.lease_id is not None:
+            self.lease_end_cause = server_cause(frame) if not invalid else 'invalid_lease'
+        elif lease is not None:
+            self.lease_end_cause = None
         self.lease_id = lease
         self.holder_type = holder
         self.holder_run_id = run_id

@@ -710,7 +710,7 @@ class Gate:
             self.revoke_with_cause(self.invalid_cause)
             return
         feedback = self.inputs.feedback
-        if feedback.sample() is None:
+        if not feedback.activation_ready():
             return
         approval, self.pending = self.pending, None
         # Consume the epoch durably before any SDK construction. The factory
@@ -727,7 +727,7 @@ class Gate:
         if not self.valid():
             self.revoke_with_cause(self.invalid_cause)
             return
-        if self.inputs.feedback.sample() is None:
+        if not self.inputs.feedback.activation_ready():
             self.revoke_with_cause("activation_feedback_lost")
             return
         feedback = self.inputs.feedback
