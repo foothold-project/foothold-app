@@ -646,7 +646,7 @@ def test_codex12_fast_sensor_clock_beyond_the_half_second_gets_no_fence():
 
 def test_dds_depth_proof_excludes_cached_sample_and_read_being_replaced():
     clock = [1.]
-    token = [(str(uuid4()), .5)]   # 10 차: 표식은 FENCE_SETTLE_S 넘게 지나 받은 표본만 받으므로 표식 때를 앞당김
+    token = [(str(uuid4()), 0.)]   # 10 · 13 차: 표식은 FENCE_SETTLE_S (1.0 s) 넘게 지나 받은 표본만 받으므로 표식 때를 앞당김
     initial = token[0][0]
     replacement = str(uuid4())
     rows = image_topics(endpoints(('rt/custom/depth', IMAGE)))
@@ -655,7 +655,7 @@ def test_dds_depth_proof_excludes_cached_sample_and_read_being_replaced():
     def take():
         reads.append(clock[0])
         if len(reads) == 3:
-            token[0] = (replacement, clock[0] - .2)
+            token[0] = (replacement, clock[0] - .7)
         message = raw()
         stamp(message, clock[0])   # 센서 시각은 촬영 때의 벽시계 (표식 비교는 벽시계로 한다)
         return [message]
@@ -704,7 +704,8 @@ def test_dds_depth_delivered_late_after_the_fence_is_not_marked():
     # 받은 시각 (clock) − 센서 시각: 앞 셋은 30 ms 만에 왔다. 표식 뒤 하나는 비고,
     # 다음 것은 표식 100 ms 전에 찍혀 200 ms 늦게 왔다. 마지막은 표식 뒤에 찍혀 제때 왔다.
     plan = iter([('sample', -.03), ('sample', -.03), ('sample', -.03), ('fence', None), ('empty', None),
-                 ('sample', 'stale'), ('sample', -.03)])
+                 ('sample', 'stale'), ('empty', None), ('empty', None), ('empty', None), ('sample', -.03)])
+    # 13 차: 마지막 표본은 표식 1.2 s 뒤 (FENCE_SETTLE_S 1.0 s 넘음)
 
     def take():
         kind, offset = next(plan)

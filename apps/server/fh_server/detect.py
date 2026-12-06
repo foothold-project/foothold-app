@@ -238,6 +238,7 @@ class Detect:
         self.last = {}       # rid -> (monotonic of last run, (epoch, seq) of the rgb used)
         self.found = {}      # rid -> (monotonic, header, query name or None) of the last published boxes
         self.capture_fences = {}  # rid -> requested post-handover acquisition fence
+        self.fenced_depth_used = {}  # rid -> (epoch, seq) 표식 깊이 한 장은 RGB 한 장과만 짝 (따라와 13 차)
         self.queries = {}    # rid -> (korean, english, monotonic until): go_to name for OWLv2 on the next pictures
         self.asked = {}      # rid -> (korean, monotonic until): go_to name shown even when not in engine.shown
         self.wanted = {}     # rid -> monotonic until which a voice go_to keeps detection on without a viewer
@@ -374,8 +375,13 @@ class Detect:
         marked = marks.get((rid, 'rgb'))
         fence = marked[2] if marked and marked[:2] == (rgb['epoch'], rgb['seq']) else None
         if paired_depth and requested is not None:
+            depth_key = (depth[1]['epoch'], depth[1]['seq'])
             paired_depth = (fence == requested
-                            and marks.get((rid, 'depth')) == (depth[1]['epoch'], depth[1]['seq'], requested))
+                            and marks.get((rid, 'depth')) == (*depth_key, requested)
+                            and self.fenced_depth_used.get(rid) != depth_key)
+            if paired_depth:
+                # 따라와 13 차: 같은 표식 깊이로 두 RGB 를 확인하면 오래된 깊이 한 장이 추적 확인 두 번 (streak 2) 이 된다
+                self.fenced_depth_used[rid] = depth_key
         infer_options = dict(query=query[:2] if query else None)
         if (name == '사람' and until >= stamp and stamp - received_at <= FOLLOW_FRAME_MAX_AGE_S
                 and (requested is None or requested == fence)):

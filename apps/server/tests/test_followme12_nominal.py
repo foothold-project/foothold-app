@@ -323,6 +323,9 @@ def delayed_reader_depth(rid, fence, shot_time, mode):
 
 
 
+FIRST_MARK = []   # 정상 장비 첫 표식 깊이까지 걸린 시간 (따라와 13 차: 서버 대기 GOAL_WAIT_S 1.5 s 안)
+
+
 def nominal_reader_depth(rid, fence, on_depth):
     from types import SimpleNamespace as NS
     from foothold_agent.depth.discovery import IMAGE, image_topics
@@ -348,6 +351,8 @@ def nominal_reader_depth(rid, fence, on_depth):
         if source.seq and (not seen or seen[-1] != source.seq):
             seen.append(source.seq)
             media = source.sample('depth')[1]
+            if media.get('follow_fence') and not FIRST_MARK:
+                FIRST_MARK.append(time.monotonic() - issued)
             print('real DDS elapsed after capture ms', round((time.monotonic()-issued)*1000,1),
                   'seq', source.seq, 'marked', bool(media.get('follow_fence')), flush=True)
             if not on_depth(source.seq, media):
@@ -362,11 +367,14 @@ def nominal_reader_depth(rid, fence, on_depth):
 
 @pytest.mark.parametrize('mode', ['direct_ready', 'dds_nominal'])
 def test_normal_depth_follows_after_lease(client, seeded, rt, mode):
+    FIRST_MARK.clear()
     # 따라와 12 차 막음: 정상 시계 DDS 깊이 (읽기 10 ms 전 촬영) 를 0.2 s 마다 넣어도 첫 표식이 640 ms 뒤라
     # 첫 추적 ID 를 잃고 not_seen 이었다 (VERIFY-FOLLOWME12-CODEX reproduce-nominal.sh 그대로)
     result, goals = control(client, seeded, rt, 0, .03, mode)
     assert result == {'delivered': True, 'reason': 'voice'}
     assert goals
+    if mode == 'dds_nominal':
+        assert FIRST_MARK and FIRST_MARK[0] < 1.5, FIRST_MARK
 
 
 from .test_server_drive import trial
@@ -374,7 +382,10 @@ from .test_server_drive import trial
 
 @pytest.mark.parametrize('mode', ['direct_ready', 'dds_nominal'])
 def test_normal_depth_follows_on_go2_route(trial, seeded, mode):
+    FIRST_MARK.clear()
     rt = trial.app.state.realtime
     result, goals = control(trial, seeded, rt, 0, 0, mode)
     assert result == {'delivered': True, 'reason': 'voice'}
     assert goals
+    if mode == 'dds_nominal':
+        assert FIRST_MARK and FIRST_MARK[0] < 1.5, FIRST_MARK
