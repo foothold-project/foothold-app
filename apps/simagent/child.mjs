@@ -116,7 +116,12 @@ function onLine(line) {
   const kind = m && typeof m === 'object' && !Array.isArray(m) ? m.t : undefined;
   if (kind === 'cmd' && validCmd(m.v)) {
     if (!stopRequested && !resetting && !posture.actionBusy) { cmd = m.v.slice(); cmdAt = now(); }
-  } else if (kind === 'stop') { stop(); if (autoRising) { autoRising = false; posture.halt(); } }
+  } else if (kind === 'stop') {
+    stop();
+    // 붙잡힌 스스로 일어서기는 STOP 이 풀리면 그 자리에서 다시 한다 (poweredDown 다시 켬). 12/06 8830 무너진 집: 충전 칸 끝에
+    // 일어서는 1~2 초 안에 걷기 칸 실행의 STOP 이 와서 반쯤 선 채 붙잡혔고, 다시 세우는 길이 없어 정책 미실행 · NAV_TIMEOUT 만 났다.
+    if (autoRising) { autoRising = false; if (posture.halt()) poweredDown = true; }
+  }
   else if (kind === 'charge' && m.on === false) { vitals.setCharging(false); if (Number.isInteger(m.seq)) chargeAck = m.seq; }
   else if (kind === 'charge' && m.on === true && Number.isFinite(m.for_s) && m.for_s > 0) {
     chargeUntil = now() + m.for_s; vitals.setCharging(true); if (Number.isInteger(m.seq)) chargeAck = m.seq;
@@ -258,7 +263,8 @@ const loop = setInterval(async () => {
         posture.cancelAction('BATTERY_UNAVAILABLE');
         if ((interrupted || posture.state === 'STANDING') && posture.request('stand_down')) poweredDown = true;
       }
-      if (!off && poweredDown && !stopRequested && !resetting && posture.state === 'LYING') { posture.request('stand_up'); poweredDown = false; autoRising = true; }
+      // 엎드림 · 붙잡힘 (STOP 으로 멈춘 일어서기) 둘 다 posture.request 가 받는다. 옮기는 중이면 거절이라 다음 걸음에 다시 본다.
+      if (!off && poweredDown && !stopRequested && !resetting && posture.request('stand_up')) { poweredDown = false; autoRising = true; }
       if (autoRising && posture.state === 'STANDING') autoRising = false;
       const live = !(off || stopRequested || resetting || now() - cmdAt > CMD_TTL_S), applied = live ? cmd : Z;
       // 서서 0 이 이어지면 반듯이 서기 · 0 이 아니면 걷기로. 넘겨받는 동안 눌린 짧은 누름은 넘겨받은 뒤 그만큼 걷는다

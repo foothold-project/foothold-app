@@ -87,20 +87,33 @@ def gait_request_id_for(slot_id):
     return 'schedule-gait:' + str(slot_id)
 
 
-def note(db, org_id, row, code, *, user=None, severity='INFO', **data):
-    db.add(render(db, Event(org_id=org_id, category='RUN', code=code, severity=severity, user_id=user or row.created_by,
+FIXED_YIELD_WAIT = timedelta(minutes=10)  # 상시 걷기가 finish 뒤 지점 하나를 마칠 시간. 넘으면 사용자 칸 SKIPPED RUN_ACTIVE
+
+
+def fixed_finish_request_id(run_id):
+    return f'fixed-walk-finish:{run_id}'
+
+
+def note(db, org_id, row, code, *, user=None, severity='INFO', at=None, **data):
+    # at: 일정기 시계 (claim_due · write 가 db.info['at'] 로 줌). 끝 사건의 이 시각이 고정 시뮬 쉼의 기준 (shift.fixed_rows)
+    at = at or db.info.get('at')
+    db.add(render(db, Event(**({'at': at} if at is not None else {}), org_id=org_id, category='RUN', code=code,
+        severity=severity, user_id=user or row.created_by,
         robot_id=row.robot_id, data={'slot_id': str(row.id), 'run_id': str(row.run_id) if row.run_id else None,
                                      'action': data.get('reason'), **data})))
 
 
 def settle(db, org_id, row, state, code=None):
     row.run_state, row.run_code = state, code
+    if state in shift.FIXED_REST:  # 이 세션이 DONE 아닌 끝으로 닫은 칸 (claim_due 가 shift.fixed_ended 로 넘김)
+        db.info.setdefault('fixed_ended', []).append((row.id, row.robot_id))
     note(db, org_id, row, {'STARTED': 'SCHEDULE_RUN_STARTED', 'DONE': 'SCHEDULE_RUN_DONE',
                            'FAILED': 'SCHEDULE_RUN_FAILED', 'SKIPPED': 'SCHEDULE_RUN_SKIPPED',
                            'MISSED': 'SCHEDULE_RUN_MISSED'}[state], reason=code)
 
 
-def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=None, user_holds=None, not_yet=None):
+def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=None, user_holds=None, not_yet=None,
+              ends=None):
     """Claim due CONFIRMED slots exactly once. Returns start requests for slots left STARTING.
     skipped: a list that gets (slot_id, run_id[, why]) of crew patrols skipped because the robot is charging (CHARGING)
     or resting in a MAINTENANCE slot (why RESTING), so shift.tick hands them to a standby robot.
@@ -108,6 +121,7 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
     user_holds: rid -> bool, 사람 조종권. 참이면 그 로봇의 충전 칸을 이 트랜잭션 안에서 끝내고 순찰을 건너뛰지 않는다."""
     claimed = []
     with factory() as db, db.begin():
+        db.info['at'] = at  # 이 틱에 닫는 칸의 끝 사건 시각 (note)
         # A STARTING slot older than any live start (START_TIMEOUT_S) lost its process: never re-sent.
         for row in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
                 ScheduleSlot.run_state == 'STARTING', ScheduleSlot.run_at < at - STALE_STARTING)
@@ -213,7 +227,10 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
                 user_id=row.confirmed_by, assignment_id=row.assignment_id, scenario_id=row.scenario_id,
                 scenario_version=row.scenario_version, floor_id=version.floor_ids[0],
                 map_version_id=version.map_version_ids[0], gait=row.gait or robot_gait(db, robot), preempt=True,
-                duty=shift.duty_slot(robot, row)))
+                duty=shift.duty_slot(robot, row), fixed=row.memo == shift.FIXED_MEMO))
+    if ends is not None:  # 놓침 · 건너뜀 · 재시작으로 닫은 칸: 닫은 이 틱 시각 (shift.fixed_ended)
+        for sid, rid in db.info.pop('fixed_ended', ()):
+            shift.fixed_ended(ends, sid, rid, at)
     return claimed
 
 
@@ -228,9 +245,11 @@ def upcoming(factory, org_id, at, *, hold=False):
                    Robot.simulation.is_(True), Robot.archived_at.is_(None))) if not (hold and crew is not None)]
 
 
-def write(factory, org_id, outcomes):
-    """outcomes: [(slot_id, state, code)] for slots this process owns (STARTING/STARTED)."""
+def write(factory, org_id, outcomes, at=None):
+    """outcomes: [(slot_id, state, code)] for slots this process owns (STARTING/STARTED).
+    at: 이 끝을 정한 틱 시각 (끝 사건 Event.at). 없으면 DB 기본 (지금)."""
     with factory() as db, db.begin():
+        db.info['at'] = at
         for slot_id, state, code in outcomes:
             row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.id == slot_id)
                             .with_for_update())
@@ -253,6 +272,12 @@ def write(factory, org_id, outcomes):
                 if following is not None and following.kind == 'BATTERY_SWAP':
                     # This unit records only; nothing is started for a battery swap slot.
                     note(db, org_id, following, 'SCHEDULE_BATTERY_SWAP_NEXT', after_slot_id=str(row.id))
+
+
+def slot_robots(factory, org_id, slot_ids):
+    with factory() as db:
+        return db.execute(select(ScheduleSlot.id, ScheduleSlot.robot_id).where(
+            ScheduleSlot.org_id == org_id, ScheduleSlot.id.in_(slot_ids))).all()
 
 
 def started(factory, org_id, at):
@@ -388,16 +413,30 @@ class Scheduler:
         charging_skips = []
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
                                           hold=hold, skipped=charging_skips, user_holds=self.charge_off,
-                                          not_yet=self.not_yet_connected(at))
+                                          not_yet=self.not_yet_connected(at),
+                                          ends=self.__dict__.setdefault('fixed_ends', {}))
         for slot_id, run_id, *why in charging_skips:  # 대기조가 이 순찰을 맡는다 (shift.tick)
             self.failed_runs[slot_id] = (run_id, 0, why[0] if why else 'BATTERY_LOW')
         outcomes = []
+        yielding = self.__dict__.setdefault('yielding', {})
         for item in claimed:
+            if self.yield_fixed(item, at):
+                yielding[item['slot_id']] = dict(item, yield_deadline=at + FIXED_YIELD_WAIT)
+                continue
             begun = self.begin(item, at)
             if item.get('duty') and begun and begun[0][1:] == ('SKIPPED', 'RUN_ACTIVE'):
                 # 근무조 순찰인데 로봇이 아직 다른 실행 중 (끊김 뒤 멈춘 실행 등): 대기조가 맡는다 (shift.tick)
                 self.failed_runs[item['slot_id']] = (str(item['run_id']), 0, 'RUN_ACTIVE')
             outcomes += begun
+        for slot_id, item in list(yielding.items()):
+            # 비켜 주는 중인 상시 걷기가 끝나면 (watch 가 끝을 받아 scheduled_runs 에서 뺌) 사용자 칸을 시작한다
+            if (self.rt.scheduled_runs.get(item['robot_id']) or {}).get('fixed'):
+                if at >= item['yield_deadline']:
+                    yielding.pop(slot_id)
+                    outcomes.append((slot_id, 'SKIPPED', 'RUN_ACTIVE'))
+                continue
+            yielding.pop(slot_id)
+            outcomes += self.begin(item, at)
         for slot_id, p in list(self.pending.items()):
             outcomes += self.step(slot_id, p, at)
         outcomes = [o for o in outcomes if not self.handed(o)]
@@ -406,9 +445,11 @@ class Scheduler:
             outcomes += self.watch(item, at)
         await sim_events.tick(self, at, items)  # 현실 사건 모의 (끄면 아무것도 하지 않는다)
         failed, self.failed_runs = self.failed_runs, {}
+        await self.fixed_ended(outcomes, at)  # DB 에 쓰기 (write) 전, shift.tick 의 fixed_walk 보다 먼저
         outcomes += await shift.tick(self, at, items, failed)
+        await self.fixed_ended(outcomes, at)  # shift.tick 이 더한 끝 (이미 기록된 칸은 그대로)
         if outcomes:
-            await asyncio.to_thread(write, self.factory, self.org_id, outcomes)
+            await asyncio.to_thread(write, self.factory, self.org_id, outcomes, at)
         await shift.settled(self, outcomes)
         charge_slots = await asyncio.to_thread(charging, self.factory, self.org_id, at)
         docks = await asyncio.to_thread(demo_charge_poses, self.factory, self.org_id, self.paired_simulators)
@@ -569,6 +610,15 @@ class Scheduler:
 
     # -- start state machine (GRANT -> START -> RESULT) --
 
+    async def fixed_ended(self, outcomes, at):
+        """이 틱에 정한 DONE 아닌 끝을 shift.fixed_ended 에 그 틱 시각으로 남긴다 (Codex 3 차 12/06: 끝 보고가 DB 의
+        종료 기록보다 먼저 와도, 예정 끝이 80 분 넘게 지났어도 고정 시뮬은 이 시각 + 5 분 전에 새 칸을 열지 않음)."""
+        ends = self.__dict__.setdefault('fixed_ends', {})
+        want = [sid for sid, state, _ in outcomes if state in shift.FIXED_REST and sid not in ends]
+        if want:
+            for sid, rid in await asyncio.to_thread(slot_robots, self.factory, self.org_id, want):
+                shift.fixed_ended(ends, sid, rid, at)
+
     def unready(self, rid, preempt=False):
         """Why the server cannot start a run on this robot now ((state, code)), or None. Also the 임무 넘기기
         receiving-robot gate (handover.py), so a handover target waits for nothing a slot would not.
@@ -604,6 +654,29 @@ class Scheduler:
             return 'SKIPPED', 'SAFETY_STOP'
         return None
 
+    def yield_fixed(self, item, at):
+        """사용자 칸이 왔는데 그 로봇이 고정 시뮬 상시 걷기 중이면 (12/06 19:00 조정 · 12/03 「예약 칸 건너뛰지 않음」)
+        상시 걷기에 run.control finish 를 보내고 True: 에이전트가 지금 지점의 도착 · 기록 뒤 COMPLETED 로 닫는다.
+        STOP · 잠금 · StopMove 없는 보통 끝. 끝 보고가 오면 다음 틱에 사용자 칸을 시작한다 (FIXED_YIELD_WAIT 넘으면 RUN_ACTIVE)."""
+        rt, rid = self.rt, item['robot_id']
+        running = rt.scheduled_runs.get(rid) or {}
+        if item.get('fixed') or not running.get('fixed'):
+            return False
+        peer = rt.agents.get(rid)
+        holder = rt.arbiter.robot(rid).holder
+        if (peer is None or peer.closing or not peer.simulation or holder is None or holder.holder_type != 'RUN'
+                or holder.actor is not None):
+            return False
+        if not running.get('finish_sent'):
+            body = C.AgentRunControl(request_id=fixed_finish_request_id(running['run_id']), user_id=running['user_id'],
+                lease_id=holder.lease_id, run_id=running['run_id'], screen_id=screen_id_for(running['slot_id']),
+                op='finish').model_dump(mode='json')
+            if rt.blocked_agent_control(peer, body) or not rt.put(peer, body):
+                return False
+            running['finish_sent'] = True
+            log.info('fixed walk %s yields to user slot %s (finish sent)', running['run_id'], item['slot_id'])
+        return True
+
     def begin(self, item, at):
         rt, rid, slot_id = self.rt, item['robot_id'], item['slot_id']
         blocked = self.unready(rid, preempt=item.get('preempt'))
@@ -617,6 +690,8 @@ class Scheduler:
         else:
             rt.apply(rt.arbiter.begin(rid, None, op=None, cause='scheduled_run'))  # lease null first, then STOP
         rt.scheduled_runs[rid] = {'run_id': str(item['run_id']), 'slot_id': str(slot_id)}
+        if item.get('fixed') and item.get('user_id') is not None:  # 고정 시뮬 상시 걷기: 사용자 칸이 오면 finish 로 비켜 준다
+            rt.scheduled_runs[rid].update(fixed=True, user_id=str(item['user_id']))  # (yield_fixed)
         if item.get('sim_only'):
             rt.scheduled_runs[rid]['sim_only'] = True
         if item.get('preempt') and rt.agents[rid].simulation:
@@ -774,14 +849,21 @@ class Scheduler:
             if reported and reported.get('run_id') == item['run_id']:
                 run = reported
         projected = rt.runs.get(rid)
-        if run is None and projected and str(projected.get('run_id')) == item['run_id']:
+        if projected and str(projected.get('run_id')) == item['run_id'] and (
+                run is None or (projected.get('status') in TERMINAL and run.get('status') not in TERMINAL)):
+            # 이미 접수 · 저장된 끝 보고가 같은 실행의 마지막 상태 프레임 (MOVING) 보다 앞선다 (Codex 7 차 12/06: +58 초
+            # MOVING 프레임 뒤 +59 초 run.update COMPLETED 가 rt.runs 에 있어도 칸이 STARTED 로 영영 남음).
             run = projected
         if item['lost']:
             return [(item['slot_id'], 'LATE', run['status'])] if run and run.get('status') in TERMINAL else []
         seen = self.reported.setdefault(item['slot_id'], at)
-        if run:
+        if run is not None and run is not projected:
+            # 에이전트가 방금 보낸 보고만 마지막 보고 시각을 갱신한다. 재시작 뒤 DB 에서 읽어 채운 실행 (rt.runs, realtime
+            # hello 의 snapshot) 은 새 보고가 아니다: 그것으로 갱신하면 무보고 STARTED 가 RUN_REPORT_LOST 로 닫히지
+            # 않는다 (Codex 5 차 12/06: 모의 48 시간 STARTED).
             self.reported[item['slot_id']] = at
-        elif at >= item['end_at'] + REPORT_GRACE and at - seen >= REPORT_GRACE:
+        elif (not (run and run.get('status') in TERMINAL)  # 접수 · 저장된 끝 보고 (rt.runs) 는 마감보다 먼저 (Codex 6 차)
+              and at >= item['end_at'] + REPORT_GRACE and at - seen >= REPORT_GRACE):
             # No agent report past the slot's end (and for a grace this process watched): not STARTED forever.
             self.reported.pop(item['slot_id'], None)
             self._release(rid, None, item['run_id'])
