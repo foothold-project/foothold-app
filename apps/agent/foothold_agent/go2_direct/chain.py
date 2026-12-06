@@ -12,7 +12,7 @@
 모드 넘김 (순정 <-> START) 은 하지 않는다 (팀장 12/01 00:36 · SF-02 그대로): 앱 단추 일곱 (앉기 · 일어서기 · 엎드리기 ·
 기지개 · 악수 · 하트 · 인사) 은 순정에서는 펌웨어로, START · AME2 에서는 실행기 키 (app_input.cpp action_table) 로 바로 한다.
 """
-from .actions import LOWLEVEL
+from .actions import LOWLEVEL, settled
 
 STEP_S = 20.   # 한 단계 (기다림 + 실행) 상한
 # 실행기 키 단계가 시작될 수 있는 phase (runner.cpp: 감쇠 · 순정에서 START+UP, 개 앉기에서 R1+B, 동작은 정책에서만)
@@ -191,7 +191,7 @@ class Chain:
             return status is not None and status['phase'] in KEY_FROM.get(name, ('policy',))
         if kind == 'posture':
             sample = s._posture_sample()
-            return sample['still'] and s._posture_start_allowed(sample, name)
+            return settled(sample) and s._posture_start_allowed(sample, name)
         return s.actions.reason(self.job['lease'], name, False) is None
 
     def _settled(self, kind, name):

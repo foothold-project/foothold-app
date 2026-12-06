@@ -610,6 +610,11 @@ class Feedback:
         # 본다 (Codex 12/06 05:51 막음 1: 떨리는 앉은 몸에서 RiseSit 이 MOVING 으로 거절). 서 있는 몸은 그대로.
         if self._rest_still(result, low):
             result['still'] = True
+        # 서 있는 몸의 「멈춤」 (12/06 19:49 실기 Sports): 균형 잡는 관절 떨림 때문에 still 이 늘 거짓이라 앉기 · 엎드리기가
+        # MOVING 으로 거절되고 일어서기 확인이 시간 초과로 끝났다. 자세 · 동작 명령의 시작 관문과 자세 확인만 몸통 기준
+        # (몸통 속도 · 각속도가 STILL_HOLD_S 유지) 을 함께 본다. 정지 확인 (still) 은 그대로.
+        result['settled'] = bool(result['still'] or (result['state'] == 'STANDING' and result['body_still']
+                                                     and low.get('body_held') and result.get('body_held', True)))
         return result
 
     def consume(self, hub):

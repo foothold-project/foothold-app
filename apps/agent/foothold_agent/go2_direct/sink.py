@@ -16,6 +16,7 @@ from collections import deque
 from datetime import datetime, timezone
 from statistics import median
 from foothold_agent.go2_direct.remote import REMOTE_SHOW_S
+from foothold_agent.go2_direct.actions import settled
 
 ZERO = (0., 0., 0.)
 DEADLINE_S = .30
@@ -448,7 +449,7 @@ class Go2Sink:
             return True   # START: 실행기 상태 없이도 저수준 표본이 움직이면 (앉기 R1+B · 엎드리기 L2+A 넘기지 않음)
         with self._lock:
             sample = self._posture_sample()
-            return sample.get('sequence', -1) >= 0 and not sample['still']
+            return sample.get('sequence', -1) >= 0 and not settled(sample)
 
     def posture_blocked(self, action):
         """앱 자세 단추 (stand_up · stand_down) 의 에이전트 쪽 관문 (Codex 12/06 16:39: 서버 상태 1.20 s 늦음에서 순정 자세가
@@ -571,7 +572,7 @@ class Go2Sink:
         sample = self._posture_sample()
         reason = ('BUSY' if self._posture is not None or self.actions.busy else
             'NOT_AUTHORIZED' if not self.posture_authorized(lease) else
-            'MOVING' if self.pending != ZERO or self._ramp_velocity != ZERO or not sample['still'] else
+            'MOVING' if self.pending != ZERO or self._ramp_velocity != ZERO or not settled(sample) else
             'WRONG_POSTURE' if not self._posture_start_allowed(sample, action) else None)
         if reason == 'WRONG_POSTURE' and plan:
             steps = self.chain.plan_factory('posture', action)
@@ -668,19 +669,19 @@ class Go2Sink:
             method = None
             if job['stage'] == 'start':
                 expected = self._posture_start_allowed(sample, job['action'])
-                if not expected or not sample['still']:
+                if not expected or not settled(sample):
                     self._posture_finish('FAILED', 'POSTURE_CHANGED', None)
                     return
                 if job['action'] == 'stand_up':
                     method = 'BalanceStand' if sample.get('standing_locked', False) else 'StandUp'
                 else:
                     method = 'StandDown'
-            elif (job['stage'] == 'stand' and self._standing(sample) and sample['still']
+            elif (job['stage'] == 'stand' and self._standing(sample) and settled(sample)
                     and sample['sequence'] > job['sequence']):
                 method = 'BalanceStand'
             elif job['stage'] == 'confirm':
                 target = 'STANDING' if job['action'] == 'stand_up' else 'LYING'
-                if sample['sequence'] > job['sequence'] and sample['state'] == target and sample['still']:
+                if sample['sequence'] > job['sequence'] and sample['state'] == target and settled(sample):
                     if target == 'LYING' or (sample['mode'] in (1, 3) and self._walkable(sample)):
                         self._posture_finish('SUCCEEDED', 'CONFIRMED', 0)
                     elif sample['mode'] in (1, 3):
@@ -718,7 +719,7 @@ class Go2Sink:
                     current = self._posture_sample()
                     if current['state'] == 'UNKNOWN' and not current.get('standing_locked', False):
                         return  # wait, then recheck StopMove before any StandDown
-                    if not self._standing(current) or not current['still']:
+                    if not self._standing(current) or not settled(current):
                         self._posture_finish('FAILED', 'POSTURE_CHANGED', None)
                         return
                 self._motion_inflight = True
@@ -1301,6 +1302,8 @@ class Go2Sink:
                          or sample.get('standing_locked', False) or
                          (sample['state'] == 'STANDING' and not self._walkable(sample)))
             methods = [('StopMove', ())] if stop_only else [('Move', ZERO), ('StopMove', ())]
+            if not stop_only and sample['state'] == 'STANDING' and settled(sample):
+                methods = [('Move', ZERO)]   # 풀어 주기: 멈춰 선 몸에 StopMove 를 내면 Classic 이 Sports 로 돌아감 (12/06 19:50:03 실기)
             with self._lock:
                 zero_only = self._zero_only()
             if zero_only:
@@ -1515,10 +1518,18 @@ class Go2Sink:
             with self._lock:
                 app_motion = self._app_motion_open()
                 inflight = self._motion_inflight   # 앱 Move RPC 가 걸린 동안은 상한 없이 (test_go2_standing_stop)
+                # 동작 RPC 가 걸렸거나 접수된 동작이 도는 중이면 몸이 움직일 수 있다 (멈춰 선 몸 StopMove 생략에서 뺌)
+                acting = self.actions.inflight or self.actions.executing is not None
             sent = self._nonhuman_stops.get('stop')
             mine = 0 if sent is None or sent[0] != generation else sent[4].get(lane, 0)
             failed = self._stop_failures('normal') + self._stop_failures('emergency')
             if not app_motion and self._lying_or_sitting(sample) and sample.get('body_still', False):
+                stop_blocked = True
+            elif not app_motion and not inflight and not acting and sample['state'] == 'STANDING' and settled(sample):
+                # 12/06 19:57 실기 (GO2X-INPLACE-1922 8-2): 동작 · 자세 요청 앞의 정지 묶음 (action_requested) 과 모드 요청 뒤
+                # StopMove 가 순정 Classic (2010) 을 기본값 Sports (100) 로 되돌렸다 (StopMove = 움직임 멈춤 + 기본 설정).
+                # 사람 STOP 이 아닌 잠금에서 앱 움직임 없이 멈춰 서 있는 몸이면 Move(0) 만 보내고 StopMove 는 내지 않는다.
+                # 사람 STOP (앱 STOP · 음성 정지) 은 지금처럼 StopMove.
                 stop_blocked = True
             elif mine >= 1 and ((mine >= NONHUMAN_STOP_MAX and not inflight) or failed >= 1
                                 or (lane != sent[3] and self._lying_or_sitting(sample))):

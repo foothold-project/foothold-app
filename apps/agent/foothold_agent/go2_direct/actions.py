@@ -7,6 +7,22 @@ return is SDK acceptance, never evidence that the physical motion completed.
 import math
 from collections import deque
 
+
+# 동작 끝 판정 (poll): SDK 접수 뒤 이만큼은 기다린다 (동작이 시작되기 전의 멈춘 표본을 끝으로 보지 않게).
+DONE_MIN_S = 1.5
+WALK_STATES = (100, 2010)   # 순정 Sports · Classic 걸음 상태 (gait.SPORT_STATE · CLASSIC_STATE)
+
+
+def finished(sample, sequence):
+    """순정 동작이 끝나 몸이 멈춤: 새 표본 · 멈춤 (settled) · 걸음 상태로 돌아옴 또는 앉음 · 엎드림."""
+    return bool(sample.get('sequence', -1) > sequence and settled(sample)
+                and (sample.get('motion_state') in WALK_STATES or sample.get('state') in ('SITTING', 'LYING')))
+
+
+def settled(sample):
+    """자세 · 동작 명령을 시작해도 되는 멈춤: 관절까지 멈춤 (still) 또는 서 있는 몸통이 멈춰 유지 (feedback 'settled')."""
+    return bool(sample.get('still') or sample.get('settled'))
+
 ACTIONS = frozenset('Damp BalanceStand StopMove StandUp StandDown RecoveryStand Euler Sit RiseSit SpeedLevel Hello Stretch Content Dance1 Dance2 SwitchJoystick Pose Scrape FrontFlip FrontJump FrontPounce Heart StaticWalk TrotRun EconomicGait LeftFlip BackFlip HandStand FreeWalk FreeBound FreeJump FreeAvoid ClassicWalk WalkUpright CrossStep AutoRecoverySet AutoRecoveryGet SwitchAvoidMode CheckMode SelectMode Greet'.split())
 # 순정 SDK 번호가 없는 동작: START 실행기에서만 (순정에서는 FACTORY_UNSUPPORTED · 번호를 지어내지 않음). 지금은 없음.
 NO_FACTORY = frozenset()
@@ -86,7 +102,7 @@ class Actions:
                 'FACTORY_UNSUPPORTED' if action in NO_FACTORY else
                 'NOT_AUTHORIZED' if not s.posture_authorized(lease) else
                 'STALE_STATE' if sample.get('sequence', -1) < 0 else
-                'MOVING' if s.pending != (0., 0., 0.) or s._ramp_velocity != (0., 0., 0.) or not sample['still'] else
+                'MOVING' if s.pending != (0., 0., 0.) or s._ramp_velocity != (0., 0., 0.) or not settled(sample) else
                 'CONFIRM_REQUIRED' if action in DANGEROUS and confirmed is not True else
                 'STANDING_REQUIRED' if action in DANGEROUS and sample['state'] != 'STANDING' else
                 'STANDING_REQUIRED' if s._lying_or_sitting(sample)
@@ -249,6 +265,11 @@ class Actions:
                     # Acceptance is not completion. Only a newer measured stop
                     # (existing identity/generation/freshness gates) ends early.
                     self.executing = None
+                elif s.now() - active.get('accepted_at', s.now()) >= DONE_MIN_S and finished(s._posture_sample(), active['sequence']):
+                    # 12/06 19:52 실기 Sports: 서 있는 몸은 관절 떨림으로 measured stop 이 오지 않아 기지개 · 악수 · 하트 뒤
+                    # 60 s 동안 다음 동작이 BUSY (act-sit-no · act-greet-no) 였다. 순정이 걸음 상태 (100 · 2010) 로 돌아오거나
+                    # 앉음 · 엎드림에 멈춰 머물면 동작이 끝난 것으로 본다.
+                    self.executing = None
             if self.job is not None:
                 if self.sink.now() >= self.job['deadline']:
                     self.cancel('TIMEOUT')
@@ -319,7 +340,7 @@ class Actions:
                         s._urgent = True
                         s._stop_requested.set()
                     elif job['action'] in EXECUTION_MAX_S:
-                        self.executing = dict(job, generation=s.generation,
+                        self.executing = dict(job, generation=s.generation, accepted_at=s.now(),
                             deadline=s.now()+EXECUTION_MAX_S[job['action']],
                             sequence=s._posture_sample().get('sequence', -1))
                     self.report(job['request_id'], job['action'], 'SUCCEEDED' if ok else 'FAILED',
