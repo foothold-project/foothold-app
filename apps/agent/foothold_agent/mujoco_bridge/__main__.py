@@ -232,13 +232,15 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
 BAY_BLOCKED = {'wall', 'obstacles', 'crawl'}  # 학습 지형 판 가운데 넘는 것이 아닌 벽 · 기둥 숲 · 낮은 천장
 
 
-def terrain_bays(folder):
-    """지도 폴더 metadata.json 의 source.json bays 가운데 넘을 판 (BAY_BLOCKED 빼고) 의 rect_m 목록. 없으면 []."""
+def terrain_bays(folder, kinds=False):
+    """지도 폴더 metadata.json 의 source.json bays 가운데 넘을 판 (BAY_BLOCKED 빼고) 의 rect_m 목록. 없으면 [].
+    kinds=True 면 (kind, rect_m) 목록."""
     import json
     try:
         meta = json.loads((folder / 'metadata.json').read_text())
         bays = json.loads(Path(meta['source']['json']).read_text())['bays']
-        return [tuple(float(v) for v in b['rect_m']) for b in bays if b.get('kind') not in BAY_BLOCKED]
+        rects = [(b.get('kind'), tuple(float(v) for v in b['rect_m'])) for b in bays if b.get('kind') not in BAY_BLOCKED]
+        return rects if kinds else [rect for _, rect in rects]
     except (OSError, ValueError, KeyError, TypeError):
         return []
 
@@ -273,8 +275,14 @@ def terrain_heights(folder):
         return []
 
 
-AME2_STEP_MAX_M = .30  # AME-2 걸음의 길 (12/07 조정 00:53): 계단 (단 .17) · 상자 (.18) · 팔레트 낮은 단 · 경사는 열고,
-                       # 1 m 상자 단 벽 (oa-28) · 높은 턱처럼 몸 높이를 넘는 가장자리만 막는다. START 는 STEP_MAX_M 그대로
+AME2_STEP_MAX_M = .30  # AME-2 걸음의 길 (12/07 조정 00:53): 계단 (단 .17) · 상자 (.14~.18) 단을 열고, 1 m 상자 단 벽 (oa-28) ·
+                       # 높은 턱처럼 몸 높이를 넘는 가장자리는 막는다. START 는 STEP_MAX_M 그대로
+# AME2_STEP_MAX_M 을 쓰는 판 종류: 평평한 단 · 계단 (높이 차가 단 가장자리에만). 경사 (slope) · 자갈 · 돌 · 외나무 · 틈은
+# STEP_MAX_M 그대로다. 12/07 Codex 검증: 판 전체에 .30 을 쓰자 K-10 길이 oa-37 급경사 안쪽 (67.35,-70.25, ±.25 m 높이 차
+# .253) 으로 나 35 초에 넘어졌다 (그 칸은 .12 격자에서 막혀 북쪽 경계 통로로 간다).
+AME2_STEP_KINDS = frozenset({'boxes', 'box', 'discrete_obstacles', 'discrete_grid', 'pallets', 'stair_up', 'stair_down',
+                             'pyramid_stairs', 'pyramid_stairs_inv', 'inverted_pyramid_stairs', 'stage_stairs',
+                             'stairs_high', 'stairs_high_inv', 'climb_up', 'climb_down'})
 
 
 def step_too_high(tiles, x, y, step_max=STEP_MAX_M):
@@ -292,26 +300,28 @@ def step_too_high(tiles, x, y, step_max=STEP_MAX_M):
     return False
 
 
-def open_grid_bays(grid, folder, inflate_m=.3, step_max=STEP_MAX_M):
+def open_grid_bays(grid, folder, inflate_m=.3, step_max=STEP_MAX_M, step_kinds=None):
     """시나리오 길 (route.Grid · 서버 승인 판 그림) 에도 open_terrain_bays 와 같은 판 열기. 12/06 07:15 격리: 판 안 경유점
     (oa-28 · oa-21) 이 막힌 판 그림 위 A* 로 격자 전체를 훑느라 발행 스레드를 9 초 굶기고 NAV_TIMEOUT. 판 북서 모서리 =
     격자 왼쪽 위 (경기장 판 그림 전체가 격자일 때만).
     12/06 13:3x K-10: 판을 통째로 열면 길이 상자 단 oa-28 의 1 m 벽으로 곧장 나 몸이 앞을 든 채 13 분 끼었다 (관절 150 °C).
     그래서 판 안이라도 높이장 (지도 폴더 .xml · .bin, 시뮬 자식이 걷는 그 바닥) 의 높이 차가 STEP_MAX_M 넘는 칸은 막아
-    두고 몸 반지름 (inflate_m) 만큼 부풀린다. 높이장이 없는 지도는 예전처럼 판 전체를 연다."""
-    bays = terrain_bays(folder) if folder is not None else []
+    두고 몸 반지름 (inflate_m) 만큼 부풀린다. 높이장이 없는 지도는 예전처럼 판 전체를 연다.
+    step_kinds: 주면 그 종류 판에만 step_max, 다른 판은 STEP_MAX_M (AME-2 격자, shape_grid)."""
+    bays = terrain_bays(folder, kinds=True) if folder is not None else []
     if not bays:
         return grid
     tiles = terrain_heights(folder)
     res, (ox, oy) = grid.resolution, grid.origin
     top = oy + grid.height * res
     walls = []
-    for x0, y0, w, h in bays:
+    for kind, (x0, y0, w, h) in bays:
+        limit = step_max if step_kinds is None or kind in step_kinds else STEP_MAX_M
         for row in range(max(0, int((top - y0 - h - oy) / res)), min(grid.height, int((top - y0 - oy) / res))):
             line = grid.blocked[row]
             for col in range(max(0, int(x0 / res)), min(grid.width, int((x0 + w) / res))):
                 line[col] = False
-                if tiles and step_too_high(tiles, ox + (col + .5) * res, oy + (row + .5) * res, step_max):
+                if tiles and step_too_high(tiles, ox + (col + .5) * res, oy + (row + .5) * res, limit):
                     walls.append((row, col))
     r = int(math.ceil(inflate_m / res))
     disc = [(dy, dx) for dy in range(-r, r + 1) for dx in range(-r, r + 1) if dx * dx + dy * dy <= r * r]
@@ -324,14 +334,14 @@ def open_grid_bays(grid, folder, inflate_m=.3, step_max=STEP_MAX_M):
 
 def shape_grid(grid, folder):
     """시나리오 길 격자 둘: 모든 걸음의 grid (open_grid_bays, STEP_MAX_M) 와 AME-2 걸음일 때만 LocalNav 가 쓰는 grid.ame2
-    (AME2_STEP_MAX_M). 판 정보가 없는 지도는 손대지 않고 grid.ame2 도 없다 (LocalNav 는 grid 그대로)."""
+    (AME2_STEP_MAX_M, AME2_STEP_KINDS 판만). 판 정보가 없는 지도는 손대지 않고 grid.ame2 도 없다 (LocalNav 는 grid 그대로)."""
     import copy
     if folder is None or not terrain_bays(folder):
         return grid
     ame2 = copy.copy(grid)
     ame2.blocked = [row[:] for row in grid.blocked]
     open_grid_bays(grid, folder)
-    grid.ame2 = open_grid_bays(ame2, folder, step_max=AME2_STEP_MAX_M)
+    grid.ame2 = open_grid_bays(ame2, folder, step_max=AME2_STEP_MAX_M, step_kinds=AME2_STEP_KINDS)
     return grid
 
 
