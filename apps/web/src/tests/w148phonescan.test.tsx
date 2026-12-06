@@ -273,8 +273,9 @@ describe('Codex 12/03 재검증 P2: 폰 4 판(플래그 켬) 조종 위 스캔 �
       expect(save.body).toMatchObject({ session_id: SID });
       const isle = $('[data-scan-saved]')!;
       expect(isle).not.toBeNull();
-      await click(isle.querySelector('button')!);
+      await click(isle.querySelector('[data-scan-view-map]')!);   // 저장 뒤 폰 지도 탭으로 바로(Codex 12/06 막음 3)
       expect(shut).toBe(1);
+      expect(location.hash).toBe('#/map');
     } finally { PHONE_V4.on = false; slam = () => null; reply = {}; }
   });
 });

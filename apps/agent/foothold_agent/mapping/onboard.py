@@ -59,14 +59,20 @@ def encode(body):
 
 
 STILL_M=.05
+# 스캔 시작 「1 초 정지」 (still_for) 는 더 좁게: 1 초에 3 cm · 0.03 rad 안 (Codex 12/06 막음 4: 0.04 m/s 로 움직이는 몸도
+# 5 cm 기준으론 정지로 셈). 서서 멈춘 Go2 순정 자세 흔들림 (vx 약 0.01 m/s) 은 통과.
+SETTLE_M=.03
+SETTLE_RAD=.03
+# 칸 하나 못 쌓고 끝난 시작 실패: 스캔 끝으로 본다 (scanning)
+START_FAILED=frozenset(('MAPPING_SERVICES_FAILED','MAPPING_SERVICES_TIMEOUT','SLAM_DATA_UNAVAILABLE'))
 STILL_RAD=.05
 
 
-def still_poses(recent):
+def still_poses(recent,limit_m=STILL_M,limit_rad=STILL_RAD):
     _,p0,q0=recent[0]
     for _,p,q in recent[1:]:
         dot=min(1.,abs(sum(a*b for a,b in zip(q0,q))))
-        if math.dist(p0,p)>STILL_M or 2*math.acos(dot)>STILL_RAD:
+        if math.dist(p0,p)>limit_m or 2*math.acos(dot)>limit_rad:
             return False
     return True
 
@@ -210,10 +216,17 @@ class OnboardRuntime(MappingRuntime):
         self.next_report=float('-inf')
 
     def scanning(self):
-        """스캔 중: start 를 받은 세션이 아직 save · cancel 전이다 (잠시 멈춤 포함). 이 동안 걸음 바꾸기는 무시한다."""
+        """스캔 중: start 를 받은 세션이 아직 save · cancel 전이다 (잠시 멈춤 포함). 이 동안 걸음 바꾸기는 무시한다.
+        넘겨받았지만 step 이 아직 꺼내지 않은 start 도 스캔 중이다 (Codex 12/06 17:0x 막음 1: 그 틈에 스캔 전 모드로 되돌아감).
+        시작 실패 (칸 하나 못 쌓고 위치 · 서비스 준비 실패) 는 스캔 끝이다: 사람이 취소할 때까지 Classic 에 묶지 않고 바로
+        스캔 전 모드로 되돌린다 (막음 2)."""
+        with self.lock:
+            if any(frame.get('op')=='start' and frame.get('_refuse') is None for frame in self.commands):
+                return True
         return (self.core.session_id is not None and not self.remote_terminal and self.save_requested is None
                 and self.frozen is None and self.core.status not in ('SAVED', 'CANCELLED')
-                and self.core.error_code not in ('SCAN_LATCHED', 'SCAN_GAIT_FAILED'))
+                and self.core.error_code not in ('SCAN_LATCHED', 'SCAN_GAIT_FAILED')
+                and not (self.core.error_code in START_FAILED and not self.core.cells))
 
     def level_enabled(self):
         # 바닥 +Z 맞춤 (팀장 12/04 18:02). FH_MAPPING_LEVEL=false 로 끈다.
@@ -333,7 +346,7 @@ class OnboardRuntime(MappingRuntime):
                 continue
             start=samples[-1][0]
             for earlier,later in zip(reversed(samples[:-1]),reversed(samples[1:])):
-                if later[0]-earlier[0]>.3 or not still_poses([samples[-1],earlier]):
+                if later[0]-earlier[0]>.3 or not still_poses([samples[-1],earlier],SETTLE_M,SETTLE_RAD):
                     break
                 start=earlier[0]
             return samples[-1][0]-start if start<samples[-1][0] else None

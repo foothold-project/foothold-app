@@ -181,7 +181,7 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
   // 알림 한 자리 · 한 줄(W150 · C1 · 차례 = 서버 끊김 > 로봇 연결 끊김 > 나머지): 서버 끊김 = 앱 띠 한 줄 · 상태를 받은 뒤 끊긴 로봇 = 앱 「K-01 연결이 끊겼습니다 …」 한 줄 →
   // 이 화면 글은 쉼. 그 밖에는 동작 답 · 조회 실패 > 상태 글 > 확인 중 가운데 하나만
   const quiet = down || lost(robot);
-  const savedIsle = PHONE_V4.on && !!over && !p && seen && prog?.status === 'SAVED' && !msg;   // 폰 4 판 sc3: 저장 문장 = 위쪽 섬(시작 칸은 숨김) · 폰에는 지도 탭이 없어 단추 = 닫기
+  const savedIsle = PHONE_V4.on && !!over && !p && seen && prog?.status === 'SAVED' && !msg;   // 폰 4 판 sc3: 저장 문장 = 위쪽 섬(시작 칸은 숨김) · 단추 = 지도 보기(폰 5 판 지도 탭) · 닫기
   const line: [string, boolean, Record<string, string>] | null = quiet || savedIsle ? null : shown ? [shown, true, {}]
     : said && (lioRe || !(over && prog!.status === 'RUNNING')) ? [said, bad, { 'data-scan-state': '', ...(lioRe ? { 'data-lio-restart': '' } : {}), ...(nost ? { 'data-scan-notstarted': '' } : {}) }]
     : prog === undefined ? ['진행 상황을 확인하는 중…', false, {}] : null;
@@ -203,6 +203,8 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
     </div>}
     {prog !== undefined && !p && picking && choose?.(!!done && !down)}
     {savedIsle && <div className="p4-isle ok" role="status" data-scan-saved><span className="iic"><Ic s={15}><path d="M20 6 9 17l-5-5" /></Ic></span><span className="tx">{said}</span>
+      {/* 폰 5 판 지도 탭: 저장한 스캔 지도를 바로 본다(Codex 12/06 17:0x 막음 3 · 팀장 「앱 지도 탭에 바로」) */}
+      <button type="button" className="ib" onClick={() => { close?.(); location.hash = '#/map'; }} data-scan-view-map>지도 보기</button>
       {close && <button type="button" className="ib" onClick={close} data-scan-close>닫기</button>}</div>}
     {prog !== undefined && !p && !picking && !savedIsle && <div className="g dk dlg" aria-label="스캔 시작">{/* 유리 = 고르기 칸과 같은 .g.dk(W155) */}
       <div className="h">지도 스캔 · {robot.name}</div>

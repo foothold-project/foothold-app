@@ -569,3 +569,4 @@
   .p5-cam{height:86px;margin-top:6px}
   .p5-code{padding-top:4px}
 }
+.p5-mapimg[data-p5-server]>*,.p5-mini[data-p5-server]>*{display:block;width:100%;height:100%}

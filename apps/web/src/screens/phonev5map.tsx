@@ -1,21 +1,41 @@
 /** 폰 5 판 지도 탭(팀장 12/03 12:07 3번 「지도 탭이 무엇을 보이는지 모르겠다 · 실제 지도(컬러 탑뷰)를 보인다」 · 시안 phone-flow-v5 map · map3d).
  *  왼쪽 = 현장 · 층 목록(서버 GET /sites 의 승인 판이 있는 층), 오른쪽 = 고른 층의 컬러 렌더(public/map-renders · renders.ts) 평면 · 3D.
  *  렌더가 없는 층은 빈 칸 글 대신 「지도 스캔」 단추(빈 칸 규칙). 로봇 수 = 목록의 위치 층이 같은 로봇. 새 API 없음 */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { MapVersion } from '../../../contracts/ts';
+import { api } from '../api';
 import type { Robot } from '../fake';
 import type { TabId } from '../menu';
 import { useTree, type Place } from './mapbase';
+import { Thumb } from './mapthumb';
+import { ClayMap } from './u7/clay';
 import { useRender } from './u7/renders';
 import { P4Head, P4I, P4Icon as Ic, floorOf, mapPlaces } from './phonev4';
 
-function Shot({ vid, mode }: { vid: string; mode: 'top' | 'persp' }) {
+/** 렌더 목록에 없는 판(방금 스캔해 승인된 판 · Codex 12/06 17:0x 막음 3)의 서버 판. 렌더가 있으면 받지 않는다 */
+function useServerVersion(vid: string, need: boolean) {
+  const [got, setGot] = useState<MapVersion | null>(null);
+  useEffect(() => {
+    if (!need) return;
+    const ac = new AbortController();
+    api.version(vid, ac.signal).then((v) => setGot(v), () => setGot(null));
+    return () => ac.abort();
+  }, [vid, need]);
+  return need && got?.id === vid ? got : null;
+}
+function Shot({ vid, mode, light }: { vid: string; mode: 'top' | 'persp'; light: boolean }) {
   const url = useRender(vid, mode);
-  return url ? <img className="p5-mapimg" src={url} alt="" data-p5-render={mode} /> : null;
+  const v = useServerVersion(vid, url === undefined);
+  if (url) return <img className="p5-mapimg" src={url} alt="" data-p5-render={mode} />;
+  if (!v) return null;
+  // 렌더 그림이 없으면 PC 지도 탭과 같은 서버 판 그림: 평면 = 점유 그림 썸네일, 3D = 점토 모형
+  return <div className="p5-mapimg" data-p5-server={mode}>{mode === 'top' ? <Thumb id={vid} v={v} overview /> : <ClayMap v={v} light={light} />}</div>;
 }
 /** 목록 줄 작은 그림(고른 줄만 · 시안) */
 function Mini({ vid }: { vid: string }) {
   const url = useRender(vid, 'top');
-  return url ? <img className="p5-mini" src={url} alt="" /> : null;
+  const v = useServerVersion(vid, url === undefined);
+  return url ? <img className="p5-mini" src={url} alt="" /> : v ? <span className="p5-mini" data-p5-server="mini"><Thumb id={vid} v={v} overview /></span> : null;
 }
 
 export function PhoneMap({ robots, go, scan, cancel, light }: { robots: Robot[]; go: (t: TabId, id?: string) => void; scan: () => void; cancel?: AbortSignal; light: boolean }) {
@@ -44,7 +64,7 @@ export function PhoneMap({ robots, go, scan, cancel, light }: { robots: Robot[];
         {!places.length && tree && <div className="p5-none"><button type="button" className="p4-btnp" onClick={scan} data-p5-scan-empty><Ic s={15}>{P4I.scan}</Ic>지도 스캔 (실기)</button></div>}
       </div>
       <div className="p5-view">
-        {cur && <Shot key={`${cur.floor.approved_version_id}-${mode}`} vid={cur.floor.approved_version_id!} mode={mode} />}
+        {cur && <Shot key={`${cur.floor.approved_version_id}-${mode}`} vid={cur.floor.approved_version_id!} mode={mode} light={light} />}
         {cur && <span className="p5-gl p5-name" translate="no">{cur.site.name} · {cur.floor.name}</span>}
         {cur && <span className="p5-gl p5-seg" role="group" aria-label="보기">
           <button type="button" aria-pressed={mode === 'top'} onClick={() => setMode('top')} data-p5-mode="top">평면</button>
