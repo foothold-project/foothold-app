@@ -664,7 +664,8 @@
 .u4 .isle:not([data-app-isle]) .inotes>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .u4 .isle:not([data-app-isle]) .irow[data-tone="done"] .itx[data-u4-isle-note]>b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 한 번에 안내 하나(조정 12/03 06:03 · 판정 33306 ms 세 줄 겹침): 앞(우선순위 높은) 줄 하나만 보임 · 나머지는 그 줄이 사라지면 다음 차례. 줄 안의 둘째 안내 · 덧말(inotes)도 같음 */
-.u4 .isle:not([data-app-isle]) .irows>.irow~.irow{display:none}
+.u4 .isle:not([data-app-isle]) .irows>.irow~.irow:not([data-u4-gait-wait]):not([data-u4-safety]){display:none}
+/* 안전 주의 줄(관절 온도 · data-u4-safety)도 예외: 늘 보임(Codex VERIFY-SWEEP-F3-5). 걷기 모드 「바꾸는 중」 상태 줄은 예외: 경고 · 접수 안내가 앞에 있어도 결과까지 함께 보임(BUTTON-SWEEP-1547 F3 · Codex VERIFY-SWEEP-F3F6 4 차 · 조정 19:48) */
 .u4 .isle:not([data-app-isle]) .irows:has(>.irow)~.inotes{display:none}
 .u4 .isle:not([data-app-isle]) .itx>:is(.tag,.stopcard,[data-u4-drive-why],[data-u4-act-why],[data-u4-hotbub])~:is(.tag,.stopcard,[data-u4-drive-why],[data-u4-act-why],[data-u4-hotbub]){display:none}
 .u4 .isle:not([data-app-isle]) .itx>.ifeed~.ifeed{display:none}

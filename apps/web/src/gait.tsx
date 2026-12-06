@@ -165,5 +165,5 @@ export function useGait(id: string, moving: () => boolean, real: boolean, confir
     {offs.length > 0 && <span className="lbl" data-gait-off style={{ flexBasis: '100%' }}>{offs.join(' · ')}: 이 로봇에서 지금 쓸 수 없음</span>}
     {(ask || msg) && <span role="status" className="lbl" style={{ flexBasis: '100%' }} data-gait-msg>{ask ? busy : msg}</span>}
   </div>;
-  return { row, press, cur, avail, scan, msg: ask ? busy : msg };
+  return { row, press, cur, avail, scan, msg: ask ? busy : msg, busy: !!ask };   // busy = 결과를 기다리는 중(화면이 「바꾸는 중」 을 결과까지 남김 · BUTTON-SWEEP-1547 F3)
 }

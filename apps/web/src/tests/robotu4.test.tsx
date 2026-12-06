@@ -19,6 +19,7 @@ import { EN } from '../lang.en';
 import { en, setLang } from '../lang';
 import { mountSplat } from '../screens/u4/splatview';
 import { CHIEF_NO_TAKE, rt } from '../rt';
+import { clearLocalBell, pushIsland } from '../proto/toasts';
 import { ApiFail, api } from '../api';
 import { beforeRun } from '../screens/u4/route';
 import u4css from '../screens/u4/u4.css?raw';
@@ -1344,6 +1345,47 @@ describe('걷기 모드 창(시안 u4_7)', () => {
     expect(w.of('gait').length).toBe(n0 + 1);
     key('Digit3');
     expect($('[data-u4-mode]')).toBeNull();
+  });
+
+  // BUTTON-SWEEP-1547 F3 · Codex VERIFY-SWEEP-F3F6 3 차: 모드 「바꾸는 중」 은 섬의 따로 된 상태 줄. 경고 · 다른 안내와 겹쳐도 빠지지 않고, 조종권을 놓으면 바로 사라짐
+  const isleText = () => [...box.querySelectorAll('[data-u4-alert]')].map((e) => e.textContent ?? '').join(' / ');
+  // 보이는지는 실제 u4.css 를 붙여 계산된 display 로(4 차: DOM 에 있어도 .irow~.irow 가 숨겼음)
+  const shown = (sel: string) => { const e = box.querySelector<HTMLElement>(`[data-u4-alert] ${sel}`); return !!e && getComputedStyle(e).display !== 'none'; };
+  const withCss = () => { const st = document.createElement('style'); st.textContent = u4css; document.head.append(st); onTestFinished(() => st.remove()); };
+  const askSport = () => { click($('[data-cell="mode"]')!); click($('[data-u4-gait="sport"]')!); click($('[data-u4-mode-go]')!); };
+  it('F3 3 차: 3.5 초 경고가 먼저 떠 있어도 대기 줄이 요청 때 바로 생기고 경고가 끝난 뒤에도 결과까지 남는다', () => {
+    withCss(); mount('u-park'); serve('r7'); drive();
+    act(() => { push('r7', { gait: { gait: 'classic', available: ['classic', 'sport'] } } as Partial<ScreenState>); });
+    act(() => { pushIsland('r7', { tone: 'warn', title: '시험 경고', ms: 3500 }); });
+    askSport();
+    expect(isleText()).toContain('시험 경고'); expect(isleText()).toContain('Sports 모드로 바꾸는 중');
+    expect(shown('.irow[data-tone="warn"]')).toBe(true); expect(shown('[data-u4-gait-wait]')).toBe(true);
+    tick(1700); expect(isleText()).toContain('시험 경고'); expect(isleText()).toContain('Sports 모드로 바꾸는 중');
+    tick(2800);
+    expect(isleText()).not.toContain('시험 경고'); expect(isleText()).toContain('Sports 모드로 바꾸는 중');
+    const rid = String(w.of('gait').pop()!.id);
+    act(() => { push('r7', { gait: { gait: 'sport', available: ['classic', 'sport'] }, gait_result: { request_id: rid, gait: 'sport', status: 'SUCCEEDED', code: null, sdk_code: null } } as never); });
+    expect(isleText()).not.toContain('바꾸는 중'); expect(isleText()).toContain('Sports 모드로 바꿨습니다');
+  });
+  it('F3 4 차: 모드 대기 중 「인사」 접수 안내가 떠도 대기 줄이 함께 보인다(계산된 display)', () => {
+    withCss(); mount('u-park'); serve('r7'); drive();
+    act(() => { push('r7', { gait: { gait: 'classic', available: ['classic', 'sport'] } } as Partial<ScreenState>); });
+    askSport();
+    click($('[data-u4-act="Hello"]') ?? $('[data-u4-act]')!);
+    expect(w.of('action').length + w.of('pose').length).toBeGreaterThan(0);
+    expect(isleText()).toContain('서버 접수'); expect(shown('[data-u4-gait-wait]')).toBe(true);
+  });
+  it('F3 3 차: 6.5 초 경고 중 요청 뒤 조종권을 놓으면 대기 줄이 바로 사라지고 경고가 끝난 뒤에도 다시 나오지 않는다', () => {
+    onTestFinished(clearLocalBell);   // 조종권 놓음이 남긴 종 기록을 다음 시험(W157 「연결 끊김」 한 곳)에 넘기지 않음
+    mount('u-park'); serve('r7'); drive();
+    act(() => { push('r7', { gait: { gait: 'classic', available: ['classic', 'sport'] } } as Partial<ScreenState>); });
+    act(() => { pushIsland('r7', { tone: 'warn', title: '시험 경고', ms: 6500 }); });
+    askSport();
+    expect(isleText()).toContain('Sports 모드로 바꾸는 중');
+    act(() => { w.recv(lease('r7', null)); });
+    expect(isleText()).not.toContain('바꾸는 중');
+    tick(7639); expect(isleText()).not.toContain('바꾸는 중');
+    tick(6686); expect(isleText()).not.toContain('바꾸는 중');
   });
 
   it('연 뒤 조종권을 잃으면 창이 닫히고 gait 0 (검토 21:25)', () => {

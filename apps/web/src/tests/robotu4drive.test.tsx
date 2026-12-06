@@ -21,6 +21,7 @@ import { ISLAND_CAUTION_MS, ISLAND_WARN_MS, clearLocalBell, pushIsland, useLocal
 import { rtWorker } from '../rtsock';
 import { runRtWorker, type WIn } from '../rtworkercore';
 import u4css from '../screens/u4/u4.css?raw';
+import u4src from '../screens/u4/robotu4.tsx?raw';
 import pickSrc from '../screens/u7/pick.tsx?raw';
 import mapsSrc from '../screens/maps.tsx?raw';
 import { DriveLine, HOT_TOP } from '../proto/u11';
@@ -1686,3 +1687,25 @@ describe('W118 섬 하나 · 빈 알약 없음 · 같은 줄 두 번 없음', ()
   });
 });
 const SAY_MS_PLUS = 2700;
+
+// Codex VERIFY-SWEEP-F3-5: 관절 온도 주의 줄(data-u4-safety)은 「한 번에 안내 하나」 에서 빠져 모드 대기 줄 · 경고와 함께 늘 보임(실제 u4.css 계산 display · 줄 꼴은 robotu4.tsx 섬과 같게)
+describe('F3 5 차 안전 주의 줄', () => {
+  it('경고 + 모드 대기 + 관절 온도 주의: 셋 다 display ≠ none · 안전 줄이 아닌 셋째 줄은 숨김', () => {
+    const css = document.createElement('style'); css.textContent = u4css; document.head.append(css);
+    const host = document.createElement('div'); host.className = 'u4'; document.body.append(host);
+    try {
+      host.innerHTML = '<div class="isle" data-u4-alert="full"><div class="ibody"><div class="irows">'
+        + '<div class="irow" data-tone="warn" id="a"><div class="itx">경고</div></div>'
+        + '<div class="irow" data-tone="caution" data-u4-gait-wait id="b"><div class="itx">Sports 모드로 바꾸는 중…</div></div>'
+        + '<div class="irow" data-tone="caution" data-u4-safety id="c"><div class="itx"><span data-u4-hotbub>뒤 오른 무릎 66 °C</span></div></div>'
+        + '<div class="irow" data-tone="caution" id="d"><div class="itx">그 밖 안내</div></div></div></div></div>';
+      const d = (id: string) => getComputedStyle(host.querySelector(`#${id}`)!).display;
+      expect([d('a'), d('b'), d('c')].every((x) => x !== 'none')).toBe(true);
+      expect(d('d')).toBe('none');
+    } finally { css.remove(); host.remove(); }
+  });
+  it('로봇 탭: 관절 온도 줄(섬 경고 · 주의 줄)에 data-u4-safety', () => {
+    expect(u4src).toContain('{heatHold && heatEl && <div className="irow" data-u4-safety>');
+    expect(u4src).toContain('data-u4-safety={(!heatHold && !!heatEl) || undefined}');
+  });
+});
