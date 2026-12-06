@@ -98,7 +98,10 @@ def color_histogram(cv2, np, patch):
     colorful = (saturation >= 48) & (value >= 32)
     # OpenCV hue wraps at 180. Center a bin on red so small shifts across that seam stay in it.
     hue_bin = ((hue.astype(np.int16) + 11) % 180) * 8 // 180
-    bins = np.where(colorful, hue_bin, 8 + value.astype(np.int16) // 64)
+    # For neutral cloth, keep shade differences within the torso. Absolute
+    # value bins would change just by walking under a brighter light.
+    relative = value / max(1., np.median(value))
+    bins = np.where(colorful, hue_bin, 8 + np.digitize(relative, (.72, .87, 1.18)))
     return (np.bincount(bins.ravel(), minlength=12) / bins.size).round(4).tolist()
 
 
@@ -112,6 +115,7 @@ TRACK_LAYOUT_MAX_DISTANCE = .065
 TRACK_LAYOUT_MAX_BLOCK_DISTANCE = .16
 TRACK_LAYOUT_MAX_DIRECTION_CHANGE = .25
 PALETTE_QUANTIZATION_LAB = 4.5
+PALETTE_CONTRAST_QUANTIZATION_LAB = 5.5
 
 
 @dataclass
@@ -121,6 +125,7 @@ class PersonTrack:
     center: tuple
     position: tuple | None  # (capture time, depth, lateral position) from most recent valid depth
     upper: object
+    exposure: object
     confirmations: int = 2
 
 
@@ -132,6 +137,37 @@ def upper_layout(cv2, np, patch):
     cells = cv2.resize(cv2.cvtColor(patch, cv2.COLOR_BGR2LAB), (size, size), interpolation=cv2.INTER_AREA)
     cells = cells.astype(np.float32) / 255.
     return cells if np.ptp(cells, axis=(0, 1)).mean() >= .04 else None
+
+
+def exposure_levels(np, gray, bounds):
+    x0, y0, x1, y1 = bounds
+    torso = gray[y0:y1, x0:x1]
+    if torso.size < 36:
+        return None
+    return np.percentile(torso, (10, 25, 50, 75, 90))
+
+
+def compensate_exposure(cv2, np, patch, reference, current):
+    """Put the upper colours on the anchor's brightness scale using only torso observations."""
+    if reference is None or current is None or min(reference[2], current[2]) < 20:
+        return patch
+    gain, offset = reference[2] / current[2], 0.
+    # For a low-contrast torso, the centre supports a gain but cannot also
+    # identify a black-level change. Otherwise fit the two across the quantiles.
+    gain_residual = np.max(np.abs(reference - gain * current))
+    if gain_residual > 1.2 and min(reference[-1] - reference[0], current[-1] - current[0]) >= 20:
+        x, y = current - current.mean(), reference - reference.mean()
+        slope = (x @ y) / (x @ x)
+        black_level = np.median(reference - slope * current)
+        # JPEG quantization alone can produce a small apparent black-level shift.
+        if abs(black_level) >= 3.:
+            gain, offset = slope, black_level
+    if not .6 <= gain <= 1.65 or abs(offset) > 32.:
+        return patch
+    # Apply one curve to every channel. Fitting the stripes or fitting each
+    # channel separately could make a different person's clothes look alike.
+    curve = np.clip(np.rint(gain * np.arange(256) + offset), 0, 255).astype(np.uint8)
+    return cv2.LUT(patch, curve)
 
 
 def layout_directions(np, cells):
@@ -161,15 +197,16 @@ def palette_and_phase_agree(np, reference, current):
     changed = (old_side != (new_projection > split))[stable[0] | stable[1]]
     if changed.mean() > .125:
         return False
-    for mask in stable:
-        before = np.median(original[mask], axis=0)
-        after = np.median(observed[mask], axis=0)
-        if np.linalg.norm(after - before) > PALETTE_QUANTIZATION_LAB:
-            return False
-    return True
+    shifts = np.array([np.median(observed[mask], axis=0) - np.median(original[mask], axis=0)
+                       for mask in stable])
+    if np.any(np.linalg.norm(shifts[:, 1:], axis=1) > PALETTE_QUANTIZATION_LAB):
+        return False
+    # A shared exposure can leave a common luminance shift. Compare the
+    # contrast between palette regions, including luminance, separately.
+    return np.linalg.norm(shifts[0] - shifts[1]) <= PALETTE_CONTRAST_QUANTIZATION_LAB
 
 
-def person_observation(cv2, np, image, box, source, now, *, depth_fresh=True):
+def person_observation(image, box, source, now, *, depth_fresh=True):
     h, w = image.shape[:2]
     x0, y0, x1, y1 = (box[k] for k in ('x0', 'y0', 'x1', 'y1'))
     u, v = (x0 + x1) / 2, (y0 + y1) / 2
@@ -181,7 +218,7 @@ def person_observation(cv2, np, image, box, source, now, *, depth_fresh=True):
     if depth_fresh and depth is not None and math.isfinite(depth) and depth > 0:
         fov = FOV.get(source, FOV['d435i_rgb'])[0]
         position = now, depth, depth * (2 * u - 1) * math.tan(math.radians(fov / 2))
-    return (u, v), position, upper_layout(cv2, np, upper)
+    return (u, v), position, upper
 
 
 def continues_position(track, observation, now, elapsed):
@@ -195,19 +232,23 @@ def continues_position(track, observation, now, elapsed):
     return True
 
 
-def confirms_appearance(np, track, upper):
+def confirms_appearance(cv2, np, track, patch, exposure):
     # An identical shirt can pass optical flow. Require independent spatial
     # appearance from the upper region, compared to the original observation.
-    if upper is None:
+    if min(patch.shape[:2]) < 12:
         return False
-    distance = np.abs(track.upper - upper)
+    original = track.upper
+    adjusted = upper_layout(cv2, np, compensate_exposure(cv2, np, patch, track.exposure, exposure))
+    if adjusted is None:
+        return False
+    distance = np.abs(original - adjusted)
     blocks, side = TRACK_LAYOUT_BLOCKS, TRACK_LAYOUT_BLOCK_SIZE
     block_distances = distance.reshape(blocks, side, blocks, side, 3).mean(axis=(1, 3, 4))
     if distance.mean() > TRACK_LAYOUT_MAX_DISTANCE or block_distances.max() > TRACK_LAYOUT_MAX_BLOCK_DISTANCE:
         return False
-    directions = layout_directions(np, upper) - layout_directions(np, track.upper)
+    directions = layout_directions(np, adjusted) - layout_directions(np, original)
     return (np.abs(directions).mean() <= TRACK_LAYOUT_MAX_DIRECTION_CHANGE
-            and palette_and_phase_agree(np, track.upper, upper))
+            and palette_and_phase_agree(np, original, adjusted))
 
 
 class PersonTracks:
@@ -216,6 +257,16 @@ class PersonTracks:
     def __init__(self, cv2, np):
         self.cv2, self.np = cv2, np
         self.streams = {}
+
+    def flow_image(self, gray):
+        # Local contrast makes the same feature comparable across global exposure
+        # changes. The blur and variance floor keep codec noise from dominating.
+        cv2, np = self.cv2, self.np
+        image = cv2.GaussianBlur(gray.astype(np.float32), (5, 5), .8)
+        mean = cv2.boxFilter(image, -1, (17, 17))
+        mean_square = cv2.sqrBoxFilter(image, -1, (17, 17))
+        contrast = np.sqrt(np.maximum(mean_square - mean * mean, 81.))
+        return np.clip(128. + 32. * (image - mean) / contrast, 0, 255).astype(np.uint8)
 
     def features(self, gray, bounds):
         x0, y0, x1, y1 = bounds
@@ -264,8 +315,10 @@ class PersonTracks:
             return
         gray = self.cv2.cvtColor(image, self.cv2.COLOR_BGR2GRAY)
         bounds = [torso_bounds(gray.shape, tuple(b[k] for k in ('x0', 'y0', 'x1', 'y1'))) for b in people]
-        observations = [person_observation(self.cv2, self.np, image, box, key[1], now, depth_fresh=depth_fresh)
+        observations = [person_observation(image, box, key[1], now, depth_fresh=depth_fresh)
                         for box in people]
+        exposures = [exposure_levels(self.np, gray, area) for area in bounds]
+        gray = self.flow_image(gray)
         matches = [[] for _ in people]
         if previous and previous[0] < now and previous[1].shape == gray.shape:
             for track, projected in self.project(previous[1], gray, previous[2]):
@@ -281,14 +334,14 @@ class PersonTracks:
                 observation = observations[index]
                 confirmed = (observation[1] is not None
                              and continues_position(track, observation, now, now - previous[0])
-                             and confirms_appearance(self.np, track, observation[2]))
+                             and confirms_appearance(self.cv2, self.np, track, observation[2], exposures[index]))
                 matches[index].append((track, confirmed))
         tracks = []
-        for box, area, observation, candidates in zip(people, bounds, observations, matches):
+        for box, area, observation, exposure, candidates in zip(people, bounds, observations, exposures, matches):
             points = self.features(gray, area)
             if points is None:
                 continue
-            center, position, upper = observation
+            center, position, upper_patch = observation
             if len(candidates) == 1:
                 previous_track, confirmed = candidates[0]
                 streak = min(2, previous_track.confirmations + 1) if confirmed else 0
@@ -299,12 +352,14 @@ class PersonTracks:
                     center, position = previous_track.center, previous_track.position
                 else:
                     box['track'] = previous_track.id
-                tracks.append(PersonTrack(previous_track.id, points, center, position, previous_track.upper, streak))
+                tracks.append(PersonTrack(previous_track.id, points, center, position, previous_track.upper,
+                                          previous_track.exposure, streak))
             else:
+                upper = upper_layout(self.cv2, self.np, upper_patch)
                 if upper is None or position is None:
                     continue
                 track_id = box['track'] = uuid4().hex
-                tracks.append(PersonTrack(track_id, points, center, position, upper))
+                tracks.append(PersonTrack(track_id, points, center, position, upper, exposure))
         self.streams[key] = now, gray, tracks
 
 

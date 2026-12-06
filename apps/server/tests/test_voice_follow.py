@@ -650,6 +650,53 @@ def test_follow_holds_for_worker_recheck_then_resumes_only_confirmed_subject(cli
         assert resumed['x'] == pytest.approx(2.80) and resumed['y'] == 0.
 
 
+@pytest.mark.parametrize('exposure', ['gain', 'tone', 'neutral'])
+def test_exposure_changes_keep_the_walking_person_but_not_a_color_swap(exposure):
+    cv2 = pytest.importorskip('cv2')
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server.detect_worker import PersonTracks, person_appearance
+
+    if exposure == 'neutral':
+        shades = np.random.default_rng(7010).integers(49, 84, (155, 112, 1), dtype=np.uint8)
+        texture = np.repeat(shades, 3, axis=2)
+    else:
+        texture = np.random.default_rng(7009).integers(28, 225, (155, 112, 3), dtype=np.uint8)
+    rows = np.arange(57)[:, None]
+
+    def picture(center, gain=1., gamma=1., black=0., *, replacement=False):
+        image = np.full((360, 640, 3), 31, dtype=np.uint8)
+        image[102:257, center-56:center+56] = texture
+        stripe = (199, 60, 30) if replacement else (171, 60, 58)
+        image[52:109, center-17:center+17] = np.where((rows // 7 % 2 == 0)[..., None],
+                                                     (45, 105, 175), stripe)
+        values = np.arange(256, dtype=np.float32) / 255.
+        curve = np.clip(255. * gain * values**gamma + black, 0, 255).astype(np.uint8)
+        ok, encoded = cv2.imencode('.jpg', cv2.LUT(image, curve), [cv2.IMWRITE_JPEG_QUALITY, 89])
+        assert ok
+        decoded = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+        bounds = ((center-56)/640, 40/360, (center+56)/640, 330/360)
+        box = dict(zip(('x0', 'y0', 'x1', 'y1'), bounds), label='사람', m=3.1,
+                   appearance=person_appearance(cv2, np, decoded, bounds))
+        return decoded, box
+
+    tracker = PersonTracks(cv2, np)
+    key = ('robot', 'go2_front', 1)
+    image, anchor = picture(320)
+    tracker.update(key, 1., image, [anchor])
+    assert anchor.get('track')
+    a, b = ((.98, 1.11, -4.), (1.03, .90, 5.)) if exposure == 'tone' else (
+        (.8, 1., 0.), (1.2, 1., 0.))
+    for index, light in enumerate((a, b) * 5, 1):
+        image, same = picture(320 + 5*index, *light)
+        tracker.update(key, 1. + .08*index, image, [same])
+        assert D.matching_person([same], anchor) is same, (exposure, index)
+
+    image, replaced = picture(375, *a, replacement=True)
+    tracker.update(key, 1.88, image, [replaced])
+    assert replaced.get('recheck_track') == anchor['track']
+    assert D.matching_person([replaced], anchor) is None
+
+
 @pytest.mark.parametrize('during_handover', ['replacement', 'missing', 'same', 'moved'])
 def test_follow_requires_fresh_target_after_handover(client, seeded, rt, during_handover):
     import time
