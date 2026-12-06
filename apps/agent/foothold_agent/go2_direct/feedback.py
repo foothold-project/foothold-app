@@ -584,6 +584,11 @@ class Feedback:
             if ((confirm.get('posture') in RESTING_STATES or posture['state'] in RESTING_STATES)
                     and not posture.get('body_held')):
                 return False
+        done = getattr(self.sink, 'finished_action_hold', None)
+        if done is not None and done() and not self._start_mode():
+            posture = self._posture(self.sample())
+            if posture['state'] == 'STANDING' and posture.get('settled'):
+                return True   # 끝난 동작의 정지 묶음: 서 있는 몸통 정지 유지 (Codex ROBOT3 · 관절 떨림)
         if confirm.get('rest'):   # 앉음 · 엎드림 확인: 그 뒤 표본도 몸통 정지 유지여야 (관절 떨림은 보지 않음)
             return bool((low['still'] and low.get('still_held', True)) or (low.get('body_quiet') and low.get('body_held')))
         return bool(low['still'] and low.get('still_held', True))
@@ -688,13 +693,16 @@ class Feedback:
         posture = self._posture(sample)
         # 앉음 · 엎드림은 몸통 속도 · 각속도로 정지 (sink 의 정지 출력 생략과 같은 기준). 서 있는 몸은 지금 기준 그대로.
         rest = self._rest_still(posture, low)
-        still = joint_still or rest
+        # 끝난 순정 동작의 앞 정지 묶음뿐이면 서 있는 몸통 정지 (settled) 로 확인 (sink.finished_action_hold · Codex ROBOT3)
+        done = getattr(self.sink, 'finished_action_hold', None)
+        settle_ok = bool(posture['state'] == 'STANDING' and posture.get('settled') and done is not None and done())
+        still = joint_still or rest or settle_ok
         # 정지 확인은 자세 · 상태값을 보지 않는다 (12/03 20:36 Go2 X 리모컨으로 세운 1002 · 2006 에서 「조종 시작」
         # STOP_CONFIRM_FAILED). 앱 움직임 0 · 몸 정지 · 리모컨 손 안 씀이면 서 있든 엎드려 있든 확인이다.
         block = self._stop_block()
         same = low['generation'] == sport['generation']
         # 앉음 · 엎드림은 Sport 몸 속도가 0.3 s 이어진 정지여야 유지 (관절 갈래도 · Codex CTLMATRIX2: 관절 정지 + Sport 첫 정지 표본으로 확인되던 것)
-        held = (((joint_still and low.get('still_held', True)) or rest)
+        held = (((joint_still and low.get('still_held', True)) or rest or settle_ok)
                 and (posture['state'] not in RESTING_STATES or posture.get('body_held', False)))
         confirmed = (block is None and held and same and self.sink.confirm_stopped(
             generation=sport['generation'], sequence=sport['sequence'],

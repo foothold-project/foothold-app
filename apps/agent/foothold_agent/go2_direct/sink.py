@@ -469,6 +469,14 @@ class Go2Sink:
         self_lock = not self._human_stop and self.error is None and self._self_latch
         return not self_lock or self._app_motion_open()
 
+    def finished_action_hold(self):
+        """지금 정지 세대가 몸 멈춤으로 끝난 순정 동작의 앞 정지 묶음뿐인가 (사람 STOP · 걸린 일감 없음).
+        참이면 정지 확인은 서 있는 몸통 정지 (settled) 로 본다: 관절 떨림 (dq 0.11 ~ 0.14) 이 관절 정지를 끝내 세우지 않아
+        풀기가 STOP_UNCONFIRMED 였다 (Codex ROBOT3)."""
+        with self._lock:
+            return (not self._human_stop and not self._operator_stop and self.actions.executing is None
+                    and self.actions.job is None and self.actions.done_generation == self.generation)
+
     def _app_motion_open(self):
         # Caller owns the memory lock. 끝나지 않은 앱 움직임 (받은 목표 · 보낸 Move · 특수 동작).
         return (self._special_busy() or self._special_recent or self._posture_stop_only

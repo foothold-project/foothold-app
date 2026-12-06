@@ -109,3 +109,31 @@ def test_no_stop_move_after_gesture_with_joint_jitter(action):
     n = len(r.calls)
     r.code = 100; r.go(2.0)
     assert [c for c in r.calls[n:] if c[0] == 'StopMove'] == [], r.calls
+
+
+@pytest.mark.parametrize('dq', [0., .08, .10, .11, .14])
+def test_finished_gesture_hold_releases_with_joint_jitter(dq):
+    # Codex ROBOT3 (probe_jitter_unlock): 동작 끝 뒤 몸통 정지 · 관절 떨림 0.11 · 0.14 에서 action_requested 잠금이 남아
+    # 풀기가 STOP_UNCONFIRMED. 끝난 동작의 정지 묶음은 몸통 정지로 풀리고, 자발 StopMove 는 여전히 없다
+    r = Replay()
+    assert r.act('Stretch', 'gesture') == ('SUCCEEDED', 'SDK_ACCEPTED')
+    r.dq = dq
+    r.code = 100
+    r.go(2.5)
+    r.frame('unlock', lease_id='fake-lease', stop_gen=r.session.core.stop_gen)
+    r.go(.25)
+    assert not r.session.core.latch, (r.session.core.latch_cause, r.session.unlock_refused)
+    assert [c for c in r.calls if c[0] == 'StopMove' and c[2] > 1000.6] == [], r.calls
+
+
+def test_human_stop_after_gesture_still_needs_joint_stop():
+    r = Replay()
+    assert r.act('Stretch', 'gesture') == ('SUCCEEDED', 'SDK_ACCEPTED')
+    r.dq = .14
+    r.code = 100
+    r.go(2.5)
+    r.frame('stop', cause='user_stop', stop_ref=5)
+    r.go(.5)
+    r.frame('unlock', lease_id='fake-lease', stop_gen=r.session.core.stop_gen)
+    r.go(.25)
+    assert r.session.core.latch
