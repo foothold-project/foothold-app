@@ -562,6 +562,14 @@ class Go2Sink:
                 previous = self._quiet_retry_at.get(lane)
                 count = previous[2] + 1 if previous is not None and previous[0] == key else 1
                 self._quiet_retry_at[lane] = (key, self.now() + STOP_RETRY_S, count)
+            if self._closed.is_set():
+                # 관문 닫힘 (승인 회수 · 만료 · NIC · 신원) 은 워커가 끝나 위 재시도를 돌릴 길이 없다. 0 이 실패하면 이 길에서
+                # 바로 StopMove 로 정지 송신 성공 경로를 지킨다 (final9b 와 같음 · Codex ROBOT3 막음: 3102 뒤 0.60 초 동안
+                # 성공한 정지가 없고 앞 앱 속도가 남음). 리모컨을 쥔 때는 위에서 이미 나갔다.
+                try:
+                    code = self._call(client, 'StopMove')
+                except (OSError, RuntimeError) as error:
+                    logging.getLogger(__name__).warning('GO2_CLOSE_STOP_FAILED code=%s', getattr(error, 'sdk_code', None))
 
     def button_neutral(self):
         """앱 동작 · 자세 단추 = 막대를 놓고 누른 것. 사람 STOP 이 아니고 리모컨을 쓰지 않으며 몸이 멈췄으면, 안쪽 잠금
