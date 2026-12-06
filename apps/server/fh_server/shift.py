@@ -325,6 +325,12 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, 
         # 에이전트가 다시 켜져 실행을 잃은 칸 (AGENT_RESTARTED): 다시 붙은 원래 로봇도 받을 수 있다 (같은 자리 · 같은 지도,
         # 12/05 Codex final4 막음 2 「인계받을 로봇 없음 4」: 격리 스택을 다시 띄우자 실패 6 칸 가운데 넷이 받을 로봇 없이 비었다).
         mine = reason == 'AGENT_RESTARTED'
+        # 지금 충전 칸 안의 조 시뮬. 충전 중인 로봇이 이 하나뿐이면 대신 맡기로 부르지 않는다: 부르면 call_out 이 교체 칸을
+        # 잘라 관제 충전 자리가 0 대가 된다 (Codex 4 차 2 · 3: 00:51:26 K-06 충전을 잘라 9 분 50 초 공백)
+        charging_now = set(db.scalars(select(ScheduleSlot.robot_id).join(Robot, (Robot.org_id == ScheduleSlot.org_id)
+            & (Robot.id == ScheduleSlot.robot_id)).where(ScheduleSlot.org_id == org_id, ScheduleSlot.kind == 'BATTERY_SWAP',
+            ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at, Robot.simulation.is_(True), Robot.shift_crew.is_not(None),
+            Robot.archived_at.is_(None))))
         for robot in db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.archived_at.is_(None),
                 Robot.simulation.is_(True), Robot.shift_group.in_(('STANDBY', 'ON_DUTY')),
                 Robot.shift_crew.is_not(None), *(() if mine else (Robot.id != source.id,)),
@@ -340,6 +346,8 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, 
                 ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).limit(1)) is not None
             if charging and soc <= CALL_OUT_PCT:
                 continue
+            if charging and not (charging_now - {robot.id}):
+                continue   # 하나뿐인 충전 로봇: 충전 자리를 비우지 않는다
             busy = db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id,
                 ScheduleSlot.robot_id == robot.id, ScheduleSlot.start_at < slot.end_at, ScheduleSlot.end_at > at,
                 ScheduleSlot.kind.in_(BLOCKING if soc > CALL_OUT_PCT else BLOCKING + ('BATTERY_SWAP',)), LIVE).limit(1))
@@ -1024,6 +1032,20 @@ def seat_rows(factory, org_id, at):
         return [(str(r.id), r.name, r.shift_crew, r.shift_group, kinds.get(str(r.id), set())) for r in robots]
 
 
+def photo_ready(rt, rid):
+    """실행 검사 (runs.execution_capabilities) 와 같은 기준으로 photo.rgb 를 할 수 있는지. 기능을 광고한 몸이 photo.rgb 를
+    SUPPORTED 로 못 받으면 (장치 보고가 비었거나 RGB 카메라가 OK 아님) False: 1 층 순찰 칸은 사진 단계가 있어 서버가
+    EXECUTION_UNAVAILABLE 로 거절한다 (Codex 4 차 4: devices=[] 인 K-12 에 F-F 칸을 열었다). 광고 전 (None) 은 판단하지 않는다."""
+    from .runs import execution_capabilities
+    try:
+        caps = execution_capabilities(rt, rid)
+    except Exception:   # noqa: BLE001 깨진 광고는 실행 검사도 거절한다
+        return False
+    if caps is None:
+        return True
+    return any(a.key == 'photo.rgb' and a.state == 'SUPPORTED' for a in caps.actions)
+
+
 def seat_bots(sched, rows, at):
     """배정기 입력. 사람이 조종권을 쥐었거나 받는 중인 로봇은 넣지 않는다 (배정기가 빼앗지도 조를 바꾸지도 않음)."""
     from .duty_roles import Bot
@@ -1055,8 +1077,8 @@ def seat_bots(sched, rows, at):
             role = 'maint'
         elif 'BATTERY_SWAP' in kinds:
             role = 'charge'
-        elif any(d.get('kind') == 'CAMERA_RGB' and d.get('state') != 'OK'
-                 for d in state.get('devices') or () if isinstance(d, dict)):
+        elif (any(d.get('kind') == 'CAMERA_RGB' and d.get('state') != 'OK'
+                  for d in state.get('devices') or () if isinstance(d, dict)) or not photo_ready(rt, rid)):
             # 새 일을 받을 로봇인데 카메라가 OK 가 아님 (MISSING · 데워지는 중): 사진 단계 순찰은 서버가 EXECUTION_UNAVAILABLE 로
             # 거절하고 그 실패가 자리 쉬기로 세어진다 (12/06 격리 23:12 · 23:25). 진행 중인 순찰 · 충전 · 점검은 위에서 그 역할을
             # 지킨다 (Codex 3 차 3: 카메라 하나로 빼면 자리를 더 열었다). 장치 보고가 빈 경우는 예전대로 idle (시험 몸이 빈 보고)
