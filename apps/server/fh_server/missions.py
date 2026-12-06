@@ -215,15 +215,22 @@ def install(app, DB, Identity, fail, authorize, event, page):
         db.flush()
         return serialize(db, row, snapshot)
 
-    def archive(db, user, model, identifier):
+    def archive(db, user, model, identifier, release=False):
         authorize(user, 'O')
+        # 배정 풀고 삭제(img14): 배정 해제와 휴지통 이동을 한 거래로 · 잠금 차례상 배정을 먼저(시나리오는 그 뒤)
+        released = []
+        if release and model is Scenario:
+            current = db.scalar(select(Scenario.archived_at).where(Scenario.org_id == user.org_id, Scenario.id == identifier))
+            if current is None:
+                from .assignments import release_for_scenario
+                released = release_for_scenario(db, user, identifier, fail)
         row = own(db, user, model, identifier, lock=True)
         if row.archived_at is None:
             if model is Scenario:
                 require_unused(db, user.org_id, fail, scenario=row)
             row.archived_at, row.version = now(), row.version + 1
             event(db, user.org_id, 'MISSION_ARCHIVED' if model is Mission else 'SCENARIO_ARCHIVED', user.id,
-                {'id': str(row.id), 'name': row.name, 'number': row.latest_version})
+                {'id': str(row.id), 'name': row.name, 'number': row.latest_version, **({'released_assignments': released} if released else {})})
 
     def tagged(response, value):
         response.headers['ETag'] = f'"{value.version}"'
@@ -396,5 +403,5 @@ def install(app, DB, Identity, fail, authorize, event, page):
         return tagged(response, save(db, auth[0], body, Scenario, row))
 
     @app.delete('/api/v1/scenarios/{identifier}', status_code=204)
-    def delete_scenario(identifier: UUID, auth: Identity, db: DB):
-        archive(db, auth[0], Scenario, identifier)
+    def delete_scenario(identifier: UUID, auth: Identity, db: DB, release_assignments: bool = False):
+        archive(db, auth[0], Scenario, identifier, release_assignments)

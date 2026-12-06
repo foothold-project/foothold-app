@@ -104,6 +104,8 @@ export function edgeTexture(line = 'rgba(0,0,0,0.55)') {
 export const robotOf = (f: DriveFeed): Pose | null => f.pose ?? (f.frame === 'lidar_link' ? { x: 0, y: 0, z: 0, yaw: 0 } : null);
 /** 배경 3DGS 를 보일 판: 오돔 자세가 있거나, 실기이고 라이다 판을 아직 하나도 못 받음(Go2 를 오돔 원점에 둔 그대로 · Codex final5b 폰 지도).
  *  몸 좌표 판(lidar_link) · 자세 없는 지도 판은 맞출 수 없어 숨김 */
+/** 배경 3DGS 틀의 자리(장면 = 오돔 틀): 위치 m · z 축 둘레 yaw rad */
+export type SplatAt = { x: number; y: number; z: number; yaw: number };
 export const splatShown = (f: DriveFeed, real: boolean) => !!f.pose || (real && !f.frame);
 /** 3인칭 시점: 로봇 뒤 BACK m(「뒤 2 m」 · W73) · 위 UP m 에서 로봇 앞 AHEAD m 를 본다 */
 export const BACK = 2, UP = 1.6, AHEAD = 1.5;   // 큰 칸 · 작은 칸 · 마운트 · 맞바꿈 · 앞 / 뒤 단추 모두 이 상수 하나(팀장 12/03 19:26)
@@ -179,11 +181,12 @@ type Blk = { o: THREE.Object3D; pos: Float32Array; col: Float32Array; k: number;
 /** ratio = 그리는 픽셀 비율 상한(기본 2 — 그대로). 실기 직결 조종은 1: 큰 화면 교환 때 다시 그리는 비용이 조종 명령 주기를 막지 않게(RV-455 1).
  *  legend = 칸 안 색 범례(작은 칸이 아니면 기본으로). views = 시점 단추 셋(따라 · 위 · 3D, U1-08). 「보기」 줄이 따로 있는 LidarMap · 저장 지도는 끄고 옛 «로봇 뒤에서 보기» 하나 */
 /** compact = 로봇 탭 작은 칸: 점을 가리는 «센서 잔상» 단추 · «자세 정보 없음» · 높이 범례를 빼고 점만(조정 23:39). 끌기 · 상한 등 나머지는 small 과 따로 */
-export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like, legend = !small && !compact, look = 'points', go2 = null, views = true, real = false, rear = true, wide = false, goal, front = false, splat = null, wire = null }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; compact?: boolean; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean; /** 실기 = 자세 떨림 거르기(steady · W71) */ real?: boolean; /** 「뒤 2 m」(RearBack) 되돌림 단추. 로봇 탭은 false(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180) */ rear?: boolean; /** 넓게 보기(WIDE_* · A3) */ wide?: boolean; /** 작은 칸 크기 — 이 칸을 그 칸과 같은 그림으로(likeView) */ like?: readonly [number, number]; /** 우클릭(PC) · 길게 누름(폰) 목표점: 로봇 기준 앞 · 왼쪽 m(floorPick · 바닥 밖 null). 로봇 탭 큰 3D 칸과 같은 goalview bindGoalPress */ goal?: (p: { fwd: number; left: number } | null) => void; /** 앞 보기(로봇 앞 2 m 에서 로봇을 봄) · 바뀌면 컷 없이 날아가며 손댄 몫(끌기 · 휠)을 풂. 로봇 탭 가운데 3D(RearCam)의 앞 / 뒤 한 단추와 같은 규칙 */ front?: boolean; /** 배경 3DGS(32 B 가우시안 · 로봇 오돔 틀). 지도 없는 실기의 지도 칸(livesplat.ts) · 판에 자세(frame odom)가 있을 때만 보임 */ splat?: ArrayBuffer | null; /** 실시간 TSDF 메시 선틀('FHM1' · 같은 오돔 틀 · livesplat.ts useLiveMesh). 3DGS 위 반투명 선 · 3DGS 가 없어도 선틀 + Go2 */ wire?: ArrayBuffer | null }) {
+export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like, legend = !small && !compact, look = 'points', go2 = null, views = true, real = false, rear = true, wide = false, goal, front = false, splat = null, splatAt = null, wire = null }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; compact?: boolean; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean; /** 실기 = 자세 떨림 거르기(steady · W71) */ real?: boolean; /** 「뒤 2 m」(RearBack) 되돌림 단추. 로봇 탭은 false(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180) */ rear?: boolean; /** 넓게 보기(WIDE_* · A3) */ wide?: boolean; /** 작은 칸 크기 — 이 칸을 그 칸과 같은 그림으로(likeView) */ like?: readonly [number, number]; /** 우클릭(PC) · 길게 누름(폰) 목표점: 로봇 기준 앞 · 왼쪽 m(floorPick · 바닥 밖 null). 로봇 탭 큰 3D 칸과 같은 goalview bindGoalPress */ goal?: (p: { fwd: number; left: number } | null) => void; /** 앞 보기(로봇 앞 2 m 에서 로봇을 봄) · 바뀌면 컷 없이 날아가며 손댄 몫(끌기 · 휠)을 풂. 로봇 탭 가운데 3D(RearCam)의 앞 / 뒤 한 단추와 같은 규칙 */ front?: boolean; /** 배경 3DGS(32 B 가우시안 · 로봇 오돔 틀). 지도 없는 실기의 지도 칸(livesplat.ts) · 판에 자세(frame odom)가 있을 때만 보임 */ splat?: ArrayBuffer | null; /** 배경 3DGS 틀이 장면(오돔 틀) 안에 놓인 자리. 스캔 지도 판 3DGS(지도 틀)를 지금 위치(지도) · 오돔 자세로 맞춰 깐다(팀장 12/06 17:04). 없으면 오돔 틀 그대로 */ splatAt?: SplatAt | null; /** 실시간 TSDF 메시 선틀('FHM1' · 같은 오돔 틀 · livesplat.ts useLiveMesh). 3DGS 위 반투명 선 · 3DGS 가 없어도 선틀 + Go2 */ wire?: ArrayBuffer | null }) {
   const host = useRef<HTMLDivElement>(null), cur = useRef(feed), joints = useRef(go2), [mode, setMode] = useState<Mode>('chase'), again = useRef(() => {}), aim = useRef((_: 'top' | 'free') => {}), [narrow, setNarrow] = useState(false), first = useRef(look), relook = useRef((_: Look) => {}), stance = useRef(() => {}), home = useRef(() => {}), [moved, setMoved] = useState(false), realR = useRef(real);
   realR.current = real;
   const goalR = useRef(goal), frontR = useRef(front), flip = useRef((_: boolean) => {}), splatR = useRef(splat), resplat = useRef((_: ArrayBuffer | null) => {}), wireR = useRef(wire), rewire = useRef((_: ArrayBuffer | null) => {}), restream = useRef(() => {});
   splatR.current = splat; wireR.current = wire;
+  const splatAtR = useRef(splatAt), reframe = useRef(() => {}); splatAtR.current = splatAt;
   goalR.current = goal;
   const [sensorTrail, setSensorTrail] = useState<string | null>(null);
   const sensorTrailRef = useRef(sensorTrail);
@@ -331,8 +334,11 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     cloud.add(boxes); scene.add(grid, bot);
     // 배경 3DGS(지도 없는 실기 지도 칸 · 팀장 12/05 22:40): Spark 는 처음 받을 때만 불러옴(번들 나눔 · mapsplat 과 같은 판). 세계 = 로봇 오돔 틀이라 장면에 그대로(점 · 로봇과 같은 틀)
     const gs = { spark: null as null | THREE.Object3D & { dispose(): void }, mesh: null as null | THREE.Object3D & { dispose(): void }, n: 0, gen: 0 };
-    const unsplat = () => { if (gs.mesh) { scene.remove(gs.mesh); gs.mesh.dispose(); gs.mesh = null; gs.n = 0; } delete el.dataset.l3Splat; };
+    // Spark 렌더러는 메시를 빼도 다음 정렬(카메라 이동) 전까지 옛 가우시안을 그린다(X5 격리 12/06 23:53 「실사 표면」 끈 뒤에도 남음) → 렌더러도 장면에서 뺌
+    const unsplat = () => { if (gs.mesh) { scene.remove(gs.mesh); gs.mesh.dispose(); gs.mesh = null; gs.n = 0; } if (gs.spark) scene.remove(gs.spark); delete el.dataset.l3Splat; };
     const splatOn = () => splatShown(cur.current, realR.current);
+    const frameSplat = () => { const a = splatAtR.current; if (gs.mesh) { gs.mesh.position.set(a?.x ?? 0, a?.y ?? 0, a?.z ?? 0); gs.mesh.rotation.set(0, 0, a?.yaw ?? 0); } };
+    reframe.current = () => { if (gs.mesh) { frameSplat(); draw(); } };
     resplat.current = (bytes) => {
       const gen = ++gs.gen;
       if (!bytes) { unsplat(); draw(); return; }
@@ -342,7 +348,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
         await m.initialized;
         if (!live || gen !== gs.gen) { m.dispose(); return; }
         if (!gs.spark) { gs.spark = new SparkRenderer({ renderer: g, onDirty: () => { if (live) draw(); }, enableLod: false }); gs.spark.renderOrder = -10; scene.add(gs.spark); }   // 배경: 반투명 Go2 · 점보다 먼저(뒤에 그리면 깊이를 안 쓰는 Go2 를 덮음)
-        unsplat(); gs.mesh = m; gs.n = m.numSplats; m.visible = splatOn(); scene.add(m);
+        unsplat(); scene.add(gs.spark); gs.mesh = m; gs.n = m.numSplats; m.visible = splatOn(); frameSplat(); scene.add(m);
         el.dataset.l3Splat = m.visible ? String(gs.n) : '0'; draw();
       }).catch(() => { if (gen === gs.gen) unsplat(); });   // 못 열면 격자 빈 3D 그대로(글 없음)
     };
@@ -540,6 +546,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
   useEffect(() => stance.current(), [go2]);
   useEffect(() => { frontR.current = front; flip.current(front); }, [front]);
   useEffect(() => { resplat.current(splat); }, [splat]);
+  useEffect(() => { reframe.current(); }, [splatAt?.x, splatAt?.y, splatAt?.z, splatAt?.yaw]);
   useEffect(() => { rewire.current(wire); }, [wire]);
   useEffect(() => { restream.current(); }, [feed.lidarStream, feed.accStream]);
   return <div ref={host} style={{ position: 'absolute', inset: 0 }} data-lidar3d={feed.n} data-l3-view={mode} data-l3-look={look} data-l3-moved={moved || undefined}>

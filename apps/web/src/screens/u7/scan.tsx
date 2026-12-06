@@ -3,7 +3,7 @@
 // 동작은 옛 창과 같은 useMakeMap: 시작 · 저장(= 스캔 끝내기) · 취소. 서버에 없는 값(남은 시간 · 출발점까지 · 닫은 바퀴 · 길 어긋남)은 「확인 안 됨」. 카메라 사진 = 3DGS 작업 보고 splat.frames(없으면 「확인 안 됨」).
 import { useLang } from '../../lang';
 import { mapName, placeLabel } from './map-names';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { batPct, lost as robotLost } from '../../fake';
 import type { MapVersion, MappingPostJob, MappingProgress, SimStartRequest } from '../../../../contracts/ts';
 import type { Robot, User } from '../../fake';
@@ -303,7 +303,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const clockS = !p || nost ? null : st === 'RUNNING' ? p.elapsed_s : ran.current?.sid === p.session_id ? ran.current.t : null;
   const big = (k: string, name: string, v: unknown, f: (n: number) => string, unit: string) => fin(v) && <div data-scan-walk={k}><div className="mu2" style={{ fontSize: '12.5px', fontWeight: '600' }}>{name}</div>
     <div className="big">{f(v)}<small>{unit}</small></div></div>;
-  const chip = (k: string, d: string, text: string, small: string, warn?: boolean, mute?: boolean) => <span key={k} className="g dk st" style={{ position: 'relative', ...(warn ? { borderColor: 'rgba(242,183,5,.7)' } : {}), ...(mute ? { color: 'var(--mu2)' } : {}) }} data-chip={k} data-tone={mute ? 'none' : undefined}><Ic d={d} />{text}{small && <small>{small}</small>}</span>;
+  // 머리줄 맞춤: 제목이 넘치면 1 = 칩 보조 글 숨김 · 2 = 칩을 아이콘 + 값으로 좁힘. 단추 · 이전 단추는 그대로(useFitHead)
+  const headRef = useFitHead();
+  const chip = (k: string, d: string, text: string, small: string, warn?: boolean, mute?: boolean) => <span key={k} className="g dk st" style={{ position: 'relative', ...(warn ? { borderColor: 'rgba(242,183,5,.7)' } : {}), ...(mute ? { color: 'var(--mu2)' } : {}) }} data-chip={k} data-tone={mute ? 'none' : undefined}><Ic d={d} /><span className="v">{text}</span>{small && <small>{small}</small>}</span>;
   // 서버 끊김 = 동작 단추 모두 회색 · 누름 없음(섬은 앱 「서버 연결 끊김」 하나 · W139 S2-2)
   const linkAt = rt.link().at, serverDown = linkAt === 'lost' || linkAt === 'denied';
   // free = 답을 기다리는 중에도 누름(취소 · W134: 저장 답이 늦어도 취소는 보냄)
@@ -478,22 +480,47 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         {notes.length || (!mock && m.got?.map_version_id) ? noteList : walking ? (d.can ? '방향키와 A D, 조이스틱으로 천천히 걸으세요.' : '리모컨이나 폰으로 천천히 걸으세요.') : null}
         {(say || dWhy(d)) && <span role="status" style={{ display: 'block', marginTop: '6px' }} data-scan-drive-why>{say || dWhy(d)}</span>}</div>
     </div>
-    <div className="head"><span className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="지도로" data-u7-back onClick={leave}>
+    <div className="head" ref={headRef} data-scan-head><span className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="지도로" data-u7-back onClick={leave}>
       <svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}><path d="m15 18-6-6 6-6" /></svg></span>
-      <span className="ttl" style={{ fontSize: '24px', marginRight: '6px' }}>{place ? `새 지도 · ${title}` : '새 지도'}</span>
+      {/* 제목은 한 줄 · 넘치면 말줄임 · 전체 이름은 마우스를 올리면(title) · 머리줄 단추는 줄이지 않음(Codex VERIFY-SCANBTN 12/07 00:04 막음) */}
+      <span className="ttl" style={{ fontSize: '24px', marginRight: '6px' }} title={place ? `새 지도 · ${title}` : undefined} data-scan-title>{place ? `새 지도 · ${title}` : '새 지도'}</span>
       {!place && <span className="g dk st" style={{ position: 'relative' }} data-chip="floor"><Ic d={I.pin} />
         <select className="u7-select" value="" aria-label="지도 만들 층" onChange={(e) => e.target.value && pick?.(e.target.value)}>
           <option value="">층 고르기</option>{floors.map((x) => <option key={x.floor.id} value={x.floor.id}>{placeLabel(x, lang)}</option>)}</select>
         <small>지도 만들 층</small></span>}
       <span className="g dk st" style={{ position: 'relative' }} data-chip="robot" role={canPick ? 'button' : undefined} tabIndex={canPick ? 0 : undefined} aria-label={canPick ? '로봇 바꾸기' : undefined}
-        onClick={canPick ? () => setPicking(true) : undefined}><Ic d={I.robot} />{cur?.name ?? '로봇 고르기'}
+        onClick={canPick ? () => setPicking(true) : undefined}><Ic d={I.robot} /><span className="v" title={cur?.name}>{cur?.name ?? '로봇 고르기'}</span>
         <small>{cur && scanOff(cur) && !linkSaid ? '연결 안 됨' : canPick ? '바꾸기' : '스캔 로봇'}</small></span>
       {/* 실기 스캔은 서버가 slam/start 안에서 Classic 으로 바꿈(NOT_CLASSIC · mai 03:06). 모의 스캔은 slam/start 를 부르지 않아 시뮬 로봇의 지금 걸음 그대로 */}
       {gait && (mock ? chip('mode', I.mode, `${mode} Mode`, '지금 걸음') : chip('mode', I.mode, `${mode} Mode`, gait === 'classic' ? '지도 만들기 걸음' : 'Classic 아님', gait !== 'classic'))}
       {mock ? chip('lidar', I.box, '시뮬 라이다', 'Mid-360 모의')
         : chip('lio', I.pin, lio === 'ok' ? '위치 잡힘' : lio === 'bad' ? '위치 잃음' : '위치 대기', '실시간 지도', lio === 'bad')}
       {mock ? (simBat == null ? chip('bat', I.bat, '배터리 -', '', false, true) : chip('bat', I.bat, `${batPct(simBat)} %`, '배터리'))
-        : cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>
+        : cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}
+      <div className="u7-scan-acts" data-scan-acts>
+      {/* 팀장 12/06 23:40 「이 공간을 낭비하지 말자고 스캔 버튼을 위로 올리라고 했지?」: 오른쪽 세로 열을 없애고 머리줄 오른쪽(칩 오른쪽 빈자리)으로. 비운 폭은 지도 · 3D · 카메라 칸이 나눠 씀 */}
+      {/* 「조종 시작」 단추는 뺌(팀장 12/05 18:11 「조종 시작은 필요 없잖아」): 스캔 시작이 조종권을 함께 잡는다(withDrive). 오른쪽 열 맨 위 = 스캔 시작 · 스캔 중에는 그 자리에 잠시 멈춤(시안 u7_6 .rcol · 12/03 13:30 · 22:30) */}
+      {/* 진행 상황을 한 번도 못 받음 = 취소는 살아 있음(누르면 한 번 더 읽고 열린 세션을 취소 · app-lx 04:41) */}
+      {mock ? (mp === 'idle' ? rbtn('start', I.ok, '스캔 시작', withDrive(d, mk.start), { pri: true, off: !!mk.why || locked || moving })
+        : mp === 'done' ? <>{rbtn('mock-list', I.ok, '지도 목록으로', toList, { pri: true })}{rbtn('mock-ply', I.box, '점구름 받기', mk.download)}{rbtn('mock-again', I.play, '다시 스캔', mk.reset)}</>
+        : <>{mp === 'paused' ? rbtn('resume', I.play, '이어 하기', mk.resume, { pri: true }) : rbtn('pause', I.pause, '잠시 멈춤', mk.pause)}
+          {rbtn('finish', I.ok, '스캔 끝내기', () => { setMockAsk(false); mk.finish(); }, { pri: true, off: !mk.stat.pts })}
+          {mockAsk ? rbtn('cancel-yes', I.x, CANCEL_YES, () => { setMockAsk(false); mk.reset(); }) : rbtn('cancel', I.x, CANCEL_LABEL, () => setMockAsk(true))}</>) : <>
+      {m.prog === undefined && !!m.poll && (m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true }))}
+      {m.open && !m.here ? null : !st
+        ? rbtn('start', I.ok, '스캔 시작', withDrive(d, () => act('start')), { pri: true, off: !place || !robot || scanOff(robot) || m.prog === undefined || locked })
+        : <>{/* A1 잠시 멈춤 · 이어 하기(POST slam/pause · resume · 진행 paused) · 스캔 중(STARTING · RUNNING · UNKNOWN)만 */}
+          {/* 시작 안 된 스캔은 멈출 것이 없음: 「잠시 멈춤」 없이 스캔 시작 하나 + 취소 (팀장 12/06 16:11 「스캔 시작 버튼은?」) */}
+          {nost ? null : p?.paused ? rbtn('resume', I.play, '이어 하기', () => act('resume'), { pri: true, off: !PAUSABLE.has(st ?? '') })
+            : rbtn('pause', I.pause, '잠시 멈춤', () => act('pause'), { off: !PAUSABLE.has(st ?? '') })}
+          {/* 시작 안 된 스캔: 끝낼 것이 없음 → 맨 위 = 「스캔 시작」 (새 slam/start · 새 session_id · mai 03:45) */}
+          {nost ? rbtn('restart', I.ok, '스캔 시작', withDrive(d, () => act('restart')), { pri: true, off: !place || !robot || scanOff(robot) })
+            : !m.isStale && rbtn('finish', I.ok, m.stuck ? (m.asked || st === 'FAILED' ? '다시 저장' : '스캔 끝내기') : '스캔 끝내기', () => act('save'), { pri: true, off: settle || !(st === 'RUNNING' || m.stuck) })}
+          {m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true })}</>}</>}
+      {lease(d)}
+      {/* 이 화면의 큰 「정지」 는 뺌(팀장 12/03 22:30 그림 252 1 · 정지는 머리줄 「모두 정지」 · 키보드 Space 는 useServerDrive 그대로) */}
+      </div>
+    </div>
     <div className="view nr u7-live-map" data-scan-view>
       {/* 스캔 시작 뒤 = 받은 점만(팀장 12/04 17:29 · 17:54) · 스캔 전 = 시안 스캔 그림 바탕(팀장 12/05 18:11) */}
       {mock ? <SlamGrid pic={mk.pic} /> : p && !nost ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill cells3d={false} quiet /> : <SlamView pic={pic} empty="" />}
@@ -534,7 +561,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
 </div>
       </div>}
     </div>
-    <div className="pane u7-scan3d" style={{ right: '168px', top: '160px', width: '400px', height: '380px', overflow: 'hidden', padding: '0' }} aria-label="실시간 3D">
+    <div className="pane u7-scan3d" style={{ right: '24px', top: '160px', width: '472px', height: '380px', overflow: 'hidden', padding: '0' }} aria-label="실시간 3D">
       {backdrop && <div className="u7-scan-backdrop vox" aria-hidden="true" data-scan-backdrop="3d" />}
       {mock ? <>{/* 모의 스캔 점구름 = 로봇 탭 라이다 보기와 같은 점 · 높이 색(LidarMap). 기본 = 위에서 본 층 전체(벽 윤곽) · 보기 고르기는 칸 머리 줄(점과 겹치지 않게) */}
         <div className="row" style={{ position: 'absolute', left: '18px', right: '10px', top: '8px', height: '36px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}>
@@ -545,35 +572,13 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       : <>{pic.n > 0 && <div className="row" style={{ position: 'absolute', left: '18px', top: '16px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}><Ic d={I.box} s={16} />받은 3D 칸 {pic.n.toLocaleString('ko-KR')}</div>}
       <div style={{ position: 'absolute', left: '0', right: '0', top: '44px', bottom: '0' }}><SlamView pic={pic} empty="" first3d /></div></>}</div>
     {/* 시안 카메라 칸 = 로봇 영상(카메라 · 라이다, 로봇 탭과 같은 DriveView) + 조종할 수 있으면 조이스틱 둘(로봇 탭 Stick · 같은 useServerDrive) */}
-    <div className="pane u7-scancam" style={{ right: '168px', top: '556px', width: '400px', bottom: '24px', overflow: 'hidden', padding: '0' }} data-scan-cam={ch}
+    <div className="pane u7-scancam" style={{ right: '24px', top: '556px', width: '472px', bottom: '24px', overflow: 'hidden', padding: '0' }} data-scan-cam={ch}
       data-mine={d.mine || undefined} {...(d.can ? { 'data-make-drive': '' } : {})}>
       {cur ? <div style={{ position: 'absolute', inset: '0' }}>{mock ? <MockCam key={`${cur.id}:${ch}`} r={cur} ch={ch} v={mk.v} /> : <Cam key={`${cur.id}:${ch}`} r={cur} ch={ch} />}</div>
         : ch === 'lidar' ? <LidarMap feed={NO_POINTS} empty="" bare compact rear={false} /> : <FeedNone ch="rgb" label="로봇을 고르면 영상이 보입니다" />}{/* 고르기 전 = 흐린 카메라 꼴만(W172 · 빈 상태 글 금지 · 할 일은 왼쪽 고르기 칸) */}
       <div className="g dk tl" style={{ left: '14px', top: '14px', height: '36px', padding: '0 4px', borderRadius: '11px', display: 'flex', alignItems: 'center', gap: '2px' }} role="group" aria-label="영상">
         {(['rgb', 'lidar'] as const).map((k) => <button key={k} type="button" className="u7-seg" aria-pressed={ch === k} data-scan-ch={k} onClick={() => setCh(k)}>{k === 'rgb' ? '카메라' : '라이다'}</button>)}</div>
       {d.can && <><Stick side="L" put={d.stick} sim={d.sim} /><Stick side="R" put={d.stick} sim={d.sim} /></>}
-    </div>
-    <div className="rcol">
-      {/* 「조종 시작」 단추는 뺌(팀장 12/05 18:11 「조종 시작은 필요 없잖아」): 스캔 시작이 조종권을 함께 잡는다(withDrive). 오른쪽 열 맨 위 = 스캔 시작 · 스캔 중에는 그 자리에 잠시 멈춤(시안 u7_6 .rcol · 12/03 13:30 · 22:30) */}
-      {/* 진행 상황을 한 번도 못 받음 = 취소는 살아 있음(누르면 한 번 더 읽고 열린 세션을 취소 · app-lx 04:41) */}
-      {mock ? (mp === 'idle' ? rbtn('start', I.ok, '스캔 시작', withDrive(d, mk.start), { pri: true, off: !!mk.why || locked || moving })
-        : mp === 'done' ? <>{rbtn('mock-list', I.ok, '지도 목록으로', toList, { pri: true })}{rbtn('mock-ply', I.box, '점구름 받기', mk.download)}{rbtn('mock-again', I.play, '다시 스캔', mk.reset)}</>
-        : <>{mp === 'paused' ? rbtn('resume', I.play, '이어 하기', mk.resume, { pri: true }) : rbtn('pause', I.pause, '잠시 멈춤', mk.pause)}
-          {rbtn('finish', I.ok, '스캔 끝내기', () => { setMockAsk(false); mk.finish(); }, { pri: true, off: !mk.stat.pts })}
-          {mockAsk ? rbtn('cancel-yes', I.x, CANCEL_YES, () => { setMockAsk(false); mk.reset(); }) : rbtn('cancel', I.x, CANCEL_LABEL, () => setMockAsk(true))}</>) : <>
-      {m.prog === undefined && !!m.poll && (m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true }))}
-      {m.open && !m.here ? null : !st
-        ? rbtn('start', I.ok, '스캔 시작', withDrive(d, () => act('start')), { pri: true, off: !place || !robot || scanOff(robot) || m.prog === undefined || locked })
-        : <>{/* A1 잠시 멈춤 · 이어 하기(POST slam/pause · resume · 진행 paused) · 스캔 중(STARTING · RUNNING · UNKNOWN)만 */}
-          {/* 시작 안 된 스캔은 멈출 것이 없음: 「잠시 멈춤」 없이 스캔 시작 하나 + 취소 (팀장 12/06 16:11 「스캔 시작 버튼은?」) */}
-          {nost ? null : p?.paused ? rbtn('resume', I.play, '이어 하기', () => act('resume'), { pri: true, off: !PAUSABLE.has(st ?? '') })
-            : rbtn('pause', I.pause, '잠시 멈춤', () => act('pause'), { off: !PAUSABLE.has(st ?? '') })}
-          {/* 시작 안 된 스캔: 끝낼 것이 없음 → 맨 위 = 「스캔 시작」 (새 slam/start · 새 session_id · mai 03:45) */}
-          {nost ? rbtn('restart', I.ok, '스캔 시작', withDrive(d, () => act('restart')), { pri: true, off: !place || !robot || scanOff(robot) })
-            : !m.isStale && rbtn('finish', I.ok, m.stuck ? (m.asked || st === 'FAILED' ? '다시 저장' : '스캔 끝내기') : '스캔 끝내기', () => act('save'), { pri: true, off: settle || !(st === 'RUNNING' || m.stuck) })}
-          {m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true })}</>}</>}
-      {lease(d)}
-      {/* 이 화면의 큰 「정지」 는 뺌(팀장 12/03 22:30 그림 252 1 · 정지는 머리줄 「모두 정지」 · 키보드 Space 는 useServerDrive 그대로) */}
     </div>
       {leaveAsk && <><div className="veil" style={{ inset: 0 }} onClick={() => setLeaveAsk(null)} />
         <div className="g dk modal" style={{ width: '440px', background: 'rgba(23,27,32,.96)', border: '1px solid rgba(255,255,255,.1)', boxShadow: '0 20px 50px rgba(0,0,0,.5)' }} role="alertdialog" aria-modal="true" aria-label={LEAVE_TITLE} data-scan-leave-ask onKeyDown={(e) => { if (e.key === 'Escape') setLeaveAsk(null); }}>
@@ -705,4 +710,19 @@ export function FloorPost({ floor, user, robots, demo = false }: { floor: string
     {!!got.e && <span role="alert" style={{ fontSize: '12.5px', color: '#ff4d4f' }} data-post-stop>{got.e}</span>}
     {!!msg && <span role="alert" style={{ fontSize: '12.5px', color: '#ff4d4f' }} data-post-msg>{msg}</span>}
   </div>;
+}
+
+/** 스캔 머리줄: 제목이 한 줄에 다 안 들어가면 칩부터 줄인다(0 → 1 보조 글 숨김 → 2 아이콘 + 값). 렌더마다 · 창 크기 · 단추 묶음 폭이 바뀔 때 다시 잰다.
+ *  data-fit 은 DOM 에 바로 써서(React 상태 아님) 한 번의 레이아웃 안에서 끝남 · 깜박임 없음 */
+export function useFitHead() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const head = ref.current, ttl = head?.querySelector<HTMLElement>('[data-scan-title]');
+    if (!head || !ttl) return;
+    const fit = () => { for (const lv of ['0', '1', '2']) { head.dataset.fit = lv; if (ttl.scrollWidth <= ttl.clientWidth + 1) return; } };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(fit); ro.observe(head); const acts = head.querySelector('[data-scan-acts]'); if (acts) ro.observe(acts); return () => ro.disconnect();
+  });
+  return ref;
 }

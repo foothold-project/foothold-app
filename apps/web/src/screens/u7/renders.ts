@@ -4,8 +4,9 @@
 //   persp = 1층 틀과 같은 각도 · 같은 자리(가로 3168 × 1344) · pick = 고르기 오른쪽 큰 칸 꼴(팀장 12/04 05:06 각도 = 지도 열기 3D 보기 첫 시점 · 정북 42° · 공동구는 로봇 눈높이 · 해시 고정 scripts/map-pick.sha256) · top = 층 줄 썸네일
 // 목록이 없거나 그 판이 없으면 지금 자산(3D 모형 · 판 썸네일) 그대로.
 import { useEffect, useState } from 'react';
+import type { MapVersion } from '../../../../contracts/ts';
 
-export type Render = { persp?: string; top?: string; pick?: string; /** 컬러 3D 모형(서버 판이 점토인 층 · 지도 탭 · 임무 탭 3D 와 층 썸네일이 씀) */ glb?: string };
+export type Render = { persp?: string; top?: string; pick?: string; /** 층 목록 썸네일 전용 자른 탑뷰(판 사각과 같은 가로세로비 · 지형 범위로 확대). 시작점 · 금지 구역을 얹는 칸은 top 을 씀(좌표 그대로 · 00:15 조정) */ thumb?: string; /** 컬러 3D 모형(서버 판이 점토인 층 · 지도 탭 · 임무 탭 3D 와 층 썸네일이 씀) */ glb?: string };
 const DIR = `${import.meta.env.BASE_URL ?? '/'}map-renders/`;
 let list: Promise<Record<string, Render>> | null = null, now: Record<string, Render> | null = null;
 
@@ -63,4 +64,31 @@ export const PERSP_CAM: Record<string, PerspCam> = {
 export function perspFov(c: PerspCam, aspect: number) {
   const half = Math.tan((c.hfov * Math.PI) / 360), r = c.w / c.h, wide = aspect >= r;   // 그림은 칸 가득(cover) · wide = 그림 가로가 칸 가로에 꼭 맞음
   return (2 * Math.atan(half / (wide ? aspect : r)) * 180) / Math.PI;
+}
+
+/** 실측 판(현장 스캔) = 미로 Top 그림 둘레가 흰 바탕(247)으로 구워져 있음 → 가장자리에서 이어진 밝은 바탕만 카드 톤으로 칠함.
+ *  그림 크기 · 자리는 그대로(늘리기 · 자르기 없음) · 안쪽 밝은 칸은 그대로(조정 12/07 00:49 공개 final9e 「흰 바탕」) */
+export const fieldScan = (v: MapVersion) => (v as MapVersion & { origin_kind?: string | null }).origin_kind === 'FIELD_SCAN' || (v.source === 'SLAM' && v.provenance !== 'SIMULATION');
+const CARD_BG = [17, 17, 17];
+const darkCache = new Map<string, Promise<string>>();
+export function darkBg(src: string): Promise<string> {
+  let p = darkCache.get(src);
+  if (!p) { p = new Promise<string>((ok) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onerror = () => ok(src); im.onload = () => {
+    try {
+      const w = im.naturalWidth, h = im.naturalHeight, c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d'); if (!g) return ok(src);
+      g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, w, h), px = d.data, seen = new Uint8Array(w * h), st: number[] = [];
+      const lite = (i: number) => px[i * 4] >= 235 && px[i * 4 + 1] >= 235 && px[i * 4 + 2] >= 235;
+      for (let x = 0; x < w; x++) st.push(x, (h - 1) * w + x); for (let y = 0; y < h; y++) st.push(y * w, y * w + w - 1);
+      while (st.length) { const i = st.pop()!; if (seen[i] || !lite(i)) continue; seen[i] = 1; px[i * 4] = CARD_BG[0]; px[i * 4 + 1] = CARD_BG[1]; px[i * 4 + 2] = CARD_BG[2];
+        const x = i % w; if (x > 0) st.push(i - 1); if (x < w - 1) st.push(i + 1); if (i >= w) st.push(i - w); if (i < w * (h - 1)) st.push(i + w); }
+      g.putImageData(d, 0, 0); ok(c.toDataURL('image/webp', 0.9));
+    } catch { ok(src); } }; im.src = src; }); darkCache.set(src, p); }
+  return p;
+}
+export function useDarkBg(src: string | null | undefined, on: boolean): string | null | undefined {
+  const [got, setGot] = useState<{ src: string; url: string } | null>(null);
+  useEffect(() => { if (!on || !src) return; let live = true; void darkBg(src).then((url) => { if (live) setGot({ src, url }); }); return () => { live = false; }; }, [src, on]);
+  if (!on || !src) return src;
+  return got?.src === src ? got.url : null;   // 칠하는 동안은 기다림 칸(흰 그림이 먼저 번쩍이지 않게)
 }

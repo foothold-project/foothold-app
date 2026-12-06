@@ -160,11 +160,12 @@ it('R19: a busy robot stays selected and the window moves to its nearest free ti
   open();
   click('[data-u4-go-mission]');
   await wait(100);
-  expect($('[data-setup-robot="r7"]')?.getAttribute('aria-pressed')).toBe('true');
+  // X14: 첫 화면 일정 칸에서 같은 규칙(그 로봇 고른 채 · 비는 가장 가까운 시간으로 옮김)
+  expect($('[data-robot="r7"]')?.getAttribute('aria-pressed')).toBe('true');
   expect(asked[asked.length - 1]).toBe(t(13, 30));
-  expect($('[data-u6="setup"] .hdr .chip')?.textContent).toContain('13:30 ~ 14:00');
-  expect($('[data-setup-moved]')?.textContent).toContain('비는 가장 가까운 시간');
-  expect($('[data-u6="setup"]')!.textContent).not.toContain('로봇 고르지 않음');
+  const times = [...box.querySelectorAll<HTMLInputElement>('input')].map((e) => e.value);
+  expect(times).toContain('13:30');
+  expect(times).toContain('14:00');
 });
 it('R19: an offline robot from the robot tab stays selected (no time can free it)', async () => {
   vi.setSystemTime(new Date(2026, 11, 1, 12, 5));
@@ -172,8 +173,7 @@ it('R19: an offline robot from the robot tab stays selected (no time can free it
   open();
   click('[data-u4-go-mission]');
   await wait(100);
-  expect($('[data-setup-robot="r7"]')?.getAttribute('aria-pressed')).toBe('true');
-  expect($('[data-setup-moved]')).toBeNull();
+  expect($('[data-robot="r7"]')?.getAttribute('aria-pressed')).toBe('true');
 });
 it('R19: the idle robot opens the mission registration screen', async () => {
   // 23:30 뒤에는 오늘 남은 칸이 없어 일정을 묻지 않는다(missiontab firstTimes) · 낮 시각에 고정해 언제 돌려도 같게
@@ -182,6 +182,7 @@ it('R19: the idle robot opens the mission registration screen', async () => {
   open();
   click('[data-u4-go-mission]');
   await wait(100);
-  expect($('[data-u6="setup"]')).toBeTruthy();
-  expect($('[data-setup-robot="r7"]')?.getAttribute('aria-pressed')).toBe('true');
+  // X14(팀장 12/06 18:47): 「임무 추가」 = 새 임무 준비가 아니라 첫 화면에서 그 로봇이 돌 수 있는 지도의 임무 + 일정 칸에 그 로봇
+  expect($('[data-u6="main"]')).toBeTruthy();
+  expect($('[data-robot="r7"]')?.getAttribute('aria-pressed')).toBe('true');
 });

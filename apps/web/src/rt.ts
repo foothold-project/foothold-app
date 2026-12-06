@@ -18,6 +18,11 @@ import type { CmdSource } from './padkeys';
 
 /** 요청 응답(조직 기본값)·재요청 제한·무수신 끊김·연결 확인·입력 주기 */
 export const REQUEST_S = 10, COOLDOWN_S = 30, SILENT_MS = 3000, PING_MS = 1000, CMD_MS = 50;
+/** 수락 전 시한(12-07 00:50): 부하 걸린 서버의 늦은 수락을 기다린다. 게이트웨이 업그레이드 시한과 같은 10 s. 열린 뒤 조용함은 SILENT_MS 그대로 */
+export const ACCEPT_MS = 10000, ACCEPT_MAX_MS = 30000;
+/** 수락 전 시간 초과가 이어진 횟수(12-07 01:48 Codex: 매번 12 s 늦게 받는 서버에 10 s 로는 끝없이 끊김) → 시한 10 · 20 · 30 s. 수락되면 0 */
+let acceptMiss = 0;
+const acceptMs = () => Math.min(ACCEPT_MAX_MS, ACCEPT_MS * (acceptMiss + 1));
 /** STOP 응답 시한: WS 답이 이만큼 없으면 HTTP 대체 경로(서버는 받는 즉시 답한다), HTTP 도 이만큼 없으면 접수 확인 못함. 재시도 간격 초기화 = 3 s 유지(§9.4) */
 export const STOP_WS_MS = 2000, STOP_HTTP_MS = 5000, STEADY_MS = 3000;
 /** 「보내는 중」 이 WS + HTTP 시한을 넘어 이만큼 더 남으면 접수 확인 못 함으로 내림(img4) */
@@ -238,6 +243,8 @@ const RUN_TEXT: Record<string, string> = {
   RUN_NOT_ALLOWED: '{robot} 조종권 · 현장 승인을 확인할 수 없어 임무 실행 요청을 거절했습니다.',
   RUN_MOVING: '{robot} 정지가 확인되지 않아 임무 시작 · 이어 가기 요청을 거절했습니다.',
   RUN_ASSIGNMENT_INVALID: '{robot} 승인된 배정이 아니어서 임무 시작 요청을 거절했습니다.',
+  // 팀장 12/06 img3: 시뮬 로봇이 임무 지도와 다른 세계(다른 층 · 다른 현장)에 있음 = 그 지도를 돌릴 수 없음
+  MAP_PROOF_UNAVAILABLE: '{robot} 은 이 임무 지도와 다른 층 · 현장에 있어 시작하지 않았습니다. 오늘 일정에서 이 지도에 있는 로봇으로 넘기세요.',
   RUN_STOPPED: '{robot} 배정 확인 중 정지가 눌려 임무 시작 요청을 거절했습니다.',
   RUN_ACTIVE: '{robot} 끝나지 않은 임무가 있어 새 임무를 시작하지 않았습니다. 지금 임무를 멈추거나 끝낸 뒤 다시 누르세요.',
   // 에이전트 거절(BUTTONS-SERVER-1130): 사진 단계가 있는 지점으로 되돌아가기 · 복귀 중 · 끝 자리로 가는 중의 이전 지점 · 정지 잠김 · 길 찾기 준비 안 됨
@@ -511,7 +518,7 @@ function open() {
   sock = ws; lastRx = now(); conn++;
   ws.onopen = () => {
     if (ws !== sock) return;
-    lastRx = lastPing = up = now();
+    lastRx = lastPing = up = now(); acceptMiss = 0;
     held = []; sending = null; subTries = 0; nudged = false;
     setLink({ at: 'open' });
     subscribe();
@@ -573,9 +580,10 @@ function startBeat() {
   beat = setInterval(() => {
     if (!sock) return;
     const t = now();
-    // 열린 채 조용함 = 유지된 연결이 끊김(1 s 부터), 수락 전 3 s 넘게 매달림 = 거부가 아니라 시간 초과(REST 확인 안 함)
-    if (t - lastRx >= SILENT_MS) {
-      const up = sock.readyState === 1;
+    // 열린 채 조용함(3 s) = 유지된 연결이 끊김(1 s 부터), 수락 전 10 · 20 · 30 s(이어진 횟수마다) 넘게 매달림 = 거부가 아니라 시간 초과(REST 확인 안 함)
+    const up = sock.readyState === 1;
+    if (t - lastRx >= (up ? SILENT_MS : acceptMs())) {
+      if (!up) acceptMiss++;
       // 조종 중이면 0 을 한 번 보내고 끊는다 — 그 뒤 cmd 는 없다(closed 가 조종권을 비움). 로봇은 0.3 s deadman 으로 이미 멈춘다
       if (up) for (const [id, l] of live) if (l.lease) sendCmd(id, l.lease, [0, 0, 0]);
       drop(); closed(4000, up ? STEADY_MS : 0); return;
@@ -912,7 +920,7 @@ export const rt = {
   missed: () => lastMissed,
   /** 로그인 뒤 한 번. ids = 상태를 받을 로봇(총괄 전체, 운영 관리자는 담당 로봇만 — 남의 로봇을 구독하면 서버가 연결을 닫는다) */
   connect(ids: string[]) {
-    robots = ids; want = true; tries = 0;
+    robots = ids; want = true; tries = 0; acceptMiss = 0;
     document.addEventListener('visibilitychange', onVisible); addEventListener('pagehide', onPageHide);
     startBeat(); open();
   },

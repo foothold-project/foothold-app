@@ -6,7 +6,7 @@
 import { en, useLang } from '../../lang';
 import { EN_ACTION } from '../../lang.en';
 import { RobotDemoIncident } from '../../demoIncidents';
-import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as PEv, type ReactElement, type ReactNode } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as KEv, type PointerEvent as PEv, type ReactElement, type ReactNode } from 'react';
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
 import { api, fallbackText, voiceFeature } from '../../api';
 import { VOICE_NO_SERVER, useVoice, useVoicePref } from '../../voice';
@@ -37,6 +37,7 @@ import { GAITS, GAIT_UNKNOWN, NO_GAIT, SCAN_GAIT_LOCK, gaitShown, gaitEntering, 
 import { keyCode } from '../../padkeys';
 import { field } from '../../simdrive';
 import { FeedDot, LidarMap } from '../../lidarmap';
+import { FLOOR_DZ, type SplatAt } from '../../lidar3d';
 import { MapSplat, splatKey } from './mapsplat';
 import { useLiveMesh, useLiveSplat } from '../../livesplat';
 import { GoalMarks, bindGoalPress, shownGoal, useGoalClock } from './goalview';
@@ -155,7 +156,8 @@ export const hotBub = (joint: string, c: number | string) => { const k = joint.c
 export function railLine(x: Robot, me: string, demo = false, word?: string | null) {
   const live = rt.get(x.id), h = x.holder ?? live.holder ?? null;
   const kind = KIND_NAME[robotKind(x, demo)];
-  if (x.unknown === 'link') return kind;   // 서버 실시간 끊김(W157 · run10): 끊김 글은 섬 「서버 연결 끊김 · 다시 연결 중」 한 곳 · 줄은 종류만(마지막 상태를 모름 · 「다시 연결 중」 · 「연결 끊김」 없음)
+  // 서버 실시간 끊김 · 첫 연결 중(W157 · 12-07 00:50): 끊김 글은 섬 「서버 연결 끊김 · 다시 연결 중」 한 곳 · 줄은 종류 · 「연결 중」 만(마지막 상태를 모름)
+  if (x.unknown === 'link' || (x.unknown && rt.link().at === 'connecting')) return `${kind} · 연결 중`;
   const meHere = (u: { id: string | null } | null) => !!u && u.id === me && !!live.lease;   // 같은 계정이어도 이 화면이 쥔 것만 「나」 · 다른 화면이면 「다른 화면」(팀장 12/06 19:57)
   const meName = (u: { id: string | null; name?: string } | null) => (meHere(u) ? '나' : u?.id === me ? OTHER_SCREEN_SHORT : u?.name || '');
   const who = h?.type === 'USER' ? meName(h) : '';
@@ -181,8 +183,9 @@ const NOPLACE = new Map<string, string>();
 function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   useRt();
   const look = useSimLook(), demo = useContext(Demo), av = useAvail(c.cancel), [want, setWant] = useState<RailPick>('all');
-  // 근무조 · 대기조 중 펼친 하나(팀장 12/02 15:20). 처음은 근무조 · 머리 줄을 누르면 그 조 로봇이 목록에 펼쳐짐(팀장 12/07: 52b196ab 판 그대로 · 접힘 단계 · 휠 · 위아래 단추 없음)
-  const [fold, setFold] = useState<Shift>('duty');
+  // 근무조 · 대기조 중 펼친 하나(팀장 12/02 15:20 · 한 화면). 처음은 근무조. chosen = 사용자가 머리 줄을 눌러 고름 · 휠 · 위아래 단추 없음(팀장 12/03 12:06)
+  const [fold, setFoldNow] = useState<Shift>('duty'), [chosen, setChosen] = useState(false);
+  const setFold = (k: Shift) => { setFoldNow(k); setChosen(true); };
   // 상태 묶음(D1): 관제 타일 배지와 같은 판정(facts → tileBadge)
   const rows = railOrder(c.robots, demo, (x) => stageOf(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))?.key)), by = railBuckets(rows, (x) => railGroup(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))));
   const card = (x: Robot) => <div key={x.id} className={`rcard ${x.id === sel ? 'on' : ''}${look(x) ? ' rehearse' : ''}`} data-r={x.name} data-robot-row={x.id} role="button" tabIndex={0}
@@ -194,34 +197,59 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   // W181: 대기 묶음 머리는 연결된 대기와 끊긴 로봇을 따로 셈(옛 「대기 · 연결 끊김 8」 이 연결 1 ms 로봇까지 셌음) · 끊김 = 관제 배지 lost · relink
   //  배지를 아직 모르면(상태 받기 전) 줄 글(railLine 「연결 끊김」)과 같은 규칙
   const isCut = (x: Robot) => { const b = tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id))); return b ? b.key === 'lost' || b.key === 'relink' : x.unknown !== 'link' && x.unknown !== 'summary' && !x.online && (!x.sim || demo.has(x.id)); };
-  const cutN = by.idle.filter(isCut).length;
-  // 서버 실시간 끊김(W157): 묶음 머리(「대기 · 연결 끊김」)를 빼 끊김 글은 섬 한 곳 · 로봇 자체 끊김(서버 정상)은 그대로
-  const down = rt.link().at === 'lost' || rt.link().at === 'denied';
-  const keepRow = (x: Robot) => x.id === sel || railUrgent(x) != null;
+  const down = rt.link().at === 'lost' || rt.link().at === 'denied', quiet = down || rt.link().at === 'connecting';   // quiet = 서버 끊김 · 첫 연결 중(로봇 끊김을 셀 수 없음)
+  const cutN = quiet ? 0 : by.idle.filter(isCut).length;
+  // 서버 실시간 끊김(W157 · 12-07 00:50): 목록 틀(조 머리 · 근무조 펼침 · 대기조 접힘)은 그대로, 머리의 「연결 끊김 N」 만 빼 끊김 글은 섬 한 곳 · 로봇 자체 끊김(서버 정상)은 그대로
+  // 접혀도 밖에 남기는 로봇: 고른 로봇 · 경고 · 주의 · 로봇 자체 끊김. 서버 끊김(unknown link)은 16 대 모두라 사유에서 뺌(그대로 두면 머리 없이 16 줄)
+  const keepRow = (x: Robot) => x.id === sel || (railUrgent(x) != null && x.unknown !== 'link');
   // 펼친 조 머리를 다시 누르면 다른 조가 펼쳐짐(팀장 12/03 18:33 · foldTap). 접힌 줄 미리 보기(rpeek)는 그 조를 펼치기만
   const tap = (k: Shift) => foldTap(fold, k, (s) => sh[s].length > 0);
+  // 한 화면 맞춤 · 스크롤 없음(팀장 12/03 07:25 그림 179 · R10 · 12/05 15:39 · 2fd9b0fa 되살림. 7a04f8a7b 가 지웠음):
+  //  그린 뒤 목록이 칸을 넘으면 한 단계씩 줄임. 전체 · 고르기 전 = 1 펼친 근무조도 접힘 · 2 임무 중도 접힘. 머리 줄을 눌러 고른 뒤 = 1 임무 중 접힘 · 2 부터 펼친 칸 끝에서 한 대씩 「외 N」.
+  //  칩으로 한 묶음만 볼 때 = 1 한 줄 줄(대기조 펼침과 같은 40 px) · 2 부터 끝에서 한 대씩 「외 N」. 접혀도 경고 · 주의 · 끊김 · 고른 로봇은 밖.
+  //  로봇 · 묶음 · 펼친 칸 · 고른 로봇 · 창 크기가 바뀌면 0 부터 다시 잼(같은 판에서는 줄이기만 해 오락가락 없음)
+  const list = useRef<HTMLDivElement>(null), [win, setWin] = useState(0);
+  useEffect(() => { const re = () => setWin((n) => n + 1); addEventListener('resize', re); return () => removeEventListener('resize', re); }, []);
+  const fitKey = [want, ...SHIFTS.map((k) => sh[k].map((x) => `${x.id}:${keepRow(x) ? 1 : 0}`).join(',')), ...RAIL_GROUPS.map((k) => by[k].map((x) => x.id).join(',')), fold, chosen, sel, win, down].join('|');
+  const [fit, setFit] = useState({ key: '', lv: 0 }), lv = fit.key === fitKey ? fit.lv : 0, lvMax = want !== 'all' ? 1 + rows.length : chosen ? 1 + rows.length : 2;
+  useLayoutEffect(() => { const el = list.current; if (el && lv < lvMax && el.scrollHeight > el.clientHeight + 1) setFit({ key: fitKey, lv: lv + 1 }); });
+  const runFold = fold !== 'run' && (chosen ? lv >= 1 : lv >= 2), cutN0 = want !== 'all' || chosen ? Math.max(0, lv - 1) : 0;
+  // 「외 N」 줄을 누르면 접힌 로봇이 차례로 앞에 나옴(Codex VERIFY-ROBOTTAB-1931: 펼친 칸 끝에서 접힌 K-19 를 고를 길이 없었음).
+  //  칩 · 펼친 조가 바뀌면 처음부터. 줄 수는 그대로라 한 화면 맞춤(lv)을 다시 재지 않음
+  const turnKey = `${want}|${fold}`, [turn, setTurn] = useState({ key: '', n: 0 }), tn = turn.key === turnKey ? turn.n : 0;
+  /** 펼친 칸 끝에서 n 대(경고 · 고른 로봇 빼고)를 「외 N」 줄로. tn 만큼 돌려 앞에 접혔던 로봇부터 보임 */
+  const cutTail = (f: { show: Robot[]; hid: Robot[] }, n: number) => {
+    if (n <= 0) return f;
+    const free = f.show.filter((x) => !keepRow(x)), at = free.length ? tn % free.length : 0;
+    const drop = new Set([...free.slice(at), ...free.slice(0, at)].slice(-n).map((x) => x.id));
+    return { show: f.show.filter((x) => !drop.has(x.id)), hid: [...f.hid, ...f.show.filter((x) => drop.has(x.id))] };
+  };
+  const more = (hid: number) => setTurn({ key: turnKey, n: tn + hid });
+  const peekKey = (go: () => void) => ({ role: 'button', tabIndex: 0, onClick: go, onKeyDown: (e: KEv) => { if (e.key === 'Enter') { e.preventDefault(); go(); } } });
+  const peekText = (hid: readonly Robot[]) => (([who, more]) => <span><span translate="no">{who}</span>{more}</span>)(foldPeekParts(hid.map((x) => x.name)));
   return <div className="pane rail"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl" data-rail-title><span>로봇</span> <b className="rn" data-rail-count>{rows.length}</b></span>
     <span data-go="u4_6_add" className="btns addbtn" style={{ height: '34px', padding: '0 11px', fontSize: '12.5px' }} role="button" tabIndex={0} onClick={add} data-u4-add>
       <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="M5 12h14" /><path d="M12 5v14" /></svg>로봇 추가</span></div>
     <div className="rchips" role="tablist" aria-label="상태 골라 보기">{(['all', ...RAIL_GROUPS] as RailPick[]).map((k) => <span key={k} role="tab" tabIndex={0} aria-selected={want === k}
       className={want === k ? 'on' : ''} data-rail-chip={k} onClick={() => setWant(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setWant(k); } }}>{/* Space 는 STOP 만(F-COM-01 · Codex 재검토) */}
       <span>{RAIL_CHIP[k]}</span>{' '}<b>{k === 'all' ? rows.length : by[k].length}</b></span>)}</div>
-    <div className="rlist">
+    <div className="rlist" ref={list} data-fit={lv}>
       {want === 'all' ? SHIFTS.filter((k) => sh[k].length).map((k) => {
-        // 임무 중은 늘 펼침. 근무조 · 대기조는 머리 줄을 눌러 펼침(하나만) · 접혀도 경고 · 주의 · 끊김 · 고른 로봇은 밖
-        const can = k !== 'run', open = !can || fold === k, f = foldShift(sh[k], open, keepRow);
+        // 근무조 · 대기조는 머리 줄을 눌러 펼침(하나만) · 임무 중은 칸이 모자랄 때만 접힘(위 한 화면 맞춤) · 접혀도 경고 · 주의 · 끊김 · 고른 로봇은 밖
+        const can = k !== 'run', open = can ? fold === k && (chosen || lv < 1) : !runFold, f = cutTail(foldShift(sh[k], open, keepRow), fold === k && open ? cutN0 : 0);
         // 근무조 · 대기조 머리도 W181 처럼 연결된 로봇과 끊긴 로봇을 따로 셈(임무 중 칸에는 끊긴 로봇이 없음: 끊기면 배지가 끊김)
-        const cut = k === 'run' ? 0 : sh[k].filter(isCut).length;
+        const cut = k === 'run' || quiet ? 0 : sh[k].filter(isCut).length;
         const head = <><span>{SHIFT_HEAD[k]}</span>{' '}<b>{sh[k].length - cut}</b>{cut > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cut}</b></>}</>;
         return <div key={k} className="rgrp" data-rail-shift={k} data-open={open || undefined}>
-          {!down && (can ? <div className="rhead rfold" role="button" tabIndex={0} aria-expanded={open} onClick={() => setFold(tap(k))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(tap(k)); } }}>
-            {head}<span className="rchev">{ic(14, IC.down)}</span></div> : <div className="rhead">{head}</div>)}
+          {can ? <div className="rhead rfold" role="button" tabIndex={0} aria-expanded={open} onClick={() => setFold(tap(k))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(tap(k)); } }}>
+            {head}<span className="rchev">{ic(14, IC.down)}</span></div> : <div className="rhead">{head}</div>}
           {f.show.map(card)}
-          {f.hid.length > 0 && <div className="rpeek" role="button" tabIndex={0} data-rail-peek={k} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>
-            {(([who, more]) => <span><span translate="no">{who}</span>{more}</span>)(foldPeekParts(f.hid.map((x) => x.name)))}</div>}</div>;
-      }) : shown.map((k) => <div key={k} className="rgrp" data-rail-group={k}>
-        {!down && <div className="rhead"><span>{RAIL_HEAD[k]}</span>{' '}<b>{by[k].length - (k === 'idle' ? cutN : 0)}</b>{k === 'idle' && cutN > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cutN}</b></>}</div>}
-        {by[k].length ? by[k].map(card) : <p className="rnone">이 상태인 로봇이 없습니다</p>}</div>)}
+          {f.hid.length > 0 && <div className="rpeek" data-rail-peek={k} {...peekKey(() => (open ? more(f.hid.length) : setFold(k)))}>
+            {peekText(f.hid)}</div>}</div>;
+      }) : shown.map((k) => { const f = cutTail({ show: by[k], hid: [] }, cutN0); return <div key={k} className="rgrp" data-rail-group={k} data-compact={lv >= 1 || undefined}>
+        <div className="rhead"><span>{RAIL_HEAD[k]}</span>{' '}<b>{by[k].length - (k === 'idle' ? cutN : 0)}</b>{k === 'idle' && cutN > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cutN}</b></>}</div>
+        {by[k].length ? f.show.map(card) : <p className="rnone">이 상태인 로봇이 없습니다</p>}
+        {f.hid.length > 0 && <div className="rpeek" data-rail-peek={k} {...peekKey(() => more(f.hid.length))}>{peekText(f.hid)}</div>}</div>; })}
     </div></div>;
 }
 
@@ -1285,13 +1313,14 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
       {/* 기체번호: 값이 있으면 네 자씩 · 없으면 회색 할 일 「연결 때 받음」(빈 칸 없음 · mai 12/03 B2.3) */}
       {row('기체번호', <b className={simLook || r.serial ? 'sval' : 'sval mu2'} translate={simLook || r.serial ? 'no' : undefined} data-u4-serial>{simLook ? <>시뮬 로봇<small>시뮬 서버</small></> : r.serial ? serialGroups(r.serial) : '연결 때 받음'}</b>)}
       {/* 다듬기 16 (R132 · 팀장 11/29 18:31 「로봇 관리 누르면 담당 바꾸기」): 총괄의 담당 바꾸기 · 지정은 관리 묶음으로. 총괄이 아니면 정보 묶음에 읽기 줄 */}
-      {!admin && row('담당', <div className={r.owner ? 'fld' : 'fld mu2'} data-u4-owner>{own ? '나' : r.owner ? ownerName(r) : '총괄이 지정합니다'}</div>)}
+      {/* 담당 = 정보 묶음 기체번호 아래(B2 시안 3 절 아래 줄 · 팀장 12/06 23:57 「B2 대로」). 총괄은 「담당자 바꾸기」 · 넘기기 · 지정 목록이 그 줄 값 칸 아래(한 자리 · mai 12/03 「담당」 두 번 금지) */}
+      {admin ? row('담당', <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} aria-expanded={assignable ? assign : undefined} data-u4-owner>{!r.owner ? '담당 지정' : <>{own ? '나' : ownerName(r)}{' · 담당자 바꾸기'}</>}{CHEV}</div>,
+      r.sim || !!r.owner ? <div className="smore" data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>
+        : assignable && assign && <div className="smore" data-u4-assign-row><AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>)
+        : row('담당', <div className={r.owner ? 'fld' : 'fld mu2'} data-u4-owner>{own ? '나' : r.owner ? ownerName(r) : '총괄이 지정합니다'}</div>)}
     </div>
     <div className="sgrp" data-u4-group="ops">운용</div>
     <div className="mrow">
-      {row('운용 조', admin && r.shiftGroup !== undefined ? <Pick label="운용 조" disabled={busy} value={r.shiftGroup} onChange={(v) => setShift(v as ShiftGroup)} attrs={{ 'data-u4-shift': '' }}
-        items={SHIFT_PICK.map(([value, label]) => ({ value, label }))} />
-        : <div className="fld" style={{ fontWeight: 800 }} data-u4-shift>{r.shiftGroup === undefined ? '기본값' : SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</div>)}
       {row('기본 걷기 모드', r.defaultGait === undefined ? <div className="fld mu2" data-u4-gait>기본값</div>
         : <div className="seg2 gait4" role="radiogroup" aria-label="기본 걷기 모드" aria-disabled={!may || busy || undefined} title={may ? undefined : not} data-u4-gait>
           {/* 값 없음(null) = 기본 운행 모드 START 로 보임(팀장 14:52 「기본 운행 모드는 START」 · 조정 17:33). 고른 칸을 다시 눌러도 그대로 */}
@@ -1327,11 +1356,6 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
 {may && <>    <div className="sgrp" data-u4-group="manage">관리</div>
     {/* 관리 단추 둘 · 각 단추 바로 아래 그 단추 설명(mai 12/03 B2.3: 단추 묶음 아래 떠 있던 「지우면 …」 이 어느 단추 글인지 모호) */}
     {/* 담당 = 관리 묶음 첫 줄(다듬기 16 · R132). 넘기기 · 지정 목록은 그 줄 값 칸 아래(한 자리 · mai 12/03 「담당」 두 번 금지) */}
-    {admin && <div className="mrow">
-      {row('담당', <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} aria-expanded={assignable ? assign : undefined} data-u4-owner>{!r.owner ? '담당 지정' : <>{own ? '나' : ownerName(r)}{' · 담당자 바꾸기'}</>}{CHEV}</div>,
-      r.sim || !!r.owner ? <div className="smore" data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>
-        : assignable && assign && <div className="smore" data-u4-assign-row><AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>)}
-    </div>}
     <div className="smanage" data-u4-manage>
       <div className="smcol"><div className="fld" role="button" tabIndex={0} aria-disabled={!link || busy || undefined} onClick={() => press('cut')} data-u4-cut>연결 끊기</div>
         <p className="mu" data-u4-cut-note>{CUT_NOTE}</p></div>
@@ -1341,6 +1365,12 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
     {/* r.sim 하나로 데모도 든다: 서버 Robot 은 CHECK(simulation OR NOT demo) · 실기에 demo 를 줄 수 없음(models.py · api.py PATCH) = 데모는 늘 simulation=true */}
     {r.sim && r.disconnectedAt && <div className="fld" style={{ marginTop: '10px', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined}
       onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>다시 연결</div>}</>}
+    {/* 운용 조: B2 시안에 없는 줄이라 운용 묶음에서 뺌(팀장 12/06 23:57). 조를 바꾸는 곳이 웹에 여기뿐이라(관제 · 로봇 목록은 읽기만) 관리 묶음 맨 끝 회색 한 줄로 남김. 바꾸기는 총괄만(서버 담당 403).
+        보기는 담당이 아닌 운영자도(관리 묶음 may 밖 · 기준판처럼 읽기 · Codex VERIFY-B2 막음 1) */}
+    {r.shiftGroup !== undefined && <div className="sshift" data-u4-shift-row>
+      <span className="mu2">운용 조</span>
+      {admin ? <Pick label="운용 조" disabled={busy} value={r.shiftGroup} onChange={(v) => setShift(v as ShiftGroup)} attrs={{ 'data-u4-shift': '' }} items={SHIFT_PICK.map(([value, label]) => ({ value, label }))} />
+        : <span className="mu2" data-u4-shift>{SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</span>}</div>}
     {ask && askOk && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }} data-u4-ask={ask}>{ask === 'cut'
         ? `${r.name} 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 로봇 추가에서 다시 연결합니다.`
@@ -1788,6 +1818,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const stickPut: typeof d.stick = (p, el, t, an) => { if (!mine && t.length) peekNeed.current(); d.stick(p, el, t, an); };
   const keysEl = useRef<HTMLDivElement>(null);   // 큰 보기 키 안내 섬(꼴 바뀜 = useIslandMorph · 아래 알림 섬과 같은 규칙)
   const splat = vw === 'map' ? splatKey(b.v) : null;
+  const [scanSplat, setScanSplat] = useState<ArrayBuffer | null>(null);   // 실기 · 스캔 지도 판 3DGS 바이트(MapSplat onBytes) → 지도 칸 Go2 뒤 2 m 3D 보기 배경
   // F7 (W1 23:32): PC 에서 도는 임무 일시정지 · 취소(run.tsx 와 같은 규칙). 내 조종권 = 일시정지 · 취소(확인 창 뒤) · 멈춤이면 취소만(재개는 위 「임무 재개」).
   // 예약 임무(RUN 이 쥠)는 일시정지만(lease 없이 · rt.pauseRun · 담당 · 총괄만 서버가 받음). 서버 거절은 까닭 한 줄
   const live0 = hasRun && s?.run && !RUN_END.has(s.run.status) ? s.run : null, runRq = l.runReq;
@@ -1850,10 +1881,12 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true);
   }, [r.id]);
   // 지도 없는 실기: 지도 칸 배경 = 카메라로 키우는 3DGS(팀장 12/05 22:40 · 서버 live-splat). 지도 칸이 큰 칸이거나 작은 칸에 보일 때만 묻는다
-  const liveSplat = useLiveSplat(r.id, realBot && noMap && (view === 'map' || o.pick === 'map'));
+  // X5 · C17 (팀장 12/06 18:47 · 23:26 「가우시안 안 되어 있는데?」): 지도 없는 실기의 큰 지도 칸은 3DGS 를 기본으로 깐다. 「실사 표면」 단추로 끔.
+  // 스캔 지도 판의 3DGS(MapSplat) 는 지도가 있으니 기본 끔 그대로(조정 12/06 18:39). 작은 칸에는 단추가 없어 받지 않음
+  const [liveOn, setLiveOn] = useState(true), liveAsk = realBot && noMap && vw === 'map';
+  const liveSplat = useLiveSplat(r.id, liveAsk && liveOn);
   // 그 위 실시간 메시 선틀(팀장 12/06 02:47 · 서버 live-mesh): 같은 때만 묻고, 3DGS 가 없어도 선틀 + Go2
   const liveMesh = useLiveMesh(r.id, realBot && noMap && (view === 'map' || o.pick === 'map'));
-  const map = mapOk ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} pick={vw === 'map' && !aligning ? goalPick : undefined} weak={weak} fixed={fixed} blockedAt={blockedAt} /> : null;   // 지도 없음 = 아래 map3d(빈 3D 공간) · 잠금 · 「지도 없음」 글 없음(팀장 12/05 22:00)
   // 작은 칸: 임무 전 = 깊이(없으면 라이다) · 큰 칸이 이미 그것이면 앞 카메라(지도 칸 없음 · W48 팀장 11:02). 임무 중 = 지도(지도가 크면 앞 카메라)
   // 작은 칸 규칙(팀장 11/30 11:55): 큰 칸이 깊이 · 라이다 · 지도면 작은 칸은 앞 카메라(안전 · 카메라는 늘 보임).
   // 큰 칸이 카메라면 임무 전은 라이다, 임무 중은 지도(W48 · 임무 중은 지도를 씀)
@@ -1869,6 +1902,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 깊이는 칸이 닫혀도 재어 센서 흐름 「깊이」 에 실제 주기(12/03 조정 04:14 · 옛: 깊이 칸일 때만 → 「실기에서만」)
   const simLidar = useSimLidar(simBody ? b.v : null, at, simBody, r.id), simDepth = useSimDepth(simBody ? b.v : null, at, simBody, r.id);
   const stacked = useLidarAccum(fs.lidar, r.id, shown?.wxyz), lidarFeed = simLidar ?? stacked;   // 몸 기울기로 세움(b9c8e7669) · 우클릭 까닭은 lidarPick(1a34eaa2f)
+  // 실기 + 스캔 지도 판에 3DGS(팀장 12/06 17:04): 지도 칸 = 그 3DGS 를 기본 배경으로 깐 Go2 뒤 2 m 3D 보기(지도 없는 실기 지도 칸과 같은 Lidar 보기) · 「실사 표면」 끄면 지도
+  const scanAt = realBot && mapOk && scanSplat ? splatFrame(lidarFeed.pose ?? null, b.loc, null) : null;
+  const map = scanAt && scanSplat ? <div className="mapv" data-u4-map3d data-u4-big={view === 'map' ? 'map' : undefined} data-u4-scansplat={scanSplat.byteLength / 32}><LidarMap feed={lidarFeed} go2={shown} real empty="" bare compact={view !== 'map'} rear={false} like={SMALL_PANE} goal={lidarPick} splat={scanSplat} splatAt={scanAt} /></div>
+    : mapOk ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} pick={vw === 'map' && !aligning ? goalPick : undefined} weak={weak} fixed={fixed} blockedAt={blockedAt} /> : null;   // 지도 없음 = 아래 map3d(빈 3D 공간) · 잠금 · 「지도 없음」 글 없음(팀장 12/05 22:00)
   // 지도 없는 로봇(팀장 12/05 22:00 · PC · 폰 같게): 지도 칸 = 우리 격자 바닥 빈 3D 공간에 Go2 모형(받은 자세) · 라이다 점 · 우클릭 목표는 라이다 칸과 같은 길
   const map3d = map ?? <div className="mapv" data-u4-map3d data-u4-big={view === 'map' ? 'map' : undefined} data-u4-livesplat={liveSplat ? liveSplat.byteLength / 32 : undefined} data-u4-livemesh={liveMesh ? liveMesh.byteLength : undefined}>{<Lidar feed={lidarFeed} compact={view !== 'map'} sim={!!r.sim} go2={shown} same goal={lidarPick} splat={liveSplat} wire={liveMesh} />}</div>;
   const small = subV === 'lidar' ? <Lidar feed={lidarFeed} compact sim={!!r.sim} go2={shown} goal={lidarPick} /> : subV === 'depth' ? <Feed fs={fs} ch="depth" big={false} can={can} sim={!!r.sim} see={see} simF={simDepth} /> : map3d;
@@ -2299,7 +2336,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       </div>}
       {/* 신호 약함(12/03 팀장 04:20): 새 위치가 WEAK_MS 넘게 안 오거나 서버가 묵은 위치(stale_ms)를 줄 때. 장면 · 지도는 그대로, 로봇은 마지막 자리 */}
       {b.loc && (staleMs(b.loc) > 0 || (trackOf(r.id).age() ?? 0) > WEAK_MS) && <span className="g dk tag weaksig" data-u4-weak role="status">신호 약함</span>}
-      {splat && b.v && !aligning && <MapSplat key={splat} version={b.v.id} />}
+      {splat && b.v && !aligning && <MapSplat key={splat} version={b.v.id} onBytes={realBot ? setScanSplat : undefined} />}
+      {!splat && liveAsk && !aligning && <button type="button" className="g dk u4-splat-toggle" data-u4-splat-toggle data-u4-livesplat-toggle aria-pressed={liveOn} onClick={() => setLiveOn((x) => !x)}>실사 표면</button>}
       {!aligning && (() => { const sel = <div className="g dk vsel">{VIEWS.map(([k, t]) => { const lock = false; return <span key={k} className={tabOn === k ? 'on' : undefined} data-view={k} role="button" tabIndex={lock ? -1 : 0} aria-pressed={tabOn === k} aria-disabled={lock || undefined} onClick={lock ? undefined : () => pickRef.current(k)}><One t={t} />{k !== 'map' && (k === vw || k === subV) && (can || see) && !r.sim && (k === 'rgb' && vw === 'rgb' && canStream && cameraLive ? <i className="fd-dot" data-feed-dot="live" aria-label="받는 중" /> : <FeedDot f={fs[k]} ch={k} quiet />)}</span>; })}</div>;   // 단추 넷 늘 같은 자리 · 임무 전 4 지도 = 회색 잠금 · 글 · 배지 없음(W114 · 팀장 23:05 · 21:32)
         // 지도 이름표(「지도 없음」)는 큰 보기 · 일반 보기 모두 보기 단추 줄 바로 오른쪽(팀장 12:50 47.png · 조정 14:55)
         return <div className="zbar" data-u4-zbar>{sel}<MapName place={place} b={b} /></div>; })()}
@@ -2443,4 +2481,12 @@ export function RobotTab({ c, user, refresh, cancel }: { c: Ctx | null; user: Ct
         <button type="button" className="btnp" style={{ width: '100%', height: '52px', marginTop: '22px', fontSize: '15px' }} data-u4-next
           onClick={() => setAdding(kind)}>다음</button></>}</div></>}
   </div>;
+}
+
+/** 스캔 지도 판 3DGS(지도 틀) 를 오돔 틀 장면에 까는 자리: 같은 때의 로봇 오돔 자세 o 와 지도 위치 m 으로 T_odom_map(2D yaw + 이동).
+ *  z: 지도 바닥(floor_z)을 장면 바닥(로봇 z + FLOOR_DZ)에 맞춤 · floor_z 모르면 지도 틀 로봇 z = 0 으로 봄. 오돔 자세가 아직 없으면 원점(지도 없는 실기 Go2 와 같은 자리) */
+export function splatFrame(o: { x: number; y: number; z?: number | null; yaw: number } | null, m: { x?: number | null; y?: number | null; yaw?: number | null } | null, floorZ: number | null): SplatAt | null {
+  if (!m || m.x == null || m.y == null || m.yaw == null) return null;
+  const r = o ?? { x: 0, y: 0, z: 0, yaw: 0 }, yaw = r.yaw - m.yaw, c = Math.cos(yaw), s = Math.sin(yaw), z = r.z ?? 0;
+  return { x: r.x - (c * m.x - s * m.y), y: r.y - (s * m.x + c * m.y), z: floorZ != null ? z + FLOOR_DZ - floorZ : z, yaw };
 }

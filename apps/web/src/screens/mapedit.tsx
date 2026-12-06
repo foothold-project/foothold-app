@@ -55,6 +55,8 @@ export const BOX = { side: 20, h: 5, name: 40, first: { sx: 1, sy: 1, h: 1 } } a
 /** 물체 네 모서리(지도 m) — 가운데 x,y · 돌림 yaw · 가로 sx · 세로 sy */
 export { boxCorners };   // 상자 네 모서리 = 2D 보기(mapbase Shapes)와 한 함수
 const objs = (f: MapFeatures) => f.objects ?? [];
+/** 지도 위에 놓은 학습 지형(시뮬 물체 이름 = 「계단 1」 · 「경사 2」 …) → 그 지형 종류. 상자 물체(「물체 n」)는 없음 */
+export const terrainOf = (name: string) => TERRAIN_KINDS.find((t) => name.startsWith(`${t.name} `));
 /** 버전 기록에 남길 이유(입력 칸 없이): 이번 편집에서 늘고 준 요소 수 */
 export function autoReason(f: MapFeatures, v: { features: MapFeatures }, tidied = 0) {
   const parts = (Object.keys(WHAT) as (keyof typeof WHAT)[]).map((k) => {
@@ -164,7 +166,7 @@ function saveFail(e: ApiFail) {
 }
 
 // 지우개·지점 도구는 뺐다(11-04) — 이미 저장된 지우개 선·지점은 고르기 도구로 그대로 고치고 저장에도 남는다
-type Tool = 'pick' | 'NO_GO' | 'SLOW' | 'connector' | 'WALL' | 'object';
+type Tool = 'pick' | 'NO_GO' | 'SLOW' | 'connector' | 'WALL' | 'object' | 'terrain';
 // 접근 금지는 시안 u7_5 큰 도구 「금지 구역」(data-u7-tool=nogo) 하나로 · 작은 줄은 시안에 없는 나머지(D15 · MP-03 근거)만
 const TOOLS: [Tool, string][] = [['pick', '고르기'], ['SLOW', '감속'], ['connector', '연결점'], ['WALL', '벽']];
 const EMPTY: MapFeatures = { zones: [], waypoints: [], connectors: [], edits: [], objects: [] };
@@ -363,6 +365,13 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     } else if (tool === 'object') {
       if (objs(f).length >= CAP.objects) return setMsg({ text: `시뮬 물체는 ${CAP.objects}개까지 둘 수 있습니다. 몇 개를 지우세요.` });
       const c = snapP(q); add('objects', { id: newId(), name: `물체 ${objs(f).length + 1}`, x: c[0], y: c[1], yaw: 0, ...BOX.first });
+    } else if (tool === 'terrain') {
+      // 팀장 12/06 23:26 「지형 추가 = 기존 맵 위에 실제 지형」: 고른 학습 지형을 지금 편집 중인 지도 위 누른 자리에 놓는다(시안 u7_5 「E3 경사 15°」 점선 발자국).
+      // 저장은 이 판의 시뮬 물체(features.objects · 이름 = 지형 이름)로 — 짝 시뮬 월드에 같은 발자국 · 높이로 선다. 틈은 바닥을 파야 해 상자로 못 놓는다
+      if (tk.h <= 0) return setMsg({ text: `${tk.name}은 바닥을 파는 지형이라 실측 지도 위에는 놓을 수 없습니다. 계단 · 경사 · 상자를 고르세요.` });
+      if (objs(f).length >= CAP.objects) return setMsg({ text: `시뮬 물체 · 지형은 ${CAP.objects}개까지 둘 수 있습니다. 몇 개를 지우세요.` });
+      const c = snapP(q), n = objs(f).filter((o) => terrainOf(o.name)?.kind === tk.kind).length + 1;
+      add('objects', { id: newId(), name: `${tk.name} ${n}`, x: c[0], y: c[1], yaw: 0, sx: tk.L, sy: tk.W, h: Math.min(tk.h, BOX.h) });
     } else setPts([...pts, snapP(q)]);
   };
   const move = (e: PointerEvent<SVGSVGElement>) => {
@@ -452,12 +461,14 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   const hint = zone && !dots ? '지도에서 누른 채 끌면 사각형 구역이 생깁니다. 연달아 여러 개 그릴 수 있고, 그린 구역을 누르고 끌면 옮깁니다. 다른 모양은 점으로 그리기를 누르세요.'
     : zone ? `점 ${pts.length}개. 지도를 눌러 구역 둘레를 차례로 찍고, 3개 이상이면 닫기를 누르세요.`
     : line ? `점 ${pts.length}개. 지도를 눌러 선을 찍고, 2개 이상이면 끝내기를 누르세요.`
+    : tool === 'terrain' && tk.h <= 0 ? `${tk.name}은 바닥을 파는 지형이라 실측 지도 위에는 놓을 수 없습니다. 계단 · 경사 · 상자를 고르세요.`
+    : tool === 'terrain' ? `지도를 누르면 그 자리에 ${tk.name}(${m1(tk.L)} × ${m1(tk.W)} m)을 놓습니다. 끌어서 옮기고 오른쪽 칸에서 돌림을 고치세요. 실측 지도 그림은 그대로입니다.`
     : tool === 'object' ? '지도를 누르면 시뮬에만 있는 상자를 놓습니다. 오른쪽 칸에서 가로 · 세로 · 높이 · 돌림을 고치고, 끌어서 옮기세요. 실측 지도 그림은 그대로입니다.'
     : tool === 'connector' ? (others.length ? '지도를 누르면 계단·엘리베이터 연결점을 놓습니다. 놓은 뒤 짝 층을 고르세요.' : '같은 건물에 다른 층이 없어 연결점을 놓을 수 없습니다. 장소 고치기에서 층을 먼저 만드세요.')
     : '요소를 눌러 고르고, 끌어서 옮기세요(구역은 통째로). 고른 구역은 오른쪽 위 X 로 지웁니다.';
   // 지도 왼쪽 아래 한 줄(긴 설명은 ⓘ 툴팁 — Hint)
   const short = zone && !dots ? '끌어서 사각형 구역 그리기' : zone ? `점 ${pts.length}개 · 3개 이상이면 닫기` : line ? `점 ${pts.length}개 · 2개 이상이면 끝내기`
-    : tool === 'object' || sg === 'objects' ? '점선은 시뮬에만 있는 것 · 실측 점은 그대로 둡니다' : tool === 'connector' ? (others.length ? '지도를 누르면 연결점을 놓습니다' : '다른 층이 없어 연결점을 놓을 수 없습니다') : '끌어서 옮기기 · 빨간 X 로 지우기';
+    : tool === 'terrain' ? (tk.h > 0 ? `지도를 누르면 ${tk.name}을 놓습니다` : `${tk.name}은 실측 지도 위에 놓을 수 없습니다`) : tool === 'object' || sg === 'objects' ? '점선은 시뮬에만 있는 것 · 실측 점은 그대로 둡니다' : tool === 'connector' ? (others.length ? '지도를 누르면 연결점을 놓습니다' : '다른 층이 없어 연결점을 놓을 수 없습니다') : '끌어서 옮기기 · 빨간 X 로 지우기';
   const color = zone ? fillOf(f.zones.length) : line ? EDIT[tool as 'WALL'].color : 'var(--accent)';
   const num = (s: string) => (s.trim() === '' ? NaN : Number(s));
   const keys = featKeys(f), badKey = bad ? keyOf(bad.path) : '';
@@ -482,12 +493,6 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     const w = cur as MapWaypoint;
     return { name, cells: [[m1(w.x), 'X m'], [m1(w.y), 'Y m'], ...(sg === 'waypoints' && Number.isFinite(w.yaw) ? [[`${deg(w.yaw)}°`, '방향'] as [string, string]] : [])] };
   })();
-  const addTerrain = (tool: typeof TERRAIN_KINDS[number]['kind'] | 'select') => {
-    const go = () => { location.hash = `#/terrain?add=${tool}`; };
-    if (unsaved) setAsk({ text: '저장하지 않은 지도 편집이 있습니다. 편집 내용을 버리고 지형 만들기로 갈까요?', yes: '지형 만들기로', go: () => {
-      leaving.ask = null; left.current = true; go();
-    } }); else go();
-  };
   // 점 정리: 판 그림을 받아 떠 있는 점(작은 벽 덩어리 · 둘레가 모두 빈 곳)을 둘레 색으로 채운 PNG. 없으면 한 줄로 알림
   const tidyUp = async () => {
     if (tidy || tidying) return;
@@ -515,10 +520,10 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   // 시안 u7_5_edit: 머리줄 = ‹ · 층 이름 · 편집 중 · 2D/3D · 취소 · 새 버전으로 저장(옛 «지도 저장» 창 없음). 지형 추가는 시뮬 지형 편집기를 연다
   return <div className={`proto${document.documentElement.dataset.theme === 'light' ? ' light' : ''} u7`} aria-label="지도 편집 화면" data-u7="u7_5_edit">
     <div className="pane side"><span className="ttl">지형 추가</span>
-      <p className="mu2" style={{ fontSize: '12.5px', margin: '8px 4px 0', lineHeight: '1.5' }}>학습 지형에서 골라 시뮬 지형 편집기에서 지도 위에 놓습니다.</p>
+      <p className="mu2" style={{ fontSize: '12.5px', margin: '8px 4px 0', lineHeight: '1.5' }}>학습 지형을 골라 이 지도 위 원하는 자리를 누르면 놓입니다.</p>
       <div className="h3">학습 지형</div>
       <div role="radiogroup" aria-label="학습 지형" data-u7-terrains>{TERRAIN_KINDS.map((t) =>
-        <button key={t.kind} type="button" role="radio" aria-checked={t.kind === tk.kind} className={`lay u7-tk${t.kind === tk.kind ? ' on' : ''}`} disabled={lock} data-terrain={t.kind} onClick={() => setTk(t)}>
+        <button key={t.kind} type="button" role="radio" aria-checked={t.kind === tk.kind} className={`lay u7-tk${t.kind === tk.kind ? ' on' : ''}`} disabled={lock} data-terrain={t.kind} onClick={() => { setTk(t); if (tool !== 'terrain') pick('terrain'); }}>
           <svg className="ic" aria-hidden="true" viewBox="0 0 24 24" style={{ width: '17px', height: '17px' }}>{t.icon}</svg>{t.name}
           <span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>{m1(t.L)} × {m1(t.W)} m</span></button>)}</div>
       <div className="h3" style={{ marginTop: '22px' }}>고른 것 · {tk.name}</div>
@@ -528,7 +533,8 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
         <div className="row" style={{ gap: '8px' }} data-changed><i className="sw2 e-new" />바뀐 요소 {changed}</div>
         <div className="row" style={{ gap: '8px' }}><i className="sw2 e-nogo" />{tool === 'NO_GO' ? '금지 구역 그리는 중' : `금지 구역 ${nNoGo} · 감속 구역 ${nSlow}`}</div>
         <div className="row" style={{ gap: '8px' }}><i className="sw2 e-line" />벽 · 지우개 선 {f.edits.length}</div>
-        {objs(f).length > 0 && <div className="row" style={{ gap: '8px' }} data-edit-objects={objs(f).length}><i className="sw2 e-line" style={{ background: 'none', border: '1.5px dashed var(--accent)' }} />{tool === 'object' ? '시뮬 물체 놓는 중' : `시뮬 물체 ${objs(f).length}`}</div>}
+        {objs(f).length > 0 && <div className="row" style={{ gap: '8px' }} data-edit-objects={objs(f).length}><i className="sw2 e-line" style={{ background: 'none', border: '1.5px dashed var(--accent)' }} />{tool === 'object' ? '시뮬 물체 놓는 중' : (() => { const nt = objs(f).filter((o) => terrainOf(o.name)).length; return nt ? `학습 지형 ${nt} · 시뮬 물체 ${objs(f).length - nt}` : `시뮬 물체 ${objs(f).length}`; })()}</div>}
+        {tool === 'terrain' && <div className="row" style={{ gap: '8px' }} data-terrain-placing><i className="sw2 e-new" />{tk.h > 0 ? `${tk.name} 놓는 중 · 지도를 누르세요` : `${tk.name}은 지도 위에 놓을 수 없음`}</div>}
         {tidy && <div className="row" style={{ gap: '8px' }} data-tidy={tidy.removed}><i className="sw2 e-line" />{`다듬기 · 떠 있는 점 ${tidy.removed.toLocaleString('ko-KR')} 지움`}
           <button type="button" className="mx-x" aria-label="점 정리 되돌리기" title="되돌리기" disabled={lock} onClick={() => setTidy(null)} style={{ marginLeft: 'auto' }}>✕</button></div>}</div>
       {/* 왼쪽 「겹」 켜고 끄기는 시안 u7_5 에 없는 옛 칸이라 뺌(팀장 12/06 16:11). 겹은 늘 다 보임 */}
@@ -584,8 +590,18 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
           {lay.zones && <NoGoMarks v={v} zones={fv.zones} r={r} />}
           {/* 23 시뮬 물체 = 점선 상자(시뮬에만 있음 · 실측 그림 그대로) */}
           {lay.objects && <g data-objects>{objs(f).map((o, i) => { const k = `objects.${i}`, on = sel === k || badKey === k;
-            return <polygon key={o.id} data-key={k} data-object={o.name} points={boxCorners(o).map(([x, y]) => toPixel(v, x, y).join(',')).join(' ')}
-              style={{ fill: 'var(--accent)', fillOpacity: on ? 0.22 : 0.08, stroke: badKey === k ? 'var(--bad)' : 'var(--accent)', strokeWidth: on ? 2.5 : 1.8, strokeDasharray: '6 4', cursor: tool === 'pick' ? 'move' : undefined }} vectorEffect="non-scaling-stroke"><title>{`${o.name} · 시뮬에만 있는 물체`}</title></polygon>; })}</g>}
+            const cs = boxCorners(o).map(([x, y]) => toPixel(v, x, y)), t = terrainOf(o.name);
+            // 학습 지형은 시안 u7_5 「E3 경사 15°」 처럼 긴 쪽을 가로지르는 칸 줄(계단 = 단 수 · 경사 = 6 줄) + 위 이름표
+            const long = o.sx >= o.sy, n = t?.kind === 'stairs' && t.it.kind === 'stairs' ? t.it.steps : t?.kind === 'ramp' ? 6 : 0;
+            const at = (a: P, b: P, u: number): P => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+            const [a0, a1, a2, a3] = cs as [P, P, P, P], top = cs.reduce((m, q) => (q[1] < m[1] ? q : m), cs[0]);
+            return <g key={o.id} data-terrain-obj={t?.kind}>
+              <polygon data-key={k} data-object={o.name} points={cs.map((q) => q.join(',')).join(' ')}
+                style={{ fill: 'var(--accent)', fillOpacity: on ? 0.22 : 0.08, stroke: badKey === k ? 'var(--bad)' : 'var(--accent)', strokeWidth: on ? 2.5 : 1.8, strokeDasharray: '6 4', cursor: tool === 'pick' ? 'move' : undefined }} vectorEffect="non-scaling-stroke"><title>{`${o.name} · ${t ? '학습 지형 · 시뮬에만 있음' : '시뮬에만 있는 물체'}`}</title></polygon>
+              {n > 1 && <g style={{ pointerEvents: 'none' }}>{Array.from({ length: n - 1 }, (_, j) => { const u = (j + 1) / n, [p, q] = long ? [at(a0, a1, u), at(a3, a2, u)] : [at(a0, a3, u), at(a1, a2, u)];
+                return <line key={j} x1={p[0]} y1={p[1]} x2={q[0]} y2={q[1]} style={{ stroke: 'var(--accent)', strokeWidth: 1, opacity: 0.7 }} vectorEffect="non-scaling-stroke" />; })}</g>}
+              {t && <text x={top[0]} y={top[1] - r * 0.6} style={{ fill: 'var(--accent)', fontSize: r * 1.5, fontWeight: 700, pointerEvents: 'none', paintOrder: 'stroke', stroke: 'var(--paper)', strokeWidth: r * 0.3 }} data-terrain-label>{o.name}</text>}
+            </g>; })}</g>}
           {vxs && <g data-vertices>{vxs.map(([x, y], j) => { const [a, b] = toPixel(v, x, y); return <circle key={j} data-vertex={`${sel}:${j}`} cx={a} cy={b} r={r * 0.55} style={{ fill: 'var(--paper)', stroke: 'var(--accent)', strokeWidth: 2, cursor: 'move' }} vectorEffect="non-scaling-stroke"><title>꼭짓점 끌기</title></circle>; })}</g>}
           {pts.length > 0 && <g data-drawing>
             <polyline points={pts.map(([x, y]) => toPixel(v, x, y).join(',')).join(' ')} style={{ fill: 'none', stroke: color, strokeWidth: 2, strokeDasharray: '4 3' }} vectorEffect="non-scaling-stroke" />
@@ -686,7 +702,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     </fieldset>
     {/* 시안 u7_5: 지형 추가(시뮬 지형 편집기) · 물체 추가(이 판의 시뮬 물체 점선 상자 · 조정 12/05 00:27 (나)) · 점 정리(떠 있는 점 지운 새 판) · 금지 구역 = 접근 금지 그리기 */}
     <div className="tl" style={{ left: '20px', top: '20px', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 6 }} data-u7-tools>
-      <button type="button" className={`g dk tool${tool === 'pick' ? ' on' : ''}`} data-u7-tool="terrain" data-terrain-place disabled={lock} title={`${tk.name} 를 시뮬 지형 편집기에서 지도 위에 놓습니다`} onClick={() => addTerrain(tk.kind)}>{ic('<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>', 20)}지형 추가</button>
+      <button type="button" className={`g dk tool${tool === 'terrain' ? ' on' : ''}`} aria-pressed={tool === 'terrain'} data-u7-tool="terrain" data-terrain-place disabled={lock} title={`지도를 누르면 ${tk.name}을 그 자리에 놓습니다`} onClick={() => pick(tool === 'terrain' ? 'pick' : 'terrain')}>{ic('<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>', 20)}지형 추가</button>
       <button type="button" className={`g dk tool${tool === 'object' ? ' on' : ''}`} aria-pressed={tool === 'object'} data-u7-tool="object" disabled={lock} onClick={() => pick(tool === 'object' ? 'pick' : 'object')}
         title="시뮬에만 있는 상자를 지도에 놓습니다 · 실측 그림은 그대로">{ic('<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>', 20)}물체 추가</button>
       <button type="button" className={`g dk tool${tidy ? ' on' : ''}`} aria-pressed={!!tidy} disabled={lock || tidying || !v.upload_id} data-u7-tool="points" onClick={tidyUp}
@@ -750,6 +766,7 @@ const ICON: Record<Tool, JSX.Element> = {
   connector: ic(<path d="M3 17h4v-4h4V9h4V5h2" />),
   WALL: ic(<path d="M4 16L16 4" style={{ strokeWidth: 3.5 }} />),
   object: ic(<rect x="3" y="3" width="14" height="14" rx="1.5" strokeDasharray="3 2" />),
+  terrain: ic(<path d="M2 17l5-9 3 4 3-6 5 11z" />),
 };
 const ICON2: Record<'back' | 'fwd' | 'reset' | 'grid', JSX.Element> = {
   back: ic(<><path d="M7 4 3 8l4 4" /><path d="M3 8h9a5 5 0 0 1 0 10H9" /></>),

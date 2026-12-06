@@ -321,6 +321,8 @@ VARIANTS = {
     # RUN_HANDBACK 자동 넘김 (mai 18:16): 사람이 놓기 단추로 돌려준 것 (manual) 이 아닐 때. 까닭은 data.reason.
     'RUN_HANDBACK_AUTO': '연결이 끊겨 {robot} 조종권이 실행으로 돌아갔습니다.',
     'RUN_HANDBACK_PERIOD_END': '요청한 기간이 끝나 {robot} 조종권이 실행으로 돌아갔습니다.',
+    # X1 (팀장 12/06 18:47): 조종권 요청은 결재 없이 바로 넘어감 · 결재 칸에는 넘어간 기록만
+    'APPROVAL_LEASE_AUTO': '{other}님에게 {robot} 조종권이 결재 없이 넘어갔습니다.',
 }
 # Events written without render() (sim_maps.py): fixed sentence, no time prefix, no params.
 PLAIN = {
@@ -396,6 +398,8 @@ def message_code(ev, agent):
         code = 'ROBOT_DISCONNECTED_SIM'
     if not agent and ev.code == 'RUN_HANDBACK' and (ev.data or {}).get('reason', 'manual') != 'manual':
         code = 'RUN_HANDBACK_PERIOD_END' if ev.data['reason'] == 'period_end' else 'RUN_HANDBACK_AUTO'
+    if not agent and ev.code == 'APPROVAL_DECIDED' and (ev.data or {}).get('auto') is True:
+        code = 'APPROVAL_LEASE_AUTO'
     if agent and ev.code in AGENT_CODES and ev.code == 'HISTORY_STORAGE_BLOCKED':
         code = 'AGENT_HISTORY_STORAGE_BLOCKED'
     return code

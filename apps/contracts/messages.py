@@ -278,6 +278,7 @@ EVENT_MESSAGE_PARAMS = {
     'ROBOT_DISCONNECTED_SIM': ('time', 'robot'),
     'RUN_HANDBACK_AUTO': ('time', 'robot'),
     'RUN_HANDBACK_PERIOD_END': ('time', 'robot'),
+    'APPROVAL_LEASE_AUTO': ('time', 'other', 'robot'),
     'SIM_PAIR_REPAIRED': (),
     'SIM_MAP_REGISTERED': (),
     'SIM_MODEL_REJECTED': (),

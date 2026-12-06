@@ -128,6 +128,20 @@ export function northShot(box: THREE.Box3, floor: number, aspect: number) {
  *  높이각 FULL_EL · 화각 SITE_FOV 는 northShot 과 같고, 방위는 z01 처럼 남서에서 북동을 봄(PV_AZ · 가까운 왼쪽 아래 모서리가 크게).
  *  판 여덟 모서리를 화면 좌표로 재서 좌우 ±PV_X 안 · 위 ≤ PV_TOP · 아래 ≥ PV_BOT(아래 제목 줄 위)에 드는 가장 가까운 거리(mai 12/05 16:50 · 16:55) */
 export const PV_AZ = 16;
+/** 판마다 정한 미리 보기 방위(팀장이 그림으로 고른 것만 · 나머지는 PV_AZ 그대로) */
+export const PV_AZ_OF: Record<string, { az: number; near: number; fwd: number }> = {
+  '30c833db-a918-4936-a9a0-39f059fbfeae': { az: 40, near: 0.74, fwd: 2.5 },   // 조선대 6 층: 오른쪽 위로 뻗는 긴 복도를 비스듬히 내려다봄 · 칸을 거의 꽉 채움(팀장 12/07 00:51 그림 362)
+};
+/** previewShot + 판별 방위 · 가까이(near = 거리 배율) · fwd = 보는 방향(땅 위)으로 카메라 · 바라보는 점을 함께 옮김(m · 그림이 아래로) */
+export function pvShot(id: string, box: THREE.Box3, floor: number, aspect: number) {
+  const o = PV_AZ_OF[id], s = previewShot(box, floor, aspect, o?.az);
+  if (o) {
+    s.position.sub(s.target).multiplyScalar(o.near).add(s.target);
+    const f = new THREE.Vector3(s.target.x - s.position.x, s.target.y - s.position.y, 0).normalize().multiplyScalar(o.fwd);
+    s.position.add(f); s.target.add(f);
+  }
+  return s;
+}
 const PV_TOP = 0.84, PV_X = 0.97, PV_BOT = -0.56;
 export function previewShot(box: THREE.Box3, floor: number, aspect: number, azDeg = PV_AZ) {
   const el = (FULL_EL * Math.PI) / 180, az = (azDeg * Math.PI) / 180, cam = new THREE.PerspectiveCamera(SITE_FOV, aspect, 0.1, 1e6), p = new THREE.Vector3();
@@ -202,7 +216,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         orbit.enableDamping = false; orbit.maxPolarAngle = Math.PI / 2 - 0.05;   // 그리기는 움직일 때만(change) · 바닥 아래로 못 감
         orbit.listenToKeyEvents(el);   // 칸에 초점이 있으면 화살표로 옮기기
         // 지도 열기 3D 보기(bright · still 아님) 점토 판 바탕도 밝게(팀장 12/06 05:29 「이 뷰로 냅둬 톤만 바꿔」)
-        const draw = () => { if (shot) scene.background = PERSP_BG; else if (!look.textured) scene.background = bright || still && !top ? PERSP_BG : color('--bg', '#0B0E11'); gl.render(scene, cam); };   // persp 칸 = 그림 바탕 회색 그대로 · 미리 보기(still · top 아님)도 밝은 바탕(실측 · 점토 판 · 팀장 12/06 05:59)
+        const draw = () => { if (shot) scene.background = PERSP_BG; else if (!look.textured) scene.background = !look.field && (bright || still && !top) ? PERSP_BG : color('--bg', '#0B0E11'); gl.render(scene, cam); };   // 실측 점토 판(look.field) = 어두운 바탕(팀장 12/07 01:12) · persp 칸 = 그림 바탕 회색 그대로 · 미리 보기(still · top 아님)도 밝은 바탕(실측 · 점토 판 · 팀장 12/06 05:59)
         const aim = () => { if (shot) { cam.fov = perspFov(shot, cam.aspect); cam.updateProjectionMatrix(); } };
         const view = (top: boolean) => {
           const d = Math.max(size.x, size.y, 6);
@@ -212,7 +226,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
             orbit.update(); draw(); return;
           }
           // 미리 보기(still)도 지도 열기 3D 보기와 같은 첫 시점(팀장 12/04 05:06 정한 각도 · 12/05 16:30 「처음에 두고 3D 로 볼 수 있게」)
-          const north = !top ? (still ? previewShot : northShot)(box, z, cam.aspect) : null;
+          const north = !top ? (still ? pvShot(v.id, box, z, cam.aspect) : northShot(box, z, cam.aspect)) : null;
           if (top) cam.position.set(c.x, c.y - 0.01, z + d * 1.1);
           else cam.position.copy(north!.position);
           if (north) orbit.target.copy(north.target);
@@ -225,7 +239,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         let fly = 0;
         const home = () => {
           cancelAnimationFrame(fly);
-          const goal = shot ? { position: new THREE.Vector3(...shot.pos), target: new THREE.Vector3(...shot.at) } : (still ? previewShot : northShot)(box, z, cam.aspect), p0 = cam.position.clone(), t0 = orbit.target.clone(), t1 = performance.now();
+          const goal = shot ? { position: new THREE.Vector3(...shot.pos), target: new THREE.Vector3(...shot.at) } : (still ? pvShot(v.id, box, z, cam.aspect) : northShot(box, z, cam.aspect)), p0 = cam.position.clone(), t0 = orbit.target.clone(), t1 = performance.now();
           const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
           const step = () => {
             const k = calm ? 1 : Math.min(1, (performance.now() - t1) / 1000), e = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2;

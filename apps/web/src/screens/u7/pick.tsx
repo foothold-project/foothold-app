@@ -17,7 +17,7 @@ import { CloudPreview, CloudTop, readCloud, useVoxelCloud, type CloudFile } from
 import { mapName, mapText } from './map-names';
 import { EmptyArt as Art } from '../../emptyart';
 import { AddFloor, FloorFlow } from './floorflow';
-import { PERSP_CAM, useRender } from './renders';
+import { PERSP_CAM, fieldScan, useDarkBg, useRender } from './renders';
 import type { Robot, User } from '../../fake';
 
 import '../../proto/ui.pv.css';
@@ -102,7 +102,10 @@ const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; 
 /** 층 줄 썸네일: 컬러 렌더 위 그림이 있으면 그것(renders.ts), 없으면 판 썸네일 */
 // 층 줄 썸네일 = 위에서 내려다본 컬러 탑(top.mini · 팀장 12/03 22:30 owner-2230/257 · 258 「모든 현장 · 층 컬러 탑뷰」). 탑이 없을 때만 퍼스펙 → 판 썸네일.
 export function RenderThumb({ id, v }: { id: string; v?: MapVersion }) {
-  const persp = useRender(id, 'persp', v?.copied_from_id), top = useRender(id, 'top', v?.copied_from_id);   // 되돌린 판 = 되돌린 대상 판 렌더
+  const persp = useRender(id, 'persp', v?.copied_from_id), full = useRender(id, 'top', v?.copied_from_id);   // 되돌린 판 = 되돌린 대상 판 렌더
+  // 층 줄은 위에 얹는 표시가 없어 목록 전용 자른 그림(thumb · 지형 범위로 칸 꽉)을 먼저. 없으면 판 사각 그대로인 top(00:15 조정)
+  const cut = useRender(full ? id : undefined, 'thumb', v?.copied_from_id), topRaw = full && cut !== null ? cut ?? full : full === undefined ? undefined : null;
+  const topDark = useDarkBg(topRaw, !!v && fieldScan(v)), top = topRaw && topDark === null ? null : topDark;   // 실측 판 Top 둘레 흰 바탕 = 카드 톤(새 임무 카드와 같은 useDarkBg · thumb 이 이미 어두우면 그대로)
   // 렌더가 없는 3D 지도 파일 판(voxel_map) = 서버 칸으로 위에서 본 높이색 점(지도 다듬기 29 · 평면 점유 그림 대신) · 받는 동안 · 실패면 판 썸네일
   const cells = useVoxelCloud(persp === undefined && top === undefined && v && voxelOf(v) ? v.id : undefined);
   return persp === null || top === null ? null : top ? <img className="u7-render" src={top} alt="" data-render="top" />
@@ -114,6 +117,11 @@ const ThArt = () => <div className="th empty" data-th-art><EmptyArt className="a
 /** 빈 상태 그림 = W64 생성 그림(emptyart · 절대 주소) 하나. 지도 탭은 map 그림 */
 export const EmptyArt = ({ className }: { className?: string }) => <Art kind="map" className={className} />;
 const EmptyThumb = () => <EmptyArt className="th-none-art" />;
+/** 판 없는 층 줄: 렌더 목록에 층 id 로 썸네일(thumb)이 있으면 그것(조선대-HESAI-check · 팀장 12/07 01:12 「빈 판 그림 말고 같은 결」), 없으면 빈 그림 */
+export function FloorArt({ fid }: { fid: string }) {
+  const t = useRender(fid, 'thumb');
+  return t ? <div className="th"><img className="u7-render" src={t} alt="" data-render="thumb" /></div> : t === null ? <div className="th" /> : <ThArt />;
+}
 const levelName = (n: number) => (n < 0 ? `지하 ${-n}층` : `${n}층`);
 const BAD_LEVEL = '층 번호는 -1000~1000 사이 정수로 입력하세요(지하 1층 = -1).';
 /** 새 현장 등록(팀장 11/30 02:43 · 6 · 10): 현장 이름 + 첫 층 하나. 첫 건물은 현장과 같은 이름으로 등록한다.
@@ -528,7 +536,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
         <div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl">{mapName(cur.building.name, lang)} · {lang === 'en' ? 'Floors' : '층'}</span></div>{/* 「층마다 지도 하나」 는 왼쪽 줄 아래 「층마다 지도를 따로 등록합니다.」 와 같은 말이라 뺌(W182) */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: '0 1 auto', minHeight: 0, overflowY: 'auto' }} data-floor-list>{floors.map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, [tc, tt] = x ? tagOf(x) : ['', ''];
           return <div key={f.id} className={`frow${f.id === fl?.id ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={f.id === fl?.id} data-floor-row={f.id} {...press(() => selectFloor(f.id))}>
-            {f.approved_version_id ? <div className="th"><RenderThumb id={f.approved_version_id} v={x} /></div> : <ThArt />}
+            {f.approved_version_id ? <div className="th"><RenderThumb id={f.approved_version_id} v={x} /></div> : <FloorArt fid={f.id} />}
             <div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b translate="no">{mapName(f.name, lang)}</b>{x && <span className={tc}>{tt}</span>}
               {x && voxelOf(x) && <span className="tag m" style={{ marginLeft: '8px' }} data-voxel-chip>3D</span>}</div>
               {x && <div className="meta">{x.label && <span className="u7-ver-label" translate="no" title={x.label} data-ver-label>{x.label}</span>}<span>{pointsText(x) && `${pointsText(x)} · `}{areaOf(x)} ({meters(x).wh})</span><span>{dateOf(x)} · v{x.number}</span></div>}</div>

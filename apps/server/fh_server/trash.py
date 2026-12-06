@@ -93,6 +93,14 @@ def install(app, DB, Identity, fail, authorize, event):
         authorize(user, 'O')
         if kind == 'floor':
             db.scalar(select(Organization).where(Organization.id == user.org_id).with_for_update())
+        if kind == 'scenario':
+            # 「배정 풀고 삭제」 로 함께 푼 배정을 되살림(img14 Codex 2차) · 배정을 시나리오보다 먼저 잠금
+            archived = db.scalar(select(Scenario.archived_at).where(Scenario.org_id == user.org_id, Scenario.id == identifier))
+            last = db.scalar(select(Event.data).where(Event.org_id == user.org_id, Event.code == 'SCENARIO_ARCHIVED',
+                Event.data['id'].astext == str(identifier)).order_by(Event.id.desc()).limit(1)) if archived is not None else None
+            if last and last.get('released_assignments'):
+                from .assignments import revive_released
+                revive_released(db, user, last['released_assignments'])
         row = own(db, user, kind, identifier)
         if row.archived_at is None:
             return

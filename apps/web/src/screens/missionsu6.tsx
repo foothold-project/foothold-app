@@ -3,7 +3,7 @@
  *  일정 · 가용 · 예상은 폰 판(missiontab.tsx)과 같은 훅(usePlan · useRoute · useMissionList), 배정 · 실행은 시안 u15_2 창(missionsu6pre.tsx).
  *  탭 안의 모든 단추는 시안 화면 흐름(u6_1 ~ u6_9 · u15_1 · u15_2)으로만 간다 */
 import { UPPER_TAG, isUpper, jobTitle, missionKind, plainName } from './missionkinds';
-import { useRender } from './u7/renders';
+import { fieldScan, useDarkBg, useRender } from './u7/renders';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { tabTop } from '../menu';
 import { dayBack, dayBackFloor } from '../rehearseisle';
@@ -14,7 +14,7 @@ import '../proto/dark.pv.css';
 import '../proto/light.pv.css';
 import './missionsu6.css';
 import './missionsu6.app.css';
-import type { BusyHour, Estimate, MapSite, MapVersion, Mission, RobotAvailability, Scenario, ScheduleSlot } from '../../../contracts/ts';
+import type { Assignment, BusyHour, Estimate, MapSite, MapVersion, Mission, RobotAvailability, Scenario, ScheduleSlot } from '../../../contracts/ts';
 import { dateOf, tagOf } from './u7/pick';
 import { api, type ApiFail } from '../api';
 import { robotStatus, runOn, type Robot, batPct } from '../fake';
@@ -93,6 +93,9 @@ export function MissionsU6(c: MissionProps & { initial?: View }) {
   const maps = useMemo(() => approvedMapPlaces(places), [places]);
   // 임무 지도 고르기(u6_2)에는 점검 자리(시험 현장 · 지형 코스 = real2sim 확인용, 팀장 12/02 12:42)를 뺀다. 시뮬 로봇 만들기에는 남음
   const missionMaps = useMemo(() => siteOrdered(maps.filter((p) => !provingGround(p))), [maps]);
+  // 새 임무 지도 고르기(u6_2): 지도는 하나(팀장 12/06 18:47 img5). 시뮬 세계 건물(sim_world_id · 「지하 공동구 · 구간 A」 같은 시뮬 전용 판)은 빼고
+  //  지도 탭에 등록된 지도만. 시뮬 예행은 서버가 등록 지도 ↔ 시뮬 판 짝(ui1_factory)으로 돌린다
+  const setupMaps = useMemo(() => missionMaps.filter((p) => !p.building.sim_world_id), [missionMaps]);
   // D16: 지도 탭이 넘긴 층 · 판(at)으로 모의 실행 지도를 그린다 · 목록으로 돌아가면 다시 승인 판
   const [at, setAt] = useState<AtMap | null>(null);
   const missions = useMissionList(c.cancel);
@@ -140,8 +143,31 @@ export function MissionsU6(c: MissionProps & { initial?: View }) {
     pick: (f: string) => { setMapFloor(f); const first = listed.find((s) => s.floor_ids[0] === f); m.setSel(first?.id ?? ''); } };
   const [view, setView] = useState<View>(() => {
     const pick = tabTop.missions ? null : keptMission.setupRobot;   // 위쪽 탭 「임무」 로 들어옴 = 첫 화면(남은 준비 화면 열지 않음 · 팀장 12/03 20:32)
-    return c.initial ?? (back ? { at: 'day' } : pick?.user === c.user.id ? { at: 'setup', robot: pick.id } : { at: 'main' });
+    // X14(팀장 12/06 18:47): 로봇 탭 「임무 추가」 = 새 임무가 아니라 첫 화면에서 그 로봇이 돌 수 있는 지도의 임무를 골라 배정(로봇은 골라 둔 채)
+    return c.initial ?? (back ? { at: 'day' } : { at: 'main' });
   });
+  const [forRobot] = useState(() => (!tabTop.missions && keptMission.setupRobot?.user === c.user.id ? keptMission.setupRobot.id : ''));
+  const [forNote, setForNote] = useState(''), forDone = useRef(false), forAlive = useRef(true);
+  useEffect(() => () => { forAlive.current = false; }, []);
+  useEffect(() => {
+    // 지도 목록 · 임무 목록을 다 받은 뒤 한 번만 정함(Codex 2차 X14: 임무 목록이 늦으면 먼저 새 임무 준비로 가 버림)
+    if (!forRobot || forDone.current || !m.ready) return;
+    forDone.current = true;
+    if (!setupMaps.length) { setView({ at: 'setup', robot: forRobot }); return; }   // 승인 지도 0 = 예전처럼 그 로봇을 고른 준비 화면(mapnav1203)
+    const now = new Date(), t1 = new Date(now.getTime() + 60_000).toISOString(), name = c.robots.find((r) => r.id === forRobot)?.name ?? '로봇';
+    // 그 로봇을 후보로 주는 첫 등록 지도(서버 floor_id 거름 = 그 세계 · 짝 지도)
+    (async () => { for (const p of setupMaps) {
+      const ok = await api.availability(now.toISOString(), t1, c.cancel, p.floor.id).then((r) => r.items.some((a) => a.robot_id === forRobot), () => false);
+      if (!forAlive.current) return;
+      if (!ok) continue;
+      const first = listed.find((y) => y.floor_ids[0] === p.floor.id);
+      if (!first) continue;   // 그 지도에 임무가 없으면 다음 지도
+      setMapFloor(p.floor.id); m.setSel(first.id); plan.setRid(forRobot);   // 일정 칸도 그 로봇(Codex 2차 X14: 같은 층 다른 빈 로봇이 골라지던 것)
+      setForNote(`${name} 이 돌 수 있는 ${floorName(p.floor.name)} 임무 · 골라서 일정에 추가`); return;
+    } setView({ at: 'setup', robot: forRobot }); })();   // 돌 수 있는 지도에 임무가 없음 = 예전처럼 그 로봇을 고른 새 임무 준비(W5 12/01)
+  }, [forRobot, m.ready]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!forNote) return; const t = setTimeout(() => setForNote(''), 30_000); return () => clearTimeout(t); }, [forNote]);
+  useToast('mission-for-robot', forNote && view.at === 'main' ? <span data-tone="info" data-for-robot>{forNote}</span> : null);
   useEffect(() => { dayBack.want = false; if (tabTop.missions) { tabTop.missions = false; keptMission.setupRobot = null; } }, []);
   const main = () => { keptMission.setupRobot = null; setView({ at: 'main' }); setAt(null); m.again(); };
   const rehearse = (id: string) => { m.setSel(id); setView({ at: 'rehearse' }); };
@@ -174,7 +200,7 @@ export function MissionsU6(c: MissionProps & { initial?: View }) {
       draft={m.cur && plan.rid && plan.ok && plan.gait ? { id: 'draft', robot_id: plan.rid, scenario_id: m.cur.id, scenario_version: m.cur.number, gait: plan.gait, gait_chosen: true, start: isoAt(plan.start), end: isoAt(plan.end), kind: 'DRAFT', assignment_id: null, memo: '', created_by: c.user.id, created_at: new Date().toISOString(), run_state: null, run_id: null, run_code: null, confirmed_by: null } : null} />}
     {view.at === 'main' && <Main c={c} m={m} mi={mi} plan={plan} route={route} go={setView} fix={fix} fixOff={fixOff} setFixOff={setFixOff}
       rehearseFix={(sid) => { m.setSel(sid); setPend(true); setView({ at: 'rehearse' }); }} />}
-    {view.at === 'setup' && <Setup robots={c.robots} maps={missionMaps} cancel={c.cancel} p={plan} initialRobot={view.robot ?? plan.rid} close={main}
+    {view.at === 'setup' && <Setup robots={c.robots} maps={setupMaps} cancel={c.cancel} p={plan} initialRobot={view.robot ?? plan.rid} close={main}
       make={(floor, robot, gait) => {
         keptMission.setupRobot = null;
         plan.setRid(robot);
@@ -220,6 +246,8 @@ function useVers(maps: Place[], cancel?: AbortSignal) {
 }
 /** 할 일 지점(시안 s1 목록 · 지도 번호 칩): 이름이 있고 할 일 단계가 있는 지점. 하나도 없으면 모든 지점 */
 export const isStop = (w: { name?: string | null; mission_id: string }, jobs: Record<string, Mission>) => !!w.name && (jobs[w.mission_id]?.steps.length ?? 1) > 0;
+/** 이 사람이 풀 수 없는 배정(남의 로봇 · 서버 403). 하나라도 있으면 「배정 풀고 삭제」 는 아무것도 풀지 않음 (img14 Codex) */
+export const othersHeld = <A extends { robot_id: string }>(all: A[], mayFree: (robot: string) => boolean) => all.filter((a) => !mayFree(a.robot_id));
 export function stopsOf<W extends { name?: string | null; mission_id: string }>(ws: W[], jobs: Record<string, Mission>) { const st = ws.filter((w) => isStop(w, jobs)); return st.length ? st : ws; }
 /** 시안 아이콘(lucide 그대로) */
 export const IC = {
@@ -418,6 +446,10 @@ export type MapInfo = { floor: string; place?: Place; maps: Place[]; vers: Recor
 function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, mi }: { c: MissionProps; m: List; plan: Plan; route: Route; go: (v: View) => void;
   fix: Fix; fixOff: boolean; setFixOff: (v: boolean) => void; rehearseFix: (scenario: string) => void; mi: MapInfo }) {
   const x = m.cur, [pick, setPick] = useState<string | null>(null), [hide, setHide] = useState<Hide>({});
+  // 임무 넘김 알림(X9): 넘긴 뒤 머리줄 알림 섬에 한 장 · 10 초 뒤 내림
+  const [handed, setHanded] = useState('');
+  useEffect(() => { if (!handed) return; const t = setTimeout(() => setHanded(''), 10_000); return () => clearTimeout(t); }, [handed]);
+  useToast('mission-handover', handed ? <span data-tone="ok" data-handover-note>{handed}</span> : null);
   const [dismissed, setDismissed] = useState<string | null>(null), [picking, setPicking] = useState(false), [ins, setIns] = useState<Ins | null>(null);
   const [cam, setCam] = useState<CamState>({ view: 'top', follow: null, stopped: false });
   const org = useOrgBusy(c.cancel);
@@ -478,6 +510,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
   }, [preflightTarget, setStopTarget]);
   return <>
     <List x={x} m={m} p={p} mi={mi} picking={picking} togglePick={() => setPicking((k) => !k)} select={select}
+      mayFree={(rid) => c.user.role === 'ORG_ADMIN' || c.robots.find((r) => r.id === rid)?.owner === c.user.id} botName={(rid) => c.robots.find((r) => r.id === rid)?.name ?? '로봇'}
       edit={(id) => go({ at: 'plan', id, floor: route.floor, robot: p.rid, gait: p.gait })} add={() => go({ at: 'setup' })} />
     <div className="map" style={{ left: '388px', top: '80px', width: '1112px', height: '608px' }} aria-label="임무 지도">
       {picking ? <MapPick maps={mi.maps} cur={mi.floor} vers={mi.vers} count={mi.count} pick={(f) => { mi.pick(f); setPicking(false); setCam(pick3); }} close={() => setPicking(false)} /> : <>
@@ -505,7 +538,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
     </div>
     {showFix ? <Fix f={fix} close={() => setFixOff(true)} names={(id) => m.all?.find((y) => y.id === id)?.name} rehearse={rehearseFix} />
       : slot && sr && sx ? <PreSide key={slot.id} robot={sr} scen={sx} slot={slot} name={m.nm(sx)} all={(m.all ?? []).filter((y) => y.floor_ids[0] === sx.floor_ids[0]).map(m.nm)} user={c.user} cancel={c.cancel} close={unpick} place={route.place && sx.floor_ids[0] === route.place.floor.id ? route.place : undefined}
-        showMap={() => { setHide((h) => ({ ...h, route: false, zone: false })); setCam({ view: 'top', follow: null, stopped: true }); }} />
+        showMap={() => { setHide((h) => ({ ...h, route: false, zone: false })); setCam({ view: 'top', follow: null, stopped: true }); }} onHanded={(t) => { setHanded(t); p.again(); }} />
       : <Side x={slot ? sx : x} robots={c.robots} p={p} slot={slot} ins={ins} insRobot={insRobot} m={m} pickScen={(id) => { m.setSel(id); setCam(pick3); }}
         cancelIns={() => setIns(null)} rehearse={() => go({ at: 'day' })} preWhy={preWhy} unpick={unpick} />}
     <Day robots={c.robots} p={p} names={(id) => { const y = m.all?.find((z) => z.id === id); return y && m.nm(y); }} fix={showFix ? fix : null} made={made} ins={ins} busy={hide.busy ? undefined : org.busy} floor={mi.floor} scens={m.all ?? []}
@@ -560,7 +593,7 @@ function Stat({ x, route, est, jobs, gait }: { x: Scenario; route: Route; est: E
 export const sameSpot = (job: string, spot?: string | null) => !!spot && (job === spot || job.endsWith(` ${spot}`));
 /** 왼쪽 임무 목록(B4 s1 · 화면 높이 전체 열): 지도 카드(누르면 지도 고르기) · 임무 · 지점 찾기 · 고른 임무는 .mcard(할 일 번호 · 끝 동작 · 편집), 나머지는 .mrow(표지 · 자리 · 약 분 · 오늘 번).
  *  줄은 끌어서 오늘 일정 로봇 줄에 놓을 수 있다(s4 새로 넣기). 칸에 다 안 들어가면 쪽으로 넘김(스크롤 없음) */
-function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Scenario; m: List; p: Plan; mi: MapInfo; picking: boolean; togglePick: () => void; select: (id: string) => void; edit: (id: string) => void; add: () => void }) {
+function List({ x, m, p, mi, picking, togglePick, select, edit, add, mayFree, botName }: { botName: (robot: string) => string; /** 이 사람이 풀 수 있는 배정의 로봇(서버 규칙: 총괄 또는 그 로봇 담당 · 아니면 403) */ mayFree: (robot: string) => boolean; x?: Scenario; m: List; p: Plan; mi: MapInfo; picking: boolean; togglePick: () => void; select: (id: string) => void; edit: (id: string) => void; add: () => void }) {
   const [page, setPage] = useState(0), [q, setQ] = useState(''), box = useRef<HTMLDivElement>(null), [h, setH] = useState(1096);
   useEffect(() => { const el = box.current; if (!el || typeof ResizeObserver === 'undefined') return; const ro = new ResizeObserver(() => setH(el.clientHeight || 1096)); ro.observe(el); return () => ro.disconnect(); }, []);
   const ql = q.trim().toLowerCase();
@@ -579,6 +612,29 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
   useEffect(() => { if (selectedIndex >= 0) setPage(Math.floor(selectedIndex / per)); }, [x?.id, per, selectedIndex]);
   useEffect(() => setPage(0), [ql, mi.floor]);
   const drag = (id: string) => (e: React.DragEvent) => { e.dataTransfer.setData('text/x-fh-scenario', id); e.dataTransfer.effectAllowed = 'copy'; };
+  // 임무 삭제(팀장 12/06 img14 「삭제를 못 함」): 고른 카드의 「삭제」 → 한 줄 확인 → 휴지통으로(DELETE /scenarios/{id}) · 알림 줄 「되돌리기」 로 복원
+  const [ask, setAsk] = useState(''), [gone, setGone] = useState<{ id: string; text: string; ok: boolean; held?: number } | null>(null), [dropping, setDropping] = useState(false);
+  const drop = (id: string) => { setDropping(true);
+    api.archivePlan('scenarios', id).then(() => { setDropping(false); setAsk(''); setGone({ id, text: '휴지통으로 옮겼습니다.', ok: true }); m.again(); },
+      async (e: ApiFail) => { setDropping(false); setAsk(''); if (e.code === 'CANCELED') return;
+        // 로봇 배정이 남아 서버가 거절(격리 DB 임무 123 중 45): 몇 개인지 세어 「배정 풀고 삭제」 를 같은 줄에 둠(실행 중 임무가 있으면 그대로 거절)
+        const all = /배정/.test(e.message) ? (await api.assignments(null).catch(() => [] as Assignment[])).filter((a) => a.scenario_id === id && (a.status === 'ACTIVE' || a.status === 'PENDING')) : [];
+        setGone({ id, text: all.length ? `이 임무에 로봇 배정 ${all.length} 개가 있어 바로 지울 수 없습니다.${heldBy(all)}` : `삭제하지 못했습니다. ${e.message}`, ok: false, held: othersHeld(all, mayFree).length ? 0 : all.length }); }); };
+  // 남의 로봇 배정은 풀 수 없음(서버 403): 하나라도 있으면 아무것도 풀지 않고 까닭만(Codex 20:25 img14 · 일부만 풀리고 삭제는 실패하던 것)
+  const heldBy = (all: Assignment[]) => { const other = othersHeld(all, mayFree); return other.length ? ` 그중 ${other.length} 개는 다른 담당 로봇(${[...new Set(other.map((a) => botName(a.robot_id)))].join(' · ')})이라 그 담당이나 총괄만 풀 수 있습니다.` : ''; };
+  // 배정 풀고 삭제: 서버 한 거래(DELETE ?release_assignments=true). 도중에 담당이 바뀌어도 일부만 풀리지 않음(Codex 2차 img14)
+  const freeDrop = async (id: string) => { setDropping(true);
+    try { const mine = (await api.assignments(null)).filter((a) => a.scenario_id === id && (a.status === 'ACTIVE' || a.status === 'PENDING'));
+      if (othersHeld(mine, mayFree).length) { setDropping(false); setGone({ id, text: `풀지 않았습니다.${heldBy(mine)}`, ok: false }); return; }
+      await api.archivePlan('scenarios', id, undefined, true);
+      setDropping(false); setAsk(''); setGone({ id, text: `휴지통으로 옮겼습니다. 배정 ${mine.length} 개도 함께 풀었습니다.`, ok: true }); m.again();
+    } catch (e) { setDropping(false); const f = e as ApiFail; if (f.code === 'CANCELED') return;
+      setGone({ id, text: f.code === 'FORBIDDEN' ? '다른 담당 로봇의 배정이 있어 아무것도 풀지 않았습니다. 그 담당이나 총괄만 풀 수 있습니다.' : `배정을 풀지 못했습니다. 아무것도 바뀌지 않았습니다. ${f.message}`, ok: false }); } };
+  // 되돌리기: 서버가 함께 푼 배정도 되살림(담당이 바뀐 로봇 것은 남김) · 되살린 수를 다시 세어 보임
+  const undrop = (id: string) => api.restore('scenario', id).then(async () => {
+    const back = (await api.assignments(null).catch(() => [] as Assignment[])).filter((a) => a.scenario_id === id && a.status === 'ACTIVE').length;
+    setGone({ id, text: back ? `임무와 배정 ${back} 개를 되돌렸습니다.` : '임무를 되돌렸습니다.', ok: true }); m.again(); },
+    (e: ApiFail) => setGone({ id, text: `되돌리지 못했습니다. ${e.message}`, ok: false }));
   const n = mi.count(mi.floor);
   return <div ref={box} className="pane" style={{ left: '24px', top: '80px', width: '340px', bottom: '24px', padding: '20px 18px' }} aria-label="임무 목록">
     <div className="row" style={{ justifyContent: 'space-between', marginBottom: '14px' }}><span className="ttl">임무</span>
@@ -600,12 +656,20 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
             {spot && <span className="mu2 u6-ellip" style={{ marginLeft: 'auto', fontSize: '13px', flexShrink: 0, maxWidth: '45%' }}>{spot}</span>}</li>; })}</ol>
           {st.length > 5 && <div className="step mu2">그 밖 지점 {st.length - 5}</div>}</>; })()}
         <div className="step mu2" style={{ fontWeight: '600' }}><Ic d={IC.flag} /><span data-finish-mode={y.finish?.mode ?? 'STAY'}>{FINISH[y.finish?.mode ?? 'STAY']}</span>
-          <button type="button" className="btns u6-edit" data-edit-mission onClick={() => edit(y.id)}>{y.archived_at ? '열기' : '편집'}</button></div>
+          {!y.archived_at && <button type="button" className="btns u6-edit" style={{ marginLeft: 'auto' }} data-drop-mission onClick={() => setAsk(y.id)}>삭제</button>}
+          <button type="button" className="btns u6-edit" style={y.archived_at ? undefined : { marginLeft: '6px' }} data-edit-mission onClick={() => edit(y.id)}>{y.archived_at ? '열기' : '편집'}</button></div>
+        {ask === y.id && <div className="row" role="group" aria-label="삭제 확인" style={{ gap: '6px', marginTop: '6px', justifyContent: 'flex-end' }} data-drop-ask>
+          <span className="lab" style={{ marginRight: 'auto' }}>휴지통으로 옮길까요?</span>
+          <button type="button" className="btns u6-edit" onClick={() => setAsk('')} data-drop-no>취소</button>
+          <button type="button" className="btnp u6-edit" disabled={dropping} onClick={() => drop(y.id)} data-drop-yes>{dropping ? '옮기는 중…' : '휴지통으로'}</button></div>}
       </div>
         : <button key={y.id} type="button" className="mrow u6-mrow2" aria-pressed={false} data-mission={y.id} onClick={() => select(y.id)} draggable onDragStart={drag(y.id)}>
           <div style={{ minWidth: 0 }}><div className="row" style={{ gap: '8px' }}><Code c={cd.code} /><span className="u6-ellip">{cd.title}</span>{y.archived_at && <span className="lab" data-trash> 휴지통</span>}</div>
             <div className="mmeta num row" style={{ gap: '8px' }}><span className="u6-mtxt">{[cd.tail, cd.area || `${y.waypoints.length} 지점${y.est_distance_m > 0 ? ` · ${d} ${u}` : ''}`].filter(Boolean).join(' · ')}</span>{bd && <span className="u6-bundle" data-bundle>{bd}</span>}</div></div>
           <span className="mu2 num u6-mrow-r" data-dur>{dm != null && <span>{dm} 분</span>}{k > 0 && <span>오늘 {k}</span>}</span></button>; })}
+    {gone && <p className={`lab u6-why${gone.ok ? '' : ' bad'}`} role={gone.ok ? 'status' : 'alert'} data-drop-note>{gone.text}
+      {gone.ok && gone.text.startsWith('휴지통') && <button type="button" className="btns" style={{ marginLeft: '8px', height: '30px', padding: '0 10px' }} onClick={() => undrop(gone.id)} data-drop-undo>되돌리기</button>}
+      {!gone.ok && !!gone.held && <button type="button" className="btns" style={{ marginLeft: '8px', height: '30px', padding: '0 10px' }} disabled={dropping} onClick={() => freeDrop(gone.id)} data-drop-free>{dropping ? '푸는 중…' : '배정 풀고 삭제'}</button>}</p>}
     {ql && <Why data-find-why>{list.length ? `「${q.trim()}」 이 있는 임무 ${list.length} · 지점 이름 · 할 일로도 찾습니다` : `「${q.trim()}」 이 있는 임무 0 · 다른 말로 찾기`}</Why>}
     {m.ready && !m.list.length && !m.err && <div className="u6-empty" data-empty="mission"><EmptyArt kind="mission" w={240} /><b>{mi.place ? `${floorName(mi.place.floor.name)} 첫 임무 만들기` : '첫 임무 만들기'}</b><Why>새 임무를 눌러 만드세요</Why></div>}
     {!m.ready && !m.err && <Why>임무 목록을 불러오는 중…</Why>}
@@ -973,6 +1037,7 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
   // 기본 지도(팀장 12/02 14:30 A2): 큰 공장 1층 마당과 배관 = 관제 질감판과 좌표가 같은 판(factoryFrame) 또는 데모 공장 1층. 이름으로 고르지 않음. 없으면 첫 지도
   const factoryOf = (x: Place) => { const v = vers[x.floor.approved_version_id!]; return factoryDemo(x) || (!!v && factoryFrame(v)); };
   const f = floor || (maps.find(factoryOf) ?? maps[0])?.floor.id || '', avail = p.avail ?? [];
+  useEffect(() => { p.setFloor(f); return () => p.setFloor(''); }, [f]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [no3, setNo3] = useState<string[]>([]);
   const isFree = pickable;
   // 로봇 탭에서 고른 로봇(initialRobot)은 지금 시간에 비어 있지 않아도 고른 채로 둔다 · 바쁘면 usePlan 이 비는 시간으로 옮긴다(12/02 A2 검증)
@@ -995,7 +1060,7 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
       style={{ position: 'relative', borderRadius: '18px', overflow: 'hidden', ...(on ? { border: '1.5px solid rgba(0,195,137,.7)', boxShadow: '0 0 0 4px rgba(0,195,137,.12)' } : { border: '1px solid var(--line)' }), background: 'rgba(255,255,255,.03)' }}>
       <div style={{ height: big ? '356px' : '150px', position: 'relative', overflow: 'hidden' }}>{/* 큰 카드 370 → 356: 칸 맨 아래 쪽 넘김(52 px) 자리 */}
         {/* 지도 카드 = 위에서 내려다본 3D(Map3D still top · 공장은 관제 질감판 factory_kr, 팀장 12/02 「3D Top 뷰 컬러」). 모형이 없거나 못 그리면 썸네일 */}
-        <SetupTop id={v?.id} big={big}>{modelOf(v) && !no3.includes(v!.id) ? <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }} data-setup-3d><Map3D key={v!.id} v={v!} still top bright robots={[]} factory={factoryOf(x)} missing={() => setNo3((o) => [...o, v!.id])} /></div>
+        <SetupTop id={v?.id} big={big} field={!!v && fieldScan(v)}>{modelOf(v) && !no3.includes(v!.id) ? <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }} data-setup-3d><Map3D key={v!.id} v={v!} still top bright robots={[]} factory={factoryOf(x)} missing={() => setNo3((o) => [...o, v!.id])} /></div>
           : <Thumb id={x.floor.approved_version_id} v={v ?? undefined} className="u6-mapimg" overview={big} />}</SetupTop>
       </div>
       {on && <span style={{ position: 'absolute', right: '14px', top: '14px', color: '#00c389', width: '34px', height: '34px', borderRadius: '50%', background: 'rgba(12,15,20,.6)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IC.check} s={22} /></span>}
@@ -1085,8 +1150,12 @@ export function RobotPill({ robot, route, label, bad }: { robot: Robot; route: R
 }
 
 /** 새 임무 지도 카드 바탕 = /map-renders 컬러 탑뷰(팀장 12/02 14:30 「3D Top 뷰로 찍힌 컬러 지도」 · 12/03 12:07). 렌더 없는 판만 지금 그림(children) */
-function SetupTop({ id, big, children }: { id?: string; big: boolean; children: ReactNode }) {
-  const top = useRender(id, 'top'), [bad, setBad] = useState(false);
-  if (top === null) return null;
-  return top && !bad ? <img className="u6-mapimg" src={big ? top.replace('.top.mini.', '.top.') : top} alt="" data-render="top" style={{ objectFit: 'cover' }} onError={() => setBad(true)} /> : <>{children}</>;
+// img6(팀장 12/06): 지도 탭 층 줄과 같은 보정 Top 렌더를 자르지 않고 통째로(cover 는 2층 · 지붕 · 공동구를 잘라 다른 그림처럼 보였음)
+// 실측 판(현장 스캔)은 그림 둘레 흰 바탕만 카드 톤으로(useDarkBg · 조정 12/07 00:49 공개 final9e 「흰 바탕」) · 크기 · contain 그대로
+export function SetupTop({ id, big, field = false, children }: { id?: string; big: boolean; field?: boolean; children: ReactNode }) {
+  // 카드는 그림만(시작점 · 경로를 얹지 않음) = 층 줄과 같은 목록 전용 thumb(실측 = 후처리 보정 점 Top · 팀장 12/06 「새 임무 지도 썸네일은 보정해 얻은 깔끔한 Top」)을 먼저, 없으면 top. 임무 2D 바탕은 top 그대로
+  const cut = useRender(id, 'thumb'), top1 = useRender(id, 'top'), top0 = cut === null ? null : cut ?? top1, [bad, setBad] = useState(false);
+  const top = useDarkBg(top0 && big ? top0.replace(/\.(top|thumb)\.mini\./, '.$1.') : top0, field);
+  if (top0 === null || (top0 && top === null)) return null;
+  return top && !bad ? <img className="u6-mapimg" src={top} alt="" data-render="top" data-render-bg={field ? 'dark' : undefined} style={{ objectFit: 'contain', background: cut ? '#111' : 'rgba(255,255,255,.04)' }} onError={() => setBad(true)} /> : <>{children}</>;
 }

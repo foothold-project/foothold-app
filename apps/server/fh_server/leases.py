@@ -27,6 +27,9 @@ DRIVING_WINDOW_S = 2.0
 # (approvals LEASE_REQUEST) 로 남는다. 누구에게 묻는지는 전송 층 (Realtime.lease_approvers) 이 정한다.
 # 화면 단추는 lease_actions 로만 정한다.
 REQUEST_TIMEOUT_S = 30
+# X1 (팀장 12/06 18:47 다시 못박음): 조종권 요청은 총괄 승인 없이 바로 넘어간다 · 결재 칸은 넘어간 기록만.
+# 담당 바꾸기 (PERMANENT) 는 결재 그대로. False = 옛 총괄 결재 흐름 (그 흐름을 재는 옛 시험만 끔)
+REQUEST_DIRECT = True
 # 넘겨주기 (팀장 12/03 06:18 · 12/05 21:06): 쥔 사람이 고른 사람이 7 초 안에 「받기」 를 눌러야 넘어간다.
 # 거절 · 7 초 지남 · 쥔 사람이 바뀜 (반납 · 만료 · 회수 · 임무로) 이면 쥔 사람이 그대로 쥔다.
 GIVE_TIMEOUT_S = 7
@@ -104,6 +107,7 @@ class Request:
     robot_name: str | None = None
     duration: str | None = None  # LEASE_DURATIONS chosen by the requester (A4 기간), or None
     hold_s: float | None = None  # period length from the grant; None: no timer
+    auto: bool = False  # X1 결재 없이 바로 넘김: 대기 행 없음 · 결재 기록은 넘김이 끝난 grant() 에서만 (취소되면 아무 행도 없음)
 
 
 @dataclass
@@ -245,7 +249,7 @@ class Arbiter:
         r = self.robot(robot)
         req, r.request = r.request, None
         # 대기 결재 행을 닫는다 (A4 #643). 요청자가 거둠 · 회수 · 정지 · 끊김 모두 여기를 지난다.
-        return [*self.result(robot, req, 'CANCELED'), self.audit(robot, 'REQUEST_CLOSED', req.actor)] if req else []
+        return [*self.result(robot, req, 'CANCELED'), *([] if req.auto else [self.audit(robot, 'REQUEST_CLOSED', req.actor)])] if req else []
 
     def cancel(self, robot, actor):
         r = self.robot(robot)
@@ -467,14 +471,14 @@ class Arbiter:
         return 'request'
 
     def request(self, robot, actor, timeout=REQUEST_TIMEOUT_S, *, approvers=None, route=None,
-                assignee=None, robot_name=None, duration=None, hold_s=None):
+                assignee=None, robot_name=None, duration=None, hold_s=None, immediate=False):
         """A non-assignee asks for someone else's robot, free or held. approvers: the connections asked,
         chosen by the transport: the site's supervisors or directors. Only
         they may answer. None keeps the old holder-asks rule; then the route follows the holder's role
         (ADMIN for an ORG_ADMIN holder), never a fixed OWNER. assignee ({'id', 'display_name'} or None)
         and robot_name ride on the notice so it names requester, assignee and robot."""
         r = self.robot(robot)
-        if self.clock() < r.cooldown.get(actor.user, float('-inf')):
+        if self.clock() < r.cooldown.get(actor.user, float('-inf')) and not immediate:
             raise LeaseError('LEASE_REQUEST_COOLDOWN', '30초 뒤 다시 요청하세요.', 429)
         if r.transfer:
             raise LeaseError('LEASE_FREE', '조종권을 넘기고 있습니다.')
@@ -489,6 +493,20 @@ class Arbiter:
         if (holder and (holder == actor or holder.user == actor.user)) or r.request:
             raise LeaseError('LEASE_REQUEST_PENDING', '이미 조종 중이거나 요청이 있습니다.')
         approvers = tuple(dict.fromkeys(c for c in approvers if c != actor.connection))
+        if immediate:
+            # X1 (팀장 12/06 18:47 다시 못박음): 조종권 요청은 총괄 승인 없이 바로 넘어간다. 넘김은 늘 하던 안전 넘김
+            # (begin · STOP 확인 · 0 확인) 그대로이고, 결재 칸에는 넘어간 기록 한 줄 (APPROVAL_DECIDED auto) 만 남는다.
+            at = self.clock()
+            req = Request(self.ids(), actor, holder, at + timeout, approvers=(), route=route or 'ADMIN', started=at,
+                          assignee=assignee, robot_name=robot_name, duration=duration, hold_s=hold_s)
+            req.auto = True
+            data = {'request_id': req.id, 'assignee_id': assignee['id'] if assignee else None,
+                    'route': 'AUTO', 'duration': duration}
+            # 결재 기록 (넘어갔습니다) 은 안전 넘김이 실제로 끝난 grant() 에서만 남긴다 (Codex VERIFY-ROBOTTAB-1931).
+            # REQUEST 의 route AUTO 는 대기 행을 열지 않는다 (realtime.record · VERIFY-ROBOTTAB2): STOP · 리모컨 · 0 확인
+            # 시간 넘김으로 취소되면 결재 칸에 아무것도 남지 않음
+            return [self.audit(robot, 'REQUEST', actor, holder, data=data),
+                    *self.begin(robot, actor, req, cause='lease_transfer')]
         if not approvers:
             raise LeaseError('LEASE_NO_APPROVER', '허가할 현장 책임자나 총괄이 접속해 있지 않습니다.')
         route = route or 'OWNER'
@@ -703,6 +721,14 @@ class Arbiter:
                                  else tr.period[1] if tr.period and not req else None))
         effects = [self.effect('agent', robot, t='lease', lease_id=r.holder.lease_id, holder_type=r.holder.holder_type),
                    self.announce(robot), self.audit(robot, 'TAKE', tr.actor)]
+        if tr.request and tr.request.auto:
+            req = tr.request
+            effects.append(self.effect('audit', robot, op='APPROVAL_DECIDED', code='APPROVAL_DECIDED', user_id=req.actor.user,
+                                       session_id=req.actor.session, other_user_id=req.actor.user, approval={
+                                           'approved': True, 'auto': True, 'requester_id': req.actor.user, 'request_id': req.id,
+                                           'assignee_id': req.assignee['id'] if req.assignee else None,
+                                           'waited_s': max(0.0, at - req.started), 'duration': req.duration,
+                                           'holder_id': req.holder.user if req.holder else None}))
         if tr.request:
             effects += [*self.result(robot, tr.request, 'ACCEPTED'),
                         self.audit(robot, 'ACCEPT', tr.request.approver or tr.request.holder, tr.actor,

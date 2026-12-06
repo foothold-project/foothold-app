@@ -13,7 +13,7 @@ import { simTune } from '../phone';
 import { COMBO_BLOCK, SIDE_BLOCK, axesOf, canDrive, tokStick } from '../serverdrive';
 import { deadzone, keyStick, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { keyAxes } from '../simdrive';
-import { IDLE_MISSION, NO_MAP_HERE, forgetBoards, barChipText, checkHead, checkLooks, driveLabel, hotBub, jointTip, railOrder, sideLabel, simTok } from '../screens/u4/robotu4';
+import { IDLE_MISSION, NO_MAP_HERE, forgetBoards, barChipText, checkHead, checkLooks, driveLabel, hotBub, jointTip, railOrder, sideLabel, simTok, splatFrame } from '../screens/u4/robotu4';
 import { seqLines } from '../screens/readycheck';
 import { EN } from '../lang.en';
 import { en, setLang } from '../lang';
@@ -149,6 +149,79 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(open()).toEqual(['rest']);
     click($('.rail [data-rail-shift="duty"] .rhead')!);
     expect(open()).toEqual(['duty']);
+  });
+
+  it('Rail 한 화면 맞춤 · 스크롤바 없음(팀장 12/03 07:25 R10 · 12/05 15:39 · 2fd9b0fa 되살림): 칸을 넘으면 접고 끝에서 「외 N」, 칩 하나만 볼 때도', () => {
+    // jsdom 은 배치가 없어 줄 하나 = 100 px, 칸 = 250 px 로 흉내(줄이 셋 이상이면 넘침)
+    const proto = HTMLElement.prototype, sh = Object.getOwnPropertyDescriptor(proto, 'scrollHeight'), ch = Object.getOwnPropertyDescriptor(proto, 'clientHeight');
+    Object.defineProperty(proto, 'scrollHeight', { configurable: true, get(this: HTMLElement) { return this.classList.contains('rlist') ? 100 * this.querySelectorAll('.rcard').length : 0; } });
+    Object.defineProperty(proto, 'clientHeight', { configurable: true, get(this: HTMLElement) { return this.classList.contains('rlist') ? 250 : 0; } });
+    try {
+      const shifted = ON.map((r) => ({ ...r, shiftGroup: 'ON_DUTY' as const }));
+      mount('u-kim', shifted); serve(...shifted.map((r) => r.id));
+      const fits = () => $('.rail .rlist')!.scrollHeight <= $('.rail .rlist')!.clientHeight;
+      const names = () => [...$$('.rail .rcard').map((r) => r.getAttribute('data-r')!), ...$$('.rail .rpeek [translate="no"]').map(text)].join(' · ');
+      // 고르기 전: 근무조도 접힘 → 한 화면 · 로봇은 「외 N」 줄에 남음(사라지지 않음)
+      expect(fits()).toBe(true);
+      for (const r of shifted) expect(names()).toContain(r.name);
+      // 근무조 머리를 눌러 고른 뒤: 끝에서 한 대씩 「외 N」
+      click($('.rail [data-rail-shift="duty"] .rhead')!);
+      expect(fits()).toBe(true);
+      expect($('.rail [data-rail-peek="duty"]')).not.toBeNull();
+      // 칩 하나만 볼 때(옛: 16 줄 스크롤): 한 줄 줄 → 끝에서 「외 N」
+      click($('[data-rail-chip="all"]')!);
+      const chip = $$('.rchips [role="tab"]').find((x) => !/ 0$/.test(text(x)) && x.getAttribute('data-rail-chip') !== 'all')!;
+      click(chip);
+      expect(fits()).toBe(true);
+      expect($('.rail .rgrp[data-compact]')).not.toBeNull();
+    } finally {
+      if (sh) Object.defineProperty(proto, 'scrollHeight', sh); else delete (proto as { scrollHeight?: number }).scrollHeight;
+      if (ch) Object.defineProperty(proto, 'clientHeight', ch); else delete (proto as { clientHeight?: number }).clientHeight;
+    }
+    expect(u4css).not.toMatch(/\.u4 \.rlist\{[^}]*scrollbar-width:thin/);
+    expect(u4css).toContain('.u4 .rlist::-webkit-scrollbar{display:none}');
+  });
+
+  it('Rail 「외 N」 줄을 누르면 접힌 로봇이 차례로 나와 고를 수 있음(Codex VERIFY-ROBOTTAB-1931 K-19) · 근무조 펼침 · 칩 하나', () => {
+    const proto = HTMLElement.prototype, sh = Object.getOwnPropertyDescriptor(proto, 'scrollHeight'), ch = Object.getOwnPropertyDescriptor(proto, 'clientHeight');
+    Object.defineProperty(proto, 'scrollHeight', { configurable: true, get(this: HTMLElement) { return this.classList.contains('rlist') ? 100 * this.querySelectorAll('.rcard').length : 0; } });
+    Object.defineProperty(proto, 'clientHeight', { configurable: true, get(this: HTMLElement) { return this.classList.contains('rlist') ? 250 : 0; } });
+    try {
+      const shifted = ON.map((r) => ({ ...r, shiftGroup: 'ON_DUTY' as const }));
+      mount('u-kim', shifted); serve(...shifted.map((r) => r.id));
+      const cards = () => $$('.rail .rcard').map((r) => r.getAttribute('data-r')!);
+      /** 「외 N」 을 눌러 가며 모든 로봇이 한 번은 카드로 나오는지 · 한 화면은 그대로 */
+      const reachAll = (peek: string) => {
+        const seen = new Set(cards());
+        for (let i = 0; i < shifted.length && seen.size < shifted.length; i++) {
+          const p = $(`.rail [data-rail-peek="${peek}"]`)!;
+          expect(p.getAttribute('role')).toBe('button');
+          click(p);
+          expect($('.rail .rlist')!.scrollHeight).toBeLessThanOrEqual(250);
+          cards().forEach((n) => seen.add(n));
+        }
+        expect([...seen].sort()).toEqual(shifted.map((r) => r.name).sort());
+      };
+      click($('.rail [data-rail-shift="duty"] .rhead')!);
+      expect($('.rail [data-rail-peek="duty"]')).not.toBeNull();
+      reachAll('duty');
+      // 앞에 나온 접혔던 로봇을 누르면 골라짐
+      const last = shifted.find((r) => cards().includes(r.name) && r.name !== cards()[0])!;
+      click($(`.rail .rcard[data-r="${last.name}"]`)!);
+      expect($(`.rail .rcard[data-r="${last.name}"]`)!.className).toContain('on');
+      // 칩 하나만 볼 때도 같은 길
+      const chip = $$('.rchips [role="tab"]').find((x) => !/ 0$/.test(text(x)) && x.getAttribute('data-rail-chip') !== 'all')!;
+      const group = chip.getAttribute('data-rail-chip')!;
+      click(chip);
+      if ($(`.rail [data-rail-peek="${group}"]`)) {
+        const before = cards();
+        click($(`.rail [data-rail-peek="${group}"]`)!);
+        expect(cards()).not.toEqual(before);
+      }
+    } finally {
+      if (sh) Object.defineProperty(proto, 'scrollHeight', sh); else delete (proto as { scrollHeight?: number }).scrollHeight;
+      if (ch) Object.defineProperty(proto, 'clientHeight', ch); else delete (proto as { clientHeight?: number }).clientHeight;
+    }
   });
 
   it('머리: 이름 · 칩 넷(연결 · 모드 · 배터리 · 온도) 순서 · 조종자는 알림 섬 알약(W111) · 오른쪽 탭 조종 · 점검 · 로봇 설정', () => {
@@ -568,7 +641,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(text($('[data-u4-loc]'))).toBe('위치 추정 켜짐');
   });
 
-  it('A18 · 3DGS가 게시된 판에서 지도 크게 열고 3DGS 켜기', async () => {
+  it('A18 · 실기 · 3DGS가 게시된 판: 기본은 지금 지도 (조정 12/06 18:39) · 「실사 표면」 을 켜면 그 3DGS 를 깐 Go2 뒤 2 m 3D 보기 · 끄면 지도', async () => {
     const version = { ...V, splat_sha256: 'a'.repeat(64) };
     const bytes = new ArrayBuffer(32), get = vi.spyOn(api, 'splat').mockResolvedValue(bytes);
     spies.push(get);
@@ -578,22 +651,53 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     await flush();
     expect($('[data-u4-splat-toggle]')).toBeNull();
     toMain('map');
+    expect($('[data-u4-splat-toggle]')?.getAttribute('aria-pressed')).toBe('false');   // 기본 끔 = 지금 승인 지도
     expect($('[data-u4-map="v1"]')).not.toBeNull();
-    const toggle = $('[data-u4-splat-toggle]');
-    expect(toggle?.getAttribute('aria-pressed')).toBe('false');
     expect(get).not.toHaveBeenCalled();
-    click(toggle!);
+    click($('[data-u4-splat-toggle]')!);
     expect($('[data-u4-splat-toggle]')?.getAttribute('aria-pressed')).toBe('true');
-    expect($('canvas[data-u4-splat="loading"]')).not.toBeNull();
-    await act(async () => { await import('../screens/u4/splatview'); });
-    const canvas = $('canvas[data-u4-splat="ready"]');
+    expect($('canvas[data-u4-splat]')).toBeNull();   // 실기는 따로 위에서 본 판이 아니라 3D 보기 안에 깜
+    await flush();
     const [, signal] = get.mock.calls[0];
     expect(get).toHaveBeenCalledWith('v1', signal);
-    expect(canvas).not.toBeNull();
-    expect(mountSplat).toHaveBeenCalledWith(canvas, bytes, signal, expect.any(Function));
-    toMain('rgb');
+    expect($('[data-u4-map3d][data-u4-scansplat="1"]')).not.toBeNull();
+    expect($('[data-u4-map="v1"]')).toBeNull();
+    expect(mountSplat).not.toHaveBeenCalled();
+    click($('[data-u4-splat-toggle]')!);   // 끄기: 지도만
     expect(signal?.aborted).toBe(true);
-    expect($('canvas[data-u4-splat], [data-u4-splat-toggle]')).toBeNull();
+    expect($('[data-u4-scansplat]')).toBeNull();
+    expect($('[data-u4-map="v1"]')).not.toBeNull();
+    expect($('[data-u4-splat-toggle]')?.getAttribute('aria-pressed')).toBe('false');
+    toMain('rgb');
+    expect($('[data-u4-scansplat], [data-u4-splat-toggle]')).toBeNull();
+  });
+
+  it('A18 · splatFrame: 같은 때 오돔 자세와 지도 위치로 지도 틀 3DGS 를 오돔 장면에 맞춤', () => {
+    const at = splatFrame({ x: 1, y: 2, z: .3, yaw: Math.PI / 2 }, { x: 3, y: 0, yaw: 0 }, null)!;
+    const put = (x: number, y: number) => [at.x + Math.cos(at.yaw) * x - Math.sin(at.yaw) * y, at.y + Math.sin(at.yaw) * x + Math.cos(at.yaw) * y];
+    const [rx, ry] = put(3, 0), [fx, fy] = put(4, 0);   // 지도 위 로봇 자리 → 오돔 로봇 자리 · 지도 +x 1 m = 로봇 앞(오돔 +y)
+    expect(rx).toBeCloseTo(1); expect(ry).toBeCloseTo(2); expect(fx).toBeCloseTo(1); expect(fy).toBeCloseTo(3);
+    expect(at.z).toBeCloseTo(.3);
+    expect(splatFrame(null, { x: 0, y: 0, yaw: 0 }, null)).toEqual({ x: 0, y: 0, z: 0, yaw: 0 });   // 오돔 판 전 = 원점
+    expect(splatFrame(null, null, null)).toBeNull();
+  });
+
+  it('A18 · 지도 위치가 없는 실기: 지도 칸 3DGS 는 기본으로 받고 「실사 표면」 으로 끈다 (X5 · 팀장 12/06 23:26)', async () => {
+    const meta = vi.spyOn(api, 'liveSplatMeta').mockReturnValue(new Promise(() => {}));
+    spies.push(meta);
+    board([], [], { ...V, splat_sha256: 'a'.repeat(64) });
+    mount('u-park', withRun()); serve('r7');
+    act(() => { push('r7', { location: { ...LOC, floor_id: null, map_version_id: null } }); });
+    await flush();
+    expect(meta).not.toHaveBeenCalled();   // 큰 지도 칸이 아니면 묻지 않음
+    toMain('map');
+    await flush();
+    const t = $('[data-u4-livesplat-toggle]')!;
+    expect(t.getAttribute('aria-pressed')).toBe('true');
+    expect(meta).toHaveBeenCalled();
+    click(t);
+    await flush();
+    expect($('[data-u4-livesplat-toggle]')!.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('A18 · 3DGS가 없는 층에서는 기존 지도, 지도판도 없으면 빈 지도 표시', async () => {
@@ -623,9 +727,10 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     act(() => { push('r7', { location: LOC }); });
     await flush();
     toMain('map');
-    const toggle = $('[data-u4-splat-toggle]')!;
-    click(toggle);
+    expect(get).not.toHaveBeenCalled();   // 기본 끔
+    click($('[data-u4-splat-toggle]')!);   // 켬 → 받기 실패
     await flush();
+    const toggle = $('[data-u4-splat-toggle]')!;
     expect($('[data-u4-map="v1"]')).not.toBeNull();
     expect($('canvas[data-u4-splat]')).toBeNull();
     expect(text($('.u4-splat-status'))).toBe('실사 표면을 열 수 없어 지도를 표시합니다.');
@@ -633,7 +738,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     get.mockResolvedValue(new ArrayBuffer(32));
     click(toggle);
     await flush();
-    expect($('canvas[data-u4-splat="ready"]')).not.toBeNull();
+    expect($('[data-u4-scansplat="1"]')).not.toBeNull();
   });
 
   // W100(팀장 11/30 18:59): 앞 · 뒤 한 단추 · 글은 지금 보는 쪽(Front / Back · 기본 Front) · 위치가 없어도 늘 · 「뒤 2 m」 따로 단추 없음
@@ -1912,7 +2017,7 @@ describe('W157 서버 끊김 중 로봇 탭 같은 뜻 한 곳(run10 「같은 �
     expect(text($('[data-drive-line="link"]'))).toContain('서버 연결 끊김 · 다시 연결 중');
     const r7 = rows().find(([id]) => id === 'r7')![1];
     expect(r7).not.toMatch(/다시 연결 중|연결 끊김/);
-    expect(r7).toBe('실제');   // 마지막 상태를 모르니 종류만(상태 글 없음)
+    expect(r7).toBe('실제 · 연결 중');   // 마지막 상태를 모르니 종류 · 「연결 중」 만(12-07 00:50)
     expect(heads().filter((h) => h.includes('연결 끊김'))).toEqual([]);
     // 로봇 탭 전체에서 「다시 연결 중」 · 「연결 끊김」 이 보이는 글은 섬 한 줄뿐
     const seen = box.cloneNode(true) as HTMLElement; seen.querySelectorAll('[hidden]').forEach((x) => x.remove());   // 숨긴 덧말(섬 줄과 같은 뜻 · hidden)은 보이지 않음
@@ -1921,6 +2026,20 @@ describe('W157 서버 끊김 중 로봇 탭 같은 뜻 한 곳(run10 「같은 �
     tick(1500); serve('r7');
     act(() => { push('r7', ON7); });
     expect(rows().find(([id]) => id === 'r7')![1]).toBe('실제 · 대기');
+  });
+
+  it('[0050] 서버 끊김 중에도 목록 틀은 정상과 같음: 조 머리 · 근무조 펼침 · 대기조 접힘, 줄 상태만 「연결 중」', () => {
+    const shifted = ON.map((r, i) => ({ ...r, shiftGroup: i % 2 ? 'STANDBY' as const : 'ON_DUTY' as const }));
+    mount('u-kim', shifted); serve(...shifted.map((r) => r.id));
+    for (const r of shifted) act(() => { push(r.id, ON7); });
+    const frame = () => $$('.rail .rgrp').map((g) => [g.getAttribute('data-rail-shift'), g.hasAttribute('data-open'), text(g.querySelector('.rhead')).replace(/ · 연결 끊김 \d+$/, ''), [...g.querySelectorAll('.rcard')].map((r) => r.getAttribute('data-r'))]);
+    const ok = frame();
+    expect(ok.map(([k, o]) => [k, o])).toEqual([['duty', true], ['rest', false]]);
+    act(() => { w.drop(1006); });
+    expect(rt.link().at).toBe('lost');
+    expect(frame()).toEqual(ok);   // 머리 없이 모두 펼친 옛 모양(머리 없음 · 대기조도 밖)이 아님
+    expect(heads().filter((h) => h.includes('연결 끊김'))).toEqual([]);
+    expect(new Set(rows().map(([, t]) => t))).toEqual(new Set(['실제 · 연결 중']));
   });
 
   it('로봇 자체 끊김(서버 정상)은 그대로: 묶음 「대기 · 연결 끊김」 · 줄 「실제 · 다시 연결 중」', () => {
