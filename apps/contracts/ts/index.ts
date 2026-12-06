@@ -5095,7 +5095,7 @@ export interface RunWaypointSkipped {
   mission_name: string;
   floor_id: string;
   map_version_id: string;
-  reason: "MANUAL_CONTROL" | "OPERATOR_SELECTED" | "OPERATOR_RETURN" | "HANDOVER" | "ROUTE_RECOVERY";
+  reason: "MANUAL_CONTROL" | "OPERATOR_SELECTED" | "OPERATOR_RETURN" | "HANDOVER" | "ROUTE_RECOVERY" | "USER_SCHEDULE";
   pose: AgentPose | null;
   agent_instance_id: string;
   report_seq: number;

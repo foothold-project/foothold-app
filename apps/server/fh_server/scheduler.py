@@ -112,19 +112,28 @@ def settle(db, org_id, row, state, code=None):
                            'MISSED': 'SCHEDULE_RUN_MISSED'}[state], reason=code)
 
 
+def slot_state(factory, org_id, slot_id):
+    with factory() as db:
+        return db.scalar(select(ScheduleSlot.run_state).where(ScheduleSlot.org_id == org_id, ScheduleSlot.id == slot_id))
+
+
 def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=None, user_holds=None, not_yet=None,
-              ends=None):
+              ends=None, waiting=()):
     """Claim due CONFIRMED slots exactly once. Returns start requests for slots left STARTING.
     skipped: a list that gets (slot_id, run_id[, why]) of crew patrols skipped because the robot is charging (CHARGING)
     or resting in a MAINTENANCE slot (why RESTING), so shift.tick hands them to a standby robot.
     not_yet: rid -> bool, 시작 직후 아직 붙지 않은 시뮬 (STARTUP_GRACE). 참이면 그 순찰은 잡지 않고 다음 틱에 다시 본다.
-    user_holds: rid -> bool, 사람 조종권. 참이면 그 로봇의 충전 칸을 이 트랜잭션 안에서 끝내고 순찰을 건너뛰지 않는다."""
+    user_holds: rid -> bool, 사람 조종권. 참이면 그 로봇의 충전 칸을 이 트랜잭션 안에서 끝내고 순찰을 건너뛰지 않는다.
+    waiting: 상시 걷기가 비켜 주기를 기다리는 사용자 칸 id (Scheduler.yielding) 와 그 뒤 시작 중인 칸 (pending). 살아 있는
+    대기라 재시작 잔여로 닫지 않는다 (pending 은 START_TIMEOUT_S 로 스스로 닫힘)
+    (Codex 9 차 12/06: +31 초에 MISSED · SCHEDULER_RESTARTED 로 닫힌 칸에 run.start 가 나감)."""
     claimed = []
     with factory() as db, db.begin():
         db.info['at'] = at  # 이 틱에 닫는 칸의 끝 사건 시각 (note)
         # A STARTING slot older than any live start (START_TIMEOUT_S) lost its process: never re-sent.
         for row in db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
-                ScheduleSlot.run_state == 'STARTING', ScheduleSlot.run_at < at - STALE_STARTING)
+                ScheduleSlot.run_state == 'STARTING', ScheduleSlot.run_at < at - STALE_STARTING,
+                ScheduleSlot.id.not_in(list(waiting) or [UUID(int=0)]))
                 .with_for_update(skip_locked=True)):
             # 되살리기 (restore) 는 로봇 행을 잠근다. 일정 PATCH 는 로봇 → 칸 차례라 칸을 쥔 채 로봇을 기다리면 교착한다
             # (12/03 재검토 3 차 2 · 40P01): 로봇 행을 기다리지 않고 잡고, 누가 쥐고 있으면 이 칸은 다음 틱에 다시 본다.
@@ -414,7 +423,8 @@ class Scheduler:
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
                                           hold=hold, skipped=charging_skips, user_holds=self.charge_off,
                                           not_yet=self.not_yet_connected(at),
-                                          ends=self.__dict__.setdefault('fixed_ends', {}))
+                                          ends=self.__dict__.setdefault('fixed_ends', {}),
+                                          waiting=(*self.__dict__.get('yielding', {}), *self.pending))
         for slot_id, run_id, *why in charging_skips:  # 대기조가 이 순찰을 맡는다 (shift.tick)
             self.failed_runs[slot_id] = (run_id, 0, why[0] if why else 'BATTERY_LOW')
         outcomes = []
@@ -436,6 +446,8 @@ class Scheduler:
                     outcomes.append((slot_id, 'SKIPPED', 'RUN_ACTIVE'))
                 continue
             yielding.pop(slot_id)
+            if await asyncio.to_thread(slot_state, self.factory, self.org_id, slot_id) != 'STARTING':
+                continue  # 기다리는 사이 다른 길로 닫힌 칸 (MISSED 등) 은 시작하지 않는다 (Codex 9 차)
             outcomes += self.begin(item, at)
         for slot_id, p in list(self.pending.items()):
             outcomes += self.step(slot_id, p, at)

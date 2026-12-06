@@ -342,7 +342,8 @@
         "OPERATOR_SELECTED",
         "OPERATOR_RETURN",
         "HANDOVER",
-        "ROUTE_RECOVERY"
+        "ROUTE_RECOVERY",
+        "USER_SCHEDULE"
       ],
       "title": "Reason",
       "type": "string"

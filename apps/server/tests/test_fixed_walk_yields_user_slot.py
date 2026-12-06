@@ -87,6 +87,12 @@ def test_running_fixed_walk_finishes_and_user_slot_starts_without_stop(seeded):
         assert [f['op'] for f in finish] == ['finish'], agent.seen[before:]
         assert slot_row(seeded, user)['state'] == 'STARTING'
         assert not [f for f in agent.seen[before:] if f.get('t') == 'stop']
+        # Codex 9 차: 지금 지점이 오래 걸려도 (재시작 잔여 기준 STALE_STARTING 을 넘겨도) 기다리는 칸은 MISSED 가 아니다
+        for _ in range(int(scheduler.STALE_STARTING.total_seconds()) + 15):
+            clock[0] += timedelta(seconds=1)
+            tick(client, sched, agent)
+        assert slot_row(seeded, user)['state'] == 'STARTING'
+        assert not [f for f in agent.seen[before:] if f.get('t') == 'run.start']
         # 에이전트: 지금 지점을 마치고 COMPLETED (보통 끝)
         agent.run = {**agent.run, 'status': 'COMPLETED'}
         agent.state()

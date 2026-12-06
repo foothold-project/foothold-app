@@ -4165,7 +4165,8 @@ class RunWaypointSkipped(Contract):
     mission_name: str
     floor_id: UUID
     map_version_id: UUID
-    reason: Literal['MANUAL_CONTROL', 'OPERATOR_SELECTED', 'OPERATOR_RETURN', 'HANDOVER', 'ROUTE_RECOVERY']
+    # USER_SCHEDULE (12/06 19:10): 고정 시뮬 상시 걷기가 사용자 칸에 비켜 줌 (서버 finish). 남은 지점을 건너뛰고 COMPLETED.
+    reason: Literal['MANUAL_CONTROL', 'OPERATOR_SELECTED', 'OPERATOR_RETURN', 'HANDOVER', 'ROUTE_RECOVERY', 'USER_SCHEDULE']
     pose: AgentPose | None
     agent_instance_id: UUID
     report_seq: Sequence

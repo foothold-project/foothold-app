@@ -501,4 +501,9 @@ def test_scheduled_fixed_walk_finish_completes_after_this_waypoint_without_stop(
     assert r.runs.snapshot()['status'] == 'MOVING'  # 지금 지점은 마저 간다
     r.runs._complete_waypoint()
     assert r.runs.snapshot()['status'] == 'COMPLETED'
+    # 남은 지점은 USER_SCHEDULE 로 건너뜀 (Codex 9 차: PENDING 이 남으면 서버가 COMPLETED 를 거절)
+    skipped = [m['data'] for m in r.runs.journal.entries.values() if m.get('code') == 'RUN_WAYPOINT_SKIPPED']
+    total = len(r.runs.current['plan']['segments'][0]['goals'])
+    assert [d['reason'] for d in skipped] == ['USER_SCHEDULE'] * (total - 1)
+    assert r.runs.snapshot()['progress'] == {'done': total, 'total': total}
     assert r.hub.session._generation() == gen and not r.hub.session.core.latch

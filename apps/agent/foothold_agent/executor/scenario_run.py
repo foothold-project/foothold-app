@@ -386,8 +386,10 @@ class ScenarioRun:
             # 지금 지점의 도착 · 기록이 끝나면 COMPLETED. 멈춤 중이면 바로 COMPLETED. STOP · 잠금 없음 (hold).
             if not (isinstance(peer, ServerRelay) and self.owns(peer, f)):
                 return 'FORBIDDEN', None
-            if c['status'] == 'PAUSED' or c['plan'] is None:
-                self._halt('COMPLETED', hold=True)
+            if c['plan'] is None:
+                self._halt('CANCELED', 'USER_SCHEDULE', hold=True)  # 아직 준비 중: 한 지점도 안 감
+            elif c['status'] == 'PAUSED':
+                self._finish_for_schedule()
             else:
                 c['finish_requested'] = True
             return None, None
@@ -923,13 +925,30 @@ class ScenarioRun:
             self.execution = self.performer = None
             self._complete_waypoint()
 
+    def _finish_for_schedule(self):
+        """남은 지점을 RUN_WAYPOINT_SKIPPED (USER_SCHEDULE) 로 남기고 COMPLETED (Codex 9 차 12/06: 남은 지점이 PENDING 이면
+        서버가 COMPLETED 를 RUN_REPORT_STATE 로 거절해 실행 이력이 FAILED 로 남았다). STOP · 잠금 없음 (hold)."""
+        c = self.current
+        goals = c['plan']['segments'][0]['goals'] if c.get('plan') else []
+        for idx in range(c['progress']['done'], len(goals)):
+            goal = goals[idx]
+            data = {k: goal[k] for k in ('idx', 'waypoint_ref', 'mission_id', 'mission_version', 'mission_name')}
+            data.update(run_id=c['run_id'], floor_id=c['request']['floor_id'],
+                        map_version_id=c['request']['map_version_id'], reason='USER_SCHEDULE', pose=None)
+            self._event('RUN_WAYPOINT_SKIPPED', data)
+            if not self.active or self.storage_failed:
+                return
+        if goals:
+            c['progress']['done'] = len(goals)
+        self._halt('COMPLETED', hold=True)
+
     def _complete_waypoint(self):
         c, s = self.current, self.hub.session
         if not self.active or self.storage_failed:
             return
         c['progress']['done'] += 1
         if c.get('finish_requested'):
-            self._halt('COMPLETED', hold=True)  # 서버 finish: 이 지점까지로 끝 (사용자 칸에 비켜 줌)
+            self._finish_for_schedule()  # 서버 finish: 이 지점까지로 끝 (사용자 칸에 비켜 줌)
         elif c['progress']['done'] < c['progress']['total']:
             c['step'] += 1
             s.run['step'] = c['step']
