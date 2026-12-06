@@ -392,7 +392,16 @@ def test_real_uvicorn_current_agent_causal_take_transfer_stop(seeded, tmp_path, 
                     server['base'] + '/api/v1/ws', additional_headers={'authorization': 'Bearer ' + admin}) as two, connect(
                     server['base'] + '/api/v1/ws', additional_headers={'authorization': 'Bearer ' + boss_token}) as boss:
                 for ws in (one, two, boss):
-                    await reply(ws, await send(ws, 'ping', proto='fh-rt/1'))
+                    # 권한 DB 읽기가 0.3 초씩 늦으면 첫 ping 이 0.5 초 넘은 스냅숏으로 POLICY_STALE 을 받을 수 있다 (m3 의 의도된
+                    # 거절, final7 도 부하에서 12 번 중 1 번). 연결 준비만 보는 자리라 새 스냅숏까지 다시 묻는다.
+                    async with asyncio.timeout(4):
+                        while True:
+                            ident = await send(ws, 'ping', proto='fh-rt/1')
+                            body = await read(ws, lambda m, ident=ident: m.get('t') == 'reply' and m.get('id') == ident)
+                            if body['ok'] or body['error']['code'] != 'POLICY_STALE':
+                                assert body['ok'], body
+                                break
+                            await asyncio.sleep(.05)
                 prior_ref = session.stop_ref
                 await reply(one, await send(one, 'lease.take', robot=rid))
                 lease = (await read(one, lambda m: m.get('t') == 'lease' and m.get('lease_id')))['lease_id']

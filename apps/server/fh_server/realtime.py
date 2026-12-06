@@ -71,6 +71,12 @@ CLEAN_CLOSE_CODES = frozenset({1000, 1001, 1012})  # normal · going away · ser
 # (11/29 02:33 on 8830: load while eight bodies started gave 1013 / no-code drops that came back in 3~13 s).
 SIM_RECONNECT_GRACE_S = 30.0
 DB_READ_TIMEOUT = 2.0
+# 화면에 로봇 프레임을 보내는 순간 (writer) 의 ROBOT_READ 확인이 받아 주는 권한 스냅숏 나이 (8830 12/06 send_queue_full).
+# 3 절에서 2 초로 늘렸다가, 권한을 뺏긴 화면이 최대 약 2 초 더 보이는 것을 줄이려 예전 0.5 초로 되돌림 (5 차 검증 12/06).
+# 주기 state 는 큐 밖 표시라, DB 읽기가 늦어 writer 가 기다리는 동안에도 화면 큐는 차지 않는다 (늦을 뿐).
+SCREEN_READ_STALE_S = 0.5
+TX_GAP_LOG_S = 1.0  # 피어 송신 공백이 이 이상이면서 그 피어 최대일 때 한 줄 (note_tx_gap)
+SCREEN_QUEUE = 1024  # 화면 순서 큐 칸 (전이 · 사건 · 응답만). 이것이 차는 것은 writer 가 수 초 멈춘 고장이라 그때만 1013
 PHONE_ACK_STORAGE_TIMEOUT = 5.0
 TRANSIENT_DB = (DBAPIError, OSError, asyncio.TimeoutError, PoolTimeout)
 SAFETY_CODES = {'SERVER_LINK_LOST', 'LINK_LOSS_TIMEOUT', 'EXECUTOR_STALLED',
@@ -403,6 +409,13 @@ class Peer:
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     archive: asyncio.Queue | None = None
     state_sent: float = float('-inf')
+    # 화면 0.1 초 state (8830 12/06 send_queue_full · Codex 3 차): 연속 값은 큐에 쌓지 않고 로봇마다 「보낼 최신 있음」 표시만
+    # (state_dirty) 두고, writer 가 표 (_state_slot) 차례에 그 순간의 최신 state 를 만든다. 전이 열쇠 (state_transition_key)
+    # 가 바뀐 state 만 사건 · 조종권과 같은 순서 큐에 넣는다 (버리지 않음).
+    state_keys: dict = field(default_factory=dict)
+    state_dirty: dict = field(default_factory=dict)  # 순서 있는 집합 (로봇 차례 돌림)
+    state_slot_queued: bool = False
+    state_snapped: set = field(default_factory=set)  # 대기 메시지 뒤에 state 사본을 넣어 둔 로봇 (로봇마다 하나)
     state_received_at: float = float('-inf')
     delivery_epochs: dict = field(default_factory=dict)
     revoked_robots: set = field(default_factory=set)
@@ -467,6 +480,13 @@ class PolicyBatch(dict):
     agents = None
 
 
+# 화면 state 의 전이 값 (state_transition_key). 이 값이 바뀐 state 는 느린 화면에서도 합치지 않는다.
+# 장치 상태 · 오류 코드 · 온도 · policy_map 같은 표시 값은 최신 하나로 덮어쓴다 (Codex 11:45: 장치가 두 틱마다 흔들리면
+# 그것만으로 큐가 다시 찼다). STOP 확인에 쓰는 수평 속도 · 출력은 웹 stopLine 과 같은 「0 인가」 로 열쇠에 넣는다.
+STATE_TRANSITION_FIELDS = ('connection', 'status', 'latched', 'stop_gen', 'stop_applied', 'safety_reason', 'latch_reason',
+                           'field_gate', 'field_gate_reason', 'unlock_refused', 'run_result', 'action_result',
+                           'posture_result', 'gait_result', 'control', 'remote_held', 'real_run_ready')
+STOP_SPEED_ZERO = 0.05  # apps/web stopLine 의 수평 속도 0 기준 (m/s 미만)
 SCREEN_STATE_SHARE_S = .09  # 화면 state 공유 주기: 화면 보내기 주기 0.1 초보다 조금 짧게 (같은 차례의 화면들만 나눔)
 
 class Realtime:
@@ -683,7 +703,25 @@ class Realtime:
         peer.closing = True
         if peer.close_reason is None:
             peer.close_reason = reason
-            log.warning('Realtime link closed 1013 (%s): %s', reason, self.peer_label(peer))
+            tx_at = peer.__dict__.get('tx_at')
+            log.warning('Realtime link closed 1013 (%s): %s · last send %.2f s ago · max send gap %.2f s', reason,
+                        self.peer_label(peer), self.clock() - tx_at if tx_at is not None else -1.0,
+                        peer.__dict__.get('tx_gap_max', 0.0))
+
+    def note_tx_gap(self, peer):
+        """피어별 송신 공백 (보낸 프레임 사이 최대 간격). 웹 SILENT_MS · 에이전트 LINK_TIMEOUT 3 초 침묵 끊김을 가리려고
+        (8830 12/06 15:44), 지금까지의 최대를 넘고 1 초 이상이면 한 줄 남긴다 (피어마다 최대가 늘 때만이라 줄 수는 적다)."""
+        at = self.clock()
+        last = peer.__dict__.get('tx_at')
+        peer.tx_at = at
+        if last is None:
+            return
+        gap = at - last
+        if gap > peer.__dict__.get('tx_gap_max', 0.0):
+            peer.tx_gap_max = gap
+            if gap >= TX_GAP_LOG_S:
+                log.warning('Realtime send gap %.2f s (peer max): %s queue=%d', gap, self.peer_label(peer),
+                            peer.queue.qsize())
 
     async def close_retry(self, peer, reason):
         """The server's own 1013 close (retry later): record why and leave one log line."""
@@ -1437,6 +1475,11 @@ class Realtime:
             return
         peer.delivery_epochs[rid] = peer.delivery_epochs.get(rid, 0) + 1
         peer.revoked_robots.add(rid)
+        peer.state_keys.pop(rid, None)  # 아래에서 그 로봇의 큐 state 도 버린다
+        peer.state_dirty.pop(rid, None)
+        # 아래에서 버리는 사본 (_state_snap) 의 짝도 지운다. 남으면 다시 구독해도 표 차례가 이 로봇을 영영 고르지 않는다
+        # (Claude 6 차 검증 12/06: 다시 구독 뒤 11 초 A 1 프레임 · B 38 프레임).
+        peer.state_snapped.discard(rid)
         retained = []
         while not peer.queue.empty():
             item = peer.queue.get_nowait()
@@ -1494,7 +1537,7 @@ class Realtime:
             screen.delivery_epochs[rid] = screen.delivery_epochs.get(rid, 0) + 1
         return True
 
-    def cached_access(self, peer, robots, permission, *, safety=False, handover=False, keep_lease=False):
+    def cached_access(self, peer, robots, permission, *, safety=False, handover=False, keep_lease=False, stale_s=0.5):
         policy = peer.policy
         if policy is None or policy.expires_at <= now() or peer.closing:
             raise self.api_error(401, 'AUTH_REQUIRED', '로그인이 필요합니다.')
@@ -1513,7 +1556,7 @@ class Realtime:
                 'NOT_FOUND' if permission == 'ROBOT_READ' else 'NOT_ROBOT_OWNER', '로봇 접근 권한이 없습니다.')
         # Previously verified STOP scope stays usable during a slow refresh.
         # Motion is disabled once its authorization snapshot is 500 ms old.
-        if not safety and self.clock() - policy.checked > 0.5:
+        if not safety and self.clock() - policy.checked > (stale_s if permission == 'ROBOT_READ' else 0.5):
             count_refusal(self, 'policy_stale')
             raise LeaseError('POLICY_STALE', '권한 확인을 기다리고 있습니다.', 503)
         for rid in robots:
@@ -2343,7 +2386,7 @@ class Realtime:
                 rid, epoch = delivery
                 if rid in peer.revoked_robots or epoch != peer.delivery_epochs.get(rid, 0):
                     return False
-                self.cached_access(peer, [body['robot']], 'ROBOT_READ')
+                self.cached_access(peer, [body['robot']], 'ROBOT_READ', stale_s=SCREEN_READ_STALE_S)
             text = self.shared_state_text(body) if delivery is not None and body.get('t') == 'state' else None
             peer.sending_at = self.clock()
             try:
@@ -2354,6 +2397,7 @@ class Realtime:
                         await peer.socket.send_text(text)
             finally:
                 peer.sending_at = None
+            self.note_tx_gap(peer)
             if start is not None:
                 start.phase = 'issued'
             if start_receipt is not None:
@@ -2402,6 +2446,33 @@ class Realtime:
                             await self.deny_screen(peer, 4401)
                             return
                     continue
+                if '_state_snap' in queued:
+                    peer.state_snapped.discard(queued['_state_snap'])
+                    self.queue_state_slot(peer)
+                if '_state_slot' in queued:
+                    # 연속 state 차례: 로봇 하나의 지금 최신 state. 남은 로봇은 표를 큐 끝에 다시 두어 사건과 번갈아 간다.
+                    peer.state_slot_queued = False
+                    # 최신 state 는 그 로봇의 한 번뿐인 메시지 (사건 · 전이 · STOP · 조종권) 가 큐에 남아 있으면 앞지르지 않는다
+                    # (Claude 4 차 검증 12/06: 표가 큐 앞에 남아 세대 21 해제가 사건 1 · 잠금 확인보다 먼저 나가 해제 → 잠김 → 해제).
+                    # 그런 로봇은 지금 state 의 사본을 큐 끝 (그 메시지들 뒤) 에 하나 넣는다. 사본은 지금 만들므로 앞 메시지보다
+                    # 새롭고 뒤에 올 메시지보다 오래되어 순서가 맞다. 건너뛰기만 하면 사건이 꾸준한 로봇의 state 가 끝없이
+                    # 밀렸다 (Claude 5 차 검증 12/06: 0.2 초 화면 · 사건 2 Hz 에서 8 초에 1 프레임).
+                    rid = next((key for key in peer.state_dirty if key not in peer.state_snapped), None)
+                    if rid is None:
+                        continue
+                    del peer.state_dirty[rid]
+                    self.queue_state_slot(peer)
+                    if 'state' not in peer.subscriptions.get(rid, ()) or rid in peer.revoked_robots:
+                        continue
+                    queued = {'_delivery': self.shared_screen_state(rid), '_epoch': peer.delivery_epochs.get(rid, 0)}
+                    if any(str(item.get('_delivery', item.get('_revocation', item.get('_notice', item))).get('robot')) == rid
+                           for item in list(peer.queue._queue) if '_state_slot' not in item):
+                        try:
+                            peer.queue.put_nowait({**queued, '_state_snap': rid})
+                            peer.state_snapped.add(rid)
+                        except asyncio.QueueFull:
+                            peer.state_dirty[rid] = True
+                        continue
                 body = queued.get('_delivery', queued.get('_revocation', queued))
                 private = '_delivery' in queued or (screen and 'robot' in body
                     and body.get('t') != 'subscription.revoked' and '_revocation' not in queued)
@@ -2503,7 +2574,9 @@ class Realtime:
         except TRANSIENT_DB:
             await self.retry_later(ws)
             return
-        peer = Peer(ws, actor=actor, last_rx=self.clock(), last_ping=self.clock(), budget_at=self.clock())
+        # 화면 순서 큐는 넉넉히 (SCREEN_QUEUE): 주기 state 는 큐에 쌓지 않고 전이 · 사건 · 응답만 들어간다.
+        peer = Peer(ws, queue=asyncio.Queue(SCREEN_QUEUE), actor=actor, last_rx=self.clock(), last_ping=self.clock(),
+                    budget_at=self.clock())
         accepted = False
         rejection = None
         try:
@@ -2806,6 +2879,43 @@ class Realtime:
         state = self.screen_state(rid)
         cache[rid] = (stamp, state, [])
         return state
+
+    def queue_state_slot(self, peer):
+        """보낼 연속 state 가 있으면 순서 큐에 표 하나만 (이미 있으면 그대로). 표는 칸 하나만 쓴다."""
+        if peer.state_dirty and not peer.state_slot_queued and not peer.closing:
+            with suppress(asyncio.QueueFull):
+                peer.queue.put_nowait({'_state_slot': True})
+                peer.state_slot_queued = True
+
+    def state_transition_key(self, rid, body):
+        """화면 state 에서 덮어쓰면 안 되는 전이 값만 모은 열쇠. 위치 · 배터리 · 속도 · 온도 · 지연 · 진행률 같은 연속 값은 뺀다.
+        shared_screen_state 가 나눈 같은 dict 면 로봇마다 한 번만 만든다 (화면 수만큼 다시 만들지 않음)."""
+        keys = self.__dict__.setdefault('state_key_cache', {})
+        hit = keys.get(rid)
+        if hit is not None and hit[0] is body:
+            return hit[1]
+        run = body.get('run') or {}
+        speed, applied = body.get('speed'), body.get('applied')
+        # 정지 확인 (웹 stopLine 과 같은 조건): 잠겨 있고 이 STOP 을 적용했다고 보고하고 출력 0 · 수평 속도 0.05 미만.
+        # 잠기지 않은 로봇은 늘 거짓이라 속도가 문턱을 오가도 전이가 생기지 않는다 (Codex 12:19 · 0.049 ↔ 0.051).
+        stopped = body.get('latched') is True and body.get('stop_applied') is True and bool(applied) and all(v == 0 for v in applied)
+        stop_confirmed = stopped and speed is not None and speed < STOP_SPEED_ZERO
+        # 히스테리시스: 같은 STOP 세대에서 한 번 확인되면 잠김 · 적용 · 출력 0 이 이어지는 동안 확인으로 둔다
+        # (잠긴 채 속도만 0.049 ↔ 0.051 을 오가도 전이가 생기지 않음). 세대가 바뀌거나 풀리면 처음부터.
+        seen = self.__dict__.setdefault('stop_confirmed_gen', {})
+        if stop_confirmed:
+            seen[rid] = body.get('stop_gen')
+        elif stopped and seen.get(rid) == body.get('stop_gen'):
+            stop_confirmed = True
+        elif not stopped:
+            seen.pop(rid, None)
+        key = json.dumps([body.get(name) for name in STATE_TRANSITION_FIELDS] + [
+            {name: run.get(name) for name in ('run_id', 'status', 'step', 'wait_reason', 'fail_code', 'returning')},
+            stop_confirmed,
+            (body.get('robot_info') or {}).get('fallen'),
+        ], sort_keys=True, default=str)
+        keys[rid] = (body, key)
+        return key
 
     def shared_state_text(self, body):
         """FIX-LIST 25 2 단계: shared_screen_state 가 나눠 준 바로 그 dict 면 JSON 글자도 로봇마다 한 번만 만든다.
@@ -3459,8 +3569,20 @@ class Realtime:
                     continue
                 peer.state_sent = self.clock()
                 for rid, streams in peer.subscriptions.items():
-                    if 'state' in streams:
-                        self.put(peer, self.shared_screen_state(rid))
+                    # 느린 화면에서도 큐가 state 로 차지 않게 (128 칸을 16 대 × 10 Hz 가 채워 1013 으로 끊던 길): 전이 값
+                    # (잠금 · STOP 세대 · 정지 확인 · 임무 결과 · 안전 까닭 …) 이 바뀐 state 만 순서 큐에 넣고 (Codex 11:22 · 11:45),
+                    # 나머지는 「최신 있음」 표시만 한다. writer 가 차례에 그때의 최신 state 를 보낸다 (오래된 연속 값은 남지 않음).
+                    if 'state' not in streams:
+                        continue
+                    body = self.shared_screen_state(rid)
+                    key = self.state_transition_key(rid, body)
+                    if peer.state_keys.get(rid) != key:
+                        if self.put(peer, body):
+                            peer.state_keys[rid] = key
+                            peer.state_dirty.pop(rid, None)
+                        continue
+                    peer.state_dirty[rid] = True
+                self.queue_state_slot(peer)
         except (WebSocketDisconnect, RuntimeError):
             return
         except Exception:
