@@ -69,7 +69,9 @@ def test_params_follow_the_org_thresholds():
         drain = sim_events.params('BATTERY_DRAIN', n, s)['soc_pct']
         hot = sim_events.params('OVERHEAT', n, s)['temp_c']
         cut = sim_events.params('LINK_DROP', n, s)['seconds']
-        assert 0 < drain <= s.battery_low_pct - 2 and s.joint_temp_warning_c < hot <= s.joint_temp_warning_c + 5
+        assert 0 < drain <= s.battery_low_pct - 2
+        top = max(s.joint_temp_warning_c, sim_events.SIM_HEAT_GUARD_C)
+        assert top < hot <= top + 5  # 경고를 지나 시뮬 몸 보호 엎드림 (80 °C) 까지 오른다
         assert 8 <= cut <= 25
     assert sim_events.params('FALL', 3, s) == dict(soc_pct=None, temp_c=None, seconds=None)
     assert sim_events.params('PUSH', 3, s) == dict(soc_pct=None, temp_c=None, seconds=None)

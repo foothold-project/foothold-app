@@ -378,7 +378,7 @@ export interface AgentSimCharge {
 export interface AgentSimEvent {
   t: "sim.event";
   event_id: string;
-  kind: "BATTERY_DRAIN" | "OVERHEAT" | "LINK_DROP" | "FALL";
+  kind: "BATTERY_DRAIN" | "OVERHEAT" | "LINK_DROP" | "FALL" | "PUSH";
   soc_pct: number | null;
   temp_c: number | null;
   seconds: number | null;
@@ -1069,6 +1069,7 @@ export interface Go2RobotInfo {
   quaternion?: Go2Quaternion | null;
   position?: Go2Position | null;
   temperature?: Go2Temperature | null;
+  sim_body_height_m?: number | null;
 }
 
 export interface Go2Temperature {

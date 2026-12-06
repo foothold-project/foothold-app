@@ -51,6 +51,7 @@ KINDS = (('BATTERY_DRAIN', 25), ('OVERHEAT', 20), ('LINK_DROP', 20), ('FALL', 10
 LABEL = {'BATTERY_DRAIN': '배터리 급방전', 'OVERHEAT': '관절 과열', 'LINK_DROP': '통신 끊김', 'FALL': '넘어짐',
          'PUSH': '밀림 · 넘어질 뻔한 회복'}
 WALKING = {'MOVING', 'RUNNING'}
+SIM_HEAT_GUARD_C = 80  # apps/simagent/vitals.mjs HEAT_GUARD.sitC (시뮬 몸 보호 엎드림)
 LINK_WAIT = timedelta(minutes=10)  # 끊긴 뒤 이만큼 다시 붙지 않으면 기다리지 않는다
 REFRESH = timedelta(seconds=60)    # 그날 고른 칸을 다시 읽는 간격 (사람이 칸을 더하거나 지움)
 
@@ -113,11 +114,14 @@ def due(item, p, at, run):
 
 
 def params(kind, n, settings):
-    """sim.event 의 값: 방전은 배터리 낮음 문턱 2~6 %p 아래, 과열은 경고 온도 1~5 °C 위, 끊김은 8~25 초 (짧은 끊김)."""
+    """sim.event 의 값: 방전은 배터리 낮음 문턱 2~6 %p 아래, 과열은 max(경고, 보호 80) 1~5 °C 위, 끊김은 8~25 초 (짧은 끊김)."""
     if kind == 'BATTERY_DRAIN':
         return dict(soc_pct=float(max(5, settings.battery_low_pct - 2 - n % 5)), temp_c=None, seconds=None)
     if kind == 'OVERHEAT':
-        return dict(soc_pct=None, temp_c=float(min(150, settings.joint_temp_warning_c + 1 + n % 5)), seconds=None)
+        # 12/07: 시뮬 몸은 이 값까지 몇십 초에 걸쳐 오르고 (child.mjs HEAT_RAMP_CPS) 80 °C 에서 보호 엎드림 (vitals HEAT_GUARD, Go2 X
+        # 실기 동작 · 팀장 12/06 15:52). 경고 온도와 보호 온도 가운데 높은 쪽 + 1~5 °C 라 경고를 지나 엎드림까지 간다.
+        return dict(soc_pct=None, temp_c=float(min(150, max(settings.joint_temp_warning_c, SIM_HEAT_GUARD_C) + 1 + n % 5)),
+                    seconds=None)
     if kind == 'LINK_DROP':
         return dict(soc_pct=None, temp_c=None, seconds=float(8 + n % 18))
     return dict(soc_pct=None, temp_c=None, seconds=None)

@@ -560,3 +560,31 @@ def test_mixed_size_frames_encode_one_640x360_clip(tmp_path, switch):
     video, stop = I.encode_camera(_ffmpeg(), shots, tmp_path)
     probe = subprocess.run([_ffmpeg(), '-hide_banner', '-i', str(video)], capture_output=True, text=True).stderr
     assert '640x360' in probe and 'Duration: 00:00:15' in probe, probe
+
+
+@pytest.mark.parametrize('height, want', [(None, .3), (.31, .31), (.07, .07), (-.06, .06)])
+def test_sim_joint_window_keeps_the_measured_body_height(height, want):
+    """팀장 12/07 00:45: 시뮬 사건 기록의 몸 z 가 늘 0.3 이라 넘어진 몸이 떠 있었다. 시뮬 에이전트가 보낸 sim_body_height_m 를
+    쓰고 (없으면 0.3), 바닥 아래로는 두지 않는다. 실기 position (오돔) 은 그대로."""
+    import asyncio
+    from apps.server.fh_server import incident_capture as I
+    rid = str(uuid4())
+    info = SimpleNamespace(joints=SimpleNamespace(names=list(I.JOINT_NAMES), positions=[0.] * 12),
+                           quaternion=SimpleNamespace(wxyz=[1, 0, 0, 0]), position=None, fallen=True,
+                           temperature=None, sim_body_height_m=height)
+    msg = SimpleNamespace(robot_info=info, pose=SimpleNamespace(x=1., y=2.), gait=None, speed=0., posture=None)
+
+    async def run():
+        recorder = I.IncidentRecorder('/nonexistent', 'o', 'ffmpeg', None)
+        recorder.state(rid, msg)
+        return recorder.joints[rid][-1][2]
+    assert asyncio.run(run()) == [1., 2., want]
+
+
+def test_go2_robot_info_sim_body_height_is_display_only():
+    from apps.contracts import models as C
+    base = dict(source='GO2_DDS', attitude=dict(roll=0., pitch=0.), error_code=None, fallen=False, fallen_source='imu_tilt_estimate')
+    assert C.Go2RobotInfo.model_validate({**base, 'sim_body_height_m': .12}).sim_body_height_m == .12
+    for bad in (float('nan'), 9., 'x', True):
+        assert C.Go2RobotInfo.model_validate({**base, 'sim_body_height_m': bad}).sim_body_height_m is None
+    assert 'sim_body_height_m' not in C.Go2RobotInfo.model_validate(base).model_dump()
