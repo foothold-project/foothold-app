@@ -595,7 +595,7 @@ const STAGE_NAME: Record<string, string> = { GLIM: '지도 다듬기', TOPVIEW: 
 type FloorScanGot = { rid: string; p: MappingProgress; j: MappingPostJob | null | undefined } | null | undefined;
 /** 그 층 스캔 세션 읽기(층 화면 FloorScan · 지도 탭 목록 오른쪽 칸 FloorFlow 가 같이 씀 · W158). off = 읽지 않음(지도 있는 층).
  *  undefined = 읽는 중 · null = 없음. 살아 있거나 처리 중이면 2 초마다 다시 읽음 */
-export function useFloorScan(floor: string, user: User, robots: Robot[], demo = false, off = false, again = 0): FloorScanGot {
+export function useFloorScan(floor: string, user: User, robots: Robot[], demo = false, off = false, again = 0, hold = false): FloorScanGot {
   const [got, setGot] = useState<{ rid: string; p: MappingProgress; j: MappingPostJob | null | undefined } | null | undefined>();
   const ids = useMemo(() => makers(user, robots, demo).map((r) => r.id).join(','), [user, robots, demo]);
   useEffect(() => {
@@ -617,11 +617,13 @@ export function useFloorScan(floor: string, user: User, robots: Robot[], demo = 
       if (ac.signal.aborted) return;
       setGot(hit);
       const k = hit ? kindOf(hit.p, hit.j) : 'none';
-      if (k === 'live' || k === 'processing') t = setTimeout(go, 2000);
+      // hold = 이 화면에서 막 저장한 층(FloorPost): 후처리가 아직 없으면(post null) 늦게 생길 수 있어 계속 묻는다(final9 u7_8 과 같음 · Codex 12/06 19:31)
+      const late = hold && !!hit && hit.j === null && (hit.p.status === 'SAVED' || hit.p.status === 'RECEIVED_ONLY');
+      if (k === 'live' || k === 'processing' || late) t = setTimeout(go, 2000);
     };
     go();
     return () => { ac.abort(); clearTimeout(t); };
-  }, [floor, ids, demo, off, again]);
+  }, [floor, ids, demo, off, again, hold]);
   return got;
 }
 /** 지금 스캔 중인 세션의 덧줄(걸은 시간 · 점 수) · 없으면 undefined */
@@ -665,13 +667,13 @@ function kindOf(p: MappingProgress, j: MappingPostJob | null | undefined): Floor
 }
 
 /** 지도가 있는 층의 후처리 상태(Codex 12/06 18:57 VERIFY-GO2X-SCAN5 막음): PC 저장 뒤 지도 탭으로 바로 옮기면서 u7_8 의 처리 중 · 실패 안내 ·
- *  「다시 처리」 가 사라졌다. 저장한 층 지도 위 오른쪽 아래에 u7_8 과 같은 글 · 같은 단추(data-post-fail · data-post-retry)를 둔다. 끝남 · 없음이면 그리지 않음 */
+ *  「다시 처리」 가 사라졌다. 저장한 층 지도 위 왼쪽 아래(이 화면에서 저장한 층만 · 스캔 화면이 닫힌 뒤)에 u7_8 과 같은 글 · 같은 단추(data-post-fail · data-post-retry)를 둔다. 끝남 · 없음이면 그리지 않음 */
 export function FloorPost({ floor, user, robots, demo = false }: { floor: string; user: User; robots: Robot[]; demo?: boolean }) {
   const [n, setN] = useState(0), [busy, setBusy] = useState(false), [msg, setMsg] = useState('');
-  const got = useFloorScan(floor, user, robots, demo, false, n);
+  const got = useFloorScan(floor, user, robots, demo, false, n, true);
   const k = got ? kindOf(got.p, got.j) : 'none', j = got?.j;
   const post = got && (got.p.status === 'SAVED' || got.p.status === 'RECEIVED_ONLY');
-  if (!got || !post || (k !== 'processing' && k !== 'failed')) return null;
+  if (!got || !post || (k !== 'processing' && k !== 'failed' && j !== null)) return null;   // post 없음(null) = 후처리를 기다리는 중으로 보임
   const retry = async () => {
     if (busy) return; setBusy(true); setMsg('');
     try { await api.slamPostRetry(got.rid, got.p.session_id); setN((x) => x + 1); }

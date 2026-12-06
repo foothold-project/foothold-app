@@ -524,7 +524,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
   const real = purposeOf(p.site) === 'REAL', bad = sim && !real && !!list && !err && lone(p.floor, now ?? undefined);
   // 지도 탭의 실제 · 데모 층에서 u7_6을 연다. 로봇 고르기와 조종권은 스캔 화면 안에 있다.
   const own = !sim && (demoOf(p.site) || (real && p.floor.provenance !== 'SIMULATION')),   // 데모 층 = 데모 로봇 스캔 재생(W132 · demoscan)
-    [mk, setMk] = useState(open0 === 'robot' && own), canMake = own;   // 팀장 13:15: 누르면 바로 스캔 화면(고르기 · 넘겨받기는 그 안 · W70)
+    [mk, setMk] = useState(open0 === 'robot' && own), canMake = own, [posted, setPosted] = useState('');   // posted = 이 화면에서 스캔을 저장한 층(그 층만 후처리 안내 조회 · 스캔 화면이 이미 한 조회를 겹쳐 하지 않음)   // 팀장 13:15: 누르면 바로 스캔 화면(고르기 · 넘겨받기는 그 안 · W70)
   const scanN0 = useRef(scanN);
   useEffect(() => { if (scanN === scanN0.current) return; scanN0.current = scanN; if (own) setMk(true); }, [scanN, own]);   // 같은 층 화면이 열린 채 같은 층 스캔 주소(W156)
   // 스캔 화면이 열려 있는 동안 주소 = #/map/scan/<층>(새로고침 · 다시 로그인 뒤 같은 화면) · 닫으면 #/map. 화면이 내려가는 것(로그아웃)으로는 지우지 않음
@@ -599,7 +599,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
           : v ? <>
             <MapView key={v.id} v={v} fill terrain={!!p.floor.terrain_id} show={left ? lay : undefined}>{left && trail && trails?.id === v.id && trails.list && <Trails v={v} list={trails.list} />}{hov && <Route v={v} x={hov} floor={p.floor.id} />}</MapView>
             {left && splat && <MapSplat key={splat} version={v.id} />}
-            {left && !sim && <FloorPost floor={p.floor.id} user={user} robots={robots} demo={demoOf(p.site)} />}
+            {left && !sim && !mk && posted === p.floor.id && <FloorPost floor={p.floor.id} user={user} robots={robots} demo={demoOf(p.site)} />}
           </>
           : list && !err && left && !sim ? <FloorScan floor={p.floor.id} user={user} robots={robots} demo={demoOf(p.site)} scan={own ? () => mkBtn() : null}
             upload={real && toFlow ? () => toFlow() : null} open={(id) => { setSel(id); reload(); }} />   /* 지도 없는 층 = 그 층 스캔 세션 상태(W132) · 빈 상태 글 없음 */
@@ -702,7 +702,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
     {canMock && mockOn && !mk && !editing ? <ScanScreen place={p} back={() => setMockOn(false)} toList={() => { setMockOn(false); toPick?.(); }}
       a={{ floor: p.floor.id, approved, list, user, robots, places, cancel, demo: false, mock: true, made: (id, text) => { setMockOn(false); setSel(id); setDone({ text, ok: true }); setN(n + 1); again(); } }} />
     : left && own && mk ? <ScanScreen place={p} back={(session) => { setMk(false); if (!session && !v) (toFlow ?? toPick)?.(); }} toList={() => { setMk(false); toPick?.(); }}
-      a={{ floor: p.floor.id, approved, list, user, robots, places, cancel, demo: demoOf(p.site), made: (id, text) => { setMk(false); setSel(id); setCmp(false); setD3(false); setDone({ text, ok: true }); setN(n + 1); again(); } }} />
+      a={{ floor: p.floor.id, approved, list, user, robots, places, cancel, demo: demoOf(p.site), made: (id, text) => { setMk(false); setPosted(p.floor.id); setSel(id); setCmp(false); setD3(false); setDone({ text, ok: true }); setN(n + 1); again(); } }} />
       : left && h9 && hlist && hnow ? <History p={p} list={hlist} now={hnow} names={names} real={real} cancel={cancel} back={() => { setH9(false); setUndo(null); toPick?.(); }} gone={reload} form={rollForm}
         restore={(x) => { const go = () => { setUndo({ v: x, now: hnow! }); setDone(null); setH9(true); }; if (leaving.ask) leaving.ask(go); else go(); }} />
       : editing ? main   /* 편집 = 시안 u7_5 화면(머리줄 · 저장은 Editor 안) */
