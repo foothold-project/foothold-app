@@ -56,6 +56,17 @@ DB_RETRY_GRACE = 5.0
 REAL_AUTH_STALE_S = 3.0
 BUTTON_STATE_MAX_S = 2.0  # 동작 · 자세 · 걷기 단추가 볼 로봇 상태 나이 (Go2 X 12/06: 0.5 초는 루프 밀림에 걸림)
 HELLO_TIMEOUT = 3.0
+
+
+BUTTON_FRAMES = ('unlock', 'posture', 'action', 'gait')
+
+
+def control_fresh_s(body):
+    """실기 조종 프레임이 지나갈 인증 · 쥔 화면 권한 나이. 몸을 바로 움직이는 cmd · goal · 조종권 프레임은 0.5 초 그대로.
+    풀기 · 자세 · 동작 · 걷기 단추는 단추 상태 나이 (BUTTON_STATE_MAX_S) 와 같은 2 초: Go2 X 12/06 19:31 ~ 19:38 PC load 106 ~ 165
+    에서 화면 권한이 1 ~ 2 초마다 0.5 초를 넘어 「조종 시작」 풀기 · Shift+1/2 걷기가 기록 없이 버려졌다. 조종권 회수
+    (REAL_AUTH_STALE_S 3 초) 보다 짧고, 에이전트가 신선한 몸 상태 · 정지 확인으로 다시 본다. STOP · lease 는 이 관문 밖."""
+    return BUTTON_STATE_MAX_S if body.get('t') in BUTTON_FRAMES else .5
 # 12/04 04:53 on 8830: with the PC at load 60-120 the event loop fell behind and the server closed
 # ten simulation links 1013 without saying why. Lag past this is logged (worst lag per LOOP_LAG_LOG_S).
 LOOP_LAG_TICK_S = 0.5
@@ -1538,7 +1549,8 @@ class Realtime:
             screen.delivery_epochs[rid] = screen.delivery_epochs.get(rid, 0) + 1
         return True
 
-    def cached_access(self, peer, robots, permission, *, safety=False, handover=False, keep_lease=False, stale_s=0.5):
+    def cached_access(self, peer, robots, permission, *, safety=False, handover=False, keep_lease=False, stale_s=0.5,
+                      motion_s=0.5):
         policy = peer.policy
         if policy is None or policy.expires_at <= now() or peer.closing:
             raise self.api_error(401, 'AUTH_REQUIRED', '로그인이 필요합니다.')
@@ -1557,7 +1569,7 @@ class Realtime:
                 'NOT_FOUND' if permission == 'ROBOT_READ' else 'NOT_ROBOT_OWNER', '로봇 접근 권한이 없습니다.')
         # Previously verified STOP scope stays usable during a slow refresh.
         # Motion is disabled once its authorization snapshot is 500 ms old.
-        if not safety and self.clock() - policy.checked > (stale_s if permission == 'ROBOT_READ' else 0.5):
+        if not safety and self.clock() - policy.checked > (stale_s if permission == 'ROBOT_READ' else motion_s):
             count_refusal(self, 'policy_stale')
             raise LeaseError('POLICY_STALE', '권한 확인을 기다리고 있습니다.', 503)
         for rid in robots:
@@ -2059,7 +2071,7 @@ class Realtime:
                             run['lease_id'] = body['lease_id']
                             body['holder_type'] = 'RUN:' + run['run_id']
                         if body['t'] in ('cmd', 'unlock', 'posture', 'action', 'gait', 'goal') or (body['t'] == 'lease' and body['lease_id'] is not None):
-                            if self.owner_uncertain or self.clock() - peer.auth_checked > 0.5:
+                            if self.owner_uncertain or self.clock() - peer.auth_checked > control_fresh_s(body):
                                 if body['t'] == 'cmd':
                                     # Still dropped, now visible: note_audit groups (robot, code) to the first
                                     # record plus a count summary at most once a second.
@@ -2158,7 +2170,7 @@ class Realtime:
                 (records if effect.target == 'audit' else safety).append(effect)
         self.apply(safety + records)
 
-    def holder_screen_fresh(self, rid):
+    def holder_screen_fresh(self, rid, limit=.5):
         """조종권을 쥔 화면의 권한 스냅샷이 0.5 초 안이다 (움직임 문턱). 화면 연결이 없는 쥔 이 (폰 등) 는 지금 규칙 그대로.
 
         조종권 회수는 REAL_AUTH_STALE_S (3 초) 이지만, 움직임은 화면 권한 · 에이전트 인증 어느 쪽이든 0.5 초를 넘으면 내보내지 않는다
@@ -2171,7 +2183,7 @@ class Realtime:
         screen = self.screens.get(holder.actor.connection)
         if screen is None or screen.actor != holder.actor:
             return True
-        return screen.policy is not None and self.clock() - screen.policy.checked <= .5
+        return screen.policy is not None and self.clock() - screen.policy.checked <= limit
 
     def goal_motion_fresh(self, rid, peer):
         """목표 주행을 이어 가도 되는 신선한 인증 (에이전트 인증 · 쥔 화면 권한 둘 다 0.5 초 안, 실기는 현장 승인)."""
@@ -2232,7 +2244,8 @@ class Realtime:
 
     def blocked_agent_control(self, peer, body):
         if (not peer.simulation and body.get('t') in ('cmd', 'unlock', 'posture', 'action', 'gait', 'goal')
-                and not self.holder_screen_fresh(next((key for key, value in self.agents.items() if value is peer), None))):
+                and not self.holder_screen_fresh(next((key for key, value in self.agents.items() if value is peer), None),
+                                                 control_fresh_s(body))):
             # 최종 송신 직전 재확인: 큐에 들어간 뒤 화면 권한이 늦어졌으면 움직임은 버린다 (STOP · lease 는 여기 안 걸림)
             if body.get('t') == 'cmd':
                 self.note_audit(next((key for key, value in self.agents.items() if value is peer), None),
@@ -2658,7 +2671,10 @@ class Realtime:
                             and 'ROBOT_SUMMARY' in peer.policy.rights.get(rid, ())
                             and 'PHONE_DIRECT_REQUIRED' not in peer.policy.rights.get(rid, ())):
                         raise LeaseError('LEASE_REQUEST_REQUIRED', '담당 로봇이 아닙니다. 조종권을 요청하세요.', 403)
-                    settings = self.cached_access(peer, robots, policy, safety=safe, handover=handing)
+                    # 단추 (풀기 · 자세 · 동작 · 걷기) 는 화면 권한 2 초 (control_fresh_s): Go2 X 12/06 19:44:18 「풀고 조종 시작」 이
+                    # 19:44:20 · 21 POLICY_STALE 로 거절 (PC load 100 넘음). cmd · goal · 조종권 요청은 0.5 초 그대로.
+                    settings = self.cached_access(peer, robots, policy, safety=safe, handover=handing,
+                                                  motion_s=control_fresh_s({'t': msg.t}) if msg.t in BUTTON_FRAMES else .5)
                     if (msg.t in ('lease.take', 'lease.request', 'lease.recall') and rid in peer.revoked_robots
                             and 'ROBOT_READ' in peer.policy.rights.get(rid, ())):
                         raise LeaseError('SUBSCRIPTION_REQUIRED', '로봇 화면을 다시 열어 주세요.')
@@ -3445,7 +3461,10 @@ class Realtime:
         body = C.AgentGait(request_id=msg.id, lease_id=msg.lease_id, gait=msg.gait).model_dump(mode='json')
         if self.blocked_agent_control(peer, body):
             raise LeaseError('GAIT_NOT_ALLOWED', '실기 조종 승인과 조종권을 확인하세요.', 403)
-        if peer.state.get('latched') is not False:
+        # START · AME-2 (LOWLEVEL) 에서 순정 Classic · Sports 로 나가는 넘김은 정지 잠김 중에도 보낸다 (팀장 12/06 19:33): 실행기가
+        # 멈춤 1 초를 다시 보고 앉힌 뒤 순정으로 넘기며 (runner.cpp gait_under_stop_) 잠금은 그대로 남는다. 다른 전환은 풀기 뒤.
+        exit_lowlevel = peer.state.get('control') == 'LOWLEVEL' and not peer.simulation and msg.gait in ('classic', 'sport')
+        if peer.state.get('latched') is not False and not exit_lowlevel:
             raise LeaseError('GAIT_LATCHED', '정지 잠김을 푼 뒤 다시 누르세요.')
         self.button_still(peer, 'GAIT_MOVING')
         if not self.queue_audit(Effect('audit', rid, dict(op='GO2_GAIT', at=now(), user_id=actor.user,

@@ -255,3 +255,39 @@ def test_full_agent_queue_rejects_gait_instead_of_ok(relay, monkeypatch):
     with pytest.raises(LeaseError) as error:
         realtime.send_gait(rid, actor, msg)
     assert error.value.code == 'ROBOT_OFFLINE'
+
+
+@pytest.mark.parametrize('gait, admitted', [('classic', True), ('sport', True), ('start', False), ('ame2', False)])
+def test_lowlevel_exit_to_factory_is_admitted_while_latched(relay, gait, admitted):
+    # Go2 X 12/06 19:37 · 19:38: START 엎드림 · 정지 잠김에서 Shift+1/2 가 GAIT_LATCHED. 실행기가 잠금 중 순정 넘김을 받는다
+    # (runner.cpp gait_under_stop_) · 잠금은 그대로. START · AME-2 로 가는 것은 풀기 뒤 그대로.
+    realtime, rid, peer, actor, msg = prepare(relay, gait)
+    peer.state.update(latched=True, control='LOWLEVEL')
+    if admitted:
+        realtime.send_gait(rid, actor, msg)
+        assert peer.queue._queue[0]['gait'] == gait
+    else:
+        with pytest.raises(LeaseError) as exc:
+            realtime.send_gait(rid, actor, msg)
+        assert exc.value.code == 'GAIT_LATCHED'
+
+
+def test_factory_gait_still_refused_while_latched(relay):
+    realtime, rid, peer, actor, msg = prepare(relay, 'classic')
+    peer.state.update(latched=True, control='FACTORY')
+    with pytest.raises(LeaseError) as exc:
+        realtime.send_gait(rid, actor, msg)
+    assert exc.value.code == 'GAIT_LATCHED'
+
+
+def test_button_frames_survive_a_late_screen_policy_but_cmd_does_not(relay):
+    # Go2 X 12/06 19:31 ~ 19:38 PC load 106 ~ 165: 쥔 화면 권한이 0.5 ~ 2 초 늦어 「조종 시작」 풀기 · 걷기가 기록 없이 버려졌다.
+    # 단추 (unlock · posture · action · gait) 는 2 초 (BUTTON_STATE_MAX_S), 몸을 바로 움직이는 cmd · goal 은 0.5 초 그대로.
+    from fh_server.realtime import control_fresh_s, BUTTON_STATE_MAX_S
+    assert control_fresh_s({'t': 'cmd'}) == .5 and control_fresh_s({'t': 'goal'}) == .5 and control_fresh_s({'t': 'lease'}) == .5
+    for kind in ('unlock', 'posture', 'action', 'gait'):
+        assert control_fresh_s({'t': kind}) == BUTTON_STATE_MAX_S
+    realtime, rid, peer, actor, msg = prepare(relay)
+    realtime.holder_screen_fresh = lambda rid, limit=.5: limit > 1.   # 화면 권한 1 초 늦음
+    assert not realtime.blocked_agent_control(peer, dict(t='gait', lease_id=str(msg.lease_id)))
+    assert realtime.blocked_agent_control(peer, dict(t='cmd', lease_id=str(msg.lease_id)))
