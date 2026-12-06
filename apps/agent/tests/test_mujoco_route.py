@@ -509,3 +509,52 @@ def test_ame2_gives_the_policy_30s_on_a_ledge_and_walls_nothing_off(r):
     assert r.clock() - first_at_ledge >= local.AME2_STUCK_S - .5 and r.clock() - t0 > local.AME2_STUCK_S
     assert not local.stuck_spots.get(SHA)
     assert advance(r, sim, local, 90, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+
+
+def test_ame2_on_rubble_backs_out_and_plans_again_instead_of_standing_till_timeout(r):
+    """12/07 조정 02:17: K-18 stood 100 s on rubble and ended NAV_TIMEOUT. With ame2 a rubble (yaw_soft) map gets the
+    terrain course's 30 s watch and way out, then a new path to the same goal (not a skip). Here the body is past the
+    ledge after the way out once, so the waypoint is reached."""
+    sim, local = rig(r, [(6., 1.)])
+    local.yaw_soft_maps = frozenset({SHA})
+    local.gait = lambda: 'ame2'
+    r.data['waypoints'][0].pop('yaw')
+    world_goals(local, sim)
+    sim.__class__ = Ledge
+    start(r)
+    assert advance(r, sim, local, 60, until=lambda: any(e[0] == 'replan' for e in local.log))
+    sim.__class__ = Kinematic
+    assert advance(r, sim, local, 60, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    assert [e[0] for e in local.log if e[0] in ('stuck', 'replan')] == ['stuck', 'replan']
+    assert [e[3]['result'] for e in local.log if e[0] == 'result'] == ['SUCCEEDED']
+    assert any(v[0] < 0 for *_, v in sim.trace)  # it backed out
+    assert not local.stuck_spots.get(SHA)
+
+
+def test_ame2_on_rubble_skips_the_waypoint_after_one_new_path_never_nav_timeout(r):
+    sim, local = rig(r, [(6., 1.), (2., 4.)])
+    sim.__class__ = Ledge
+    local.yaw_soft_maps = frozenset({SHA})
+    local.gait = lambda: 'ame2'
+    r.data['waypoints'][0].pop('yaw')
+    world_goals(local, sim)
+    start(r)
+    assert advance(r, sim, local, 400, until=lambda: r.runs.snapshot()['status'] in ('COMPLETED', 'FAILED'))
+    assert r.runs.snapshot()['status'] == 'COMPLETED', r.runs.snapshot()
+    skipped = [m['data'] for m in r.runs.journal.entries.values() if m.get('code') == 'RUN_WAYPOINT_SKIPPED']
+    assert [(m['idx'], m['reason']) for m in skipped] == [(0, 'ROUTE_RECOVERY')]
+    assert [e[0] for e in local.log if e[0] in ('stuck', 'replan')] == ['stuck', 'replan', 'stuck'], (
+        r.runs.snapshot(), local.log[-3:])
+    assert [e[3] for e in local.log if e[0] == 'result'][0] == {'result': 'ABORTED', 'detail': 'STUCK'}
+
+
+@pytest.mark.parametrize('gait', ['start', 'classic', None])
+def test_rubble_watch_is_ame2_only(r, gait):
+    sim, local = rig(r, [(6., 1.)])
+    sim.__class__ = Ledge
+    local.yaw_soft_maps = frozenset({SHA})
+    local.gait = lambda: gait
+    start(r)
+    advance(r, sim, local, 45)
+    assert not [e for e in local.log if e[0] in ('stuck', 'replan')]
+    assert r.runs.snapshot()['status'] == 'MOVING' and all(v[0] >= 0 for *_, v in sim.trace)

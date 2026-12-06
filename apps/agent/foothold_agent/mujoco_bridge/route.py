@@ -255,6 +255,7 @@ class LocalNav:
         self.stuck_spots = {}  # map sha256 -> [(x, y, r)], newest last
         self.progress = self.backout_until = None
         self.short = False
+        self.replans, self.goal_xy, self.goal_grid = 0, None, None
         self.target_yaw = self.yaw_deadline = None
         self.yaw_aligning = False
         # Walking mode now (__main__: SimGait.current) and whether a goal is the run's last one (ScenarioRun step).
@@ -302,15 +303,8 @@ class LocalNav:
             grid = self.grids.get(binding.map_sha)
             if grid is not None and self.gait() == 'ame2':
                 grid = getattr(grid, 'ame2', grid)  # terrain the AME-2 policy climbs stays open (__main__.shape_grid)
-            goal = (point['x'], point['y'])
-            if grid is None:
-                self.path = [goal]
-                self.log.append(('goal', binding.run_id, binding.goal_id, dict(goal=goal, path=[goal])))
-            else:  # off the Hub loop; ZERO intents keep the goal's source alive meanwhile
-                course = binding.map_sha in self.stuck_maps
-                self.planning = (self.planner.submit(grid.plan, pose[1:3], goal,
-                                                     tuple(self.stuck_spots.get(binding.map_sha, ())),
-                                                     self.NEAR_M if course else None), goal)
+            self.replans = 0
+            self._plan(binding, grid, pose, (point['x'], point['y']))
         if self.active is None:
             return
         if self.active != self.nav.binding:
@@ -347,7 +341,7 @@ class LocalNav:
             return  # no intent: NavExecutor's source deadline decides, never a cached command
         if self.yaw_aligning and self.backout_until is None:
             self.progress = None  # turning on the spot at the goal: YAW_TIMEOUT owns that
-        elif self.active.map_sha in self.stuck_maps and self._stuck(pose):
+        elif self._watched(self.active) and self._stuck(pose):
             return
         if self.yaw_deadline is not None and self.now() >= self.yaw_deadline:
             if self.active.map_sha in self.yaw_soft_maps:
@@ -432,6 +426,40 @@ class LocalNav:
     SPOT_AHEAD_M, SPOT_R, SPOTS_KEPT = .5, 1.2, 32
     NEAR_M = 8.  # a goal on a terrain island: walk to its foot when that is within 8 m (a 12 m bay's middle) of it
 
+    def _plan(self, binding, grid, pose, goal):
+        self.goal_xy, self.goal_grid = goal, grid
+        if grid is None:
+            self.path = [goal]
+            self.log.append(('goal', binding.run_id, binding.goal_id, dict(goal=goal, path=[goal])))
+        else:  # off the Hub loop; ZERO intents keep the goal's source alive meanwhile
+            course = binding.map_sha in self.stuck_maps
+            self.planning = (self.planner.submit(grid.plan, pose[1:3], goal,
+                                                 tuple(self.stuck_spots.get(binding.map_sha, ())),
+                                                 self.NEAR_M if course else None), goal)
+
+    AME2_REPLANS = 1  # rubble (yaw_soft map) with ame2: way out, then one new path to the same goal; stuck again = skip
+                      # (30 s + way out + 30 s + way out stays inside ScenarioRun's 120 s goal budget, never NAV_TIMEOUT)
+
+    def _watched(self, binding):
+        """Stuck watch: terrain course always; rubble (collapsed_house, yaw_soft) only with ame2 (12/07 조정 02:17:
+        K-18 stood 100 s on rubble at (-1.70, 0.71) and the run ended NAV_TIMEOUT; the body walks ahead of people there)."""
+        return binding.map_sha in self.stuck_maps or (binding.map_sha in self.yaw_soft_maps and self.gait() == 'ame2')
+
+    def _replan(self, pose):
+        """After the way out on a rubble map (not the terrain course, whose stuck goal is skipped): plan again to the
+        same goal from where the body now stands. False when that is not this map's rule or the tries are used up."""
+        if self.active.map_sha in self.stuck_maps or self.replans >= self.AME2_REPLANS:
+            return False
+        self.replans += 1
+        self.backout_until = self.progress = None
+        self.path, self.short = None, False
+        self.follower.reset()
+        self.yaw_aligning, self.yaw_deadline = False, None
+        self.log.append(('replan', self.active.run_id, self.active.goal_id, dict(pose=pose[1:4], tries=self.replans)))
+        self._plan(self.active, self.goal_grid, pose, self.goal_xy)
+        self._intent((0., 0., 0.))
+        return True
+
     def _stuck(self, pose):
         """Stuck watch on a stuck map: True when this spin's intent is already sent (backing off, or the goal ended)."""
         now, (x, y, yaw) = self.now(), pose[1:4]
@@ -444,7 +472,8 @@ class LocalNav:
                         self._intent(velocity)
                         return True
                     elapsed -= seconds
-            self._finish(self.active, 'ABORTED', 'STUCK')
+            if not self._replan(pose):
+                self._finish(self.active, 'ABORTED', 'STUCK')
             return True
         mark = self.progress
         if (mark is None or math.hypot(x - mark[1], y - mark[2]) >= self.STUCK_M
