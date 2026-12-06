@@ -55,7 +55,7 @@ it('대기 로봇에서 새 승인 지도 임무를 저장하고 같은 로봇�
   vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(at(30, 8, 5)) });
   vi.stubGlobal('matchMedia', (media: string) => ({ matches: false, media, addEventListener() {}, removeEventListener() {} }));
   const scenarios: Scenario[] = [], slots: ScheduleSlot[] = [];
-  const written: { scenario?: ScenarioWrite; slot?: unknown } = {};
+  const written: { scenario?: ScenarioWrite; slot?: unknown; assignment?: unknown } = {};
   const scheduleReads: URLSearchParams[] = [];
   const other = { robot_id: 'r2', robot_name: 'K-02', state: 'FREE', battery_pct: 95 };
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
@@ -82,6 +82,10 @@ it('대기 로봇에서 새 승인 지도 임무를 저장하고 같은 로봇�
     if (path === '/schedule') {
       scheduleReads.push(searchParams);
       return json({ slots });
+    }
+    if (path === '/assignments' && post) {   // 단추 전수 F7: 일정 칸은 이 로봇 · 이 판의 ACTIVE 배정을 붙여 만든다
+      written.assignment = JSON.parse(String(init.body));
+      return json({ ...written.assignment as object, id: 'new-assignment', status: 'ACTIVE' });
     }
     if (path === '/schedule/slots' && post) {
       written.slot = JSON.parse(String(init.body));
@@ -125,7 +129,8 @@ it('대기 로봇에서 새 승인 지도 임무를 저장하고 같은 로봇�
   expect(el('[data-robot="r3"]')?.getAttribute('aria-pressed')).toBe('true');
   const reads = scheduleReads.length;
   await click('[data-schedule-add]');
-  expect(written.slot).toMatchObject({ robot_id: robot.id, scenario_id: 'new-scenario', scenario_version: 1, gait: 'start', kind: 'CONFIRMED' });
+  expect(written.assignment).toMatchObject({ robot_id: robot.id, scenario_id: 'new-scenario', scenario_version: 1 });
+  expect(written.slot).toMatchObject({ robot_id: robot.id, scenario_id: 'new-scenario', scenario_version: 1, gait: 'start', kind: 'CONFIRMED', assignment_id: 'new-assignment' });
   expect(scheduleReads.length).toBeGreaterThan(reads);
   expect(scheduleReads[scheduleReads.length - 1]?.get('day')).toBe('2026-11-30');
   expect(el('[data-day-robot="r3"] [data-slot="new-slot"]')?.getAttribute('aria-label')).toBe(name);
