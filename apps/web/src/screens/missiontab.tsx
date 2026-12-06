@@ -72,13 +72,14 @@ export function useMissionList(cancel?: AbortSignal) {
   useEffect(() => {
     // 서버가 바빠 (503 SERVER_BUSY · 시간 초과 · 끊김) 못 받으면 안내를 띄운 채 1·2·4·8·10 s 뒤 저절로 다시 받고, 받으면 안내를 지운다
     // (앱 공통 field-settings useLoad 와 같은 방식 · 12/06 06:10 팀장 「임무 목록을 받지 못한다」 = 8830 DB 자리 8 s 초과 503)
-    let live = true, k = 0, j = 0, timer: ReturnType<typeof setTimeout> | undefined, jobTimer: ReturnType<typeof setTimeout> | undefined;
+    let live = true, jobsOn = false, k = 0, j = 0, timer: ReturnType<typeof setTimeout> | undefined, jobTimer: ReturnType<typeof setTimeout> | undefined;
     setErr('');
-    const plans = () => api.allPlans('scenarios', cancel, LIST_MS).then((l) => { if (live) { setErr(''); setAll((l as Scenario[]).filter((x) => isPlan(x) && !x.archived_at)); } },
-      (e: ApiFail) => { if (!live || e.code === 'CANCELED') return; setErr(e.message); if (transient(e)) timer = setTimeout(plans, RELOAD_MS[Math.min(k++, RELOAD_MS.length - 1)]); });
+    // 할 일 이름(missions 6 쪽)은 임무 목록을 받은 뒤에 받는다(TABFIX-1132 · 첫 화면의 목록 · 일정과 서버 자리를 다투지 않게)
+    const plans = () => api.allPlans('scenarios', cancel, LIST_MS).then((l) => { if (live) { setErr(''); setAll((l as Scenario[]).filter((x) => isPlan(x) && !x.archived_at)); if (!jobsOn) { jobsOn = true; void jobsOf(); } } },
+      (e: ApiFail) => { if (!live || e.code === 'CANCELED') return; setErr(e.message); if (!jobsOn) { jobsOn = true; void jobsOf(); } if (transient(e)) timer = setTimeout(plans, RELOAD_MS[Math.min(k++, RELOAD_MS.length - 1)]); });
     const jobsOf = () => api.allPlans('missions', cancel, LIST_MS).then((l) => { if (live) setJobs(Object.fromEntries((l as Mission[]).filter((x) => isPlan(x) && 'steps' in x).map((x) => [x.id, x]))); },
       (e: ApiFail) => { if (live && transient(e)) jobTimer = setTimeout(jobsOf, RELOAD_MS[Math.min(j++, RELOAD_MS.length - 1)]); });
-    void plans(); void jobsOf();
+    void plans();
     return () => { live = false; clearTimeout(timer); clearTimeout(jobTimer); };
   }, [n]);
   // 목록에 없는 임무(휴지통 · 다른 사람 것)를 옛 주소가 골랐으면 그 하나를 따로 받는다

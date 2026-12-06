@@ -68,3 +68,26 @@ def test_reported_run_keeps_ids_only_for_the_same_db_run(client, seeded, rt):
             assert run['id'] == stranger and run['scenario_name'] == '시나리오 이름 수신 대기'
             assert run['assignment_id'] is None and run['scenario_version_id'] is None
             assert run['scenario_id'] is None and run['scenario_version'] is None
+
+
+def test_reported_run_ended_in_db_keeps_its_real_name(client, seeded, rt):
+    """TABFIX-1132: DB 에서 막 끝난 실행을 에이전트가 아직 올리면 자리 글 대신 그 실행의 시나리오 이름(id 는 비움)."""
+    rid = real_robot(client, seeded)
+    admin = app_token(client, 'admin')
+    run_id = add_active_run(seeded, synthetic_assignment(seeded))[0]
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        db.get(Run, UUID(run_id)).status = 'FAILED'; db.commit()
+    engine.dispose()
+    with client.websocket_connect('/api/v1/agent/ws', headers={
+            'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
+        ag.send_json(hello())
+        real_ping(ag)
+        payload = state()
+        payload.update(latched=False, mode='RUN', reported_run=dict(run_id=run_id, status='MOVING', step=1,
+            progress={'done': 1, 'total': 3}, wait_reason=None, fail_code=None))
+        ag.send_json(payload)
+        wait_detail(client, rid, admin, lambda v: (v['current_run'] or {}).get('id') == run_id)
+        for run in current(client, rid, admin):
+            assert run['id'] == run_id and run['scenario_name'] == 'synthetic'
+            assert run['assignment_id'] is None and run['scenario_version_id'] is None

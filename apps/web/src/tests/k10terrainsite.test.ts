@@ -89,4 +89,15 @@ describe('판 모형 재질(dressModel · toneSite)', () => {
     const hits: unknown[] = []; edge.raycast(new THREE.Raycaster(), hits as never); expect(hits).toHaveLength(0);
     toneSite(g, true); expect(col(fl)).toBe(0xe3e7e4);
   });
+  // TABFIX-1132: 경기장 높이장처럼 촘촘한 면의 EdgesGeometry 가 화면 스레드를 18 s 붙잡아 임무 탭 첫 로딩을 막았다
+  it('삼각형이 EDGE_MAX_TRIS 를 넘는 촘촘한 면은 테두리 선 없이 판 색만', async () => {
+    const THREE = await import('three');
+    const { dressModel, EDGE_MAX_TRIS } = await import('../proto/site');
+    const mat = () => Object.assign(new THREE.MeshStandardMaterial(), { name: 'tc_stairs' });
+    const dense = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 120, 120), mat()), small = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat());
+    expect(120 * 120 * 2).toBeGreaterThan(EDGE_MAX_TRIS);
+    dressModel(new THREE.Group().add(dense, small));
+    expect(dense.children).toHaveLength(0);
+    expect((small.children[0] as LineSegments).userData.edge).toBe(true);
+  });
 });

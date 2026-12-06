@@ -208,8 +208,13 @@ function useAssigned(cancel?: AbortSignal) {
 function useVers(maps: Place[], cancel?: AbortSignal) {
   const [vers, setVers] = useState<Record<string, MapVersion | null>>({});
   const ids = maps.map((x) => x.floor.approved_version_id!).filter(Boolean);
+  // 하나씩 차례로 받는다(TABFIX-1132 · 12/06): 17 판을 한꺼번에 보내면 서버 DB 자리(기본 15)를 임무 목록 · 오늘 일정과 다퉈 첫 화면이 10~23 s 늦었다
   useEffect(() => {
-    for (const id of ids) if (!(id in vers)) { setVers((v) => ({ ...v, [id]: null })); api.version(id, cancel).then((x) => setVers((v) => ({ ...v, [id]: x })), () => {}); }
+    let live = true;
+    const todo = ids.filter((id) => !(id in vers));
+    setVers((v) => ({ ...v, ...Object.fromEntries(todo.map((id) => [id, null])) }));
+    void (async () => { for (const id of todo) { if (!live) return; await api.version(id, cancel).then((x) => setVers((v) => ({ ...v, [id]: x })), () => {}); } })();
+    return () => { live = false; };
   }, [ids.join()]);   // eslint-disable-line react-hooks/exhaustive-deps
   return vers;
 }

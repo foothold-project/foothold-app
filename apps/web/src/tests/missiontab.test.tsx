@@ -816,6 +816,15 @@ describe('임무 탭(W2)', () => {
     hashAgain('#/fleet'); await flush();
     expect(keptMission.robot).toBe('');
   });
+  // TABFIX-1132: 위쪽 탭으로 임무에 오면 그린 뒤 오는 hashchange 로 다시 그리지 않는다(첫 요청 묶음 두 번 = 첫 로딩 10~23 s)
+  it('다른 탭에서 위쪽 「임무」 탭 = 임무 화면 한 번만 그림 · 오늘 일정 GET 한 번', async () => {
+    await mount('#/fleet');
+    const tabBtn = [...document.querySelectorAll('a,button,span')].find((b) => b.textContent?.trim() === '임무') as HTMLElement;
+    calls = [];
+    act(() => { tabBtn.click(); }); await flush(); await flush(); await flush();
+    expect(location.hash).toBe('#/missions');
+    expect(calls.filter((c) => c.method === 'GET' && c.path === '/schedule')).toHaveLength(1);
+  });
   it('로봇 탭 「시뮬 돌리기」 로 넘긴 시뮬 로봇 = 모의 실행 로봇 · 목록 첫 시뮬이 아니어도 · 다시 그려도 (GATE 3d2468c3)', async () => {
     const R = [...ROBOTS, { id: 'r4', name: '시뮬 K-08', owner: 'u-lee', ownerName: '이OO', battery: null, online: true, seenAt: '14:00:00', status: 'IDLE', sim: true } as Robot];
     srv.avail = [...srv.avail, AV('r4', '시뮬 K-08', 'FREE', null, { sim: true })];
