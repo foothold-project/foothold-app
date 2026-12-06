@@ -2161,7 +2161,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {lostLine && <div className="irow" data-tone="warn" data-u4-isle-lost>{ISLE_IC.warn}<div className="itx" role="status"><IsleText t={lostLine} one /></div></div>}
         {ansFail && <div className="irow" data-tone="warn" role="alert" data-answer-fail={r.id} data-answer-code={ansFail.code}>{ISLE_IC.warn}<div className="itx"><IsleText t={`${r.name} · ${ansLine}`} /></div>
           <button type="button" className="ibtn" onClick={() => rt.dismissAnswer(r.id)}>닫기</button></div>}
-        {heatHold && heatEl && <div className="irow">{ISLE_IC.warn}<div className="itx">{heatEl}</div></div>}
+        {heatHold && heatEl && <div className="irow" data-u4-safety>{ISLE_IC.warn}<div className="itx">{heatEl}</div></div>}
         {inote && !inoteDup && <div className="irow" data-tone={inote.tone}>{ISLE_IC[inote.tone]}<div className="itx" role="status" {...(inote.mark === 'why' ? { 'data-u4-why': '' } : inote.mark === 'peek' ? { 'data-u4-peek': '' } : inote.mark === 'voice' ? {} : { 'data-u4-isle-note': '' })}>
           {inote.sub && !sameNote(inote.sub, inote.title) ? <><b {...(inote.mark === 'voice' ? { 'data-u4-voice-tag': '' } : {})}>{inote.title}</b><small {...(inote.mark === 'voice' ? { 'data-u4-voice-bub': '' } : {})}>{inote.sub}</small></> : <IsleText t={inote.title} one={inote.title === LATCH_LINE} />}</div></div>}
       </> : null}
@@ -2171,7 +2171,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {gaitWait && <div className="irow" data-tone="caution" data-u4-gait-wait>{ISLE_IC.caution}<div className="itx" role="status"><IsleText t={gaitWait} one /></div></div>}
       {mediaTxt && <div className="irow" data-tone="caution" data-u4-isle-media>{ISLE_IC.caution}<div className="itx" role="status"><IsleText t={mediaTxt} one /></div></div>}
       {/* 주의(못 하는 까닭 · 관절 주의 · 입력 장치 · 느린 응답): 혼자면 ISLAND_CAUTION_MS 펼친 뒤 알약 · 정지 · 경고와 같이 있으면 그 아래 줄로 펼친 채 */}
-      {cautionKey && cautionRow ? <div className="irow" data-tone="caution">{ISLE_IC.caution}<div className="itx">
+      {cautionKey && cautionRow ? <div className="irow" data-tone="caution" data-u4-safety={(!heatHold && !!heatEl) || undefined}>{ISLE_IC.caution}<div className="itx">
         {!heatHold && heatEl}{keyWhyRow && <div role="status" data-u4-drive-why title={keyWhyRow}><IsleText t={keyWhyRow} /></div>}{actWhyRow && <div data-u4-act-why><IsleText t={actWhyRow} /></div>}</div></div> : null}
       {leaseRow ? <div className="irow" data-u4-isle-lease>{ISLE_IC.lease}<div className="itx">{leaseEl}</div></div> : null}
     </div>
