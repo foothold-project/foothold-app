@@ -126,8 +126,17 @@ def odom_on_glim(odom, traj):
     return path, rms
 
 
-def load_dump(dump):
+def load_dump(dump, seed_max=300_000):
+    """GLIM dump (graph.txt · submaps · traj_imu.txt), or the Point-LIO result folder the worker hands over for a
+    Unitree L1 · L2 recording (points.bin float32 xyz · traj.txt TUM, run_pointlio.sh / refine). Point-LIO keeps
+    every scan point (5 M on the 11/19 bag), so the seed is thinned to seed_max (FH_SPLAT_SEED_MAX)."""
     dump = Path(dump)
+    if not (dump / 'graph.txt').is_file() and (dump / 'points.bin').is_file():
+        points = np.fromfile(dump / 'points.bin', dtype='<f4').reshape(-1, 3)
+        points = points[np.isfinite(points).all(1)]
+        if len(points) > seed_max:
+            points = points[np.random.default_rng(0).choice(len(points), seed_max, replace=False)]
+        return points.astype(np.float64), np.loadtxt(dump / 'traj.txt', ndmin=2)
     count = int((dump / 'graph.txt').read_text().splitlines()[0].split(':')[1])
     clouds = []
     for i in range(count):
@@ -256,7 +265,7 @@ def main(bag, dump, out):
         raise SystemExit(f'GPU free {free >> 20} MiB < FH_SPLAT_MAX_GPU_MIB {cap}; not starting next to another job')
     torch.cuda.set_per_process_memory_fraction(min(1.0, cap * 2**20 / total))
     iters = int(os.environ.get('FH_SPLAT_ITERS', 15000))
-    points, traj = load_dump(dump)
+    points, traj = load_dump(dump, int(os.environ.get('FH_SPLAT_SEED_MAX', 300_000)))
     T_imu_cam, source = extrinsic()
     pose_source, align_rms = os.environ.get('FH_SPLAT_POSE_SOURCE', 'odom'), None
     if pose_source == 'odom':

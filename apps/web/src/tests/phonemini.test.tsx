@@ -91,7 +91,9 @@ describe('drive.tsx 작은 지도 연결 · CSS', () => {
     expect(driveSrc).toContain("<MapView fs={real ? fs : null} site={{ c, r }} />");
     expect(driveSrc).toContain("<Map3D fs={fs} site={{ c, r, g: goalG }} go2={poseLast(r.id)} splat={over ? null : liveSplat} wire={over ? null : liveMesh} />");   // Codex 12/06 막음 2: 받기 전에도 같은 판
     expect(driveSrc).toContain("<LidarMap feed={fs.lidar} empty=\"\" start=\"3d\" bare real={!site.r.sim} go2={go2} splat={splat} wire={wire} />");   // final5 막음 1: 지도 없는 실기 = PC 지도 칸과 같은 카메라 3DGS 배경 + 그 위 메시 선틀(12/06)
-    expect(driveSrc).toContain("useLiveSplat(r.id, !r.sim && mapBig && !(mapRun ? mis : home))");
+    // 3DGS 는 기본 꺼짐 · 「실사 표면」 단추로만 (조정 결정 · 6452e9f44). 폰 조종 화면은 그 단추가 없는 범위라 늘 끔 (Codex 6 차)
+    expect(driveSrc).toContain("useLiveSplat(r.id, false)");
+    expect(driveSrc).not.toContain("useLiveSplat(r.id, !r.sim");
     expect(driveSrc).toContain("filter((v) => v !== 'map' || !noMap || atMap || !r.sim)");   // final5b: 실기는 임무 전 · 위치 없음에도 「지도」 작은 칸 고르개가 있어 mapNone 에 닿음   // 큰 지도(W80 u1-bigmap): 판이 없으면 격자 바닥 빈 3D · Go2 모형 · 라이다 점(팀장 12/05)
     expect(driveSrc).toContain("import('./screens/u4/robotu4').then((m) => { siteMini = m.SiteMini;");
     expect(driveSrc).toMatch(/Mini && site && !big && fs\.lidar\.frame !== 'map'/);

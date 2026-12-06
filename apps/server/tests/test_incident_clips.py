@@ -1,3 +1,4 @@
+import os
 import io
 from datetime import datetime, timedelta, timezone
 from zipfile import ZipFile
@@ -496,3 +497,66 @@ def test_camera_missing_names_why_a_real_clip_is_drawn_from_joints():
     assert I.camera_missing(full[60:], at, end) == 'late_start'
     assert I.camera_missing(full[:60], at, end) == 'short'
     assert I.camera_missing(full[:20] + full[30:], at, end) == 'gap'
+
+
+
+def _jpeg(w, h, color):
+    import io
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new('RGB', (w, h), color).save(out, 'JPEG')
+    return out.getvalue()
+
+
+SWITCHES = {   # Codex 19:17 1: 사건 (0 초) 앞뒤 출처 전환 · 초 → (원천, 가로, 세로)
+    'd435i_only': lambda s: ('d435i_rgb', 480, 270),
+    'd435i_to_go2_at_event': lambda s: ('d435i_rgb', 480, 270) if s < 0 else ('go2_front', 640, 360),
+    'go2_blip_before_event': lambda s: ('go2_front', 640, 360) if -.6 <= s < 0 else ('d435i_rgb', 480, 270),
+    'go2_to_d435i_1280': lambda s: ('go2_front', 640, 360) if s < -3 else ('d435i_rgb', 1280, 720),
+}
+
+
+def _fill(switch):
+    import base64
+    from apps.server.fh_server import incident_capture as I
+    at = datetime(2026, 12, 6, 19, 0, 0, tzinfo=timezone.utc)
+    rec = I.IncidentRecorder.__new__(I.IncidentRecorder)
+    rec.cameras = {}
+    jpegs = {}
+    for k in range(76):   # -10 .. +5 초 · 5 fps
+        s = round(-10 + k * .2, 1)
+        source, w, h = SWITCHES[switch](s)
+        jpeg = jpegs.setdefault((w, h), base64.b64encode(_jpeg(w, h, 'red' if source == 'go2_front' else 'blue')).decode())
+        rec.video('r', SimpleNamespace(t='media.video', source=source, captured_at=at + timedelta(seconds=s), jpeg=jpeg, width=w, height=h))
+    rec.video('r', SimpleNamespace(t='media.video', source='d435i_depth', captured_at=at + timedelta(seconds=5.1),
+                                   jpeg=jpegs[next(iter(jpegs))], width=480, height=270))   # 다른 원천은 버린다
+    return I, at, rec.cameras['r']
+
+
+@pytest.mark.parametrize('switch', list(SWITCHES))
+def test_source_switch_keeps_the_whole_front_camera_window(switch):
+    """D435i ↔ go2_front 전환이 사건 앞뒤에 있어도 버퍼는 -10 ~ +5 초 76 장 그대로, camera_missing 은 None.
+    옛 판: 사건 때 전환이면 앞 50 장만 (short), 사건 전 왕복이면 뒤 26 장만 (사건 전 10 초 없음)."""
+    I, at, camera = _fill(switch)
+    shots = camera.between(at - I.PRE - timedelta(seconds=1), at + I.POST)
+    assert len(shots) == 76 and shots[0][0] == at - I.PRE and shots[-1][0] == at + I.POST
+    assert I.camera_missing(shots, at, at + I.POST) is None
+
+
+def _ffmpeg():
+    import shutil
+    from pathlib import Path
+    found = shutil.which('ffmpeg') or os.environ.get('FH_TEST_FFMPEG')
+    return found if found and Path(found).exists() else None
+
+
+@pytest.mark.skipif(_ffmpeg() is None, reason='ffmpeg 없음 (FH_TEST_FFMPEG 로 지정)')
+@pytest.mark.parametrize('switch', ['d435i_to_go2_at_event', 'go2_to_d435i_1280'])
+def test_mixed_size_frames_encode_one_640x360_clip(tmp_path, switch):
+    """실제 ffmpeg: 크기가 섞인 장이 한 MP4 (640x360 · 15 초 남짓) 로 들어간다."""
+    import subprocess
+    I, at, camera = _fill(switch)
+    shots = camera.between(at - I.PRE - timedelta(seconds=1), at + I.POST)
+    video, stop = I.encode_camera(_ffmpeg(), shots, tmp_path)
+    probe = subprocess.run([_ffmpeg(), '-hide_banner', '-i', str(video)], capture_output=True, text=True).stderr
+    assert '640x360' in probe and 'Duration: 00:00:15' in probe, probe

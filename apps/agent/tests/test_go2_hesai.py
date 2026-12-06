@@ -233,7 +233,10 @@ def test_scan_recording_keeps_hesai_packets_as_pcap_next_to_the_bag(tmp_path):
         packet = xt32_packet([0.]*8, 5., lasers=16)
         for _ in range(3):
             h.record(packet, ('192.168.1.201', 10000))
-        assert lane.calls[0][0][-5:-2] == ['/utlidar/cloud', '/utlidar/imu', '/utlidar/robot_odom']
+        args = lane.calls[0][0]   # 뒤에 붙는 카메라 · Point-LIO 자세 주제 수와 상관없이 L1 세 주제가 차례로 (Codex 3 차 · 5492854c5)
+        at = args.index('/utlidar/cloud')
+        assert args[at:at + 3] == ['/utlidar/cloud', '/utlidar/imu', '/utlidar/robot_odom']
+        assert '/camera/camera/color/image_raw/compressed' in args[at + 3:] and '/aft_mapped_to_init' in args[at + 3:]
         rec.stop('save_requested')
         wait_for(lambda: rec.snapshot()['status'] == 'STOPPED')
     finally:

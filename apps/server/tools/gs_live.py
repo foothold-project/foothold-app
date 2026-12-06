@@ -1,6 +1,13 @@
 """지도 없는 실기의 조종 「지도」 칸 배경 = 카메라 RGB-D + 오돔으로 키우는 3DGS 작업자 (팀장 12/05 22:40).
 
-    python gs_live.py <frames_dir> <files_root> <org_id> <robot_id> [--realtime] [--every 5] [--iters 60]
+    python gs_live.py <frames_dir> <files_root> <org_id> <robot_id> [--realtime] [--every 5] [--iters 60]   (녹화 재생)
+    python gs_live.py --live <files_root> <org_id> <robot_id> [--iters 60]                                  (실기 · 팀장 12/06 15:27)
+
+--live: 서버 미디어 중계 (drive_media.gs_inbox) 가 실기 앞 카메라 한 장 + 같은 때 라이다 오돔 자세를 0.5 s 마다
+<files_root>/live-splat/inbox/<robot>.kf 에, 라이다 점 (오돔 틀) 을 <robot>.pts (mesh_inbox) 에 갈아 끼운다.
+inbox 폴더는 이 작업자가 만든다 (없으면 서버는 아무것도 쓰지 않음). 깊이 = 최근 라이다 판 LIDAR_KEEP 장을 그 카메라에 비춘 것.
+카메라 내부값은 출처마다 CAMERA_K (FH_GS_K = "fx,fy,cx,cy,w,h" 로 바꿈). 값이 없는 출처 (지금 go2_front: 실측 없음) 의 장은 넣지 않는다.
+epoch (오돔 출처) 가 바뀌면 지도를 비우고 새로 쌓고, 작업자가 끝나면 live.splat 을 지운다 (다른 좌표계 · 지난 배경을 깔지 않게).
 
 frames_dir = frames.json + rgb/NNNNNN.jpg + depth/NNNNNN.npy (컬러에 맞춘 미터 깊이). 녹화 (rosbag) 에서 뽑는 길은
 /home/jay/data/foothold/owner-0124/gs3d-2205/tools/extract.py (기술 시험 REPORT.md 2 절). 살아 있는 로봇에서 키프레임을 받는 길은 다음 단계.
@@ -20,6 +27,7 @@ import argparse
 import json
 import math
 import os
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -80,13 +88,13 @@ def publish(out: Path, data: bytes, gaussians: int):
 
 
 class LiveSplat:
-    def __init__(self, K, size=(320, 240), stride=2, iters=60, pose_iters=40, device='cuda'):
+    def __init__(self, K, size=(320, 240), stride=2, iters=60, pose_iters=40, device='cuda', src=(640, 480)):
         from gsplat import rasterization
         self.raster, self.dev = rasterization, device
         self.W, self.H = size
-        self.K = np.array(K, float)
-        self.K[0] *= self.W / 640
-        self.K[1] *= self.H / 480
+        self.K = np.array(K, float)   # src (원본 장 크기) 기준 내부값
+        self.K[0] *= self.W / src[0]
+        self.K[1] *= self.H / src[1]
         self.Kt = torch.tensor(self.K, dtype=torch.float32, device=device)[None]
         self.stride, self.iters, self.pose_iters = stride, iters, pose_iters
         self.T_bc = body_to_camera()
@@ -189,7 +197,135 @@ class LiveSplat:
             return to_splat(m.cpu().numpy(), self.p['scales'].cpu().numpy(), qw, self.p['opac'].cpu().numpy(), self.p['rgb'].cpu().numpy())
 
 
+INBOX = 'inbox'            # mesh_live.py · drive_media 와 같은 자리
+LIDAR_KEEP = 12            # 깊이로 쓰는 최근 라이다 판 수 (0.5 s 마다 한 판 = 약 6 초)
+DEPTH_GRID = (80, 60)      # 라이다 점을 비출 거친 격자 (드문 점을 메움 · 가까운 점이 이김) → 작업 크기로 늘림
+# 출처별 카메라 내부값 (fx, fy, cx, cy, 원본 w, h). d435i_rgb = 11/19 Go2 X 녹화의 D435i 컬러 내부값 (frames.json Kc, 640×480)
+CAMERA_K = {'d435i_rgb': (604.2763671875, 603.5301513671875, 326.5133361816406, 249.51856994628906, 640, 480)}
+
+
+def camera_k(source):
+    """FH_GS_K 가 있으면 그것 (모든 출처), 없으면 CAMERA_K. 모르는 출처는 None (그 장은 넣지 않음)"""
+    env = os.environ.get('FH_GS_K')
+    v = tuple(float(x) for x in env.split(',')) if env else CAMERA_K.get(source)
+    if v is None or len(v) != 6:
+        return None
+    fx, fy, cx, cy, w, h = v
+    return np.array([[fx, 0, cx], [0, fy, cy], [0, 0, 1]], float), (int(w), int(h))
+
+
+def read_kf(path):
+    """drive_media.gs_inbox 꼴: u32 LE 머리 길이 · JSON · JPEG → (머리 dict, RGB uint8 (H,W,3))"""
+    import io
+    raw = Path(path).read_bytes()
+    n = int.from_bytes(raw[:4], 'little')
+    head = json.loads(raw[4:4 + n])
+    return head, np.asarray(Image.open(io.BytesIO(raw[4 + n:])).convert('RGB'))
+
+
+def yaw_quat(yaw):
+    return [0., 0., math.sin(yaw / 2), math.cos(yaw / 2)]
+
+
+def lidar_depth(P, c2w, K, size, grid=DEPTH_GRID):
+    """오돔 틀 점 P (N,3) 을 카메라 (c2w 4×4 · 광학 틀) 에 비춘 미터 깊이 (size 크기, 0 = 없음). 거친 격자에서 가장 가까운 점 → 늘림"""
+    W, H = size
+    gw, gh = grid
+    if not len(P):
+        return np.zeros((H, W), np.float32)
+    w2c = np.linalg.inv(c2w)
+    Pc = P @ w2c[:3, :3].T + w2c[:3, 3]
+    z = Pc[:, 2]
+    ok = z > .1
+    Pc, z = Pc[ok], z[ok]
+    u = (K[0, 0] * Pc[:, 0] / z + K[0, 2]) * gw / W
+    v = (K[1, 1] * Pc[:, 1] / z + K[1, 2]) * gh / H
+    ok = (u >= 0) & (u < gw) & (v >= 0) & (v < gh)
+    D = np.full(gh * gw, np.inf)
+    np.minimum.at(D, v[ok].astype(int) * gw + u[ok].astype(int), z[ok])
+    D[~np.isfinite(D)] = 0
+    D = D.reshape(gh, gw)
+    return D[(np.arange(H) * gh // H)[:, None], np.arange(W) * gw // W].astype(np.float32)
+
+
+def clear(out):
+    for name in ('live.splat', 'live.json'):
+        try:
+            (out / name).unlink()
+        except OSError:
+            pass
+
+
+def live(files_root, org_id, robot_id, iters=60, poll=0.05):
+    """실기 키프레임 (inbox/<robot>.kf) 이 바뀔 때마다 한 장 넣고 PUBLISH_S 마다 내보냄"""
+    from mesh_live import read_inbox   # noqa: E402  (같은 폴더 · 라이다 판 꼴은 메시 작업자와 같음)
+    inbox = Path(files_root) / LIVE_DIR / INBOX
+    inbox.mkdir(parents=True, exist_ok=True)
+    kf, pts = inbox / f'{robot_id}.kf', inbox / f'{robot_id}.pts'
+    out = Path(files_root) / LIVE_DIR / org_id / robot_id
+    gs, epoch, seen, seen_pts, scans, last_pub, warned = None, None, None, None, [], 0., set()
+    while True:
+        try:
+            st = pts.stat()
+            if st.st_mtime_ns != seen_pts:
+                seen_pts = st.st_mtime_ns
+                _, P, ep = read_inbox(pts)
+                scans = [s for s in scans if s[0] == ep][-(LIDAR_KEEP - 1):] + [(ep, P)]
+        except (OSError, ValueError, KeyError):
+            pass
+        try:
+            st = kf.stat()
+        except OSError:
+            st = None
+        if st is None or st.st_mtime_ns == seen:
+            time.sleep(poll)
+            continue
+        seen = st.st_mtime_ns
+        try:
+            head, rgb = read_kf(kf)
+        except (OSError, ValueError, KeyError):
+            continue
+        k = camera_k(head.get('source'))
+        if k is None:
+            if head.get('source') not in warned:
+                warned.add(head.get('source'))
+                print(json.dumps(dict(skip=head.get('source'), why='카메라 내부값 없음 (FH_GS_K)')), flush=True)
+            continue
+        K, src = k
+        if head['epoch'] != epoch or gs is None:   # 오돔 출처가 바뀜: 앞 좌표계 지도는 새 자세와 맞지 않으니 비우고 새로
+            if epoch is not None:
+                clear(out)
+                print(json.dumps(dict(epoch=head['epoch'], reset=True)), flush=True)
+            gs, epoch = LiveSplat(K, iters=iters, src=src), head['epoch']
+        p = head['pose']
+        cloud = [P for ep, P in scans if ep == epoch]
+        if not cloud:
+            continue
+        pos, quat = [p['x'], p['y'], p['z']], yaw_quat(p['yaw'])
+        Tb = np.eye(4)
+        Tb[:3, :3], Tb[:3, 3] = qR(*quat), pos
+        dep = lidar_depth(np.concatenate(cloud), Tb @ gs.T_bc, K, src)
+        if not (dep > 0).any():
+            continue
+        dt = gs.add(rgb, dep, pos, quat)
+        if time.time() - last_pub >= PUBLISH_S:
+            data = gs.export()
+            publish(out, data, len(data) // 32)
+            last_pub = time.time()
+            print(json.dumps(dict(update_ms=round(dt * 1000), gaussians=len(data) // 32, depth_px=int((dep > 0).sum()), scans=len(cloud))), flush=True)
+
+
 def main():
+    if len(sys.argv) >= 5 and sys.argv[1] == '--live':
+        import signal
+        out = Path(sys.argv[2]) / LIVE_DIR / sys.argv[3] / sys.argv[4]
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        iters = int(sys.argv[sys.argv.index('--iters') + 1]) if '--iters' in sys.argv else 60
+        try:
+            live(sys.argv[2], sys.argv[3], sys.argv[4], iters=iters)
+        finally:
+            clear(out)   # 작업자가 끝나면 배경을 내림 (지난 배경을 실시간처럼 두지 않음)
+        return
     ap = argparse.ArgumentParser()
     ap.add_argument('frames')
     ap.add_argument('files_root')

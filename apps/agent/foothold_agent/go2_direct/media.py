@@ -97,12 +97,19 @@ def dimensions(data):
     raise ValueError('bounded JPEG raster required')
 
 
-def video(data, *, fast=False):
+def video(data, *, fast=False, trusted=True):
+    """trusted=False (D435i ROS 장): 작은 장도 풀어 보고 넘긴다. 머리 치수만 맞고 본문이 깨진 장을 바이너리로 중계하지 않게 (Codex 19:17 2)."""
     if not 4 <= len(data) <= MAX_INPUT_BYTES:
         raise ValueError('bounded camera input required')
     raw = bytes(data)
     w, h = dimensions(raw)
     if fast and w <= 640 and h <= 360 and len(raw) <= 65536:
+        if not trusted:
+            import cv2
+            import numpy as np
+            image = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
+            if image is None or image.shape[:2] != (h, w):
+                raise ValueError('camera decode failed')
         return dict(t='media.video', source='go2_front', frame='go2_front_camera',
                     mime='image/jpeg', width=w, height=h), raw
     import cv2
@@ -223,10 +230,42 @@ def odom_xyz(xyz, position, quaternion):
     return (base[~body] @ np.array(rotation(quaternion)).T + np.array(position)).astype('<f4')
 
 
+D435I_COLOR_TOPIC = 'rt/camera/camera/color/image_raw/compressed'   # realsense2_camera 기본 이름 (스캔 녹화 CAMERA_TOPICS 와 같은 카메라)
+D435I_FRESH_S = .5      # 이보다 오래된 D435i 컬러는 끊긴 것으로 보고 go2_front 를 올린다
+D435I_RETRY_S = 5.      # 읽개를 못 열면 이만큼 뒤에 다시 (카메라 프레임마다 열지 않음)
+
+
+class D435iColor:
+    """앞 카메라 업로드에 먼저 쓰는 D435i 컬러 (팀장 12/06 17:04: 실시간 3DGS 는 D435i RGB 로 만든 진짜 자료).
+    ROS CompressedImage 를 같은 DDS 참가자에서 읽고 마지막 한 장만 둔다. 끊기면 (D435I_FRESH_S) None = go2_front 그대로."""
+
+    def __init__(self, *, participant=None, images=None, now=time.monotonic, topic=D435I_COLOR_TOPIC):
+        self.participant, self.images, self.now, self.topic = participant, images, now, topic
+        self.reader, self.latest, self.retry_at = None, None, 0.
+
+    def frame(self):
+        """싱싱한 D435i JPEG bytes 또는 None. 예외를 내지 않는다 (앞 카메라 업로드를 막지 않음)"""
+        try:
+            if self.reader is None and self.now() >= self.retry_at:
+                from ..depth.discovery import COMPRESSED, Images, shared_participant
+                self.reader = (self.images or Images)((self.participant or shared_participant)(), {'name': self.topic, 'type': COMPRESSED})
+            if self.reader is not None:
+                for sample in self.reader.take():
+                    data = bytes(sample.data)
+                    if data[:2] == b'\xff\xd8':
+                        self.latest = self.now(), data
+        except Exception:
+            self.reader, self.retry_at = None, self.now()+D435I_RETRY_S
+        if self.latest is not None and self.now()-self.latest[0] <= D435I_FRESH_S:
+            return self.latest[1]
+        return None
+
+
 class Source:
     hesai = None          # 시험이 __init__ 없이 만든 Source 는 HESAI 없이 (L1 만)
     lidar_source = None
     follow_capture = None
+    d435i = None          # D435iColor (FH_GO2_RGB_SOURCE 기본 d435i · go2 이면 끔)
 
     def __init__(self, config, env, channel, *, factory=sdk.observation, now=time.monotonic,
                  recorder=None, enabled=lambda: True, include_depth=True, authorize=sdk.authorize_observation,
@@ -242,6 +281,7 @@ class Source:
         self.closing = threading.Event()
         self.lock = threading.Lock()
         self.fast_camera = env.get('FH_GO2_MEDIA_WS') == '1'
+        self.d435i = D435iColor() if env.get('FH_GO2_RGB_SOURCE', 'd435i') == 'd435i' else None
         self.camera_period = .05 if env.get('FH_GO2_CAMERA_FPS') != '15' else 1/15
         self.camera_pending = None
         self.camera_ready = threading.Event()
@@ -515,7 +555,16 @@ class Source:
             except Exception:
                 pass  # recording failure must never suppress publication
         try:
-            frame = video(data, fast=True) if self.fast_camera else video(data)
+            color = self.d435i.frame() if self.d435i is not None else None   # D435i 컬러가 싱싱하면 그것, 끊기면 go2_front
+            frame = None
+            if color is not None:
+                try:
+                    frame = video(color, fast=True, trusted=False) if self.fast_camera else video(color)
+                    frame[0].update(source='d435i_rgb', frame='d435i_color')
+                except (ValueError, TypeError, OSError, ImportError):
+                    frame = None   # 깨진 D435i 장: 이 go2_front 장을 바로 보냄 (Codex 18:32 2)
+            if frame is None:
+                frame = video(data, fast=True) if self.fast_camera else video(data)
             if fence is not None and self.follow_capture is not None and self.follow_capture() == fence:
                 frame[0]['follow_fence'] = fence
             self.publish('rgb', received, frame)

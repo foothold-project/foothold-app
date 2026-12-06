@@ -13,7 +13,7 @@ import { simTune } from '../phone';
 import { COMBO_BLOCK, SIDE_BLOCK, axesOf, canDrive, tokStick } from '../serverdrive';
 import { deadzone, keyStick, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { keyAxes } from '../simdrive';
-import { IDLE_MISSION, NO_MAP_HERE, forgetBoards, barChipText, checkHead, checkLooks, driveLabel, hotBub, jointTip, railOrder, sideLabel, simTok } from '../screens/u4/robotu4';
+import { IDLE_MISSION, NO_MAP_HERE, forgetBoards, barChipText, checkHead, checkLooks, driveLabel, hotBub, jointTip, railOrder, sideLabel, simTok, splatFrame } from '../screens/u4/robotu4';
 import { seqLines } from '../screens/readycheck';
 import { EN } from '../lang.en';
 import { en, setLang } from '../lang';
@@ -639,7 +639,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(text($('[data-u4-loc]'))).toBe('위치 추정 켜짐');
   });
 
-  it('A18 · 3DGS가 게시된 판에서 지도 크게 열고 3DGS 켜기', async () => {
+  it('A18 · 실기 · 3DGS가 게시된 판: 기본은 지금 지도 (조정 12/06 18:39) · 「실사 표면」 을 켜면 그 3DGS 를 깐 Go2 뒤 2 m 3D 보기 · 끄면 지도', async () => {
     const version = { ...V, splat_sha256: 'a'.repeat(64) };
     const bytes = new ArrayBuffer(32), get = vi.spyOn(api, 'splat').mockResolvedValue(bytes);
     spies.push(get);
@@ -649,22 +649,53 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     await flush();
     expect($('[data-u4-splat-toggle]')).toBeNull();
     toMain('map');
+    expect($('[data-u4-splat-toggle]')?.getAttribute('aria-pressed')).toBe('false');   // 기본 끔 = 지금 승인 지도
     expect($('[data-u4-map="v1"]')).not.toBeNull();
-    const toggle = $('[data-u4-splat-toggle]');
-    expect(toggle?.getAttribute('aria-pressed')).toBe('false');
     expect(get).not.toHaveBeenCalled();
-    click(toggle!);
+    click($('[data-u4-splat-toggle]')!);
     expect($('[data-u4-splat-toggle]')?.getAttribute('aria-pressed')).toBe('true');
-    expect($('canvas[data-u4-splat="loading"]')).not.toBeNull();
-    await act(async () => { await import('../screens/u4/splatview'); });
-    const canvas = $('canvas[data-u4-splat="ready"]');
+    expect($('canvas[data-u4-splat]')).toBeNull();   // 실기는 따로 위에서 본 판이 아니라 3D 보기 안에 깜
+    await flush();
     const [, signal] = get.mock.calls[0];
     expect(get).toHaveBeenCalledWith('v1', signal);
-    expect(canvas).not.toBeNull();
-    expect(mountSplat).toHaveBeenCalledWith(canvas, bytes, signal, expect.any(Function));
-    toMain('rgb');
+    expect($('[data-u4-map3d][data-u4-scansplat="1"]')).not.toBeNull();
+    expect($('[data-u4-map="v1"]')).toBeNull();
+    expect(mountSplat).not.toHaveBeenCalled();
+    click($('[data-u4-splat-toggle]')!);   // 끄기: 지도만
     expect(signal?.aborted).toBe(true);
-    expect($('canvas[data-u4-splat], [data-u4-splat-toggle]')).toBeNull();
+    expect($('[data-u4-scansplat]')).toBeNull();
+    expect($('[data-u4-map="v1"]')).not.toBeNull();
+    expect($('[data-u4-splat-toggle]')?.getAttribute('aria-pressed')).toBe('false');
+    toMain('rgb');
+    expect($('[data-u4-scansplat], [data-u4-splat-toggle]')).toBeNull();
+  });
+
+  it('A18 · splatFrame: 같은 때 오돔 자세와 지도 위치로 지도 틀 3DGS 를 오돔 장면에 맞춤', () => {
+    const at = splatFrame({ x: 1, y: 2, z: .3, yaw: Math.PI / 2 }, { x: 3, y: 0, yaw: 0 }, null)!;
+    const put = (x: number, y: number) => [at.x + Math.cos(at.yaw) * x - Math.sin(at.yaw) * y, at.y + Math.sin(at.yaw) * x + Math.cos(at.yaw) * y];
+    const [rx, ry] = put(3, 0), [fx, fy] = put(4, 0);   // 지도 위 로봇 자리 → 오돔 로봇 자리 · 지도 +x 1 m = 로봇 앞(오돔 +y)
+    expect(rx).toBeCloseTo(1); expect(ry).toBeCloseTo(2); expect(fx).toBeCloseTo(1); expect(fy).toBeCloseTo(3);
+    expect(at.z).toBeCloseTo(.3);
+    expect(splatFrame(null, { x: 0, y: 0, yaw: 0 }, null)).toEqual({ x: 0, y: 0, z: 0, yaw: 0 });   // 오돔 판 전 = 원점
+    expect(splatFrame(null, null, null)).toBeNull();
+  });
+
+  it('A18 · 지도 위치가 없는 실기: 지도 칸 3DGS 는 「실사 표면」 을 눌러야 받는다 (Codex 18:32 1 · 조정 19:31)', async () => {
+    const meta = vi.spyOn(api, 'liveSplatMeta').mockReturnValue(new Promise(() => {}));
+    spies.push(meta);
+    board([], [], { ...V, splat_sha256: 'a'.repeat(64) });
+    mount('u-park', withRun()); serve('r7');
+    act(() => { push('r7', { location: { ...LOC, floor_id: null, map_version_id: null } }); });
+    await flush();
+    toMain('map');
+    await flush();
+    const t = $('[data-u4-livesplat-toggle]')!;
+    expect(t.getAttribute('aria-pressed')).toBe('false');
+    expect(meta).not.toHaveBeenCalled();
+    click(t);
+    await flush();
+    expect($('[data-u4-livesplat-toggle]')!.getAttribute('aria-pressed')).toBe('true');
+    expect(meta).toHaveBeenCalled();
   });
 
   it('A18 · 3DGS가 없는 층에서는 기존 지도, 지도판도 없으면 빈 지도 표시', async () => {
@@ -694,9 +725,10 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     act(() => { push('r7', { location: LOC }); });
     await flush();
     toMain('map');
-    const toggle = $('[data-u4-splat-toggle]')!;
-    click(toggle);
+    expect(get).not.toHaveBeenCalled();   // 기본 끔
+    click($('[data-u4-splat-toggle]')!);   // 켬 → 받기 실패
     await flush();
+    const toggle = $('[data-u4-splat-toggle]')!;
     expect($('[data-u4-map="v1"]')).not.toBeNull();
     expect($('canvas[data-u4-splat]')).toBeNull();
     expect(text($('.u4-splat-status'))).toBe('실사 표면을 열 수 없어 지도를 표시합니다.');
@@ -704,7 +736,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     get.mockResolvedValue(new ArrayBuffer(32));
     click(toggle);
     await flush();
-    expect($('canvas[data-u4-splat="ready"]')).not.toBeNull();
+    expect($('[data-u4-scansplat="1"]')).not.toBeNull();
   });
 
   // W100(팀장 11/30 18:59): 앞 · 뒤 한 단추 · 글은 지금 보는 쪽(Front / Back · 기본 Front) · 위치가 없어도 늘 · 「뒤 2 m」 따로 단추 없음

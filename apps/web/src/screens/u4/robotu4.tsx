@@ -37,6 +37,7 @@ import { GAITS, GAIT_UNKNOWN, NO_GAIT, SCAN_GAIT_LOCK, gaitShown, gaitEntering, 
 import { keyCode } from '../../padkeys';
 import { field } from '../../simdrive';
 import { FeedDot, LidarMap } from '../../lidarmap';
+import { FLOOR_DZ, type SplatAt } from '../../lidar3d';
 import { MapSplat, splatKey } from './mapsplat';
 import { useLiveMesh, useLiveSplat } from '../../livesplat';
 import { GoalMarks, bindGoalPress, shownGoal, useGoalClock } from './goalview';
@@ -1808,6 +1809,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const stickPut: typeof d.stick = (p, el, t, an) => { if (!mine && t.length) peekNeed.current(); d.stick(p, el, t, an); };
   const keysEl = useRef<HTMLDivElement>(null);   // 큰 보기 키 안내 섬(꼴 바뀜 = useIslandMorph · 아래 알림 섬과 같은 규칙)
   const splat = vw === 'map' ? splatKey(b.v) : null;
+  const [scanSplat, setScanSplat] = useState<ArrayBuffer | null>(null);   // 실기 · 스캔 지도 판 3DGS 바이트(MapSplat onBytes) → 지도 칸 Go2 뒤 2 m 3D 보기 배경
   // F7 (W1 23:32): PC 에서 도는 임무 일시정지 · 취소(run.tsx 와 같은 규칙). 내 조종권 = 일시정지 · 취소(확인 창 뒤) · 멈춤이면 취소만(재개는 위 「임무 재개」).
   // 예약 임무(RUN 이 쥠)는 일시정지만(lease 없이 · rt.pauseRun · 담당 · 총괄만 서버가 받음). 서버 거절은 까닭 한 줄
   const live0 = hasRun && s?.run && !RUN_END.has(s.run.status) ? s.run : null, runRq = l.runReq;
@@ -1870,10 +1872,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true);
   }, [r.id]);
   // 지도 없는 실기: 지도 칸 배경 = 카메라로 키우는 3DGS(팀장 12/05 22:40 · 서버 live-splat). 지도 칸이 큰 칸이거나 작은 칸에 보일 때만 묻는다
-  const liveSplat = useLiveSplat(r.id, realBot && noMap && (view === 'map' || o.pick === 'map'));
+  // 3DGS 는 어떤 경우든 「실사 표면」 단추로만(조정 12/06 19:31 · Codex 18:32 1): 지도 없는 실기도 큰 지도 칸 단추를 눌러야 받음. 작은 칸에는 단추가 없어 받지 않음
+  const [liveOn, setLiveOn] = useState(false), liveAsk = realBot && noMap && vw === 'map';
+  const liveSplat = useLiveSplat(r.id, liveAsk && liveOn);
   // 그 위 실시간 메시 선틀(팀장 12/06 02:47 · 서버 live-mesh): 같은 때만 묻고, 3DGS 가 없어도 선틀 + Go2
   const liveMesh = useLiveMesh(r.id, realBot && noMap && (view === 'map' || o.pick === 'map'));
-  const map = mapOk ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} pick={vw === 'map' && !aligning ? goalPick : undefined} weak={weak} fixed={fixed} blockedAt={blockedAt} /> : null;   // 지도 없음 = 아래 map3d(빈 3D 공간) · 잠금 · 「지도 없음」 글 없음(팀장 12/05 22:00)
   // 작은 칸: 임무 전 = 깊이(없으면 라이다) · 큰 칸이 이미 그것이면 앞 카메라(지도 칸 없음 · W48 팀장 11:02). 임무 중 = 지도(지도가 크면 앞 카메라)
   // 작은 칸 규칙(팀장 11/30 11:55): 큰 칸이 깊이 · 라이다 · 지도면 작은 칸은 앞 카메라(안전 · 카메라는 늘 보임).
   // 큰 칸이 카메라면 임무 전은 라이다, 임무 중은 지도(W48 · 임무 중은 지도를 씀)
@@ -1889,6 +1892,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 깊이는 칸이 닫혀도 재어 센서 흐름 「깊이」 에 실제 주기(12/03 조정 04:14 · 옛: 깊이 칸일 때만 → 「실기에서만」)
   const simLidar = useSimLidar(simBody ? b.v : null, at, simBody, r.id), simDepth = useSimDepth(simBody ? b.v : null, at, simBody, r.id);
   const stacked = useLidarAccum(fs.lidar, r.id, shown?.wxyz), lidarFeed = simLidar ?? stacked;   // 몸 기울기로 세움(b9c8e7669) · 우클릭 까닭은 lidarPick(1a34eaa2f)
+  // 실기 + 스캔 지도 판에 3DGS(팀장 12/06 17:04): 지도 칸 = 그 3DGS 를 기본 배경으로 깐 Go2 뒤 2 m 3D 보기(지도 없는 실기 지도 칸과 같은 Lidar 보기) · 「실사 표면」 끄면 지도
+  const scanAt = realBot && mapOk && scanSplat ? splatFrame(lidarFeed.pose ?? null, b.loc, null) : null;
+  const map = scanAt && scanSplat ? <div className="mapv" data-u4-map3d data-u4-big={view === 'map' ? 'map' : undefined} data-u4-scansplat={scanSplat.byteLength / 32}><LidarMap feed={lidarFeed} go2={shown} real empty="" bare compact={view !== 'map'} rear={false} like={SMALL_PANE} goal={lidarPick} splat={scanSplat} splatAt={scanAt} /></div>
+    : mapOk ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} pick={vw === 'map' && !aligning ? goalPick : undefined} weak={weak} fixed={fixed} blockedAt={blockedAt} /> : null;   // 지도 없음 = 아래 map3d(빈 3D 공간) · 잠금 · 「지도 없음」 글 없음(팀장 12/05 22:00)
   // 지도 없는 로봇(팀장 12/05 22:00 · PC · 폰 같게): 지도 칸 = 우리 격자 바닥 빈 3D 공간에 Go2 모형(받은 자세) · 라이다 점 · 우클릭 목표는 라이다 칸과 같은 길
   const map3d = map ?? <div className="mapv" data-u4-map3d data-u4-big={view === 'map' ? 'map' : undefined} data-u4-livesplat={liveSplat ? liveSplat.byteLength / 32 : undefined} data-u4-livemesh={liveMesh ? liveMesh.byteLength : undefined}>{<Lidar feed={lidarFeed} compact={view !== 'map'} sim={!!r.sim} go2={shown} same goal={lidarPick} splat={liveSplat} wire={liveMesh} />}</div>;
   const small = subV === 'lidar' ? <Lidar feed={lidarFeed} compact sim={!!r.sim} go2={shown} goal={lidarPick} /> : subV === 'depth' ? <Feed fs={fs} ch="depth" big={false} can={can} sim={!!r.sim} see={see} simF={simDepth} /> : map3d;
@@ -2319,7 +2326,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       </div>}
       {/* 신호 약함(12/03 팀장 04:20): 새 위치가 WEAK_MS 넘게 안 오거나 서버가 묵은 위치(stale_ms)를 줄 때. 장면 · 지도는 그대로, 로봇은 마지막 자리 */}
       {b.loc && (staleMs(b.loc) > 0 || (trackOf(r.id).age() ?? 0) > WEAK_MS) && <span className="g dk tag weaksig" data-u4-weak role="status">신호 약함</span>}
-      {splat && b.v && !aligning && <MapSplat key={splat} version={b.v.id} />}
+      {splat && b.v && !aligning && <MapSplat key={splat} version={b.v.id} onBytes={realBot ? setScanSplat : undefined} />}
+      {!splat && liveAsk && !aligning && <button type="button" className="g dk u4-splat-toggle" data-u4-splat-toggle data-u4-livesplat-toggle aria-pressed={liveOn} onClick={() => setLiveOn((x) => !x)}>실사 표면</button>}
       {!aligning && (() => { const sel = <div className="g dk vsel">{VIEWS.map(([k, t]) => { const lock = false; return <span key={k} className={tabOn === k ? 'on' : undefined} data-view={k} role="button" tabIndex={lock ? -1 : 0} aria-pressed={tabOn === k} aria-disabled={lock || undefined} onClick={lock ? undefined : () => pickRef.current(k)}><One t={t} />{k !== 'map' && (k === vw || k === subV) && (can || see) && !r.sim && (k === 'rgb' && vw === 'rgb' && canStream && cameraLive ? <i className="fd-dot" data-feed-dot="live" aria-label="받는 중" /> : <FeedDot f={fs[k]} ch={k} quiet />)}</span>; })}</div>;   // 단추 넷 늘 같은 자리 · 임무 전 4 지도 = 회색 잠금 · 글 · 배지 없음(W114 · 팀장 23:05 · 21:32)
         // 지도 이름표(「지도 없음」)는 큰 보기 · 일반 보기 모두 보기 단추 줄 바로 오른쪽(팀장 12:50 47.png · 조정 14:55)
         return <div className="zbar" data-u4-zbar>{sel}<MapName place={place} b={b} /></div>; })()}
@@ -2463,4 +2471,12 @@ export function RobotTab({ c, user, refresh, cancel }: { c: Ctx | null; user: Ct
         <button type="button" className="btnp" style={{ width: '100%', height: '52px', marginTop: '22px', fontSize: '15px' }} data-u4-next
           onClick={() => setAdding(kind)}>다음</button></>}</div></>}
   </div>;
+}
+
+/** 스캔 지도 판 3DGS(지도 틀) 를 오돔 틀 장면에 까는 자리: 같은 때의 로봇 오돔 자세 o 와 지도 위치 m 으로 T_odom_map(2D yaw + 이동).
+ *  z: 지도 바닥(floor_z)을 장면 바닥(로봇 z + FLOOR_DZ)에 맞춤 · floor_z 모르면 지도 틀 로봇 z = 0 으로 봄. 오돔 자세가 아직 없으면 원점(지도 없는 실기 Go2 와 같은 자리) */
+export function splatFrame(o: { x: number; y: number; z?: number | null; yaw: number } | null, m: { x?: number | null; y?: number | null; yaw?: number | null } | null, floorZ: number | null): SplatAt | null {
+  if (!m || m.x == null || m.y == null || m.yaw == null) return null;
+  const r = o ?? { x: 0, y: 0, z: 0, yaw: 0 }, yaw = r.yaw - m.yaw, c = Math.cos(yaw), s = Math.sin(yaw), z = r.z ?? 0;
+  return { x: r.x - (c * m.x - s * m.y), y: r.y - (s * m.x + c * m.y), z: floorZ != null ? z + FLOOR_DZ - floorZ : z, yaw };
 }
