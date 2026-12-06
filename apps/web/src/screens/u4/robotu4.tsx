@@ -1317,10 +1317,6 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
     </div>
     <div className="sgrp" data-u4-group="ops">운용</div>
     <div className="mrow">
-      {/* 운용 조: 운용 묶음 첫 줄 · 다른 줄과 같은 틀(이름표 왼쪽 · 값 오른쪽 · 팀장 12/07 01:52 「옮긴다」). 바꾸기는 총괄만(서버 담당 403) ·
-          담당이 아닌 운영자도 읽기로 보임(Codex VERIFY-B2 막음 1) · 옛 서버(칸 없음)는 줄 없음 */}
-      {r.shiftGroup !== undefined && row('운용 조', admin ? <Pick label="운용 조" disabled={busy} value={r.shiftGroup} onChange={(v) => setShift(v as ShiftGroup)} attrs={{ 'data-u4-shift': '' }} items={SHIFT_PICK.map(([value, label]) => ({ value, label }))} />
-        : <div className="fld" data-u4-shift>{SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</div>)}
       {row('기본 걷기 모드', r.defaultGait === undefined ? <div className="fld mu2" data-u4-gait>기본값</div>
         : <div className="seg2 gait4" role="radiogroup" aria-label="기본 걷기 모드" aria-disabled={!may || busy || undefined} title={may ? undefined : not} data-u4-gait>
           {/* 값 없음(null) = 기본 운행 모드 START 로 보임(팀장 14:52 「기본 운행 모드는 START」 · 조정 17:33). 고른 칸을 다시 눌러도 그대로 */}
@@ -1365,6 +1361,12 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
     {/* r.sim 하나로 데모도 든다: 서버 Robot 은 CHECK(simulation OR NOT demo) · 실기에 demo 를 줄 수 없음(models.py · api.py PATCH) = 데모는 늘 simulation=true */}
     {r.sim && r.disconnectedAt && <div className="fld" style={{ marginTop: '10px', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined}
       onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>다시 연결</div>}</>}
+    {/* 운용 조: B2 시안에 없는 줄이라 운용 묶음에서 뺌(팀장 12/06 23:57 · 12/07 03:08 item 7 답 1 「B2 대로 관리 자리 회색」). 조를 바꾸는 곳이 웹에 여기뿐이라(관제 · 로봇 목록은 읽기만) 관리 묶음 맨 끝 회색 한 줄로 남김. 바꾸기는 총괄만(서버 담당 403).
+        보기는 담당이 아닌 운영자도(관리 묶음 may 밖 · 기준판처럼 읽기 · Codex VERIFY-B2 막음 1) */}
+    {r.shiftGroup !== undefined && <div className="sshift" data-u4-shift-row>
+      <span className="mu2">운용 조</span>
+      {admin ? <Pick label="운용 조" disabled={busy} value={r.shiftGroup} onChange={(v) => setShift(v as ShiftGroup)} attrs={{ 'data-u4-shift': '' }} items={SHIFT_PICK.map(([value, label]) => ({ value, label }))} />
+        : <span className="mu2" data-u4-shift>{SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</span>}</div>}
     {ask && askOk && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }} data-u4-ask={ask}>{ask === 'cut'
         ? `${r.name} 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 로봇 추가에서 다시 연결합니다.`
@@ -2102,7 +2104,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const remoteWalk = line?.at === 'remote' && moving ? <span className="g dk tag" style={{ position: 'static' }} data-u4-whyb="mode">{INFO}걷는 중 · 멈춘 뒤 바꾸기</span> : null;
   // 알림 섬(W111 · 팀장 21:52 승인안 s7_alert_*): 정지 · 경고 = 풀릴 때까지 펼침 → 지나가는 알림(say · 말하기 · pushIsland) → 주의(ISLAND_CAUTION_MS 펼친 뒤 알약) → 조종권 알약.
   //  로봇 탭 = 3D 칸 위 가운데 · 큰 보기 = 키 안내 섬 아래 가운데(옛 ztoast 자리). 큰 보기의 내 조종은 키 안내 섬 「조종 중」(W109)이 말하므로 알약을 다시 쓰지 않음
-  const holdEl = offTag || stopRow || below ? notes : null;
+  // 정지 잠금 · 멈춤 줄(stopRow · below)은 조종 탭 섬에만(팀장 12/07 03:08 item 7 답 2): 점검 · 로봇 설정 탭에는 넣지 않음. 연결 끊김 줄(offTag)은 모든 탭 그대로
+  const driveTab = tab === 'drive';
+  const holdEl = offTag || (driveTab && (stopRow || below)) ? notes : null;
   const holdTone: IslandTone | null = offTag ? 'warn' : !holdEl ? null : isleTop([stopRow ? (stopRow.tone === 'bad' ? 'stop' : stopRow.tone === 'ok' ? 'done' : 'caution') : null, below ? belowTone : null]);
   const heatHold = !zoom && !!group && heatRed(heat);   // 큰 보기는 로봇 카드 관절 줄(zc-heat)이 말함(데이터 칸 그대로)
   const heatEl = !zoom && group ? <span data-u4-hotbub data-heat={heat}><IsleText t={hotBub(group.name, group.vals)} /><small className="isub">{HEAT_SAY[heat!]}</small></span> : null;
@@ -2164,8 +2168,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 서버 끊김 줄이 있으면 아래 「서버 연결이 끊겨 조종할 수 없습니다 …」 주의 줄은 같은 뜻(W123 · 섬 한 상태 한 줄)
   const linkSaid = line?.at === 'link';
   const inoteDup = !!inote && (cutOnLink || cutBack || (!!lineTxt && headKey(inote.title) === headKey(lineTxt)) || (inote.title === LATCH_LINE && (!!stopTag || lockTag === LATCH_LINE)) || (!!lockTag && lockTag.endsWith(` ${sentence(inote.title)}`)));   // W133(mai 04:17): 잠금 줄 꼬리에 이미 있는 까닭(「로봇 연결 안 됨」 · 「웹 조종 꺼짐」)은 다시 쓰지 않음   // 잠금 줄이 이미 있으면 LATCHED 거절 알림(같은 글)은 다시 쓰지 않음(W127 · 섬 한 줄)   // 지나가는 알림이 위 줄과 같은 제목(「서버 연결 끊김 · 입력 0 전달 모름」)이면 그 줄 하나
-  // 점검 · 로봇 설정 탭(팀장 X4 「옛 문구 삭제」 · 12/07 02:31): 조종 단추가 없는 칸이라 조종 안내(조종하려면 … 누르세요 · 조종권 까닭 · 동작 단추 까닭)는 섬에 쓰지 않음. 리모컨 · 경고 · 끊김 줄은 그대로
-  const driveTab = tab === 'drive';
+  // 점검 · 로봇 설정 탭(팀장 X4 「옛 문구 삭제」 · 12/07 02:31): 조종 단추가 없는 칸이라 조종 안내(조종하려면 … 누르세요 · 조종권 까닭 · 동작 단추 까닭)는 섬에 쓰지 않음(driveTab 은 위 holdEl 자리). 리모컨 · 경고 · 끊김 줄은 그대로
   const keyWhyRow = driveTab && keyWhyIsle && !linkSaid && !leadHeads.has(headKey(keyWhyIsle)) ? keyWhyIsle : '', actWhyRow = driveTab && actWhyShown && !linkSaid && !leadHeads.has(headKey(actWhyShown)) ? actWhyShown : '';
   const leaseEl = remote ? <b data-u4-whyb="drive">{REMOTE_LINE}</b> : !driveTab ? null : mine ? (zoom ? null : <b>{r.holder?.driving === true ? LEASE_MINE : LEASE_HELD}</b>)
     : holder?.type === 'USER' ? <b><span translate="no">{holder.name || NONE}</span> <span>조종 중</span></b>
