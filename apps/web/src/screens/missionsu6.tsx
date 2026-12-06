@@ -1152,8 +1152,10 @@ export function RobotPill({ robot, route, label, bad }: { robot: Robot; route: R
 /** 새 임무 지도 카드 바탕 = /map-renders 컬러 탑뷰(팀장 12/02 14:30 「3D Top 뷰로 찍힌 컬러 지도」 · 12/03 12:07). 렌더 없는 판만 지금 그림(children) */
 // img6(팀장 12/06): 지도 탭 층 줄과 같은 보정 Top 렌더를 자르지 않고 통째로(cover 는 2층 · 지붕 · 공동구를 잘라 다른 그림처럼 보였음)
 // 실측 판(현장 스캔)은 그림 둘레 흰 바탕만 카드 톤으로(useDarkBg · 조정 12/07 00:49 공개 final9e 「흰 바탕」) · 크기 · contain 그대로
-function SetupTop({ id, big, field = false, children }: { id?: string; big: boolean; field?: boolean; children: ReactNode }) {
-  const top0 = useRender(id, 'top'), [bad, setBad] = useState(false), top = useDarkBg(top0 && big ? top0.replace('.top.mini.', '.top.') : top0, field);
+export function SetupTop({ id, big, field = false, children }: { id?: string; big: boolean; field?: boolean; children: ReactNode }) {
+  // 카드는 그림만(시작점 · 경로를 얹지 않음) = 층 줄과 같은 목록 전용 thumb(실측 = 후처리 보정 점 Top · 팀장 12/06 「새 임무 지도 썸네일은 보정해 얻은 깔끔한 Top」)을 먼저, 없으면 top. 임무 2D 바탕은 top 그대로
+  const cut = useRender(id, 'thumb'), top1 = useRender(id, 'top'), top0 = cut === null ? null : cut ?? top1, [bad, setBad] = useState(false);
+  const top = useDarkBg(top0 && big ? top0.replace(/\.(top|thumb)\.mini\./, '.$1.') : top0, field);
   if (top0 === null || (top0 && top === null)) return null;
-  return top && !bad ? <img className="u6-mapimg" src={top} alt="" data-render="top" data-render-bg={field ? 'dark' : undefined} style={{ objectFit: 'contain', background: 'rgba(255,255,255,.04)' }} onError={() => setBad(true)} /> : <>{children}</>;
+  return top && !bad ? <img className="u6-mapimg" src={top} alt="" data-render="top" data-render-bg={field ? 'dark' : undefined} style={{ objectFit: 'contain', background: cut ? '#111' : 'rgba(255,255,255,.04)' }} onError={() => setBad(true)} /> : <>{children}</>;
 }

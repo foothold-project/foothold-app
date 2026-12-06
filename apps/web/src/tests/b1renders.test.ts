@@ -4,6 +4,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderList, resetRenders } from '../screens/u7/renders';
 import { FloorArt, RenderThumb } from '../screens/u7/pick';
+import { SetupTop } from '../screens/missionsu6';
 
 afterEach(() => { resetRenders(); vi.unstubAllGlobals(); });
 const reply = (body: unknown, type = 'application/json', ok = true) => vi.fn(async () => ({ ok, headers: new Headers({ 'content-type': type }), json: async () => body }));
@@ -63,5 +64,19 @@ describe('층 썸네일 그림', () => {
     };
     expect(await art('fl1')).toEqual([expect.stringMatching(/map-renders\/h\.thumb\.mini\.webp$/), false]);
     expect(await art('fl2')).toEqual([expect.not.stringMatching(/thumb/), true]);
+  }, 20000);
+  it('새 임무 지도 카드: thumb 이 있으면 그것(큰 카드는 큰 그림) · 없으면 top (팀장 12/06 「보정해 얻은 깔끔한 Top」 · 임무 2D 는 top 그대로)', async () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal('fetch', reply({ c1: { top: 'c.top.mini.webp', thumb: 'c.post.thumb.mini.webp' }, c2: { top: 'd.top.mini.webp' } })); resetRenders();
+    const card = async (id: string, big: boolean) => {
+      const box = document.createElement('div'); document.body.append(box); const root = createRoot(box);
+      await act(async () => { root.render(createElement(SetupTop, { id, big, children: null })); });
+      await act(async () => { await renderList(); await new Promise((r) => setTimeout(r, 0)); });
+      const src = box.querySelector('img')?.getAttribute('src') ?? null;
+      await act(async () => root.unmount()); box.remove(); return src;
+    };
+    expect(await card('c1', false)).toMatch(/map-renders\/c\.post\.thumb\.mini\.webp$/);
+    expect(await card('c1', true)).toMatch(/map-renders\/c\.post\.thumb\.webp$/);
+    expect(await card('c2', false)).toMatch(/map-renders\/d\.top\.mini\.webp$/);
   }, 20000);
 });
