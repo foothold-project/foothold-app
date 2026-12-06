@@ -79,6 +79,8 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   const may = !!robot && (user.role === 'ORG_ADMIN' || robot.owner === user.id);
   if (!robot || !scen) why = '로봇과 임무를 고르세요.';
   else if (mapMismatch) why = REHEARSE_MAP_MISMATCH;
+  // 로봇이 첫 지점과 다른 층(시뮬은 다른 세계)에 있으면 서버 지도 증명이 422 로 거절: 시작을 열어 두지 않음(Codex 20:25 img3 · 지붕 세계 K-03 의 1층 일정)
+  else if (!on && w0 && at?.floor_id && at.floor_id !== w0.floor_id) why = `${robot.name} 이 이 임무 지도와 다른 층에 있어 시작할 수 없습니다. 같은 층 로봇에게 넘기세요.`;
   else if (!on && assign === null) {
     why = may ? '이 로봇에 배정하면 시작합니다.' : '이 로봇에 배정해야 시작합니다. 배정은 담당 로봇에만 할 수 있습니다.';
     // 답을 못 받은 시도를 다시 보내면 같은 key(서버가 첫 결과를 돌려줌 · 두 번 배정 안 됨). 서버가 답한 거절이면 key 를 비운다

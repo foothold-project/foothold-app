@@ -424,6 +424,11 @@ def install(app, DB, Identity, fail):
                 names[(version.scenario_id, version.number)] = version.name
         return {r.id: r.busy_label or LABELS.get(r.kind) or names.get((r.scenario_id, r.scenario_version)) for r in rows}
 
+    def world_key(world):
+        # custom/<지형 id> 는 지형마다 다른 세계 (지형 증명이 그 지형 층만 받음) · 나머지는 앞 이름 (site_factory/... = site_factory)
+        world = world or ''
+        return world if world.startswith('custom/') else world.partition('/')[0]
+
     def sim_worlds_on_floor(db, org_id, floor_id):
         """이 층에 그린 임무를 돌릴 수 있는 시뮬 세계: 그 층 건물의 세계 + 현장 지도 짝(ui1_factory 승인 판 ↔ 시뮬 판).
         모르는 층이면 None (거르지 않음)."""
@@ -432,7 +437,7 @@ def install(app, DB, Identity, fail):
             & (Floor.org_id == Building.org_id)).where(Floor.org_id == org_id, Floor.id == floor_id)).first()
         if row is None:
             return None
-        worlds = {row[0].partition('/')[0]} if row[0] else set()
+        worlds = {world_key(row[0])} if row[0] else set()
         for world in FIELD:
             pair = registered_yards(db, org_id, world)
             if pair is not None and floor_id in (pair[0].floor_id, pair[1].floor_id):
@@ -457,9 +462,9 @@ def install(app, DB, Identity, fail):
         # 임무 층(floor_id)을 주면 그 지도를 돌릴 수 없는 다른 세계의 시뮬 로봇은 뺀다 (팀장 12/06 18:47 img3:
         # 지붕 세계 K-03 이 1 층 임무 후보로 떠서 「지금 시작」 이 MAP_PROOF_UNAVAILABLE 로 거절됨).
         worlds = sim_worlds_on_floor(db, user.org_id, floor_id) if floor_id else None
-        if worlds:
-            robots = [r for r in robots if not r.simulation or (r.sim_world_id or '').startswith('custom/')
-                      or (r.sim_world_id or '').partition('/')[0] in worlds]
+        # 짝 지도 없는 층(빈 집합)은 시뮬을 모두 뺌 · 다른 custom/ 지형 시뮬도 뺌 (Codex 20:25 img3 · X14: 증명에서 422)
+        if worlds is not None:
+            robots = [r for r in robots if not r.simulation or world_key(r.sim_world_id) in worlds]
         # 연결 · 배터리 · 위치는 로봇 요약과 같은 가림 규칙을 따른다 (담당 아닌 운영자는 모름).
         summaries = {s.id: s for s in robot_objects(db, robots, user, app.state.realtime)}
         busy = {}

@@ -253,3 +253,7 @@ def test_availability_floor_keeps_only_sim_robots_of_that_world(maps, seeded, fa
     assert {'mine', 'theirs'} <= names(query)                      # 층을 안 주면 예전과 같음
     on_floor = names({**query, 'floor_id': floor['id']})
     assert 'mine' in on_floor and 'theirs' not in on_floor
+    # Codex 20:25 img3 · X14: 다른 custom/ 지형 시뮬도 빼야 함 (그 지형 증명은 그 지형 층만 받음)
+    set_robot(seeded, 'theirs', simulation=True, sim_world_id='custom/other-terrain')
+    on_floor = names({**query, 'floor_id': floor['id']})
+    assert 'mine' in on_floor and 'theirs' not in on_floor
