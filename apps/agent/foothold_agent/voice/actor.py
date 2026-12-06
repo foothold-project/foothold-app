@@ -126,6 +126,19 @@ def run_cues(session):
         return {'run_status': None, 'run_step': None, 'run_ending': None}
 
 
+def scan_fail(session):
+    """스캔 시작 실패 (칸 하나 못 쌓고 위치 맞추기 · 서비스 준비 실패) 의 까닭: 'move' (몸이 움직임 · 멈춤 확인 못 함) · 'data'
+    (위치 · 점 자료 · 서비스) · None (실패 아님). 실패면 지도 길은 스캔 끝 (onboard.scanning 거짓) 이라 runner 가 끝 말 대신 이 까닭을 말한다."""
+    try:
+        from foothold_agent.mapping.onboard import START_FAILED
+        core = session.mapping.onboard.core
+        if core.error_code not in START_FAILED or core.cells:
+            return None
+        return 'move' if any(w in (core.reason or '') for w in ('움직', '멈춘 것을 확인하지')) else 'data'
+    except Exception:
+        return None
+
+
 def scan_phase(session):
     """스캔 알림 말 (팀장 12/03 19:55) 이 보는 지도 길 단계. 'wait': start 를 받고 Classic (2010) 확인을 기다림 (아직 말 없음).
     'prep': 지도 길이 start 를 받았지만 Point-LIO 를 다시 켜 위치를 맞추는 중 (몸이 멈춰 있어야 함 · 아직 쌓은 칸 없음).
@@ -136,8 +149,12 @@ def scan_phase(session):
         if getattr(session, 'scan_start', None) is not None:
             return 'wait'
         onboard = session.mapping.onboard
-        if onboard.scanning():
-            return 'on' if onboard.core.cells else 'prep'
+        # 스캔 중 · 새 점을 한 번의 잠금으로 읽는다: 대기열 · 처리 중인 새 start 가 있으면 core.cells 는 앞 스캔 것이라 'prep'
+        # (Codex 12/06 17:17 막음 3 · 17:46 막음 2: 두 번 읽는 사이 start 를 꺼내면 앞 점으로 「시작하세요」)
+        view = getattr(onboard, 'scan_view', None)
+        on, fresh = view() if view else (onboard.scanning(), bool(onboard.core.cells))
+        if on:
+            return 'on' if fresh else 'prep'
         # 저장 요청을 받음: 서버 GLIM 후처리 길은 같은 저장 처리에서 SAVING 을 GLIM_SERVER_POST (UNKNOWN) 로 바꾸므로
         # 상태 글자가 아니라 save_requested 로 본다 (Codex 12/03 20:27 반려 1). 취소 · 실패는 아님
         if (onboard.core.status in ('SAVING', 'SAVED') or getattr(onboard, 'save_requested', None) is not None
@@ -450,6 +467,7 @@ class SessionActor(Actor):
                 'battery': self.battery(), **run_cues(self.session), 'scan': scan_phase(self.session),
                 # 스캔 전 모드로 되돌릴 일이 있음 (go2_direct scan_restore · 스캔 시작 때 적고 되돌리면 지움, 팀장 12/05 22:00)
                 'scan_back': getattr(self.session, 'scan_restore', None) is not None,
+                'scan_fail': scan_fail(self.session),
                 'map_registered': getattr(self.session, 'map_registered', 0)}
 
     def battery(self):

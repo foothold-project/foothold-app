@@ -37,7 +37,7 @@ class PointLioHealth:
         self.reason_code = None
         self.receipts = [None, None]
         self.position = None
-        self.motion = deque(maxlen=64)   # (받은 시각, 위치, 방향) · 몸 멈춤 판정의 순정 상태 대신(START · LIST 08)
+        self.motion = deque(maxlen=1024)   # 1 초 정지를 셀 만큼 (step 마다 한 건) · (받은 시각, 위치, 방향) · 몸 멈춤 판정의 순정 상태 대신(START · LIST 08)
 
     @property
     def error(self):

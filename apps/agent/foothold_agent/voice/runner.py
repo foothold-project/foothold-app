@@ -89,11 +89,16 @@ CUES = {
     'scan-done-restore': ('지도 스캔을 완료했습니다. 기존 보행 정책으로 변경하겠습니다. 후처리를 통해서 지도를 보정하여 업데이트 하겠습니다.',
                           ('scan-done-policy', 'scan-post')),
     'scan-restore': ('기존 보행 정책으로 변경하겠습니다.', ('gait-restore',)),
+    # Codex 12/06 17:0x 막음 2: 스캔 시작 실패 (위치 맞추기 · 서비스 준비) 는 까닭 한 문장, 되돌릴 모드가 있으면 이어서 되돌림 말
+    'scan-fail-move': ('로봇이 움직여 지도 스캔을 시작하지 못했습니다.', ('scan-fail-move',)),
+    'scan-fail-data': ('위치 자료를 받지 못해 지도 스캔을 시작하지 못했습니다.', ('scan-fail-data',)),
+    'scan-fail-move-restore': ('로봇이 움직여 지도 스캔을 시작하지 못했습니다. 기존 보행 정책으로 변경하겠습니다.', ('scan-fail-move', 'gait-restore')),
+    'scan-fail-data-restore': ('위치 자료를 받지 못해 지도 스캔을 시작하지 못했습니다. 기존 보행 정책으로 변경하겠습니다.', ('scan-fail-data', 'gait-restore')),
     # 팀장 12/05 22:04: 서버 후처리가 끝나 지도가 앱에 등록됨 (서버 map.registered 프레임 · 저장 성공만). 실패는 말 없음
     'map-registered': ('지도 보정을 마치고 앱에 등록했습니다.', ('map-registered',)),
 }
 # 소리 이름을 차례대로 이어 내는 알림 말 (다른 CUES 의 소리 이름 줄은 앞에서부터 있는 것 하나)
-JOINED = frozenset({'scan-done-restore'})
+JOINED = frozenset({'scan-done-restore', 'scan-fail-move-restore', 'scan-fail-data-restore'})
 BATTERY_LOW, BATTERY_CRITICAL, BATTERY_REARM = 20.0, 10.0, 5.0  # %, 다시 알리려면 문턱 + 5 % 위로 올라오거나
 # 충전 시작 (팀장 12/03 19:55 「충전 시작 뒤 다시 내려가면 다시」): Go2 X 는 충전 중 표시가 없어 (켠 채 충전 안 됨 · 배터리 교체)
 # 마지막 알림 뒤 가장 낮았던 값보다 이만큼 오르면 충전으로 보고 다시 연다. 1 % 흔들림으로는 열리지 않게 2 %.
@@ -749,9 +754,12 @@ class Runner:
         # 되돌릴 모드는 스캔 중 (앞 조각) 에 본 값: 되돌리기가 빨리 끝나 지금 조각에서 지워졌어도 말이 바뀐 몸과 맞음
         back = bool(prev.get('scan_back'))
         ended = prev.get('scan') in ('wait', 'prep', 'on') and now.get('scan') is None  # 취소 · 실패 (저장 아님)
+        fail = now.get('scan_fail')   # 시작 실패의 까닭 ('move' · 'data' · None = 취소 등)
         return (('scan-start', start and not recent), ('scan-go', start and recent),
                 ('scan-done', done and not back), ('scan-done-restore', done and back),
-                ('scan-restore', ended and back),
+                ('scan-restore', ended and back and not fail),
+                ('scan-fail-move', ended and fail == 'move' and not back), ('scan-fail-data', ended and fail == 'data' and not back),
+                ('scan-fail-move-restore', ended and fail == 'move' and back), ('scan-fail-data-restore', ended and fail == 'data' and back),
                 # 서버가 후처리 끝 (저장 성공) 을 알림: 받은 수가 늘어난 때 한 번. 실패는 서버가 보내지 않음
                 ('map-registered', now.get('map_registered', 0) > prev.get('map_registered', 0)))
 

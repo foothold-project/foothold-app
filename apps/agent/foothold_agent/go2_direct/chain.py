@@ -69,11 +69,11 @@ class Chain:
         return None
 
     # ---- 시작 · 멈춤 ----
-    def start(self, kind, request_id, name, lease, steps, *, params=None, confirmed=False):
+    def start(self, kind, request_id, name, lease, steps, *, params=None, confirmed=False, hold=True):
         """Caller owns the lock and has passed the request's normal gates."""
         s = self.sink
         self.job = dict(kind=kind, request_id=request_id, name=name, lease=lease, params=params or {},
-                        confirmed=confirmed, steps=steps, index=0, sent=False, deadline=s.now() + STEP_S)
+                        confirmed=confirmed, steps=steps, index=0, sent=False, deadline=s.now() + STEP_S, hold=hold)
         self._report_user('RUNNING', 'PREPARING')
 
     def cancel(self, reason='STOPPED'):
@@ -158,10 +158,11 @@ class Chain:
     def _send(self, kind, name, j, request_id, generation, *, user):
         s = self.sink
         if kind == 'posture':
-            s._posture_request(request_id, name, j['lease'], plan=False)
+            s._posture_request(request_id, name, j['lease'], plan=False, hold=j.get('hold', True))
         elif kind == 'action':
             params = j['params'] if user else {}
-            if s.actions.request(request_id, name, params, j['lease'], j['confirmed'] if user else False, plan=False):
+            if s.actions.request(request_id, name, params, j['lease'], j['confirmed'] if user else False, plan=False,
+                                 hold=j.get('hold', True)):
                 if type(generation) is int and s.actions.job is not None:
                     s.actions.job['hold_stop_generation'] = generation
         else:

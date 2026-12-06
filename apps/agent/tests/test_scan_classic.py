@@ -143,8 +143,9 @@ def test_gait_change_is_ignored_while_scanning_and_accepted_after():
     slam(frame, 'save')
     assert session.mapping.frames[-1][0] == 'save' and not session.mapping.onboard.scanning()
     gait(frame, 'sport', request_id='after')
-    # 스캔이 끝나면 다시 걷기 관문으로 간다. 순정 바꾸기가 몸을 정지로 묶어 둔 채라 (화면 바꾸기와 같음) 여기서는 잠금 거절
-    assert sink.gait_result['request_id'] == 'after' and result(sink) == ('REJECTED', 'GAIT_LATCHED')
+    # 스캔이 끝나면 다시 걷기 관문으로 간다. 스캔 바꾸기는 몸을 잠그지 않으므로 (Codex 12/06 17:46 막음 3 · 에이전트 스스로 거는
+    # 잠금 없음) 화면 바꾸기가 바로 접수된다. 옛 판: 스캔 바꾸기가 건 잠금으로 GAIT_LATCHED
+    assert sink.gait_result['request_id'] == 'after' and result(sink) == ('RUNNING', 'STARTED')
 
 
 def test_cancel_while_start_is_held_drops_the_start():
@@ -190,9 +191,11 @@ def test_gait_request_left_pending_refuses_scan_after_limit():
     assert sink.gait.pending is not None and session.mapping.frames == []
     for _ in range(31):   # 0.25 초마다 서버 ping (끊김 없는 연결), 7.75 초까지는 붙잡고 있다
         clock.value += 0.25
+        sink._last_drain = clock.value   # 출력 일꾼은 돈다 (잠그지 않은 스캔 바꾸기라 멈춘 일꾼은 감시가 일감을 거둔다). 일감은 접수 전
         frame('ping')
     assert session.mapping.frames == [] and session.scanning()
     clock.value += 0.25
+    sink._last_drain = clock.value
     frame('ping')
     assert sink.gait_result['status'] == 'RUNNING'   # 바꾸기는 아직 끝나지 않았다: 닫은 것은 SCAN_PENDING_S
     assert session.mapping.frames == [('refuse', SID, 'SCAN_GAIT_FAILED', '다시 누르기')]

@@ -304,6 +304,16 @@ def test_scan_cancel_with_gait_restore_says_only_the_restore_line(tmp_path):
     r.close()
 
 
+def test_scan_start_failure_says_reason_then_restore(tmp_path):
+    """Codex 12/06 17:0x 막음 2: 스캔 시작 실패는 까닭 한 문장 뒤 (되돌릴 모드가 있으면) 되돌림 말을 이어서. 되돌릴 것이 없으면 까닭만."""
+    r, io, actor, step = real_rig(tmp_path, ['scan-start', 'scan-fail-move', 'scan-fail-data', 'gait-restore'])
+    assert step(scan='prep', scan_back=True) == []
+    assert step(scan=None, scan_back=True, scan_fail='move') == ['scan-fail-move+gait-restore']
+    assert step(scan='prep', scan_back=False, scan_fail=None) == []
+    assert step(scan=None, scan_back=False, scan_fail='data') == ['scan-fail-data']
+    r.close()
+
+
 def test_map_registered_says_once_per_server_notice(tmp_path):
     """팀장 12/05 22:04: 서버가 후처리 끝 (저장 성공) 을 알리면 「지도 보정을 마치고 앱에 등록했습니다.」 한 번."""
     r, io, actor, step = real_rig(tmp_path, ['map-registered'])

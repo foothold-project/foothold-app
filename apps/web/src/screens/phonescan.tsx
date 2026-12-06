@@ -27,6 +27,7 @@ import type { Pose } from '../drivemedia';
 import { useLang, type Lang } from '../lang';
 import { placeLabel } from './u7/map-names';
 import { ScanNextDlg, scanAfterOpen, scanOff } from './scanentry';
+import { mapPick } from './phonev5map';
 
 /** 조회를 이어가는 상태(그 밖 = 끝남) · 진행 화면을 여는 상태 */
 const LIVE = new Set(['STARTING', 'RUNNING', 'SAVING', 'FINALIZING', 'UNKNOWN']), OPEN = new Set([...LIVE, 'FAILED']);
@@ -44,6 +45,11 @@ const STATE_TEXT: Partial<Record<MappingProgress['status'], string>> = {
 const PICK_POLL_MS = 2000;
 /** 4 판 저장 섬(시안 sc3): 「<층> 지도를 저장했습니다. PC 지도 탭에서 다듬을 수 있습니다.」 */
 const savedLine = (floor: string) => `${floor} 지도를 저장했습니다. PC 지도 탭에서 다듬을 수 있습니다.`;
+/** 받은 범위만 보관(RECEIVED_ONLY · 최종 자세 미확인): 서버는 이 판도 바로 승인해 지도 목록에 올린다(mapping_storage · 팀장 12/04 17:54) */
+const receivedLine = (floor: string) => `${floor} 지도를 받은 범위만 저장했습니다. 마무리 저장은 확인되지 않았습니다.`;
+/** 저장을 확인하면 이만큼 저장 섬을 보인 뒤 저절로 폰 지도 탭의 그 층으로(팀장 「스캔 한 번이면 만든 지도는 앱 지도 탭에 바로」 · Codex 12/06 17:46 막음 4) */
+export const SAVED_GO_MS = 1500;
+const SAVED_SET = new Set(['SAVED', 'RECEIVED_ONLY']);
 export const SCAN_HINT = '시작한 뒤 조종 화면으로 로봇을 천천히 움직이고, 다 돌면 스캔 끝내기를 누릅니다.';
 
 const Ic = ({ s, children }: { s: number; children: ReactNode }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px` }} aria-hidden="true">{children}</svg>;
@@ -162,6 +168,15 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
   // 세션이 있던 화면은 끝나도(취소 · 저장) 고르기로 되돌리지 않음 · 그 로봇 연결이 끊기면 다시 고르기(PC u7/scan seen · offIdle 과 같음 · W148)
   const [seen, setSeen] = useState(false); useEffect(() => { if (p) setSeen(true); }, [!!p]);   // eslint-disable-line react-hooks/exhaustive-deps
   const picking = !!choose && (!seen || scanOff(robot));
+  // 이 화면이 지켜본 스캔의 저장 확인(SAVED · RECEIVED_ONLY) = 저장 섬을 잠깐 보인 뒤 저절로 지도 탭의 그 층으로(세션마다 한 번 · 「지도 보기」 는 바로 가기)
+  const toMap = () => { mapPick.floor = prog?.floor_id ?? ''; location.hash = '#/map'; close?.(); };
+  const goRef = useRef(toMap); goRef.current = toMap;
+  const wentFor = useRef(''), autoGo = PHONE_V4.on && !!over && !p && seen && SAVED_SET.has(prog?.status ?? '') && mine ? prog!.session_id : '';
+  useEffect(() => {
+    if (!autoGo || wentFor.current === autoGo) return;
+    const t = setTimeout(() => { wentFor.current = autoGo; goRef.current(); }, SAVED_GO_MS);
+    return () => clearTimeout(t);
+  }, [autoGo]);
   // 취소 단추(PC 와 같은 확인): 처음 누름 = 「버리고 취소」 로 바뀜 · 한 번 더 = slam/cancel. 서버 끊김 = 회색 · 보낸 것 0
   const cancelText = ask ? CANCEL_YES : CANCEL_LABEL, cancelProps = { 'aria-disabled': down || undefined, 'data-scan-cancel': ask ? 'yes' : '',
     onClick: () => { if (down) return; if (ask) act('cancel'); else setAsk(true); } };
@@ -174,14 +189,14 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
   if (!mine) return <ScanFrame robot={robot} side={side} over={over}><ScanNextDlg robot={robot} close={over ? close : undefined} /></ScanFrame>;
   const walk = p && !nost ? WALK.filter(([k]) => ok(p[k])) : [];
   const lioRe = lioSeen && (p!.status === 'RUNNING' || p!.status === 'UNKNOWN' || p!.status === 'STARTING');   // Point-LIO 재시작: 그 스캔이 끝날 때까지 이 한 줄(W123)
-  const said = lioRe ? LIO_RESTART : settle ? `${SETTLING} · 로봇을 움직이지 마세요` : nost ? notStartedLine(prog!) : prog ? (prog.status === 'FAILED' ? failText(prog) : prog.status === 'UNKNOWN' ? plainReason(prog.reason ?? '') || '로봇 상태를 확인하지 못했습니다. 끝내거나 취소하세요.' : prog.status === 'SAVED' && PHONE_V4.on ? savedLine(placeName(places.find((x) => x.floor.id === prog.floor_id), lang)) : STATE_TEXT[prog.status]) : null;
+  const said = lioRe ? LIO_RESTART : settle ? `${SETTLING} · 로봇을 움직이지 마세요` : nost ? notStartedLine(prog!) : prog ? (prog.status === 'FAILED' ? failText(prog) : prog.status === 'UNKNOWN' ? plainReason(prog.reason ?? '') || '로봇 상태를 확인하지 못했습니다. 끝내거나 취소하세요.' : SAVED_SET.has(prog.status) && PHONE_V4.on ? (prog.status === 'SAVED' ? savedLine : receivedLine)(placeName(places.find((x) => x.floor.id === prog.floor_id), lang)) : STATE_TEXT[prog.status]) : null;
   const end = p && !nost && !settle && (p.status === 'RUNNING' || p.status === 'UNKNOWN' || p.status === 'FAILED');   // 위치 맞추는 중 = 저장할 것이 없음(Codex 22:37 07)
   const bad = nost || (!lioRe && !settle && !!prog && (prog.status === 'FAILED' || prog.status === 'UNKNOWN'));
   const shown = msg || (down ? '' : poll);   // 서버 끊김 중 조회 실패 글은 앱 한 줄이 말함
   // 알림 한 자리 · 한 줄(W150 · C1 · 차례 = 서버 끊김 > 로봇 연결 끊김 > 나머지): 서버 끊김 = 앱 띠 한 줄 · 상태를 받은 뒤 끊긴 로봇 = 앱 「K-01 연결이 끊겼습니다 …」 한 줄 →
   // 이 화면 글은 쉼. 그 밖에는 동작 답 · 조회 실패 > 상태 글 > 확인 중 가운데 하나만
   const quiet = down || lost(robot);
-  const savedIsle = PHONE_V4.on && !!over && !p && seen && prog?.status === 'SAVED' && !msg;   // 폰 4 판 sc3: 저장 문장 = 위쪽 섬(시작 칸은 숨김) · 폰에는 지도 탭이 없어 단추 = 닫기
+  const savedIsle = PHONE_V4.on && !!over && !p && seen && SAVED_SET.has(prog?.status ?? '') && !msg;   // 폰 4 판 sc3: 저장 문장 = 위쪽 섬(시작 칸은 숨김) · 단추 = 지도 보기(폰 5 판 지도 탭) · 닫기
   const line: [string, boolean, Record<string, string>] | null = quiet || savedIsle ? null : shown ? [shown, true, {}]
     : said && (lioRe || !(over && prog!.status === 'RUNNING')) ? [said, bad, { 'data-scan-state': '', ...(lioRe ? { 'data-lio-restart': '' } : {}), ...(nost ? { 'data-scan-notstarted': '' } : {}) }]
     : prog === undefined ? ['진행 상황을 확인하는 중…', false, {}] : null;
@@ -203,6 +218,8 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
     </div>}
     {prog !== undefined && !p && picking && choose?.(!!done && !down)}
     {savedIsle && <div className="p4-isle ok" role="status" data-scan-saved><span className="iic"><Ic s={15}><path d="M20 6 9 17l-5-5" /></Ic></span><span className="tx">{said}</span>
+      {/* 폰 5 판 지도 탭: 저장한 스캔 지도를 바로 본다(Codex 12/06 17:0x 막음 3 · 팀장 「앱 지도 탭에 바로」) */}
+      <button type="button" className="ib" onClick={toMap} data-scan-view-map>지도 보기</button>
       {close && <button type="button" className="ib" onClick={close} data-scan-close>닫기</button>}</div>}
     {prog !== undefined && !p && !picking && !savedIsle && <div className="g dk dlg" aria-label="스캔 시작">{/* 유리 = 고르기 칸과 같은 .g.dk(W155) */}
       <div className="h">지도 스캔 · {robot.name}</div>

@@ -143,8 +143,11 @@ class Actions:
                     if result and result['request_id'] == ack['request_id'] and result['code'] == 'RUNNER_SENT':
                         setattr(holder, name, dict(result, status='SUCCEEDED' if started else 'REJECTED', code=code))
 
-    def request(self, request_id, action, params, lease, confirmed=False, *, moving=False, plan=True):
-        """plan=False: chain.py 의 한 단계 (다시 계획하지 않음)."""
+    def request(self, request_id, action, params, lease, confirmed=False, *, moving=False, plan=True, hold=True):
+        """plan=False: chain.py 의 한 단계 (다시 계획하지 않음).
+        hold=False: 스캔이 내는 걷기 바꾸기 (ClassicWalk). 출력 잠금 (_hold: 세대 +1 · StopMove · 세션 robot_stop 잠금) 없이
+        속도만 0 으로 둔다. 일감이 도는 동안 drain 은 Move 를 내지 않는다 (actions.busy). 팀장 규칙: 에이전트 스스로 거는
+        STOP · 잠금 없음 (Codex 12/06 17:46 막음 3)."""
         s = self.sink
         from .sink import start_active
         with s._lock:
@@ -180,10 +183,12 @@ class Actions:
             self.seen.append((lease, request_id))
             # START 중 조회는 묻기만 한다. 로봇은 실행기가 쥐고 있으니 순정 정지를 앞에 보내지 않는다 (app-lx 안 · 팀장 확인 전).
             quiet = start_active() and action in LOWLEVEL_QUERY
-            if not quiet:
+            if not quiet and hold:
                 s._hold()
                 s._posture_stop_only = True
-            self.job = dict(request_id=request_id, action=action, args=args, quiet=quiet,
+            elif not quiet:
+                s.pending = s._ramp_velocity = (0., 0., 0.)
+            self.job = dict(request_id=request_id, action=action, args=args, quiet=quiet, hold=hold,
                             lease=lease, confirmed=confirmed, deadline=s.now()+TIMEOUT_S)
             self.report(request_id, action, 'RUNNING', 'STARTED')
             return True
@@ -318,7 +323,9 @@ class Actions:
                     if not ok and not job.get('quiet'):
                         s._urgent = True
                         s._stop_requested.set()
-                    elif job['action'] in EXECUTION_MAX_S:
+                    elif job['action'] in EXECUTION_MAX_S and job.get('hold', True):
+                        # 잠금 없는 걷기 모드 바꾸기 (hold=False) 는 SDK 접수로 끝난다: 끝을 알릴 정지 세대가 없어 「실행 중」 으로
+                        # 남기면 60 s 동안 조종 · 되돌리기가 BUSY 로 막힌다
                         self.executing = dict(job, generation=s.generation,
                             deadline=s.now()+EXECUTION_MAX_S[job['action']],
                             sequence=s._posture_sample().get('sequence', -1))

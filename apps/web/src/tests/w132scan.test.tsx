@@ -9,7 +9,7 @@ import '../App';
 import { clearPlans, keptPlan } from '../screens/missions';
 import { kept } from '../screens/mapedit';
 import { DEMO_DONE, NOT_CLASSIC, POST_WAIT } from '../screens/u7/scan';
-import { NOT_STARTED, plainReason } from '../screens/mapmake';
+import { NOT_STARTED, POST_GAVE_UP, plainReason, postStop } from '../screens/mapmake';
 import { SCAN_GAIT_LOCK, gaitWhy } from '../gait';
 import { NO_SIGNAL } from '../drivemedia';
 import { DEMO, demoReset } from '../screens/demoscan';
@@ -565,3 +565,156 @@ describe('W158 지도 탭 목록 오른쪽 칸 · 스캔 중인 층 = 층 화면
     expect(btn('스캔 화면 열기', pane)).toBeUndefined();
   });
 });
+
+// Codex 12/06 18:21 VERIFY-GO2X-SCAN4 막음 1 재현: PC 지도 탭 스캔(u7_6)에서 「스캔 끝내기」 → 서버 저장 확인(SAVED · 판 번호 · 이미 승인) 뒤에도
+// 후처리를 기다리며 「새 지도 처리 중」(#/map/scan/<층>) 에 머물렀다. 팀장 「스캔 한 번이면 만든 지도는 앱 지도 탭에 바로」: 이 화면이 지켜본 세션은
+// 저장 확인 즉시 지도 탭의 그 층 · 저장한 판으로(후처리는 서버가 이어 하고 층 칸의 처리 단계 줄이 보임)
+describe('PC 스캔 저장 뒤 지도 탭 자동 (Codex VERIFY-GO2X-SCAN4 막음 1)', () => {
+  for (const done of ['SAVED', 'RECEIVED_ONLY'] as const) {
+    it(`스캔 끝내기 → ${done} + 판 번호 = 후처리 중이어도 처리 화면에 머물지 않고 #/map 의 저장한 판`, async () => {
+      gait = { gait: 'classic', available: ['classic'] };
+      const S = done === 'SAVED' ? '55555555-5555-4555-8555-555555555555' : '66666666-6666-4666-8666-666666666666';   // 앞 시험이 알린 세션(told)과 겹치지 않게
+      let now: MappingProgress | null = prog('RUNNING', { session_id: S }), saved = false;
+      serve(() => now, {
+        'POST /robots/r-a/slam/save': () => { now = prog('SAVING', { session_id: S }); return { status: 202, body: now }; },
+        [`GET /robots/r-a/slam/${S}/post`]: () => ({ status: 200, body: job({ session_id: S }) }),   // 후처리는 아직 도는 중
+        'GET /sites': () => ({ status: 200, body: tree(saved ? 'v3' : 'v2') }),
+        'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [V3, { ...V2, status: 'SUPERSEDED' }] : [V2], next_cursor: null } }),
+      });
+      await open();
+      await click(btn('스캔 끝내기', dlg()));
+      expect($('[data-u7="u7_8_process"]')).toBeTruthy();
+      saved = true; now = prog(done, { map_version_id: 'v3', session_id: S });
+      await wait(1100); await flush(); await flush(); await flush();
+      expect($('[data-u7="u7_8_process"]')).toBeNull();          // 옛 판: 후처리 DONE 까지 처리 화면
+      expect($('[data-u7="u7_6_scan"]')).toBeNull();
+      expect(location.hash).toBe('#/map');
+      expect(document.body.textContent).toContain(done === 'SAVED' ? '로봇으로 만든 지도를 저장했습니다' : '받은 범위만 지도로 저장했습니다');
+    });
+  }
+});
+
+// Codex 12/06 18:57 VERIFY-GO2X-SCAN5 막음 재현: PC 저장 뒤 #/map 으로 바로 옮기면서 후처리 실패 안내 · 「다시 처리」 가 사라졌다(final9 u7_8 에는 있음).
+// 자동 이동은 그대로, 저장한 층 지도 위에 u7_8 과 같은 글 · 단추
+it('PC 저장 뒤 지도 탭: 후처리 실패면 저장한 층 지도 위에 실패 안내와 「다시 처리」(POST retry 한 번)', async () => {
+  gait = { gait: 'classic', available: ['classic'] };
+  const S = '77777777-7777-4777-8777-777777777777';
+  let now: MappingProgress | null = prog('RUNNING', { session_id: S }), saved = false;
+  const failed = job({ session_id: S, state: 'FAILED', stage: null, stages: { GLIM: 'FAILED', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' }, error_code: 'GLIM_FAILED', reason: null });
+  serve(() => now, {
+    'POST /robots/r-a/slam/save': () => { now = prog('SAVING', { session_id: S }); return { status: 202, body: now }; },
+    [`GET /robots/r-a/slam/${S}/post`]: () => ({ status: 200, body: saved ? failed : null }),
+    [`POST /robots/r-a/slam/${S}/post/retry`]: () => ({ status: 202, body: job({ session_id: S }) }),
+    'GET /sites': () => ({ status: 200, body: tree(saved ? 'v3' : 'v2') }),
+    'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [V3, { ...V2, status: 'SUPERSEDED' }] : [V2], next_cursor: null } }),
+  });
+  await open();
+  await click(btn('스캔 끝내기', dlg()));
+  saved = true; now = prog('SAVED', { map_version_id: 'v3', session_id: S });
+  await wait(1100); await flush(); await flush(); await flush();
+  expect(location.hash).toBe('#/map');                       // 자동 이동은 그대로
+  expect($('[data-u7="u7_8_process"]')).toBeNull();
+  await wait(2100); await flush(); await flush();
+  expect($('[data-post-fail]')?.textContent).toBeTruthy();   // 옛 판: 없음
+  const r = $('[data-post-retry]');
+  expect(r?.textContent).toBe('다시 처리');
+  await click(r);
+  expect(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/post/retry')).length).toBe(1);
+}, 20000);
+
+it('PC 저장 뒤 지도 탭: RECEIVED_ONLY 뒤 후처리가 늦게 생겨 실패해도 계속 물어 실패 안내와 「다시 처리」(Codex 12/06 19:31)', async () => {
+  gait = { gait: 'classic', available: ['classic'] };
+  const S = '88888888-8888-4888-8888-888888888888';
+  let now: MappingProgress | null = prog('RUNNING', { session_id: S }), saved = false, late = false;
+  const failed = job({ session_id: S, state: 'FAILED', stage: null, stages: { GLIM: 'FAILED', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' }, error_code: 'GLIM_FAILED', reason: null });
+  serve(() => now, {
+    'POST /robots/r-a/slam/save': () => { now = prog('SAVING', { session_id: S }); return { status: 202, body: now }; },
+    [`GET /robots/r-a/slam/${S}/post`]: () => ({ status: 200, body: late ? failed : null }),
+    'GET /sites': () => ({ status: 200, body: tree(saved ? 'v3' : 'v2') }),
+    'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [V3, { ...V2, status: 'SUPERSEDED' }] : [V2], next_cursor: null } }),
+  });
+  await open();
+  await click(btn('스캔 끝내기', dlg()));
+  saved = true; now = prog('RECEIVED_ONLY', { map_version_id: 'v3', session_id: S });
+  await wait(1100); await flush(); await flush(); await flush();
+  expect(location.hash).toBe('#/map');
+  await wait(2100); await flush(); await flush();
+  expect($('[data-floor-post]')).toBeTruthy();               // post 없음 = 기다리는 중으로 보이고 계속 묻는다
+  expect($('[data-post-fail]')).toBeNull();
+  late = true;                                               // 후처리가 늦게 생겨 실패
+  await wait(2100); await flush(); await flush();
+  expect($('[data-post-fail]')?.textContent).toBeTruthy();   // 4f2fd39f5: 조회가 끊겨 없음
+  expect($('[data-post-retry]')?.textContent).toBe('다시 처리');
+}, 20000);
+
+it('PC 저장 뒤 지도 탭: 후처리 조회 403 = 한 번만 묻고 권한 글로 멈춤(원본 대기로 보이지 않음 · Codex 12/06 20:19 VERIFY-GO2X-SCAN6)', async () => {
+  gait = { gait: 'classic', available: ['classic'] };
+  const S = '99999999-9999-4999-8999-999999999999';
+  let now: MappingProgress | null = prog('RUNNING', { session_id: S }), saved = false;
+  serve(() => now, {
+    'POST /robots/r-a/slam/save': () => { now = prog('SAVING', { session_id: S }); return { status: 202, body: now }; },
+    [`GET /robots/r-a/slam/${S}/post`]: () => err(403, 'FORBIDDEN', '권한이 없습니다'),
+    'GET /sites': () => ({ status: 200, body: tree(saved ? 'v3' : 'v2') }),
+    'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [V3, { ...V2, status: 'SUPERSEDED' }] : [V2], next_cursor: null } }),
+  });
+  await open();
+  await click(btn('스캔 끝내기', dlg()));
+  saved = true; now = prog('SAVED', { map_version_id: 'v3', session_id: S });
+  await wait(1100); await flush(); await flush(); await flush();
+  expect(location.hash).toBe('#/map');
+  const posts = () => calls.filter((c) => c.method === 'GET' && c.path === `/robots/r-a/slam/${S}/post`).length;
+  await wait(300); await flush(); await flush();
+  const n = posts();
+  await wait(4500); await flush(); await flush();
+  expect(posts()).toBe(n);                                   // 367bdc456: 2 초마다 다시 물음
+  expect($('[data-post-stop]')?.textContent).toBe(postStop('권한이 없습니다'));
+  expect($('[data-floor-post]')!.textContent).not.toContain(POST_WAIT);
+}, 20000);
+
+for (const [st, code, S] of [[404, 'NOT_FOUND', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'], [409, 'CONFLICT', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb']] as const) {
+  it(`PC 저장 뒤 지도 탭: 후처리 조회 ${st} = 후처리 없음(저장 끝) · 다시 묻지 않고 대기 글 없음(Codex 12/06 VERIFY-GO2X-SCAN7)`, async () => {
+    gait = { gait: 'classic', available: ['classic'] };
+    let now: MappingProgress | null = prog('RUNNING', { session_id: S }), saved = false;
+    serve(() => now, {
+      'POST /robots/r-a/slam/save': () => { now = prog('SAVING', { session_id: S }); return { status: 202, body: now }; },
+      [`GET /robots/r-a/slam/${S}/post`]: () => err(st, code, '없음'),
+      'GET /sites': () => ({ status: 200, body: tree(saved ? 'v3' : 'v2') }),
+      'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [V3, { ...V2, status: 'SUPERSEDED' }] : [V2], next_cursor: null } }),
+    });
+    await open();
+    await click(btn('스캔 끝내기', dlg()));
+    saved = true; now = prog('SAVED', { map_version_id: 'v3', session_id: S });
+    await wait(1100); await flush(); await flush(); await flush();
+    expect(location.hash).toBe('#/map');
+    const posts = () => calls.filter((c) => c.method === 'GET' && c.path === `/robots/r-a/slam/${S}/post`).length;
+    await wait(300); await flush(); await flush();
+    const n = posts();
+    await wait(4500); await flush(); await flush();
+    expect(posts()).toBe(n);                                 // fa9b463cb: 2 초마다 다시 물음
+    expect($('[data-floor-post]')).toBeNull();               // 원본 대기 글 없음 = 저장 끝(위 저장 글이 안내)
+  }, 20000);
+}
+
+it('PC 저장 뒤 지도 탭: 후처리 조회 500 을 다시 묻는 동안 원본 대기 글 없음 · 세 번 뒤 멈춤 글(Codex 12/06 VERIFY-GO2X-SCAN8)', async () => {
+  gait = { gait: 'classic', available: ['classic'] };
+  const S = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  let now: MappingProgress | null = prog('RUNNING', { session_id: S }), saved = false;
+  serve(() => now, {
+    'POST /robots/r-a/slam/save': () => { now = prog('SAVING', { session_id: S }); return { status: 202, body: now }; },
+    [`GET /robots/r-a/slam/${S}/post`]: () => err(500, 'INTERNAL', '서버 오류'),
+    'GET /sites': () => ({ status: 200, body: tree(saved ? 'v3' : 'v2') }),
+    'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [V3, { ...V2, status: 'SUPERSEDED' }] : [V2], next_cursor: null } }),
+  });
+  await open();
+  await click(btn('스캔 끝내기', dlg()));
+  saved = true; now = prog('SAVED', { map_version_id: 'v3', session_id: S });
+  await wait(1100); await flush(); await flush(); await flush();
+  expect(location.hash).toBe('#/map');
+  for (const ms of [300, 1500, 2500]) {                       // 1 · 2 · 4 s 뒤 다시 묻는 사이
+    await wait(ms); await flush(); await flush();
+    expect(box.textContent).not.toContain(POST_WAIT);         // 5c323f7d9: 「로봇 원본을 기다리는 중」
+  }
+  await wait(4500); await flush(); await flush();
+  expect($('[data-post-stop]')?.textContent).toBe(POST_GAVE_UP);
+  expect(box.textContent).not.toContain(POST_WAIT);
+}, 25000);
