@@ -445,10 +445,21 @@ export async function activeAssignment(rid: string, scen: string, ver: number, c
   return made.id;
 }
 /** 예행 「이대로 배정」 할 칸: 아직 확정 · 배정이 안 된 것(DRAFT · 배정 없는 칸 · 오른쪽 칸에서 고르던 칸) · 시작 전 · 실행 전 */
-export const toConfirm = (slots: ScheduleSlot[], now = Date.now()) => slots.filter((s) => s.scenario_id && s.scenario_version != null && !s.run_state && Date.parse(s.start) > now
-  && (s.kind === 'DRAFT' || !s.assignment_id));
+/** only = 예행 보고서에 든 칸 id(scope.slot_ids): 보고서를 연 뒤 새로 생긴 칸은 예행하지 않았으므로 뺌(Codex VERIFY-UIOWNER 막음 1) · skip = 이미 확정한 칸 */
+export const toConfirm = (slots: ScheduleSlot[], now = Date.now(), only?: readonly string[], skip: readonly string[] = []) => slots.filter((s) => s.scenario_id && s.scenario_version != null && !s.run_state && Date.parse(s.start) > now
+  && (s.kind === 'DRAFT' || !s.assignment_id) && (!only || only.includes(s.id)) && !skip.includes(s.id));
 /** 예행 결과대로 그날 일정을 실제 배정으로 확정(임무 탭 「일정에 추가」 와 같은 API: 배정 찾기 · 만들기 → 칸 확정).
  *  draft = 서버에 없는 칸(오른쪽 칸 고르던 것)은 POST /schedule/slots · 서버 칸은 PATCH kind CONFIRMED + assignment_id. 칸마다 결과(하나가 실패해도 나머지는 감) */
+/** 「이대로 배정」 대상: 저장한 보고서 칸(keep.scope)만 · 그때의 오른쪽 입력 칸(keep.draft)은 지금 입력이 비어도 다시 넣음
+ *  (다른 탭 복귀 · 겹침 실패 뒤 가용성 갱신에도 같은 범위 · Codex VERIFY-UIOWNER2 막음 1 · 2) */
+export const assignTargets = (mine: ScheduleSlot[], keep: { scope: readonly string[]; draft: ScheduleSlot | null }, done: readonly string[], now = Date.now()) =>
+  // 같은 임시 id(draft)라도 지금 입력이 아닌 예행 때 입력을 씀(재검수 막음 1)
+  toConfirm(keep.draft ? [...mine.filter((x) => x.id !== keep.draft!.id), keep.draft] : mine, now, keep.scope, done);
+/** 오른쪽 입력 두 칸이 같은 일정인가(로봇 · 임무 판 · 시각 · 걷기 모드) */
+export const sameDraft = (a: ScheduleSlot | null, b: ScheduleSlot | null) => !!a && !!b && a.robot_id === b.robot_id && a.scenario_id === b.scenario_id
+  && a.scenario_version === b.scenario_version && a.start === b.start && a.end === b.end && a.gait === b.gait;
+/** 예행 「이대로 배정」 겹침 까닭(SCHEDULE_CONFLICT) */
+export const CONFLICT_WHY = '같은 로봇의 다른 일정과 겹칩니다.';
 export async function confirmDay(slots: ScheduleSlot[], draftId: string | null, cancel?: AbortSignal) {
   const out: { id: string; ok: boolean; why?: string }[] = [];
   for (const s of slots) {
@@ -457,7 +468,9 @@ export async function confirmDay(slots: ScheduleSlot[], draftId: string | null, 
       if (s.id === draftId) await api.addSlot({ robot_id: s.robot_id, scenario_id: s.scenario_id, scenario_version: s.scenario_version, gait: s.gait ?? undefined, start: s.start, end: s.end, kind: 'CONFIRMED', assignment_id }, crypto.randomUUID(), cancel);
       else await api.moveSlot(s.id, { kind: 'CONFIRMED', assignment_id }, cancel);
       out.push({ id: s.id, ok: true });
-    } catch (e) { if ((e as ApiFail).code === 'CANCELED') throw e; out.push({ id: s.id, ok: false, why: (e as ApiFail).message }); }
+    } catch (e) { const f = e as ApiFail; if (f.code === 'CANCELED') throw e;
+      // 겹침은 코드로 정한 글(영어판 사전에 있음 · 서버 글은 번역이 없을 수 있음 · Codex VERIFY-UIOWNER2 막음 3)
+      out.push({ id: s.id, ok: false, why: f.code === 'SCHEDULE_CONFLICT' ? CONFLICT_WHY : f.message }); }
   }
   return out;
 }
