@@ -33,6 +33,7 @@ class Ctl:
 
     def __call__(self, *args):
         self.calls.append(args)
+        return Done(0)   # 12/06 E: 결과 없음 (None) 은 systemctl 실패로 판정된다
 
 
 def test_new_install_then_same_version(tmp_path):
@@ -231,6 +232,7 @@ def test_any_stage_error_restores_service_files_byte_for_byte(tmp_path, monkeypa
         calls.append(args)
         if stage == 'daemon-reload' and args == ('daemon-reload',) and calls.count(args) == 1:
             raise OSError('injected daemon-reload')
+        return Done(0)
     def turn_on(_):
         if stage == 'autostart':
             raise OSError('injected autostart')
@@ -248,7 +250,7 @@ def test_restore_failure_stops_loudly_and_does_not_start(tmp_path, monkeypatch):
     def turn_on(_):
         raise OSError('autostart')
     with pytest.raises(I.ServiceRestoreFailed):
-        I.install_or_update(root, V2, fake_install('v2'), ctl=lambda *a: calls.append(a), enabled=lambda: True,
+        I.install_or_update(root, V2, fake_install('v2'), ctl=lambda *a: calls.append(a) or Done(0), enabled=lambda: True,
                             clock=CLOCK, turn_on=turn_on)
     assert ('start', I.UNIT) not in calls and (root/'code.txt').read_text() == 'old'
     keep = root/I.SERVICE_BACKUP/'snapshot'
@@ -312,3 +314,101 @@ def test_main_exit_3_on_restore_failure(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(I, 'install_or_update', lambda *a, **k: (_ for _ in ()).throw(I.ServiceRestoreFailed('x')))
     monkeypatch.setattr(I.Path, 'is_file', lambda self: True)
     assert I.main(['--install', '--server', 'https://127.0.0.1:8810']) == 3
+
+
+# ---- 12/06 Codex VERIFY-HIPAN-E5750-CODEX-E: 실제 systemctl() · subprocess.run 경계에서 타임아웃 · 예외 · 재조회 실패 ----
+import subprocess
+
+
+def transport(monkeypatch, plan, state='inactive'):
+    """subprocess.run 만 가짜. plan(action, n) 이 예외를 던지거나 종료 코드를 돌려준다 (None 이면 0)."""
+    calls = []
+    def run(argv, *a, **k):
+        assert list(argv[:2]) == ['systemctl', '--user']
+        action = argv[2]
+        calls.append(action)
+        code = plan(action, calls.count(action), argv, k)
+        out = (state+'\n') if action == 'is-active' else ''
+        return subprocess.CompletedProcess(argv, 0 if code is None else code, out, '')
+    monkeypatch.setattr(I.subprocess, 'run', run)
+    return calls
+
+
+def raise_(error):
+    raise error
+
+
+@pytest.mark.parametrize('error', [lambda a, k: subprocess.TimeoutExpired(a, k['timeout']),
+                                   lambda a, k: FileNotFoundError('systemctl')], ids=['timeout', 'oserror'])
+def test_reload_timeout_or_exec_error_is_a_failed_install(tmp_path, monkeypatch, error):
+    root, before = fault_home(tmp_path)
+    calls = transport(monkeypatch, lambda act, n, a, k: raise_(error(a, k)) if act == 'daemon-reload' and n == 1 else None)
+    with pytest.raises(I.SystemctlFailed):
+        I.install_or_update(root, V2, fake_install('v2'), enabled=lambda: False, clock=CLOCK, turn_on=lambda r: None)
+    assert I.service_snapshot(tmp_path) == before and (root/'code.txt').read_text() == 'old'
+    assert not (root/'VERSION').exists() and 'start' not in calls
+
+
+def test_rollback_reload_timeout_never_starts_old_service(tmp_path, monkeypatch, capsys):
+    root, before = fault_home(tmp_path)
+    calls = transport(monkeypatch, lambda act, n, a, k: raise_(subprocess.TimeoutExpired(a, k['timeout']))
+                      if act == 'daemon-reload' and n == 2 else None)
+    def turn_on(_):
+        raise subprocess.CalledProcessError(2, ['enable'])
+    with pytest.raises(I.ServiceRestoreFailed):
+        I.install_or_update(root, V2, fake_install('v2'), enabled=lambda: True, clock=CLOCK, turn_on=turn_on)
+    assert 'start' not in calls and 'enable' not in calls and (root/'code.txt').read_text() == 'old'
+    assert 'SERVICE_RESTORE_FAILED' in capsys.readouterr().err
+
+
+def test_snapshot_readback_failure_while_restoring_never_starts(tmp_path, monkeypatch, capsys):
+    root, before = fault_home(tmp_path)
+    (tmp_path/'.config/systemd/user'/(I.UNIT+'.d')/'b-hipan.conf').chmod(0o600)
+    calls = transport(monkeypatch, lambda *a: None)
+    real_unlink, real_read, failed = Path.unlink, Path.read_bytes, []
+    def unlink(self, *a, **k):
+        if self.name == 'b-hipan.conf':
+            failed.append(1)
+            raise PermissionError('injected second removal')
+        return real_unlink(self, *a, **k)
+    def read_bytes(self):
+        if failed and self.name == 'b-hipan.conf':
+            raise PermissionError('injected readback')
+        return real_read(self)
+    monkeypatch.setattr(Path, 'unlink', unlink)
+    monkeypatch.setattr(Path, 'read_bytes', read_bytes)
+    turned = []
+    with pytest.raises(I.ServiceRestoreFailed):
+        I.install_or_update(root, V2, fake_install('v2'), enabled=lambda: True, clock=CLOCK, turn_on=turned.append)
+    monkeypatch.undo()
+    assert failed and 'start' not in calls and turned == [] and (root/'code.txt').read_text() == 'old'
+    assert 'SERVICE_RESTORE_FAILED' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('state', ['active', 'deactivating', ''])
+def test_stop_failure_on_a_running_service_changes_nothing(tmp_path, monkeypatch, state):
+    root, before = fault_home(tmp_path)
+    calls = transport(monkeypatch, lambda act, *a: 1 if act == 'stop' else None, state=state)
+    installs = []
+    with pytest.raises(I.SystemctlFailed):
+        I.install_or_update(root, V2, lambda r: installs.append(r), enabled=lambda: True, clock=CLOCK)
+    assert installs == [] and calls == ['stop', 'is-active']
+    assert (root/'code.txt').read_text() == 'old' and I.service_snapshot(tmp_path) == before
+    assert not list(tmp_path.glob('foothold-robot.bak-*'))
+
+
+@pytest.mark.parametrize('state', ['inactive', 'failed', 'unknown'])
+def test_stop_failure_on_a_stopped_or_missing_unit_goes_on(tmp_path, monkeypatch, state):
+    root, _ = fault_home(tmp_path)
+    transport(monkeypatch, lambda act, *a: 5 if act == 'stop' else None, state=state)
+    assert I.install_or_update(root, V2, fake_install('v2'), enabled=lambda: False, clock=CLOCK,
+                               turn_on=lambda r: None) == 'updated'
+
+
+def test_checked_is_the_one_judge():
+    ok = subprocess.CompletedProcess([], 0, '', '')
+    assert I.checked(lambda *a: ok, 'daemon-reload') is ok
+    for bad in (lambda *a: None, lambda *a: False, lambda *a: subprocess.CompletedProcess([], 1, '', ''),
+                lambda *a: raise_(subprocess.TimeoutExpired('x', 60)), lambda *a: raise_(OSError('no bus'))):
+        with pytest.raises(I.SystemctlFailed):
+            I.checked(bad, 'daemon-reload')

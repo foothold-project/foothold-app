@@ -130,6 +130,34 @@ class ServiceRestoreFailed(RuntimeError):
     """유닛 · 덧붙임을 설치 전으로 되돌리지 못함. 손으로 service-backup/snapshot 에서 되돌려야 한다."""
 
 
+def checked(ctl, *args):
+    """systemctl --user 한 번을 판정하는 한 곳 (12/06 Codex VERIFY-HIPAN-E5750 D · E). 예외 (타임아웃 · 명령 없음 등),
+    결과 없음 (systemctl() 이 삼킨 예외), 종료 코드 0 아님은 모두 SystemctlFailed. 성공만 결과를 돌려준다."""
+    name = 'systemctl --user '+' '.join(args)
+    try:
+        result = ctl(*args)
+    except Exception as error:
+        raise SystemctlFailed(name+' failed: '+repr(error)) from error
+    code = getattr(result, 'returncode', None)
+    if code != 0:
+        raise SystemctlFailed(name+' exit '+str(code if result is not None and result is not False else 'none'))
+    return result
+
+
+def stop_before_update(ctl):
+    """앞 판 서비스 멈춤. 실패하면 is-active 로 멈춰 있음 (유닛 없음 포함) 이 확인될 때만 넘어가고, 아니면 아무것도
+    바꾸기 전에 SystemctlFailed 로 멈춘다 (도는 서비스 밑에서 폴더를 옮기지 않게)."""
+    try:
+        checked(ctl, 'stop', UNIT)
+    except SystemctlFailed:
+        try:
+            state = ctl('is-active', UNIT)
+        except Exception:
+            state = None
+        if (getattr(state, 'stdout', None) or '').strip() not in ('inactive', 'failed', 'unknown'):
+            raise
+
+
 def service_snapshot(home):
     """유닛 파일과 덧붙임 폴더 전체 (파일 · 모드 · 바이트). 없으면 None."""
     unit, drop = autostart_unit.unit_paths(home)
@@ -216,9 +244,12 @@ def refresh_service(root, keep):
             temporary.write_bytes(text)
             temporary.chmod(0o600)
             temporary.replace(unit)
-    except BaseException:
-        if service_snapshot(home) != snap:
+    except BaseException as error:
+        # 재조회 (service_snapshot) 도 복원 경로다: 무엇이든 실패하면 ServiceRestoreFailed (호출자가 start · enable 을 막는다)
+        try:
             restore_snapshot(home, snap)
+        except ServiceRestoreFailed as failed:
+            raise failed from error
         raise
     return snap
 
@@ -246,15 +277,11 @@ def install_or_update(root, version, do_install, *, ctl=systemctl, enabled=autos
             turn_on(root)
         return 'same'
     def call(*args):
-        """systemctl 한 번. 예외 없이 비정상 종료 (returncode 0 아님 · False) 도 실패 (12/06 Codex VERIFY-HIPAN-E5750D)."""
-        result = ctl(*args)
-        if result is False or getattr(result, 'returncode', 0) not in (0, None):
-            raise SystemctlFailed('systemctl --user '+' '.join(args)+' exit '+str(getattr(result, 'returncode', result)))
-        return result
+        return checked(ctl, *args)
     backup, was_on, snap = None, False, None
     if root.exists():
         was_on = enabled()
-        ctl('stop', UNIT)   # 유닛이 없거나 이미 멈춘 기체는 0 이 아니어도 된다 (바꾸는 것 없음)
+        stop_before_update(ctl)
         old = installed_version(root) or {}
         stamp = (clock or (lambda: datetime.now(timezone.utc)))().strftime('%Y%m%dT%H%M%SZ')
         backup = root.with_name(f"foothold-robot.bak-{str(old.get('commit') or 'old')[:8]}-{stamp}")
