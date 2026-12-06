@@ -189,18 +189,16 @@ def test_posture_stand_up_while_sink_latched_sends_nothing(tmp_path, monkeypatch
     assert not any(k['key'] == 'START+UP' for k in runner.keys)
 
 
-def test_posture_lie_down_while_latched_is_rejected(tmp_path, monkeypatch, runner):
-    # mai 12/01 01:33: 잠긴 START 에서는 엎드리기 (StandDown) 도 예외 없이 거절한다. 리모컨이 늘 먼저다.
-    for operator_stop in (True,):   # 팀장 12/06 04:29: 사람 STOP 만 잠금 (연결 쪽 잠금은 스스로 풀림, 위 시험)
-        rig_dir = tmp_path / str(operator_stop)
-        rig_dir.mkdir()
-        _, (_, sink, _, _, _, _, _, frame) = start_rig(rig_dir, monkeypatch, runner.port)
-        sink._operator_stop = sink._human_stop = sink.latched = operator_stop   # 사람 STOP 잠금 흉내
-        frame('posture', request_id='down', lease_id='fake-lease', action='stand_down')
-        assert sink.posture_result['status'] == 'REJECTED'
-        assert sink.posture_result['code'] in ('LATCHED', 'RUNNER_IGNORED_STOPPED')
-        sink.drain(); runner.serve(wait=False)
-        assert not any(k['key'] == LOWLEVEL['StandDown'] for k in runner.keys)
+def test_posture_lie_down_while_latched_goes_to_runner(tmp_path, monkeypatch, runner):
+    # mai 12/01 01:33 의 「잠긴 START 엎드리기 거절」 을 팀장 12/06 19:34 「앱에 엎드리기 있잖아. 왜 못 앉아.」 로 바꿈:
+    # 제자리 낮추기 (L2+A) 는 사람 STOP 잠금 중에도 실행기로. 리모컨이 쓰는 중이면 실행기가 remote 로 버린다 (리모컨 우선 그대로).
+    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    sink._operator_stop = sink._human_stop = sink.latched = True   # 사람 STOP 잠금 흉내
+    frame('posture', request_id='down', lease_id='fake-lease', action='stand_down')
+    assert (sink.posture_result['status'], sink.posture_result['code']) == ('SUCCEEDED', 'RUNNER_SENT')
+    runner.serve(); sink.drain()
+    assert any(k['key'] == LOWLEVEL['StandDown'] for k in runner.keys)
+    assert sink.latched and sink._operator_stop
 
 
 def test_posture_result_log_line_start(tmp_path, monkeypatch, runner, caplog):

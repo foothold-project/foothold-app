@@ -195,9 +195,10 @@ def test_factory_latched_after_stop_rejects_with_no_sdk_call(name):
     assert ('ClassicWalk', (True,)) not in normal.calls and ('ClassicWalk', (False,)) not in normal.calls
 
 
-@pytest.mark.parametrize('name', ['classic', 'start'])
+@pytest.mark.parametrize('name', ['start'])
 def test_start_latched_after_stop_sends_no_key(tmp_path, monkeypatch, runner, name):
-    # R1: 넘김 키 (앉기 · 모드 선택 · 다시 서기) 는 잠김에서 나가면 안 된다.
+    # R1: 다시 서는 넘김 키 (START · AME-2) 는 잠김에서 나가면 안 된다. 순정 Classic · Sports 로 나가는 넘김은
+    # 팀장 12/06 19:33 부터 잠금 중에도 실행기로 (test_start_lock_1939 · 실행기 gait_under_stop_ 가 멈춤 확인 뒤 앉혀 넘김).
     _, (_, sink, _, _, session, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
     frame('stop')
     assert session.core.latch
