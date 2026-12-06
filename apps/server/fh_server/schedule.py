@@ -424,6 +424,21 @@ def install(app, DB, Identity, fail):
                 names[(version.scenario_id, version.number)] = version.name
         return {r.id: r.busy_label or LABELS.get(r.kind) or names.get((r.scenario_id, r.scenario_version)) for r in rows}
 
+    def sim_worlds_on_floor(db, org_id, floor_id):
+        """이 층에 그린 임무를 돌릴 수 있는 시뮬 세계: 그 층 건물의 세계 + 현장 지도 짝(ui1_factory 승인 판 ↔ 시뮬 판).
+        모르는 층이면 None (거르지 않음)."""
+        from .ui1_factory import FIELD, registered_yards
+        row = db.execute(select(Building.sim_world_id).join(Floor, (Floor.building_id == Building.id)
+            & (Floor.org_id == Building.org_id)).where(Floor.org_id == org_id, Floor.id == floor_id)).first()
+        if row is None:
+            return None
+        worlds = {row[0].partition('/')[0]} if row[0] else set()
+        for world in FIELD:
+            pair = registered_yards(db, org_id, world)
+            if pair is not None and floor_id in (pair[0].floor_id, pair[1].floor_id):
+                worlds.add(world)
+        return worlds
+
     def floor_labels(db, org_id, floor_ids):
         if not floor_ids:
             return {}
@@ -433,12 +448,18 @@ def install(app, DB, Identity, fail):
 
     @app.get('/api/v1/robots/availability', response_model=C.RobotAvailabilityList)
     def availability(auth: Identity, db: DB, start: Annotated[C.UTCDateTime, Query()],
-                     end: Annotated[C.UTCDateTime, Query()]):
+                     end: Annotated[C.UTCDateTime, Query()], floor_id: Annotated[UUID | None, Query()] = None):
         user = auth[0]
         if end <= start:
             fail(400, 'VALIDATION', '끝 시각은 시작 시각보다 뒤여야 합니다.')
         robots = list(db.scalars(select(Robot).where(Robot.org_id == user.org_id,
             Robot.archived_at.is_(None), Robot.sim_rehearsal_at.is_(None)).order_by(Robot.name, Robot.id)))   # 임시 예행 로봇은 일정에 안 보임
+        # 임무 층(floor_id)을 주면 그 지도를 돌릴 수 없는 다른 세계의 시뮬 로봇은 뺀다 (팀장 12/06 18:47 img3:
+        # 지붕 세계 K-03 이 1 층 임무 후보로 떠서 「지금 시작」 이 MAP_PROOF_UNAVAILABLE 로 거절됨).
+        worlds = sim_worlds_on_floor(db, user.org_id, floor_id) if floor_id else None
+        if worlds:
+            robots = [r for r in robots if not r.simulation or (r.sim_world_id or '').startswith('custom/')
+                      or (r.sim_world_id or '').partition('/')[0] in worlds]
         # 연결 · 배터리 · 위치는 로봇 요약과 같은 가림 규칙을 따른다 (담당 아닌 운영자는 모름).
         summaries = {s.id: s for s in robot_objects(db, robots, user, app.state.realtime)}
         busy = {}

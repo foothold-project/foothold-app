@@ -105,7 +105,17 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
   // v3k: Esc = 임무 목록(우클릭 부채가 떠 있으면 부채만 닫음)
   useEffect(() => { if (!full) return; const k = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && !ev.defaultPrevented && !document.querySelector('[data-radial]') && !(ev.target as HTMLElement)?.closest?.('input,textarea')) close(); };
     addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [full, close]);
-  const this1 = (box?: React.CSSProperties) => <This p={p} robots={robots} rehearse={() => rehearse(id)} ready={!!id && !e.dirty && !e.lock && !block} names={names} box={box}
+  // 팀장 12/06 img7 「이 임무 모의 실행 단추가 안 켜짐」: 저장 전이라 꺼져 있었고 까닭은 마우스 올림 글에만 있었음.
+  //  저장할 수 있으면 단추를 켜고 「저장하고 모의 실행」 = 저장 → 저장이 끝나면 그 임무로 모의 실행
+  const [runAfter, setRunAfter] = useState(false), wasBusy = useRef(false);
+  const canSave = !ro && !!body && !e.lock && !block && (e.dirty || !id);
+  useEffect(() => {
+    if (runAfter && id && !e.dirty && !e.busy && !e.lock) { setRunAfter(false); rehearse(id); }
+    else if (runAfter && wasBusy.current && !e.busy && e.dirty) setRunAfter(false);   // 저장 실패 = 기다림을 풂(까닭은 저장 줄에)
+    wasBusy.current = e.busy;
+  }, [runAfter, id, e.dirty, e.busy, e.lock]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const ready1 = !!id && !e.dirty && !e.lock && !block;
+  const this1 = (box?: React.CSSProperties) => <This p={p} robots={robots} rehearse={() => { if (ready1) rehearse(id); else if (canSave) { setRunAfter(true); e.save(); } }} ready={ready1 || canSave} saveFirst={!ready1 && canSave} busy={runAfter} names={names} box={box}
     len={route.pr?.r?.est_distance_m ?? null} task={body ? taskSeconds(body.waypoints, jobs) : null} />;
   return <section aria-label="임무 편집" data-plan data-full={full || undefined}>
     {<div className="hdr">
@@ -136,7 +146,7 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
       : <MapLook ed={ed!} route={route} x={x} r={r} robots={robots} user={user} p={p} name={body.name} sel={typeof sel === 'number' ? sel : null} setSel={setSel} pending={pending} setPending={setPending}
           map={map} side={this1({ left: 'auto', right: '24px', top: '270px', width: '372px', bottom: '24px', padding: '18px' })} />}
     {/* 지도 보기: 점이 없을 때 안내는 위 가운데 「우클릭 = 지점 찍기 …」 하나 · 알림은 보기 단추 · 그 안내 아래(겹치지 않게) */}
-    <Notices e={e} msg={msg} block={!ro && body && !pointHint && !(full && !body.waypoints.length) ? block : null} mid={look === 'list' ? 1036 : look === 'node' ? 774 : 960} top={full ? 290 : 172} />
+    <Notices e={e} msg={msg} block={!ro && body && !pointHint && !(full && !body.waypoints.length) ? block : null} mid={look === 'list' ? 1036 : look === 'node' ? 774 : 960} top={p.est && p.late && body ? 330 : full ? 290 : 172} />{/* 시간 넘김 알림(Over · 위 168)이 떠 있으면 그 아래로(팀장 12/06 img12 겹침) */}
     {!full && this1()}
     {p.est && p.late && body && <Over p={p} est={p.est} last={last} drop={() => { if (last != null) { put({ ...body, waypoints: body.waypoints.filter((_, k) => k !== last) }); setLast(null); } }} jobs={jobs} body={body} />}
   </section>;
@@ -177,7 +187,7 @@ function MapLook({ ed, route, x, r, robots, user, p, name, sel, setSel, pending,
   return <div className="map u6-plan-pane u6-full" style={{ left: '24px', top: '156px', right: '24px', bottom: '24px', borderRadius: '18px' }} aria-label="편집 지도" data-map-full={big}>
     {map(big === '2d' || !can3, cam, !sim)}
     {/* 시뮬(팀장 15:54 · mai 16:0x): 칸 전체 3D · 로봇 카드 · 이 임무 판 숨김 · 할 일 순서 접음 · 「‹ 지도로」 로 돌아오면 다시 보임 */}
-    <div className="row" style={{ position: 'absolute', left: '24px', top: '24px', zIndex: 4, gap: '10px' }}>{sim && <button type="button" className="btns" style={{ height: '44px', padding: '0 16px', fontSize: '14.5px', whiteSpace: 'nowrap' }} onClick={() => setBig('3d')} data-sim-back>‹ 지도로</button>}</div>
+    <div className="row" style={{ position: 'absolute', left: '24px', top: '24px', zIndex: 4, gap: '10px' }}>{sim && <button type="button" className="btns" style={{ height: '44px', padding: '0 16px', fontSize: '14.5px', whiteSpace: 'nowrap', background: 'rgba(16,20,19,.92)', color: '#f3f5f4', border: '1px solid rgba(255,255,255,.22)', boxShadow: '0 4px 14px rgba(0,0,0,.35)' }} onClick={() => setBig('3d')} data-sim-back>‹ 지도로</button>}</div>
     {!sim && <div className="g dk" style={{ left: '24px', top: '24px', width: '380px', padding: '18px', borderRadius: '18px', zIndex: 3 }} data-map-robot>
       <div className="row" style={{ gap: '12px' }}><span style={{ width: '40px', height: '40px', borderRadius: '12px', background: 'rgba(0,195,137,.18)', color: '#00c389', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IC.robot} /></span>
         <b style={{ fontSize: '22px' }} translate="no">{card ? card.name : '로봇 고르지 않음'}</b>
@@ -312,7 +322,7 @@ function Over({ p, est, last, drop, jobs, body }: { p: Plan; est: Estimate; last
 }
 
 /** 오른쪽 «이 임무»: 길이 · 걷기 + 할 일 · 예상 끝 · 끝 배터리(일정 칸에서 고른 로봇 · 걷기 모드로 받은 예상) · 모의 실행 전 · 같은 시간대 다른 로봇(오늘 일정) */
-function This({ p, robots, rehearse, ready, names, len, task, box }: { p: Plan; robots: Robot[]; rehearse: () => void; ready: boolean; names: (id: string | null) => string | undefined; /** v3k 지도 보기: 떠 있는 판 자리 */ box?: React.CSSProperties;
+function This({ p, robots, rehearse, ready, saveFirst = false, busy = false, names, len, task, box }: { p: Plan; robots: Robot[]; rehearse: () => void; ready: boolean; saveFirst?: boolean; busy?: boolean; names: (id: string | null) => string | undefined; /** v3k 지도 보기: 떠 있는 판 자리 */ box?: React.CSSProperties;
   /** 미리 확인(POST /scenarios/preview)이 잰 길이 m · 할 일 초(taskSeconds) — 서버 예상이 없을 때 «약» 예상에 씀 */ len: number | null; task: number | null }) {
   const e: Estimate | null = p.est, L = e ? e.length_m : len != null && len > 0 ? len : null, [ln, lu] = L != null ? dist(L) : ['계산 전', ''];
   const a = hourOf(new Date(new Date().toDateString() + ' ' + p.start).toISOString()), b = hourOf(new Date(new Date().toDateString() + ' ' + p.end).toISOString());
@@ -360,8 +370,9 @@ function This({ p, robots, rehearse, ready, names, len, task, box }: { p: Plan; 
     {(mine || others.length > 0) && <div className="row lab num" style={{ gap: '10px', fontSize: '11.5px' }}><span style={{ width: '64px' }} /><span style={{ flex: '1', display: 'flex', justifyContent: 'space-between' }}>
       {[0, 1, 2, 3].map((k) => <span key={k}>{hhmm(lo + (k * (hi - lo)) / 3)}</span>)}</span><span style={{ width: '70px' }} /></div>}
     {p.slots && !others.length && !mine && <Why>이 시간대({p.start} ~ {p.end})는 다른 일정 없이 비어 있습니다.</Why>}
-    <button type="button" className="btnp" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', height: '54px', fontSize: '15.5px' }} disabled={!sims.length || !ready}
-      title={!sims.length ? '모의 실행은 시뮬 로봇으로 돌립니다. 이 조직에 시뮬 로봇이 없습니다.' : !ready ? '저장한 뒤 모의 실행합니다.' : undefined} onClick={rehearse} data-plan-rehearse><Ic d={IC.play} />이 임무 모의 실행</button>
+    <button type="button" className="btnp" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', height: '54px', fontSize: '15.5px' }} disabled={!sims.length || !ready || busy}
+      title={!sims.length ? '모의 실행은 시뮬 로봇으로 돌립니다. 이 조직에 시뮬 로봇이 없습니다.' : !ready ? '지점 · 이름을 채워 저장할 수 있어야 모의 실행합니다.' : saveFirst ? '저장한 뒤 바로 모의 실행합니다.' : undefined} onClick={rehearse} data-plan-rehearse data-save-first={saveFirst || undefined}>
+      <Ic d={IC.play} />{busy ? '저장하는 중…' : saveFirst ? '저장하고 모의 실행' : '이 임무 모의 실행'}</button>
   </div>;
 }
 

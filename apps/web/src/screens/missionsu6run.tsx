@@ -95,6 +95,15 @@ export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, 
   const reh = useRehearsal(!!chosen && !pick, route.floor, at), sim = pick ?? reh.bot ?? undefined, g = useRunGate(sim, x, user, cancel, chosenMap);
   const mapMismatch = g.mapReady ? g.mapMismatch : savedMapMismatch;
   // 시작하면 조종권이 실행(RUN)으로 넘어가 내 lease 가 없음 → 멈춤이 꺼졌음(팀장 15:54 e2e). 임무 탭 실행 칸(missionrun runHeld)과 같이 조종권 없이 멈춤(pauseRun) · 이어 가기는 조종권을 다시 잡은 뒤
+  // 팀장 12/06 img13 「시작이 안 되는 것처럼 보임」: 배정 · 조종권 관문이 남아 「시작」 이 꺼져 있었음. 「시작」 한 번 = 남은 관문(배정 · 조종권 잡기)을
+  //  차례로 풀고 열리면 바로 시작. 같은 관문 단추는 한 번만 누름(실패하면 그 까닭 줄이 남고 멈춤)
+  const [goAfter, setGoAfter] = useState(false), pressed = useRef(new Set<string>());
+  useEffect(() => {
+    if (!goAfter) return;
+    if (g.can) { setGoAfter(false); pressed.current.clear(); g.go(); return; }
+    if (g.say || g.ownOn) { setGoAfter(false); pressed.current.clear(); return; }
+    if (g.act && !g.act.busy && !pressed.current.has(g.act.label)) { pressed.current.add(g.act.label); g.act.run(); }
+  });   // eslint-disable-line react-hooks/exhaustive-deps
   const rehearsing = !!chosen && !pick, shownName = rehearsing ? `${chosen.name} 예행` : sim?.name ?? '', finished = !!g.own && DONE.includes(g.own.status), checks = useChecks(finished ? g.own : null, cancel);
   useEffect(() => { if (!rehearsing || !sim) return; NAME_AS.set(sim.name, shownName); return () => { NAME_AS.delete(sim.name); }; }, [sim?.name, shownName]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (g.own?.run_id && shownName) { RUN_AS.set(g.own.run_id, shownName); if (rehearsing) REH_RUNS.add(g.own.run_id); } }, [g.own?.run_id, shownName]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -140,7 +149,7 @@ export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, 
       <div className="row" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', gap: '8px' }}>
         {g.ownOn ? <button type="button" className="btns" style={{ width: '110px', height: '54px', fontSize: '14.5px' }} disabled={g.sending || !(g.lease || held)} title={g.lease || held ? undefined : '이어 가기는 조종권이 있어야 보냅니다'} data-rehearse-pause
             onClick={() => held ? rt.pauseRun(sim!.id, g.own!.run_id) : g.control(g.own!.status === 'PAUSED' ? 'resume' : 'pause')}>{g.own!.status === 'PAUSED' ? '이어 가기' : '멈춤'}</button>
-          : !g.failedRoute && <button type="button" className="btns" style={{ width: '110px', height: '54px', fontSize: '14.5px' }} disabled={mapMismatch || !g.can} data-rehearse-start onClick={g.go}><Ic d={IC.play} />{g.sending ? '보내는 중…' : '시작'}</button>}
+          : !g.failedRoute && <button type="button" className="btns" style={{ width: '110px', height: '54px', fontSize: '14.5px' }} disabled={mapMismatch || !sim || goAfter || (!g.can && !g.act)} data-rehearse-start onClick={() => (g.can ? g.go() : setGoAfter(true))}><Ic d={IC.play} />{g.sending || goAfter ? '보내는 중…' : '시작'}</button>}
         <Done robot={sim} run={g.own} go={toReport} /></div>
     </div>
     <button type="button" className="u6-close lab u6-link" onClick={leave} data-rehearse-close>‹ 임무 목록</button>
@@ -157,7 +166,7 @@ function Battery({ robot }: { robot: Robot }) {
 function Done({ robot: r, run, go }: { robot?: Robot; run: RunSnapshot | null; go: (run: string, robot: string) => void }) {
   const ok = !!r && !!run && DONE.includes(run.status);
   return <button type="button" className="btns endr" style={{ flex: '1', height: '54px', fontSize: '14.5px' }} disabled={!ok} title={ok ? undefined : '실행이 끝나면 보고서를 봅니다'}
-    onClick={() => run && r && go(run.run_id, r.id)} data-to-result>결과 바로 보기</button>;
+    onClick={() => run && r && go(run.run_id, r.id)} data-to-result>{ok ? '결과 바로 보기' : '끝나면 결과 보기'}</button>;   // 끝나기 전 꺼짐을 글로(팀장 12/06 img13)
 }
 
 /** 아래 진행 칸: 시뮬 로봇마다 지점 진행(state.run.progress) · 상태 · 이 화면에서 본 경과 */

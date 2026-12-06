@@ -7,6 +7,7 @@
  *  우클릭 자리 = 그 픽셀 아래 표면(goalpick surfaceGoal · 로봇 탭 목표점과 같은 규칙: 계단 윗면 높이 · 지붕 거절 · 위에서 본 실내 허용) */
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import * as THREE from 'three';
+import { flushSync } from 'react-dom';
 import type { MapVersion } from '../../../contracts/ts';
 import { ApiFail } from '../api';
 import { useTheme } from '../theme';
@@ -392,6 +393,7 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
         };
         const eyeAt = () => new THREE.Vector3(eye.x, eye.y, at(eye) + eye.h);
         const eyeDir = () => new THREE.Vector3(Math.cos(eye.pitch) * Math.cos(eye.yaw), Math.cos(eye.pitch) * Math.sin(eye.yaw), Math.sin(eye.pitch));
+        let inFrame = false;   // 틀 돌기(rAF) 안에서 그리는 중
         const draw = () => {
           const w = el.clientWidth, h = el.clientHeight; if (!gl || !w || !h || !live) return;
           gl.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); gl.render(scene, cam);
@@ -405,13 +407,17 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
           el.dataset.view = mode; el.dataset.bot = botG.visible ? 'shown' : 'hidden';
           // 위에서 내려다봄(60° 넘게 숙임) = 지붕 너머 실내 허용(옛 topIndoor) · 그 밖은 가림 검사
           const top = pitch < -Math.PI / 3;
-          ready({ w, h, to: (q) => toScreen(cam, [q.x, q.y], at(q), w, h) ?? [-9999, -9999], from: (s) => fromScreen(cam, s, z, w, h),
+          const p: Proj = { w, h, to: (q) => toScreen(cam, [q.x, q.y], at(q), w, h) ?? [-9999, -9999], from: (s) => fromScreen(cam, s, z, w, h),
             line: (ps) => screenRuns(cam, ps.map((q) => new THREE.Vector3(q.x, q.y, at(q))), w, h),
-            pick: (s) => surfaceAt(cam, s, w, h, surface, floorAt, top) });
+            pick: (s) => surfaceAt(cam, s, w, h, surface, floorAt, top) };
+          // 팀장 12/06 img1 「3D 경로 선이 카메라보다 늦게 따라옴」: 선 겹(SVG)은 React 상태라 캔버스보다 한 박자 뒤에 그려졌음(부하가 크면 여러 틀).
+          //  틀 돌기(rAF) 안에서는 같은 틀에 겹을 바로 그려 캔버스와 같이 움직이게 한다. 그 밖(처음 그림 · 효과 안)은 옛길
+          if (inFrame) flushSync(() => ready(p)); else ready(p);
         };
         // 틀 돌기: 끄는 중 · 감쇠로 미끄러지는 중 · 날아가는 중 · 쥔 키가 있을 때만(가만히 있으면 그리지 않음)
         let raf = 0, last = 0;
-        const frame = (t: number) => {
+        const frame = (t: number) => { inFrame = true; try { frameIn(t); } finally { inFrame = false; } };
+        const frameIn = (t: number) => {
           raf = 0; const dt = Math.min(0.1, last ? (t - last) / 1000 : 1 / 60); last = t;
           let moving = false;
           botT += dt;

@@ -93,6 +93,9 @@ export function MissionsU6(c: MissionProps & { initial?: View }) {
   const maps = useMemo(() => approvedMapPlaces(places), [places]);
   // 임무 지도 고르기(u6_2)에는 점검 자리(시험 현장 · 지형 코스 = real2sim 확인용, 팀장 12/02 12:42)를 뺀다. 시뮬 로봇 만들기에는 남음
   const missionMaps = useMemo(() => siteOrdered(maps.filter((p) => !provingGround(p))), [maps]);
+  // 새 임무 지도 고르기(u6_2): 지도는 하나(팀장 12/06 18:47 img5). 시뮬 세계 건물(sim_world_id · 「지하 공동구 · 구간 A」 같은 시뮬 전용 판)은 빼고
+  //  지도 탭에 등록된 지도만. 시뮬 예행은 서버가 등록 지도 ↔ 시뮬 판 짝(ui1_factory)으로 돌린다
+  const setupMaps = useMemo(() => missionMaps.filter((p) => !p.building.sim_world_id), [missionMaps]);
   // D16: 지도 탭이 넘긴 층 · 판(at)으로 모의 실행 지도를 그린다 · 목록으로 돌아가면 다시 승인 판
   const [at, setAt] = useState<AtMap | null>(null);
   const missions = useMissionList(c.cancel);
@@ -174,7 +177,7 @@ export function MissionsU6(c: MissionProps & { initial?: View }) {
       draft={m.cur && plan.rid && plan.ok && plan.gait ? { id: 'draft', robot_id: plan.rid, scenario_id: m.cur.id, scenario_version: m.cur.number, gait: plan.gait, gait_chosen: true, start: isoAt(plan.start), end: isoAt(plan.end), kind: 'DRAFT', assignment_id: null, memo: '', created_by: c.user.id, created_at: new Date().toISOString(), run_state: null, run_id: null, run_code: null, confirmed_by: null } : null} />}
     {view.at === 'main' && <Main c={c} m={m} mi={mi} plan={plan} route={route} go={setView} fix={fix} fixOff={fixOff} setFixOff={setFixOff}
       rehearseFix={(sid) => { m.setSel(sid); setPend(true); setView({ at: 'rehearse' }); }} />}
-    {view.at === 'setup' && <Setup robots={c.robots} maps={missionMaps} cancel={c.cancel} p={plan} initialRobot={view.robot ?? plan.rid} close={main}
+    {view.at === 'setup' && <Setup robots={c.robots} maps={setupMaps.length ? setupMaps : missionMaps} cancel={c.cancel} p={plan} initialRobot={view.robot ?? plan.rid} close={main}
       make={(floor, robot, gait) => {
         keptMission.setupRobot = null;
         plan.setRid(robot);
@@ -973,6 +976,7 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
   // 기본 지도(팀장 12/02 14:30 A2): 큰 공장 1층 마당과 배관 = 관제 질감판과 좌표가 같은 판(factoryFrame) 또는 데모 공장 1층. 이름으로 고르지 않음. 없으면 첫 지도
   const factoryOf = (x: Place) => { const v = vers[x.floor.approved_version_id!]; return factoryDemo(x) || (!!v && factoryFrame(v)); };
   const f = floor || (maps.find(factoryOf) ?? maps[0])?.floor.id || '', avail = p.avail ?? [];
+  useEffect(() => { p.setFloor(f); return () => p.setFloor(''); }, [f]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [no3, setNo3] = useState<string[]>([]);
   const isFree = pickable;
   // 로봇 탭에서 고른 로봇(initialRobot)은 지금 시간에 비어 있지 않아도 고른 채로 둔다 · 바쁘면 usePlan 이 비는 시간으로 옮긴다(12/02 A2 검증)
