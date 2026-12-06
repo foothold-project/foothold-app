@@ -24,6 +24,9 @@ export type DriveFeed = Feed & { range: [number, number] | null; pose: Pose | nu
  *  채널 · 메타 이름은 잠정 — app-lx 최종 이름이 오면 여기 한 곳만 바꾼다. 거리 숫자는 D435i(m) · 보정 전에는 그림 가운데 한 점만 */
 export const DEPTH_V2_CH = 'depth_v2' as const;
 export type DepthV2Ch = typeof DEPTH_V2_CH;
+/** 시뮬 · 데모 로봇 탭이 화면에서 잰 라이다 판(simsense useSimLidar)을 세는 칸. 센서 흐름 「라이다 받는 값」 은 이 칸이 있으면 이것(실제로 그리는 점군 갱신 · 장부 R30 Codex 막음 2), 없으면 서버 lidar 칸 */
+export const SIM_LIDAR_RX = 'lidar_sim' as const;
+export type SimLidarRx = typeof SIM_LIDAR_RX;
 /** depth_points: [{u, v, m}] 의 이름들 */
 export const DEPTH_V2_META = { points: 'depth_points', u: 'u', v: 'v', m: 'm' } as const;
 /** u · v 단위: 'frac' = 그림 크기에 대한 0..1(왼쪽 위 0,0 · 오른쪽 아래 1,1 · app-lx 01:21 확정) · 'px' = 받은 그림 픽셀 */
@@ -136,7 +139,7 @@ export const RX_WINDOW_MS = 5000;
 /** 느린 깊이 그림(실기 V2 0.4 ~ 2 장/초 · 판 사이 3 초 넘김도 흔함)의 창 · 멈춤 문턱: 5 초 창이면 판이 둘 아래로 떨어져 「재지 않음」 과 값 사이를 오갔다(팀장 12/03 04:42) */
 export const RX_SLOW_MS = 10_000;
 const RX = new Map<string, { t: number; k: string }[]>();
-export function noteRx(robot: string, ch: DriveCh | DepthV2Ch, k: string, t = performance.now()) {
+export function noteRx(robot: string, ch: DriveCh | DepthV2Ch | SimLidarRx, k: string, t = performance.now()) {
   const key = `${robot}\n${ch}`, a = RX.get(key) ?? [];
   if (a.some((x) => x.k === k)) return;
   a.push({ t, k });
@@ -145,7 +148,7 @@ export function noteRx(robot: string, ch: DriveCh | DepthV2Ch, k: string, t = pe
 }
 /** 받은 주기(Hz · fps) = 창 안 판 수 - 1 / 첫 판 ~ 끝 판 시간. 판이 둘 미만이거나, 끝 판 뒤로 평소 간격 두 배(최소 STALE_MS)가 지나면 null(「없음」).
  *  slow = 느린 깊이 그림: 창 RX_SLOW_MS · 끝 판 뒤 RX_SLOW_MS 까지 값을 유지(그림도 그동안 마지막 판을 그대로 둠) */
-export function rxRate(robot: string, ch: DriveCh | DepthV2Ch, at = performance.now(), slow = false): number | null {
+export function rxRate(robot: string, ch: DriveCh | DepthV2Ch | SimLidarRx, at = performance.now(), slow = false): number | null {
   const win = slow ? RX_SLOW_MS : RX_WINDOW_MS, a = (RX.get(`${robot}\n${ch}`) ?? []).filter((x) => at - x.t <= win && x.t <= at);
   if (a.length < 2) return null;
   const span = a[a.length - 1].t - a[0].t;

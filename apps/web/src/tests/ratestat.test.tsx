@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
-import { RX_WINDOW_MS, noteRx, rxRate } from '../drivemedia';
+import { RX_WINDOW_MS, SIM_LIDAR_RX, noteRx, rxRate } from '../drivemedia';
 import { LiveMetrics, metricRows } from '../screens/u4/metrics';
 import { en } from '../lang';
 
@@ -76,6 +76,20 @@ describe('표: 받은 값 먼저 · 로봇 쪽 작게', () => {
     const td = (k: string) => box.querySelector(`[data-metric-row="${k}"] td`)!.textContent;
     expect(td('depth_fps')).toBe('4.0 fps');
     expect(td('cam_fps')).toBe('10.0 fps');
+    act(() => r.unmount());
+  });
+  it('장부 R30 Codex 막음 2: 시뮬 라이다 받는 값 = 화면이 그린 점군 판(SIM_LIDAR_RX) · 서버 판이 11 초 멈춰도 「안 받음」 으로 안 떨어짐 · 두 흐름 더하지 않음', () => {
+    const now = performance.now();
+    for (let i = 0; i < 10; i++) noteRx('rl', 'lidar', `5:${i}`, now - 11_000 - (9 - i) * 500);   // 서버 판: 11 초 전에 멈춤(소켓은 열린 채)
+    for (let i = 0; i < 11; i++) noteRx('rl', SIM_LIDAR_RX, `sim:${i}`, now - (10 - i) * 500);   // 화면에서 잰 판: 지금도 2 Hz
+    expect(rxRate('rl', 'lidar', now)).toBeNull();
+    const box = document.createElement('div'), r = createRoot(box);
+    act(() => r.render(<LiveMetrics s={{ metrics: { lidar_hz: 2 } }} robot="rl" sim top={24} />));
+    expect(box.querySelector('[data-metric-row="lidar_hz"] td')!.textContent).toBe('2.0 / 2.0 Hz');
+    for (let i = 0; i < 11; i++) noteRx('rl2', 'lidar', `6:${i}`, now - (10 - i) * 500);   // 서버 · 화면 판이 함께 와도 2 Hz(옛: 3.9)
+    for (let i = 0; i < 11; i++) noteRx('rl2', SIM_LIDAR_RX, `sim:${i}`, now - (10 - i) * 500 + 7);
+    act(() => r.render(<LiveMetrics s={{ metrics: { lidar_hz: 2 } }} robot="rl2" sim top={24} />));
+    expect(box.querySelector('[data-metric-row="lidar_hz"] td')!.textContent).toBe('2.0 / 2.0 Hz');
     act(() => r.unmount());
   });
   it('영어: 「로봇 쪽 15.4 Hz」 → robot side 15.4 Hz · 한글 0', () => {

@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import type { MapVersion } from '../../../../contracts/ts';
 import type { DriveFeed } from '../../drivemedia';
 import { Accum } from '../../lidaracc';
-import { DEPTH_V2_CH, RETRY_MS, closedText, driveMediaUrl, noteRx } from '../../drivemedia';
+import { DEPTH_V2_CH, RETRY_MS, SIM_LIDAR_RX, closedText, driveMediaUrl, noteRx } from '../../drivemedia';
 import { CAM_FOV, camPose, probe, shot, site, siteKey, type Site } from './simcam';
 
 export type At = { x: number; y: number; yaw: number };
@@ -160,7 +160,7 @@ export function useSimDepth(v: MapVersion | null | undefined, at: At | null, on:
  *  네 방향 칸(수평 90° · 수직 SIDE_VFOV°)을 SIDE_PITCH° 위로 들어 찍고, 빔 방향을 그 칸 화소로 옮겨 거리를 읽는다 */
 export const MID_LO = -7, MID_HI = 52, AZ_STEP = 0.7, EL_STEP = 1.6, SIDE_PITCH = 22.5, SIDE_VFOV = 76;
 /** 바닥 점(바닥 + FLOOR_BAND m 아래)은 FLOOR_KEEP 만 남겨 옅게 · 구조물이 먼저 보이게 */
-export const FLOOR_BAND = 0.08, FLOOR_KEEP = 0.1, STILL_SCANS = 12;
+export const FLOOR_BAND = 0.08, FLOOR_KEEP = 0.1;
 const R = Math.PI / 180;
 /** 한 번 재기: 자리 q 에서 네 방향 → 지도 좌표 점(LIDAR_RANGE 안) · rnd = 흔들기 · 바닥 솎기 난수(시험은 고정) */
 export function lidarScan(s: Site, q: At, cam: THREE.PerspectiveCamera, rnd = Math.random): { xyz: Float32Array; n: number } | null {
@@ -193,12 +193,12 @@ export function lidarScan(s: Site, q: At, cam: THREE.PerspectiveCamera, rnd = Ma
 }
 
 /** 라이다 한 틱의 상태(훅 밖에서 시험하려고 따로 둠) */
-export type LidarTick = { last: At | null; still: number; acc: Accum | null; n: number };
-/** 한 틱: 움직였거나 서 있은 지 STILL_SCANS 판 안이면 새로 재어 쌓음 → 쌓은 판. 서 있어 재지 않음 · 못 잼 = null.
- *  센서 흐름 「받는 값」 은 실제로 만든 새 판만 셈(drivemedia 「그린 새 판」 · Codex 재검증 21: 서 있을 때 빈 틱도 2 Hz 로 셌음) */
+export type LidarTick = { last: At | null; acc: Accum | null; n: number };
+/** 한 틱: 늘 새로 재어 쌓음 → 쌓은 판. 못 잼 = null.
+ *  장부 R30(팀장 「시뮬에도 라이다가 보이게」): 옛 판은 서 있은 지 12 판 뒤 재기를 멈춰 센서 흐름 라이다가 「–」 로 떨어졌다(격리 K-07 대기 실측).
+ *  실기 Mid-360 은 서 있어도 2 Hz 로 판을 보내므로 시뮬도 서 있든 걷든 같은 주기로 잰다(흔든 빔이라 판마다 다른 점 · 누적 칸은 Accum 상한).
+ *  센서 흐름 「받는 값」 은 실제로 만든 새 판만 셈(drivemedia 「그린 새 판」 · Codex 재검증 21) */
 export function lidarStep(st: LidarTick, s: Site, q: At, scan: (s: Site, q: At) => { xyz: Float32Array; n: number } | null, note?: (k: string) => void) {
-  // 서 있어도 STILL_SCANS 판(약 몇 초)까지는 흔든 빔으로 더 쏴 쌓는다(Mid-360 비반복 결) · 그 뒤엔 움직일 때만
-  if (moved(st.last, q)) st.still = 0; else if (++st.still > STILL_SCANS) return null;
   const r = scan(s, q);
   if (!r) return null;
   st.last = q;
@@ -208,11 +208,12 @@ export function lidarStep(st: LidarTick, s: Site, q: At, scan: (s: Site, q: At) 
   return a;
 }
 /** 시뮬 · 데모 라이다 칸: 잰 점을 쌓은 frame odom 판(자리 z = 바닥 + 0.3 · lidar3d FLOOR_DZ 와 짝). 현장 3D 가 없으면 null */
+/** 센서 흐름 「받는 값」 = 화면에서 잰 판(SIM_LIDAR_RX · 그리는 점군 갱신). 서버 시뮬 라이다(lidar_link)와 다른 칸이라 두 흐름을 더하지 않고, 서버 판이 멈춰도 그리는 동안 값이 남음(장부 R30 Codex 막음 2) */
 export function useSimLidar(v: MapVersion | null | undefined, at: At | null, on: boolean, robot: string): DriveFeed | null {
-  const [f, setF] = useState<DriveFeed | null>(null), cam = useRef<THREE.PerspectiveCamera | null>(null), st = useRef<LidarTick>({ last: null, still: 0, acc: null, n: 0 });
+  const [f, setF] = useState<DriveFeed | null>(null), cam = useRef<THREE.PerspectiveCamera | null>(null), st = useRef<LidarTick>({ last: null, acc: null, n: 0 });
   const has = useSiteTick(v, at, on, LIDAR_MS, (s, q) => {
-    const a = lidarStep(st.current, s, q, (s2, q2) => lidarScan(s2, q2, cam.current ??= new THREE.PerspectiveCamera()), robot ? (k) => noteRx(robot, 'lidar', k) : undefined);
-    if (!a) { if (st.current.still > STILL_SCANS) setF((o) => (o && performance.now() - o.at > 1000 ? { ...o, at: performance.now() } : o)); return; }   // 서 있음 = 판 그대로 · 못 잼 = 그대로
+    const a = lidarStep(st.current, s, q, (s2, q2) => lidarScan(s2, q2, cam.current ??= new THREE.PerspectiveCamera()), robot ? (k) => noteRx(robot, SIM_LIDAR_RX, k) : undefined);
+    if (!a) return;   // 못 잼 = 판 그대로
     setF(live({ xyz: a.xyz, n: a.n, ver: a.ver, frame: 'odom', pose: { x: q.x, y: q.y, z: s.z + 0.3, yaw: q.yaw } }));
   });
   useEffect(() => { st.current.acc?.clear(); st.current.last = null; setF(null); }, [robot, v?.id]);   // 로봇 · 지도판이 바뀌면 새로 쌓음

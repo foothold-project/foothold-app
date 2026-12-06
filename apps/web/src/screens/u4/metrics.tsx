@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { tempLevel } from '../../proto/u5';
 import { GAITS } from '../../gait';
 import { mountMetrics, showMetrics } from '../../rt';
-import { DEPTH_V2_CH, rxRate } from '../../drivemedia';
+import { DEPTH_V2_CH, SIM_LIDAR_RX, rxRate } from '../../drivemedia';
 
 /** 계약 LiveMetrics(contracts/ts) 와 같은 칸 · 웹에서 읽는 데 쓰는 꼴(gait_mode · link 는 모르는 값도 그대로 보이게 넓게) */
 export type Metrics = { rtt_ms?: number | null; cam_latency_ms?: number | null; cam_fps?: number | null; lidar_hz?: number | null; depth_fps?: number | null; imu_hz?: number | null;
@@ -116,7 +116,7 @@ const Val = ({ r }: { r: SensorRow }) => {
  *  sim = 시뮬 · 데모 로봇(robotKind ≠ real): 시뮬 문턱 */
 export function LiveMetrics({ s, top, robot, sim = false }: { s: St; top?: number; robot?: string; sim?: boolean }) {
   const [, tick] = useState(0);
-  const rows = sensorRows(s, sim, robot ? { cam_fps: rxRate(robot, 'rgb'), lidar_hz: rxRate(robot, 'lidar'), depth_fps: rxRate(robot, DEPTH_V2_CH, undefined, true) ?? rxRate(robot, 'depth') } : undefined);
+  const rows = sensorRows(s, sim, robot ? { cam_fps: rxRate(robot, 'rgb'), lidar_hz: rxRate(robot, SIM_LIDAR_RX) ?? rxRate(robot, 'lidar'), depth_fps: rxRate(robot, DEPTH_V2_CH, undefined, true) ?? rxRate(robot, 'depth') } : undefined);
   useEffect(() => (robot ? mountMetrics(robot) : undefined), [robot]);
   useEffect(() => { if (!robot) return; const i = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(i); }, [robot]);   // 받은 주기는 rt 밖 값이라 1 s 마다 다시 셈   // 이 칸이 붙은 동안만 rt 가 이 로봇의 칸 글을 비교
   return <div className="g dk lmx" style={top == null ? { position: 'static' } : { top: `${top}px` }} data-u4-metrics aria-label="센서 흐름">
