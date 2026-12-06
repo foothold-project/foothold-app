@@ -44,15 +44,19 @@ LABELS = {'BATTERY_SWAP': '배터리 교체', 'MAINTENANCE': '정비'}
 
 
 def slot_gait(db, row, robots=None):
-    """(gait the slot walks, chosen): the slot's own gait, else the robot default now (robot_gait). No scenario = no walk."""
+    """(gait the slot walks, chosen): the slot's own gait, else the robot default now (robot_gait). No scenario = no walk.
+    robots: 한 응답 안의 로봇 id → 기본 걷기 모드 기억 (PERF-8830-1447: 하루 892 칸마다 조직 설정을 다시 풀던 것)."""
     if row.gait is not None:
         return row.gait, True
     if row.scenario_id is None:
         return None, False
-    robot = (robots or {}).get(row.robot_id) or db.get(Robot, row.robot_id)
+    if robots is not None and row.robot_id in robots:
+        return robots[row.robot_id], False
+    robot = db.get(Robot, row.robot_id)
+    gait = robot_gait(db, robot) if robot is not None else DEFAULT_GAIT
     if robots is not None:
-        robots[row.robot_id] = robot
-    return (robot_gait(db, robot) if robot is not None else DEFAULT_GAIT), False
+        robots[row.robot_id] = gait
+    return gait, False
 
 
 def slot_object(db, row, robots=None):
