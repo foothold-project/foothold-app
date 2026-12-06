@@ -325,7 +325,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     // 시안 u4_9 정지됨: 정지 칸 자리에 「다시 시작」 · 「Damping」, 조종 줄 · 손잡이 흐림, 위에 「정지됨」. Space 정지는 그대로 나간다
     expect($('.views .vstop')).toBeNull();
     expect(text($('[data-u4-restart]'))).toBe('힘 빼기');   // W133(mai 03:14): 한국어 = 「힘 빼기」 하나(폰과 같게)   // W95: 「정지 풀기」 없앰 · 「조종 시작」 이 풂(팀장 11/30 17:24 · GUARD 2)
-    expect($('[data-u4-isle-go]')!.hasAttribute('data-u4-drive-unlock')).toBe(true); expect(text($('[data-u4-isle-go]'))).toBe('조종 시작'); expect(text($('[data-u4-drive]'))).toBe('조종 끝내기');   // W133: 풀기는 섬 「조종 시작」 · 조종 단추 자리는 「조종 놓기」
+    expect($('[data-u4-isle-go]')!.hasAttribute('data-u4-drive-unlock')).toBe(true); expect(text($('[data-u4-isle-go]'))).toBe('잠금 풀기'); expect(text($('[data-u4-drive]'))).toBe('조종 끝내기');   // W133: 풀기는 섬 「조종 시작」 · 조종 단추 자리는 「조종 놓기」
     expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 중입니다.');   // W181: 옆 단추 「조종 시작」 과 겹말 없이 「정지 잠금」 만(옛 W127 LATCH_LINE) · 「한 번 더 누르면 엎드려」 는 첫 누름 때 잠깐
     expect($('.ctl')!.className).toBe('ctl dim'); expect($('.deck')!.className).toBe('deck joybig dim');
     key('keydown', 'Space'); key('keyup', 'Space');
@@ -335,7 +335,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(w.of('unlock').map((m) => m.robot)).toEqual(['r7']);
     expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 중입니다. 잠금을 푸는 중입니다. 로봇 확인을 기다리고 있습니다.');   // W181: 관제 타일과 같은 함수(latchLine)
     tick(3000);
-    expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 중입니다. 잠금이 풀리지 않았습니다. 현장에서 로봇을 확인해 주세요.');   // W181: 옛 「로봇이 정지 확인을 못 해」 는 관제 타일 「로봇 정지 확인」 과 반대 말
+    expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 중입니다. 로봇이 잠금 풀림을 알려 오지 않았으니 다시 눌러 주세요.');   // W181: 옛 「로봇이 정지 확인을 못 해」 는 관제 타일 「로봇 정지 확인」 과 반대 말
     act(() => { push('r7', { latched: false }); });
     expect($('.views .vstop')).not.toBeNull(); expect($('[data-u4-stopped]')).toBeNull();
     act(() => { push('r7', { connection: 'OFFLINE' }); });

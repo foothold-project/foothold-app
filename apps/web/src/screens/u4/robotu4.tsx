@@ -48,7 +48,7 @@ import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from
 import { FACE_LABEL, jointName } from '../../proto/u5';
 import { ACT_ALREADY_LYING, useActionSay } from '../actiontrial';
 import { ACT_WAIT, actionTimeoutText } from '../../actioncopy';
-import { LATCH_HEAD, LATCH_LINE, LATCH_MOVING, REMOTE_LINE, SELF_LOCK_LINE, latchGapLine, latchLine, latchWith, sentence } from '../../stopcopy';
+import { LATCH_HEAD, LATCH_LINE, LATCH_MOVING, REMOTE_LINE, SELF_LOCK_LINE, UNLOCK_BTN, latchGapLine, latchLine, latchWith, sentence } from '../../stopcopy';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, requestLine, stickTok, usePoseActs, useRestartAsk, RESTART_ASK } from '../../robotact';
 import { approvedMapPlaces, boxCorners, floorName, floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
@@ -2099,7 +2099,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 「조종 시작」(잠금 풀고 조종)은 섬 오른쪽 끝 한 자리(W118 round 2b · 팀장 01:06)
   // 내 조종 · 잠김이면 이 단추가 잠금 풀기 자리(W133: 아래 조종 단추는 「조종 끝내기」) → 빌린 조종 막음(lentWhy)이어도 보이고 누르면 까닭 · 풀기 표시(data-u4-drive-unlock)는 여기
   const isleGo = holdEl && relatch && can && (!lentWhy || mine) ? <button type="button" className="ibtn" onClick={driveClick} data-u4-isle-go data-u4-drive-unlock={mine || undefined} data-a23={mine ? 'resume' : undefined}
-    aria-disabled={(mine && !!lentWhy) || undefined} aria-busy={(mine && (unlockGo != null || unlockBusy)) || undefined} title={(mine && lentWhy) || undefined}>{driveLabel({ mine: false })}</button> : null;
+    aria-disabled={(mine && !!lentWhy) || undefined} aria-busy={(mine && (unlockGo != null || unlockBusy)) || undefined} title={(mine && lentWhy) || undefined}>{mine ? UNLOCK_BTN : driveLabel({ mine: false })}</button> : null;   // 내 조종 = 「잠금 풀기」(아래 「조종 끝내기」 와 한 상태 · 팀장 12/06 15:35)
   const isleInner = <><div className="ibody">
     <div className="irows">
       {isleLead ? <>

@@ -674,7 +674,7 @@ describe('로봇 탭 「조종 시작」 = 잠금 풀기(W95)', () => {
   });
   it('시뮬 · 내 조종권 · 잠김: 누르면 창 없이 unlock 한 번', () => {
     u4(R('s1', { sim: true, demo: false }), false, true);
-    expect(btn()?.textContent).toBe('조종 시작');
+    expect(btn()?.textContent).toBe('잠금 풀기');   // 팀장 12/06 15:35 326: 내 조종 · 잠김 섬 단추 = 「잠금 풀기」(아래 「조종 끝내기」 와 한 상태)
     const n0 = of('s1').filter((x) => x === 'unlock').length;
     click(btn()!); tick(10);
     expect($('[data-u4-restart-ask]')).toBeNull();

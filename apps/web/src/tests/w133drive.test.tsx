@@ -87,7 +87,7 @@ describe('W133 (2) 조종 단추 한 자리', () => {
     expect(drive().textContent).toBe('조종 끝내기');
     expect($('[data-u4-letgo]')).toBeNull();
     expect($$('[data-u4-drive]').length).toBe(1);
-    expect($('[data-u4-isle-go]')!.textContent).toBe('조종 시작');
+    expect($('[data-u4-isle-go]')!.textContent).toBe('잠금 풀기');   // 팀장 12/06 15:35 326: 내 조종 · 잠김 섬 단추 = 「잠금 풀기」(아래 「조종 끝내기」 와 한 상태)
     expect($('[data-u4-stopped]')!.textContent).toBe(LATCH_HEAD);   // W181: 섬 잠금 줄 = 「정지 잠금」 + 단추 「조종 시작」(LATCH_LINE 겹말 없음)
   });
   it('「조종 놓기」 누름 → lease.release 한 번 · 단추는 「조종 시작」', () => {

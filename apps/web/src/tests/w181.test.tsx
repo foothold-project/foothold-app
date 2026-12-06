@@ -86,7 +86,7 @@ describe('W181 1 · 큰 조종 화면 정지 잠금', () => {
     expect(go).not.toBeNull();
     expect($('.right[data-u4-zoom] .ctl')!.classList.contains('dim')).toBe(true);
     expect(go.closest('.isle')!.parentElement!.classList.contains('ctl')).toBe(true);   // CSS 규칙(.ctl.dim>*:not(.isle))이 이 섬은 빼므로 눌림
-    expect(text(go)).toBe('조종 시작');
+    expect(text(go)).toBe('잠금 풀기');   // 팀장 12/06 15:35 326: 내 조종 · 잠김 섬 단추 = 「잠금 풀기」(아래 「조종 끝내기」 와 한 상태)
     expect(text($('[data-u4-stopped]'))).toBe(LATCH_HEAD);   // 「정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.」 + 단추 「조종 시작」 겹말 없음
     expect($('.right[data-u4-zoom] .zdock [data-u4-restart] [data-sd-stop="u4"], .right[data-u4-zoom] .zdock [data-u4-restart] [data-u4-damp]')).not.toBeNull();
     click(go); click($('[data-u4-restart-go]')!);
