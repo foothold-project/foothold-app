@@ -1623,6 +1623,13 @@ class Go2Sink:
             self.actions.poll()
             if not force and not self._operator_stop and self.actions.executing is not None:
                 return  # only the accepted action's own held STOP generation
+            if (not force and not self._human_stop and not self._operator_stop
+                    and self.actions.done_generation == self.generation):
+                # final9c (Codex LIVE9 막음 2): 순정 동작이 몸 멈춤 (actions.finished) 으로 끝났다. 그 동작의 정지 세대는
+                # 사람 STOP 이 아니므로 끝났다고 StopMove 를 다시 내지 않는다 (서 있는 Sports 몸은 관절 떨림으로 정지 확인이
+                # 서지 않아 사람 STOP 없이 StopMove 가 정상 2 · 비상 3 번 나갔다). 새 STOP 세대 · 강제 정지는 지금 규칙.
+                self._held_stop_generation = None
+                return
             generation = self.generation
             quiet = self._ordinary_hold and not self._operator_stop
             zero_only = self._zero_only()

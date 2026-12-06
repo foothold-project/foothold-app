@@ -88,6 +88,9 @@ class Actions:
         self.job = None
         self.inflight = False
         self.executing = None
+        # 몸 멈춤 (finished) 으로 끝난 동작의 정지 세대: 그 동작 앞 정지 묶음 (action requested) 은 동작이 끝났다고
+        # 몸에 StopMove 를 새로 내지 않는다 (final9c · Codex LIVE9 막음 2). 새 세대 (사람 STOP 등) 면 무관
+        self.done_generation = None
         self.result = None
         self.seen = deque(maxlen=256)
 
@@ -298,6 +301,7 @@ class Actions:
                     # 60 s 동안 다음 동작이 BUSY (act-sit-no · act-greet-no) 였다. 순정이 걸음 상태 (100 · 2010) 로 돌아오거나
                     # 앉음 · 엎드림에 멈춰 머물면 동작이 끝난 것으로 본다.
                     self.executing = None
+                    self.done_generation = active['generation']
             if self.job is not None:
                 if self.sink.now() >= self.job['deadline']:
                     self.cancel('TIMEOUT')
