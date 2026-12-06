@@ -85,3 +85,77 @@ def test_start_moving_body_does_not_hand_posture_key_to_runner(tmp_path, monkeyp
         assert not any('key' in m for m in got), got
     finally:
         rx.close()
+
+
+# ---- Codex 12/06 17:17 재검증 막음 셋 ----
+
+def _grab(sink, clock):
+    sink.remote = SimpleNamespace(snapshot=lambda: (True, clock()), hand_recent=lambda _: True,
+                                  inputs=lambda: (True, clock(), float('-inf')), hold_s=.5)
+
+
+def test_remote_grabbed_after_stand_up_accepted_wins_before_sdk():
+    """막음 1: 일어서기 접수 뒤 리모컨을 잡으면 자세 워커가 StandUp 을 내지 않는다."""
+    clock, sink, normal, emergency, session, client, measured, frame = rig()
+    request(frame, 'stand_up')
+    assert sink.posture_result['status'] == 'RUNNING'
+    _grab(sink, clock)
+    sink.drain()
+    assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'REMOTE_HELD')
+    assert 'StandUp' not in _calls(normal, emergency)
+
+
+def test_remote_grabbed_between_stand_up_and_balance_wins():
+    """막음 1: StandUp 1 단계 뒤 리모컨을 잡으면 BalanceStand 를 내지 않는다."""
+    clock, sink, normal, emergency, session, client, measured, frame = rig()
+    request(frame, 'stand_up'); sink.drain()
+    assert ('StandUp', ()) in normal.calls
+    _grab(sink, clock)
+    measured(0); sink.drain()
+    assert 'BalanceStand' not in _calls(normal, emergency)
+    assert sink.posture_result['code'] == 'REMOTE_HELD'
+
+
+def test_remote_grabbed_after_stand_down_accepted_sends_no_stop_or_stand_down():
+    """막음 1: 선 자세 엎드리기 접수 뒤 리모컨을 잡으면 StandDown 앞 StopMove · StandDown 모두 내지 않는다."""
+    clock, sink, normal, emergency, session, client, measured, frame = rig(1)
+    measured(1); measured(1); sink.drain()
+    normal.calls.clear(); emergency.calls.clear()
+    request(frame, 'stand_down')
+    assert sink.posture_result['status'] == 'RUNNING'
+    _grab(sink, clock)
+    sink.drain()
+    assert 'StandDown' not in _calls(normal, emergency)
+    assert 'StopMove' not in [name for name, _ in normal.calls]
+    assert sink.posture_result['code'] == 'REMOTE_HELD'
+
+
+@pytest.mark.parametrize('case', ['stale_low', 'sport_velocity'])
+@pytest.mark.parametrize('action', ['Sit', 'StandDown'])
+def test_start_posture_key_needs_fresh_still_evidence(tmp_path, monkeypatch, action, case):
+    """막음 2: START 에서 정지 자료가 낡았거나 (201 ms) 관절은 조용해도 몸 속도가 남으면 (0.35 m/s) 키를 넘기지 않는다."""
+    import json, socket
+    from test_go2_actions import send, start_rig
+    from test_go2_feedback import low, sport
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind(('127.0.0.1', 0)); rx.settimeout(.2)
+    try:
+        _, (clock, sink, _, _, session, client, _, frame) = start_rig(tmp_path, monkeypatch, rx.getsockname()[1])
+        sink.latched = False
+        for tick in range(600, 605):
+            session.feedback.lowstate(low(tick))
+            session.feedback.sportmodestate(sport(tick, velocity=(.35 if case == 'sport_velocity' else 0., 0., 0.)))
+            session.feedback.consume(client)
+        if case == 'stale_low':
+            clock.value += .201
+        send(frame, action, request_id='stale')
+        sink.drain(); sink.drain()
+        assert sink.actions.result['status'] == 'REJECTED'
+        got = []
+        try:
+            while True:
+                got.append(json.loads(rx.recv(512)))
+        except socket.timeout:
+            pass
+        assert not any('key' in m for m in got), got
+    finally:
+        rx.close()

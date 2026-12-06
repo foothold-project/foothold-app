@@ -391,12 +391,20 @@ class Go2Sink:
             return True
         if last <= self._last_app_motion or self._special_busy() or self._human_stop_at >= last:
             return False
-        if last_key > self._last_app_motion and self.now()-last_key < REMOTE_SHOW_S:
+        if (last_key > self._last_app_motion and last_key > self._human_stop_at   # STOP 이전 조합키는 버림 (Codex 17:17 막음 3)
+                and self.now()-last_key < REMOTE_SHOW_S):
             return True
         if self.now()-last >= self.remote.hold_s:
             return False
         sample = self._posture_sample()
         return sample.get('sequence', -1) >= 0 and not sample['still']
+
+    def _remote_holding(self):
+        # Caller owns the memory lock. 리모컨 막대 · 키가 지금 표본에 있거나 hold (0.5 s) 안에 있었다.
+        if self.remote is None:
+            return False
+        inputs = getattr(self.remote, 'inputs', None)
+        return bool((inputs is not None and inputs()[0]) or self.remote.snapshot()[0] is True)
 
     def _body_stop_needed(self):
         # Caller owns the memory lock. 스스로 _operator_stop 을 올린 잠금 (실행기 잠김 · 출력 닫힘, Go2 X 12/03 18:11 · 18:13)
@@ -444,8 +452,10 @@ class Go2Sink:
         if self.posture_feedback is None:
             return False   # 측정 공급이 없는 옛 sink 는 지금 규칙 (서버 sink 는 늘 있음)
         low_moving = getattr(getattr(self.posture_feedback, '__self__', None), 'low_moving', None)
-        if start_active() and low_moving is not None and low_moving():
-            return True   # START: 실행기 상태 없이도 저수준 표본이 움직이면 (앉기 R1+B · 엎드리기 L2+A 넘기지 않음)
+        if start_active() and low_moving is not None and low_moving() is not False:
+            # START: 실행기 상태 없이도 저수준 표본이 움직이거나, 신선한 정지 자료가 없거나 (낡음 · 없음 · 고장),
+            # 몸 속도 추정이 남으면 (앉기 R1+B · 엎드리기 L2+A 넘기지 않음 · Codex 12/06 17:17 막음 2)
+            return True
         with self._lock:
             sample = self._posture_sample()
             return sample.get('sequence', -1) >= 0 and not sample['still']
@@ -659,6 +669,11 @@ class Go2Sink:
             if not self.posture_authorized(job['lease']) or self._closed.is_set():
                 self._posture_finish('FAILED', 'AUTHORITY_LOST', None)
                 return
+            if self._remote_holding():
+                # 접수 뒤 리모컨을 잡으면 자세 일감을 버린다: 리모컨이 늘 이긴다 (Codex 12/06 17:17 막음 1).
+                # 정지를 새로 내지 않는다 (REJECTED, FAILED 아님): 몸은 리모컨 것.
+                self._posture_finish('REJECTED', 'REMOTE_HELD', None)
+                return
             sample = self._posture_sample()
             if self.now() >= job['deadline']:
                 self._posture_finish('FAILED', 'TIMEOUT', None)
@@ -713,6 +728,9 @@ class Go2Sink:
             rpc = getattr(self.client, method)
             with self._lock:
                 if self._posture is not job or not self.posture_authorized(job['lease']):
+                    return
+                if self._remote_holding():   # StandDown 앞 StopMove 와 자세 RPC 사이에 잡은 리모컨도 이긴다
+                    self._posture_finish('REJECTED', 'REMOTE_HELD', None)
                     return
                 if method == 'StandDown':
                     current = self._posture_sample()

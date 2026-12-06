@@ -449,7 +449,14 @@ class Feedback:
             low = self._low
             if self._fault or low is None or not 0 <= self.now()-low['received'] <= FEEDBACK_MAX_AGE_S:
                 return None
-            return not low['still']
+            if not low['still']:
+                return True
+            # 몸 속도 추정 (신선한 SportModeState 몸 속도) 이 남으면 움직임. 순정 정지 기준 0.02 m/s · 회전 0.03 rad/s
+            sport = self._sport
+            if (sport is not None and 0 <= self.now()-sport.get('received', float('-inf')) <= FEEDBACK_MAX_AGE_S
+                    and (any(abs(x) > .02 for x in sport['velocity'][:2]) or abs(sport.get('yaw') or 0.) > .03)):
+                return True
+            return False
 
     def _start_mode(self):
         from .sink import start_active
