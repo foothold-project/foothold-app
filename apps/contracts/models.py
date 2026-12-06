@@ -672,6 +672,9 @@ class ChargePose(Contract):
     x: float = Field(strict=True, allow_inf_nan=False)
     y: float = Field(strict=True, allow_inf_nan=False)
     yaw: float = Field(default=0, strict=True, allow_inf_nan=False)
+    label: str | None = omitted(max_length=128, exclude_if=lambda value: value is None, description=(
+        '자리 이름 (팀장 12/07 00:07 · B2 시안 「충전소 A 앞 · 방향 0°」). 서버가 저장 때 정한다: 같은 지도 판의 시나리오 지점 가운데 '
+        '이름에 「충전」 이 든 가장 가까운 곳 (CHARGE_LABEL_M 안) 의 이름. 없으면 빠진다. 보내도 서버 값으로 바뀐다. 표시 전용.'))
 
 
 class RobotSummary(Contract):

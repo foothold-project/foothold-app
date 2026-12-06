@@ -2,12 +2,33 @@
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from apps.contracts import models as C
 from .models import Organization, Robot, RobotDevice, Run, RunStep, Scenario, ScenarioVersion, ScheduleSlot, User, now
 from .shift import finished_step, returned_step
 from .org_roster_0052 import manages_lease
+
+
+# 충전 자리 이름 (팀장 12/07 00:07 · B2 시안): 같은 조직 · 같은 지도 판 시나리오 지점 가운데 이름에 「충전」 이 든 가장 가까운 곳.
+# 15 m: 한 충전소의 자리는 그 충전소 지점에서 최대 12 m 까지 늘어놓았다 (8830 12/06 22:48 덤프 · 충전소 1 x 556~577 · 충전소 2 y -434~-452).
+# 이전 charge_label_1207 이 기존 행에 같은 규칙을 쓴다 (값을 바꾸면 둘 다).
+CHARGE_LABEL_M = 15.0
+CHARGE_LABEL_SQL = text("""
+    SELECT w->>'name' FROM scenario_versions sv CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(sv.waypoints) = 'array' THEN sv.waypoints ELSE '[]'::jsonb END) w
+    WHERE sv.org_id = :org AND w->>'map_version_id' = :mv AND w->>'name' LIKE :pat
+      AND jsonb_typeof(w->'x') = 'number' AND jsonb_typeof(w->'y') = 'number'
+      AND ((w->>'x')::float8 - :x) ^ 2 + ((w->>'y')::float8 - :y) ^ 2 <= :r2
+    ORDER BY ((w->>'x')::float8 - :x) ^ 2 + ((w->>'y')::float8 - :y) ^ 2, w->>'name' LIMIT 1""")
+
+
+def charge_label(db, org_id, pose):
+    """충전 자리 dict (JSONB 모양) 에 자리 이름 label 을 넣어 돌려준다. 가까운 충전 지점이 없으면 label 을 뺀다 (보낸 값은 믿지 않음)."""
+    pose = {k: v for k, v in pose.items() if k != 'label'}
+    name = db.execute(CHARGE_LABEL_SQL, dict(org=org_id, mv=str(pose['map_version_id']), x=float(pose['x']),
+                                             y=float(pose['y']), r2=CHARGE_LABEL_M ** 2, pat='%충전%')).scalar()
+    return dict(pose, label=name[:128]) if name else pose
 
 
 def _names(reason, names):
