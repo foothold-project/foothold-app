@@ -365,10 +365,15 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
     told.add(prog!.session_id);
     if ((mine || id !== approved) && (!v || v.status === 'APPROVED')) madeRef.current(id, prog!.status === 'SAVED' ? savedText(prog!) : RECEIVED_SAVED);
   }, [prog, list, approved, post, floor]);
-  const act = async (op: 'start' | 'save' | 'cancel' | 'pause' | 'resume') => {
-    if (busy && op !== 'cancel') return;   // 취소는 저장 · 시작 답을 기다리는 중에도 보낸다(W134 · 팀장 실기 03:54)
+  const act = async (op0: 'start' | 'save' | 'cancel' | 'pause' | 'resume' | 'restart') => {
+    if (busy && op0 !== 'cancel') return;   // 취소는 저장 · 시작 답을 기다리는 중에도 보낸다(W134 · 팀장 실기 03:54)
+    const op = op0 === 'restart' ? 'start' : op0;
     inflight.current++; setBusy(true); setMsg(null); setAsk(false); setDoing(op);
     try {
+      // 시작되지 않은 스캔(notStarted)의 「스캔 시작」: 서버는 FAILED · UNKNOWN 을 열린 세션으로 보아 새 시작을 409 로 거절한다(Codex VERIFY-MAPTAB 막음 2).
+      // 받은 점이 없는 세션이라 묻지 않고 먼저 닫은 뒤 새로 시작한다
+      if (op0 === 'restart' && prog && notStarted(prog) && OPEN.has(prog.status))
+        await src.slamDo(rid, 'cancel', { session_id: prog.session_id }, liveSig(cancel));
       // 진행 상황을 한 번도 못 받아 세션 id 를 모름(첫 조회 실패) = 누를 때 한 번 더 읽고 열린 세션으로(app-lx 04:41). 그것도 실패면 catch 의 「요청이 끊김」
       let sid = prog?.session_id;
       if (op !== 'start' && !sid) {

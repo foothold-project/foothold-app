@@ -569,7 +569,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
           {nost ? null : p?.paused ? rbtn('resume', I.play, '이어 하기', () => act('resume'), { pri: true, off: !PAUSABLE.has(st ?? '') })
             : rbtn('pause', I.pause, '잠시 멈춤', () => act('pause'), { off: !PAUSABLE.has(st ?? '') })}
           {/* 시작 안 된 스캔: 끝낼 것이 없음 → 맨 위 = 「스캔 시작」 (새 slam/start · 새 session_id · mai 03:45) */}
-          {nost ? rbtn('restart', I.ok, '스캔 시작', withDrive(d, () => act('start')), { pri: true, off: !place || !robot || scanOff(robot) })
+          {nost ? rbtn('restart', I.ok, '스캔 시작', withDrive(d, () => act('restart')), { pri: true, off: !place || !robot || scanOff(robot) })
             : !m.isStale && rbtn('finish', I.ok, m.stuck ? (m.asked || st === 'FAILED' ? '다시 저장' : '스캔 끝내기') : '스캔 끝내기', () => act('save'), { pri: true, off: settle || !(st === 'RUNNING' || m.stuck) })}
           {m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true })}</>}</>}
       {lease(d)}
