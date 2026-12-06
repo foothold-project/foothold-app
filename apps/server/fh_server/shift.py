@@ -1216,7 +1216,10 @@ async def fixed_walk(sched, at):
     if settings is None:
         return
     last = sched.__dict__.setdefault('fixed_seen', {})
-    for rid, owner, kinds in await asyncio.to_thread(fixed_rows, sched.factory, sched.org_id, at):
+    rows = await asyncio.to_thread(fixed_rows, sched.factory, sched.org_id, at)
+    # SIM-REAL-1556: 고정 시뮬은 대신 맡기가 없으니 끊겼다 붙으면 원래 몸이 이어 간다 (scheduler.relink 가 이 표를 본다)
+    rt.__dict__['fixed_sim_ids'] = {rid for rid, *_ in rows}
+    for rid, owner, kinds in rows:
         if kinds or at - last.get(rid, at - RETRY * 6) < RETRY * 3:
             continue
         peer = rt.agents.get(rid)
