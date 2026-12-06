@@ -435,7 +435,7 @@ export function Terrain() {
       <div className="pane tr-preview">
         <div className="tr-preview-head">
           <h2>미리 보기</h2>
-          <span className="seg2" role="group" aria-label="보기">{([['top', '2D'], ['3d', '3D']] as const).map(([v, t]) =>
+          <span className="seg2" role="group" aria-label="보기" data-dim-seg>{([['top', '2D'], ['3d', '3D']] as const).map(([v, t]) =>
             <button key={v} type="button" className={view === v ? 'on' : ''} aria-pressed={view === v} data-terrain-view={v} onClick={() => setView(v)}>{t}</button>)}</span>
         </div>
         <div className="tr-preview-body">

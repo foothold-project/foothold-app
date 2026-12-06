@@ -210,7 +210,7 @@ function MapLook({ ed, route, x, r, robots, user, p, name, sel, setSel, pending,
     {!sim && !pending && <div className="g dk" role="note" style={{ position: 'absolute', left: '50%', top: '80px', transform: 'translateX(-50%)', zIndex: 3, height: '40px', padding: '0 16px', borderRadius: '13px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700', whiteSpace: 'nowrap' }} data-map-howto>
       <Ic d={IC.pin} s={15} />우클릭 = 지점 찍기 · 찍은 지점 누르면 다시 지나기 · 빼기 · Ctrl+Z 되돌리기 · 다 찍으면 이름 적고 오른쪽 위 저장</div>}
     {/* 위 가운데 보기 단추: 2D · 3D 다음 시뮬(다른 화면과 같은 순서 · 팀장 12/03 22:30). 목록 · 노드 · 지도 단추와 같은 꼴 */}
-    {can3 && <div className="seg2 wseg" role="group" aria-label="지도 보기 · 시뮬" style={{ position: 'absolute', left: '50%', top: '24px', transform: 'translateX(-50%)', zIndex: 4, background: 'rgba(12,15,20,.78)', backdropFilter: 'blur(10px)' }} data-big-seg>
+    {can3 && <div className="seg2 wseg" role="group" aria-label="지도 보기 · 시뮬" data-dim-seg style={{ position: 'absolute', left: '50%', top: '24px', transform: 'translateX(-50%)', zIndex: 4, background: 'rgba(12,15,20,.78)', backdropFilter: 'blur(10px)' }} data-big-seg>
       {bigBtn('2d', '2D')}{bigBtn('3d', '3D')}{bigBtn('sim', '시뮬')}</div>}
     {/* 시뮬: 시점 알약(v3j · 임무 탭 첫 화면과 같은 단추) 뒤 2m ↔ 로봇 시야 · 조종 칸 */}
     {cam && bot && <button type="button" className="g dk u6-cam" style={{ top: '84px' }} data-cam-view={view} aria-pressed aria-label={`${bot.name} · 지금 ${CAM_LABEL[view]} · 누르면 ${CAM_LABEL[camNext(view)]}`}

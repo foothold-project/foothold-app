@@ -521,7 +521,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
       <Chips hide={hide} flip={(k) => setHide((h) => ({ ...h, [k]: !h[k] }))} busy={org.busy} />
       {route.v && (x || has3D(route.v)) && <div className="u6-tags">
         {/* 3D: 고른 임무가 있으면 B4 경로(따라가기) · 없으면 로봇 뒤 2m(이 층 로봇이 없으면 경로 시점) */}
-        {has3D(route.v) && <span className="g seg2 u6-dim" role="group" aria-label="2D · 3D">{(['top', 'tilt'] as const).map((k) => { const on = k === 'top' ? cam.view === 'top' : cam.view !== 'top';
+        {has3D(route.v) && <span className="g seg2 u6-dim" role="group" aria-label="2D · 3D" data-dim-seg>{(['top', 'tilt'] as const).map((k) => { const on = k === 'top' ? cam.view === 'top' : cam.view !== 'top';
           return <button key={k} type="button" className={on ? 'on' : ''} aria-pressed={on} data-view={k === 'top' ? '2d' : '3d'}
             onClick={() => setCam({ view: k === 'top' ? 'top' : x || !bot ? 'tilt' : 'rear', follow: k === 'top' || !(x || !bot) || !n ? null : 0, stopped: k === 'top' })}>{k === 'top' ? '2D' : '3D'}</button>; })}</span>}
         {x && <FleetPill robots={c.robots} floor={route.floor} />}</div>}

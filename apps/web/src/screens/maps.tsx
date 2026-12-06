@@ -567,7 +567,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
       {drop && !editing && <div className="fh-row" role="group" aria-label="확인" data-drop><span>다른 층에 저장하지 않은 지도 편집이 남아 있습니다. 이 지도를 편집하면 그 편집을 잃습니다(그 층을 열면 이어 씁니다).</span>
         <button type="button" className="btn pri" onClick={() => { kept.d = null; setDrop(false); begin(); }}>버리고 편집</button>
         <button type="button" className="btn" onClick={() => setDrop(false)}>취소</button></div>}
-      {has3D && !editing && !on3d && <span className="mx-seg" role="group" aria-label="2D·3D">
+      {has3D && !editing && !on3d && <span className="mx-seg" role="group" aria-label="2D·3D" data-dim-seg>
         <button type="button" className="btn" aria-pressed={!show3} data-model-toggle="2D" onClick={() => setM3(false)}>2D 보기</button>
         <button type="button" className="btn" aria-pressed={show3} data-model-toggle="3D" onClick={() => { setM3(true); setCmp(false); setDone(null); }}>3D 보기</button></span>}
       {(vox || sb) && !editing && <button type="button" className="btn" aria-pressed={on3d} data-voxel-toggle onClick={() => { setD3(!on3d); setCmp(false); setM3(false); }}>{on3d ? '지도 보기' : '3D 로 보기'}</button>}
@@ -682,7 +682,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
     <span className="ttl" style={{ fontSize: '26px' }} translate="no">{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}</span>
     {tg && now && <span className={tg[0]} style={{ height: '30px', fontSize: '13px' }}>{tg[1]} · v{now.number}</span>}
     <span style={{ marginLeft: 'auto' }} />
-    {has3D && !on3d && <div className="seg2" role="group" aria-label="2D·3D">
+    {has3D && !on3d && <div className="seg2" role="group" aria-label="2D·3D" data-dim-seg>
       <button type="button" className={show3 ? '' : 'on'} aria-pressed={!show3} data-model-toggle="2D" onClick={() => setM3(false)}>2D 보기</button>
       <button type="button" className={show3 ? 'on' : ''} aria-pressed={show3} data-model-toggle="3D" onClick={() => { setM3(true); setCmp(false); setDone(null); }}>3D 보기</button></div>}
     {/* 시안 밖 · 새로 그림: 3D 지도 파일 · 로봇 저장 묶음 보기(기능 있음) */}
