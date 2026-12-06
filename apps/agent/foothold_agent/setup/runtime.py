@@ -821,6 +821,7 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
     if depth_source is not None:
         depth_source.recorder = recorder
         depth_source.recording_allowed = lambda: gate.active is not None
+        depth_source.follow_capture = session.follow_camera_stamp
     nic_task = None
     identity_task = None
     activation_task = None
@@ -990,7 +991,7 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                                           **media_opts)
                     bind = getattr(media, 'bind_follow_capture', None)
                     if bind is not None:
-                        bind(session.follow_rgb_fence)
+                        bind(session.follow_rgb_fence, session.follow_camera_stamp)
                     media_task = asyncio.create_task(media.run())
                 except Exception as error:
                     media = None

@@ -279,9 +279,10 @@ class Detect:
         point = body_point(best, source)
         return ('ok', point, best) if point else ('no_depth', None, best)
 
-    async def boxes(self, rid, name, *, capture_fence=None):
+    async def boxes(self, rid, name, *, capture_fence=None, confirm_track=None):
         """Every box named name in the first detection made after this call (waits up to GOAL_WAIT_S):
-        (boxes, rgb_source), ([], None) on timeout. A fence requires an RGB picture acquired after the agent got it."""
+        (boxes, rgb_source), ([], None) on timeout. A fence requires a newly acquired
+        RGB picture and only paired depth with the same proof can inform movement."""
         if self.off:
             return [], None
         asked = time.monotonic()
@@ -304,12 +305,15 @@ class Detect:
                     and (not capture_fence or (found[1].get('follow_fence') == capture_fence
                                               and found[1]['rgb_received_at'] >= asked))):
                 boxes = [b for b in found[1]['boxes'] if b['label'] == name]
-                if capture_fence and not found[1].get('paired_depth', False):
-                    boxes = [dict(b, m=None) for b in boxes]
-                if boxes or capture_fence:
-                    return boxes, found[1].get('rgb_source')
-                if time.monotonic() - asked > .5:   # one fresh picture without it is enough
-                    break
+                paired = found[1].get('paired_depth', False)
+                rechecking = confirm_track and any(b.get('recheck_track') == confirm_track for b in boxes)
+                if not (confirm_track and boxes and (not paired or rechecking)):
+                    if capture_fence and not paired:
+                        boxes = [dict(b, m=None) for b in boxes]
+                    if boxes or capture_fence:
+                        return boxes, found[1].get('rgb_source')
+                    if time.monotonic() - asked > .5:   # one fresh picture without it is enough
+                        break
             await asyncio.sleep(.03)
         return [], None
 
@@ -366,8 +370,12 @@ class Detect:
             query = None
         name, until = self.asked.get(rid, (None, 0.))
         requested = self.capture_fences.get(rid)
-        marked = getattr(self.relay, 'rgb_fences', {}).get(rid)
+        marks = getattr(self.relay, 'capture_fences', {})
+        marked = marks.get((rid, 'rgb'))
         fence = marked[2] if marked and marked[:2] == (rgb['epoch'], rgb['seq']) else None
+        if paired_depth and requested is not None:
+            paired_depth = (fence == requested
+                            and marks.get((rid, 'depth')) == (depth[1]['epoch'], depth[1]['seq'], requested))
         infer_options = dict(query=query[:2] if query else None)
         if (name == '사람' and until >= stamp and stamp - received_at <= FOLLOW_FRAME_MAX_AGE_S
                 and (requested is None or requested == fence)):
@@ -396,6 +404,7 @@ class Detect:
                 b.pop('m', None)
             if not track_fresh:
                 b.pop('track', None)
+                b.pop('recheck_track', None)
         mark_followed(boxes, self.follow.get(rid))
         source = self.engine.source + ('_owlv2_b' if query else '')
         header = dict(t='media.detect', version='media/1', robot=rid, epoch=rgb['epoch'], episode_id=None,
@@ -405,7 +414,8 @@ class Detect:
                        paired_depth=paired_depth)
         self.found[rid] = time.monotonic(), private, query and query[0]
         # Tracking features stay inside the detector and voice follow.
-        public_boxes = [{key: value for key, value in box.items() if key not in ('appearance', 'track')} for box in boxes]
+        public_boxes = [{key: value for key, value in box.items()
+                         if key not in ('appearance', 'track', 'recheck_track')} for box in boxes]
         self.relay.publish((rid, CHANNEL), {**header, 'boxes': public_boxes})
 
     async def restart(self, why):

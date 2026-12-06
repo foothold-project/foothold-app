@@ -77,7 +77,7 @@ class _People:
     def __init__(self, frames):
         self.frames, self.asked, self.follow = list(frames), [], {}
 
-    async def boxes(self, rid, name, *, capture_fence=None):
+    async def boxes(self, rid, name, *, capture_fence=None, confirm_track=None):
         import asyncio
         self.asked.append(name)
         await asyncio.sleep(.05)
@@ -144,7 +144,7 @@ class _Scene:
     def __init__(self, people, bag=None, wait_s=.05):
         self.people, self.bag, self.wait_s, self.asked, self.follow, self.n = people, bag, wait_s, [], {}, 0
 
-    async def boxes(self, rid, name, *, capture_fence=None):
+    async def boxes(self, rid, name, *, capture_fence=None, confirm_track=None):
         import asyncio
         self.asked.append(name)
         await asyncio.sleep(self.wait_s if callable(self.wait_s) is False else self.wait_s())
@@ -288,7 +288,7 @@ def test_audience_entering_does_not_stop_or_steal_following(client, seeded, rt):
 
 class _Slow(_Scene):
     """사람 판만 늦게 (첫 탐지 기다림 재현), 가방은 바로."""
-    async def boxes(self, rid, name, *, capture_fence=None):
+    async def boxes(self, rid, name, *, capture_fence=None, confirm_track=None):
         import asyncio
         if name == '사람':
             await asyncio.sleep(.6)
@@ -475,7 +475,7 @@ def test_detector_tracks_texture_across_jpegs_but_drops_track_on_replacement():
     frame, boxes = image((108, audience))   # similar colors, standing where the tracked person just was
     tracker.update(key, .2, frame, boxes)
     assert sum(abs(a - b) for a, b in zip(first['appearance'], boxes[0]['appearance'])) / 2 < .28
-    assert boxes[0]['track'] != first['track']
+    assert boxes[0].get('track') != first['track']
     assert D.matching_person(boxes, first) is None
 
 
@@ -555,7 +555,7 @@ def test_follow_cancels_movement_while_detector_is_still_waiting(client, seeded,
     if hold is not None:
         monkeypatch.setattr(AV, 'FOLLOW_HOLD_S', hold)
     class SlowAfterHandover(_Scene):
-        async def boxes(self, rid, name, *, capture_fence=None):
+        async def boxes(self, rid, name, *, capture_fence=None, confirm_track=None):
             if len(self.asked) >= 2:
                 await asyncio.sleep(1.5)
                 return [], None
@@ -584,7 +584,8 @@ def test_same_visual_track_can_continue_when_depth_recovers(client, seeded, rt, 
         assert resumed['x'] == pytest.approx(2.85) and resumed['y'] == 0.
 
 
-@pytest.mark.parametrize('change', ['depth', 'depth_after_dropout', 'depth_recovers', 'upper_region', 'plausible_motion'])
+@pytest.mark.parametrize('change', ['depth', 'depth_after_dropout', 'depth_recovers', 'position_recovers',
+                                   'upper_region', 'upper_recovers', 'plausible_motion'])
 def test_same_torso_texture_also_requires_spatial_continuity(change):
     cv2 = pytest.importorskip('cv2')
     np = pytest.importorskip('numpy')
@@ -611,17 +612,42 @@ def test_same_torso_texture_also_requires_spatial_continuity(change):
     tracker.update(key, 1., first_frame, [original])
     assert original.get('track')
 
-    depth, seconds = (3.25, 1.065) if change == 'depth' else (3.10, 1.065)
+    depth, seconds = (3.25, 1.065) if change in ('depth', 'position_recovers') else (3.10, 1.065)
     if change in ('depth_after_dropout', 'depth_recovers'):
         intermediate, no_depth = frame(324, None, presenter)
         tracker.update(key, 1.065, intermediate, [no_depth])
         assert 'track' not in no_depth
         depth, seconds = (3.50 if change == 'depth_after_dropout' else 3.10), 1.13
-    upper_color = (200, 75, 40) if change == 'upper_region' else presenter
+    upper_color = (200, 75, 40) if change in ('upper_region', 'upper_recovers') else presenter
     next_frame, candidate = frame(327, depth, upper_color)
     tracker.update(key, seconds, next_frame, [candidate])
-    assert candidate.get('track')
-    assert (D.matching_person([candidate], original) is candidate) == (change in ('plausible_motion', 'depth_recovers'))
+    recovery = change.endswith('_recovers')
+    if recovery:
+        assert candidate.get('recheck_track') == original['track']
+        assert D.matching_person([candidate], original) is None
+    if change in ('position_recovers', 'upper_recovers'):
+        confirmed, candidate = frame(328, 3.10, presenter)
+        tracker.update(key, 1.13, confirmed, [candidate])
+        assert candidate.get('recheck_track') == original['track']
+        assert D.matching_person([candidate], original) is None
+    if recovery:
+        final_frame, candidate = frame(332, 3.15, presenter)
+        tracker.update(key, 1.195, final_frame, [candidate])
+    assert (D.matching_person([candidate], original) is candidate) == (change == 'plausible_motion' or recovery)
+
+
+def test_follow_holds_for_worker_recheck_then_resumes_only_confirmed_subject(client, seeded, rt):
+    frames = {'now': [_person(.5, 3.)]}
+    rt.drive_media.detect = _Scene(lambda n: frames['now'])
+    with agent(client, seeded) as ag:
+        first = _start(client, seeded, ag)
+        frames['now'] = [dict(_person(.5, 3.4, track=None), recheck_track='presenter')]
+        cancelled = _pump(ag, _state(4, 3, False), 'goal.cancel', total=1.)
+        assert cancelled['goal_id'] == first['goal_id']
+        assert not any(g['x'] or g['y'] for g in _goals(ag, .35))
+        frames['now'] = [_person(.5, 3.5)]
+        resumed = _pump(ag, _state(4, 3, False), 'goal', total=2.)
+        assert resumed['x'] == pytest.approx(2.80) and resumed['y'] == 0.
 
 
 @pytest.mark.parametrize('during_handover', ['replacement', 'missing', 'same', 'moved'])
@@ -670,7 +696,7 @@ def test_remote_and_app_stop_interrupt_the_post_handover_scan(client, seeded, rt
     released = asyncio.Event()
 
     class Scene(_Scene):
-        async def boxes(self, rid, name, *, capture_fence=None):
+        async def boxes(self, rid, name, *, capture_fence=None, confirm_track=None):
             if capture_fence:
                 waiting.set()
                 await released.wait()
@@ -717,7 +743,7 @@ def test_rapid_remote_reports_before_first_follow_goal(client, seeded, rt, monke
     monkeypatch.setattr(rt, 'set_remote_control', record)
 
     class Scene(_Scene):
-        async def boxes(self, rid, name, *, capture_fence=None):
+        async def boxes(self, rid, name, *, capture_fence=None, confirm_track=None):
             started.set()
             await gate.wait()
             return [_person(.5, 3.)], 'd435i_rgb'

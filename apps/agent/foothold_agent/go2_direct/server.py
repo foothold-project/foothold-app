@@ -359,11 +359,15 @@ class DriveSession(Session):
             return self.lease_id, self.core.stop_gen
         return None
 
-    def follow_rgb_fence(self):
+    def follow_camera_stamp(self):
         capture = self.follow_capture
         if capture is not None and capture[:2] == self.follow_capture_scope():
-            return capture[2]
+            return capture[2:]
         return None
+
+    def follow_rgb_fence(self):
+        stamp = self.follow_camera_stamp()
+        return stamp[0] if stamp is not None else None
 
     def receive(self, raw):
         try:
@@ -385,7 +389,7 @@ class DriveSession(Session):
                         fence = uuid(frame.get('fence'))
                     except (ValueError, TypeError, AttributeError):
                         return self.tick()
-                    self.follow_capture = (*scope, fence)
+                    self.follow_capture = (*scope, fence, self.now())
                 return self.tick()
             if frame.get('t') == 'action' and self.posture_sink is not None:
                 super().receive({'t': 'ping'})
@@ -662,7 +666,7 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
                 media = media_factory(config, env, channel)
                 bind = getattr(media, 'bind_follow_capture', None)
                 if bind is not None:
-                    bind(session.follow_rgb_fence)
+                    bind(session.follow_rgb_fence, session.follow_camera_stamp)
                 media_task = asyncio.create_task(media.run())
             except Exception:
                 pass

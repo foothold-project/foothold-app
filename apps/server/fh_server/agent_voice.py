@@ -578,7 +578,8 @@ async def follow(realtime, rid, peer, previous):
         capture = C.AgentFollowCapture(lease_id=lease_id, fence=fence).model_dump(mode='json')
         if not realtime.put(peer, capture):
             return C.AgentVoiceCommandResult(delivered=False, reason='refused')
-        sample, why = await wait_follow_frame(detect.boxes(rid, FOLLOW_NAME, capture_fence=fence),
+        sample, why = await wait_follow_frame(detect.boxes(rid, FOLLOW_NAME, capture_fence=fence,
+                                                          confirm_track=box['track']),
                                               lambda: interrupted(lease_ref, lease_id))
         if why:
             return C.AgentVoiceCommandResult(delivered=False, reason=why)
@@ -653,7 +654,7 @@ async def follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, tr
         nonlocal goal_id
         goal_id = str(uuid4())
         body = C.AgentGoal(goal_id=goal_id, frame='body', x=x, y=y, speed_max=follow_speed(point) if point else FOLLOW_SPEED_MAX,
-                           request_id='follow-' + goal_id[:8], lease_id=lease_id).model_dump(mode='json')
+                           request_id='follow-' + goal_id[:8], lease_id=lease_id, follow_fence=fence).model_dump(mode='json')
         if realtime.blocked_agent_control(peer, body):
             return False
         realtime.put(peer, body)
@@ -723,7 +724,8 @@ async def follow_loop(realtime, rid, peer, voice, previous, lease_id, detect, tr
             gone = loop.time() - seen_at
             # Once the visible people no longer support a unique track, a later singleton
             # can be a bystander who stayed behind. End this follow without picking again.
-            identity_lost = identity_lost or (box is None and any(b.get('m') is not None for b in boxes))
+            rechecking = any(b.get('recheck_track') == tracked['track'] for b in boxes)
+            identity_lost = identity_lost or (box is None and not rechecking and any(b.get('m') is not None for b in boxes))
             if source is not None or identity_lost or gone >= FOLLOW_HOLD_S:
                 hold_position()
             if gone >= FOLLOW_LOST_S:

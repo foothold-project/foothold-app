@@ -67,8 +67,12 @@ _cases = [(400, False), (400, None), (-1000, True), (1000, True), (-1000, False)
 _cases += [(skew, bool(i % 2)) for i, skew in enumerate(_rng.sample(range(-999, 1000), 7))]
 
 
-@pytest.mark.parametrize(('skew_ms', 'presenter_remains'), _cases)
-def test_capture_fence_is_independent_of_camera_wall_clock(client, seeded, rt, skew_ms, presenter_remains):
+@pytest.mark.parametrize(('skew_ms', 'presenter_remains', 'depth_mode'),
+                         [(skew, remains, 'paired') for skew, remains in _cases]
+                         + [(400, True, 'old_depth'), (-400, True, 'wrong_depth'), (0, True, 'wrong_rgb'),
+                            (400, True, 'late_depth')])
+def test_capture_fence_is_independent_of_camera_wall_clock(client, seeded, rt, skew_ms, presenter_remains,
+                                                          depth_mode):
     rid = str(seeded['robots']['mine'])
     relay = rt.drive_media
     original = relay.detect
@@ -78,25 +82,30 @@ def test_capture_fence_is_independent_of_camera_wall_clock(client, seeded, rt, s
     original_boxes = detector.boxes
     fresh = {}
 
-    async def watch(rid, name, *, capture_fence=None):
+    async def watch(rid, name, *, capture_fence=None, confirm_track=None):
         if capture_fence:
             fresh['time'] = time.monotonic()
             fresh['fence'] = capture_fence
             post_grant.set()
         else:
             began.set()
-        return await original_boxes(rid, name, capture_fence=capture_fence)
+        return await original_boxes(rid, name, capture_fence=capture_fence, confirm_track=confirm_track)
 
     detector.boxes = watch
 
-    def submit(seq, raw, capture_time, token=None):
+    def submit(seq, raw, capture_time, token=None, *, depth_token=None, upload_depth=True):
         depth = frame(rid, 'depth', seq=seq)
         depth.update(width=640, height=360, jpeg=base64.b64encode(jpeg('empty')).decode(),
+                     captured_at=(capture_time + timedelta(milliseconds=skew_ms)).isoformat(),
                      depth_min_m=.2, depth_max_m=6.)
-        receipt = client.post('/api/v1/agent/drive-media/depth',
-                              headers={'authorization': 'Bearer fake-test-' + rid},
-                              json={'header': depth, 'points': None})
-        assert receipt.status_code == 202, receipt.text
+        if depth_token is not None:
+            depth['follow_fence'] = depth_token
+        if upload_depth:
+            receipt = client.post('/api/v1/agent/drive-media/depth',
+                                  headers={'authorization': 'Bearer fake-test-' + rid},
+                                  json={'header': depth, 'points': None})
+            assert receipt.status_code == 202, receipt.text
+            assert 'follow_fence' not in relay.latest[rid, 'depth'][1]
         metadata = frame(rid, seq=seq)
         metadata.update(width=640, height=360, jpeg=base64.b64encode(raw).decode(),
                         captured_at=(capture_time + timedelta(milliseconds=skew_ms)).isoformat())
@@ -139,16 +148,26 @@ def test_capture_fence_is_independent_of_camera_wall_clock(client, seeded, rt, s
             time.sleep(.07)
             if presenter_remains is not None:
                 current = 'moved' if presenter_remains else 'empty'
-                submit(3, jpeg(current), datetime.now(timezone.utc), token)
+                wrong = str(UUID(int=7172119))
+                submit(3, jpeg(current), datetime.now(timezone.utc),
+                       wrong if depth_mode == 'wrong_rgb' else token,
+                       depth_token=wrong if depth_mode == 'wrong_depth' else token,
+                       upload_depth=depth_mode not in ('old_depth', 'late_depth'))
+                if depth_mode == 'late_depth':
+                    assert not [(g['x'], g['y']) for g in _goals(ag, .08) if g['x'] or g['y']]
+                    submit(4, jpeg(current), datetime.now(timezone.utc), token, depth_token=token)
+                    assert not [(g['x'], g['y']) for g in _goals(ag, .08) if g['x'] or g['y']]
+                    submit(5, jpeg(current), datetime.now(timezone.utc), token, depth_token=token)
 
             goals = [(g['x'], g['y']) for g in _goals(ag, .65) if g['x'] or g['y']]
             request.join(2.)
             assert not request.is_alive()
-            expected = {'delivered': True, 'reason': 'voice'} if presenter_remains else {
+            may_move = presenter_remains and depth_mode in ('paired', 'late_depth')
+            expected = {'delivered': True, 'reason': 'voice'} if may_move else {
                 'delivered': False, 'reason': 'not_seen'}
             assert not any(x == 2.30 for x, _ in goals), goals
             assert answer['r'].json() == expected
-            assert goals == ([(2.4, 0.)] if presenter_remains else [])
+            assert goals == ([(2.4, 0.)] if may_move else [])
     finally:
         client.portal.call(detector.close)
         relay.detect = original

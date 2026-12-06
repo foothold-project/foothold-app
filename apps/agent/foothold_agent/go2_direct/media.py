@@ -1004,8 +1004,11 @@ class Publisher:
         self.opener = build_opener(ProxyHandler({}))
         self.last_lidar_upload = None
 
-    def bind_follow_capture(self, reader):
+    def bind_follow_capture(self, reader, depth_reader):
         self.source.follow_capture = reader
+        depth = getattr(self.source, 'depth_source', None)
+        if depth is not None:
+            depth.follow_capture = depth_reader
 
     def url(self, channel):
         url = urlsplit(self.config.link.url)

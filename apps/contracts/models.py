@@ -2834,7 +2834,7 @@ class AgentMapAlignment(Contract):
 
 class AgentGoal(GoalPoint):
     """서버 -> 에이전트: 확인한 ScreenGoal (request_id = 화면 id)."""
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('goal_auth', 'ttl_ms', 't_server'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('goal_auth', 'ttl_ms', 't_server', 'follow_fence'))
     # body (12/05 음성 「2m 전진해」): 받은 순간 로봇 몸 기준 (x 앞 · y 왼쪽, m). 에이전트가 그때 자기 위치로 odom 점으로 바꾼다.
     # 화면 ScreenGoal 은 map · odom 만 (서버 음성 주인만 body 를 낸다)
     frame: Literal['map', 'odom', 'body']
@@ -2850,6 +2850,7 @@ class AgentGoal(GoalPoint):
     # 「따라와」 (12/06 04:32): 이 목표의 앞 속도 상한 (m/s). 주면 에이전트는 HiPAN 대신 격자 A* (깊이 막힘) 로 이 속도까지만.
     # 없으면 칸을 빼고 내보낸다 (옛 에이전트가 받던 모양 그대로)
     speed_max: float | None = Field(default=None, gt=0, le=1.5, exclude_if=lambda v: v is None)
+    follow_fence: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class AgentGoalAuth(Contract):
@@ -5124,8 +5125,8 @@ class MediaVideoFrame(MediaHeader):
 
     @model_validator(mode='after')
     def bounded_jpeg(self):
-        if self.follow_fence is not None and (self.channel != 'rgb' or self.episode_id is not None):
-            raise ValueError('follow capture belongs to live RGB')
+        if self.follow_fence is not None and (self.channel not in ('rgb', 'depth') or self.episode_id is not None):
+            raise ValueError('follow capture belongs to live RGB or depth')
         if self.channel == 'depth':
             if (self.depth_min_m is None or self.depth_max_m is None
                     or self.depth_min_m >= self.depth_max_m or self.episode_id is not None):

@@ -722,13 +722,18 @@ def body_point(pose, x, y, yaw=None):
     return (px + c * x - s * y, py + s * x + c * y, None if yaw is None else math.atan2(math.sin(pyaw + yaw), math.cos(pyaw + yaw)))
 
 
+def is_follow_goal(frame):
+    return (frame.get('follow_fence') is not None
+            or (frame.get('frame') == 'body' and str(frame.get('request_id', '')).startswith('follow-')))
+
+
 def follow_caps(frame):
     """Read the per-goal speed cap and the voice follow profile."""
     v = frame.get('speed_max')
     if type(v) not in (int, float) or not math.isfinite(v) or not 0 < v <= 1.5:
         return None
     caps = {'caps_vx': float(v)}
-    if frame.get('frame') == 'body' and str(frame.get('request_id', '')).startswith('follow-'):
+    if is_follow_goal(frame):
         caps['follow'] = True
     return caps
 

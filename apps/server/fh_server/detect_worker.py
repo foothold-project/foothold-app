@@ -111,6 +111,7 @@ TRACK_LAYOUT_BLOCK_SIZE = 6
 TRACK_LAYOUT_MAX_DISTANCE = .065
 TRACK_LAYOUT_MAX_BLOCK_DISTANCE = .16
 TRACK_LAYOUT_MAX_DIRECTION_CHANGE = .25
+PALETTE_QUANTIZATION_LAB = 4.5
 
 
 @dataclass
@@ -120,6 +121,7 @@ class PersonTrack:
     center: tuple
     position: tuple | None  # (capture time, depth, lateral position) from most recent valid depth
     upper: object
+    confirmations: int = 2
 
 
 def upper_layout(cv2, np, patch):
@@ -140,6 +142,33 @@ def layout_directions(np, cells):
     return (vertical - horizontal) / (vertical + horizontal + .015)
 
 
+def palette_and_phase_agree(np, reference, current):
+    """Compare colours separately on stable pixels of the reference's two dominant modes."""
+    original = reference[2:-2, 5:-5].reshape(-1, 3) * 255.
+    observed = current[2:-2, 5:-5].reshape(-1, 3) * 255.
+    _, axes = np.linalg.eigh(np.cov(original.T))
+    old_projection, new_projection = original @ axes[:, -1], observed @ axes[:, -1]
+    low, high = np.quantile(old_projection, (.25, .75))
+    if low == high:
+        low, high = np.quantile(old_projection, (.10, .90))
+    if low == high:
+        return False
+    stable = (old_projection <= low, old_projection >= high)
+    # Align only by the person's box. Shifting the colour regions to make them
+    # fit would turn a different pattern phase into evidence of continuity.
+    split = sum(np.quantile(new_projection, (.25, .75))) / 2
+    old_side = old_projection > (low + high) / 2
+    changed = (old_side != (new_projection > split))[stable[0] | stable[1]]
+    if changed.mean() > .125:
+        return False
+    for mask in stable:
+        before = np.median(original[mask], axis=0)
+        after = np.median(observed[mask], axis=0)
+        if np.linalg.norm(after - before) > PALETTE_QUANTIZATION_LAB:
+            return False
+    return True
+
+
 def person_observation(cv2, np, image, box, source, now, *, depth_fresh=True):
     h, w = image.shape[:2]
     x0, y0, x1, y1 = (box[k] for k in ('x0', 'y0', 'x1', 'y1'))
@@ -155,14 +184,18 @@ def person_observation(cv2, np, image, box, source, now, *, depth_fresh=True):
     return (u, v), position, upper_layout(cv2, np, upper)
 
 
-def continues_track(np, track, observation, now, elapsed):
-    center, position, upper = observation
+def continues_position(track, observation, now, elapsed):
+    center, position, _ = observation
     if math.dist(track.center, center) > .035 + .45 * elapsed:
         return False
     if position is not None and track.position is not None:
         seconds = min(now - track.position[0], TRACK_MAX_GAP_S)
         if math.dist(track.position[1:], position[1:]) > TRACK_POSITION_NOISE_M + seconds * TRACK_MAX_RELATIVE_M_S:
             return False
+    return True
+
+
+def confirms_appearance(np, track, upper):
     # An identical shirt can pass optical flow. Require independent spatial
     # appearance from the upper region, compared to the original observation.
     if upper is None:
@@ -173,7 +206,8 @@ def continues_track(np, track, observation, now, elapsed):
     if distance.mean() > TRACK_LAYOUT_MAX_DISTANCE or block_distances.max() > TRACK_LAYOUT_MAX_BLOCK_DISTANCE:
         return False
     directions = layout_directions(np, upper) - layout_directions(np, track.upper)
-    return np.abs(directions).mean() <= TRACK_LAYOUT_MAX_DIRECTION_CHANGE
+    return (np.abs(directions).mean() <= TRACK_LAYOUT_MAX_DIRECTION_CHANGE
+            and palette_and_phase_agree(np, track.upper, upper))
 
 
 class PersonTracks:
@@ -238,29 +272,39 @@ class PersonTracks:
                 x, y = projected.T
                 coverage = [((x >= x0) & (x < x1) & (y >= y0) & (y < y1)).mean()
                             for x0, y0, x1, y1 in bounds]
-                candidates = [i for i, observation in enumerate(observations)
-                              if continues_track(self.np, track, observation, now, now - previous[0])]
-                if len(candidates) == 1 and coverage[candidates[0]] >= .7 and sum(f >= .25 for f in coverage) == 1:
-                    matches[candidates[0]].append(track)
+                candidates = [i for i, fraction in enumerate(coverage) if fraction >= .25]
+                if len(candidates) != 1 or now - track.position[0] > TRACK_MAX_GAP_S:
+                    continue
+                index = candidates[0]
+                if coverage[index] < .7:
+                    continue
+                observation = observations[index]
+                confirmed = (observation[1] is not None
+                             and continues_position(track, observation, now, now - previous[0])
+                             and confirms_appearance(self.np, track, observation[2]))
+                matches[index].append((track, confirmed))
         tracks = []
         for box, area, observation, candidates in zip(people, bounds, observations, matches):
             points = self.features(gray, area)
             if points is None:
                 continue
-            # Missing or ambiguous motion evidence starts a separate track.
-            previous_track = candidates[0] if len(candidates) == 1 else None
             center, position, upper = observation
-            if upper is None or (position is None and previous_track is None):
-                continue
-            if previous_track is not None:
-                track_id, anchor = previous_track.id, previous_track.upper
+            if len(candidates) == 1:
+                previous_track, confirmed = candidates[0]
+                streak = min(2, previous_track.confirmations + 1) if confirmed else 0
+                if streak < 2:
+                    # Keep the original evidence for a brief recheck. A provisional
+                    # optical match must never be exposed as a movement target.
+                    box['recheck_track'] = previous_track.id
+                    center, position = previous_track.center, previous_track.position
+                else:
+                    box['track'] = previous_track.id
+                tracks.append(PersonTrack(previous_track.id, points, center, position, previous_track.upper, streak))
             else:
-                track_id, anchor = uuid4().hex, upper
-            if position is not None:
-                box['track'] = track_id
-            # A missing depth frame can preserve visual continuity internally, but a
-            # consumer only sees a matching track when depth is independently valid.
-            tracks.append(PersonTrack(track_id, points, center, position or previous_track.position, anchor))
+                if upper is None or position is None:
+                    continue
+                track_id = box['track'] = uuid4().hex
+                tracks.append(PersonTrack(track_id, points, center, position, upper))
         self.streams[key] = now, gray, tracks
 
 

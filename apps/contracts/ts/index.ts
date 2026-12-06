@@ -110,6 +110,7 @@ export interface AgentGoal {
   ttl_ms?: number | null;
   t_server?: string | null;
   speed_max?: number | null;
+  follow_fence?: string | null;
 }
 
 export interface AgentGoalAuth {

@@ -20,7 +20,7 @@ START와 AME-2는 같은 저수준 목표점 추종 속도를 쓰고, 끝까지 
 import math
 from concurrent.futures import ThreadPoolExecutor
 
-from foothold_agent.mujoco_bridge.route import GoalFollower, OccupancyMap, POLICY_DT, body_point, follow_caps
+from foothold_agent.mujoco_bridge.route import GoalFollower, OccupancyMap, POLICY_DT, body_point, follow_caps, is_follow_goal
 from .reporting import fresh
 
 Z = (0., 0., 0.)
@@ -172,6 +172,9 @@ class RealGoal:
         kind = frame.get('frame')
         if kind not in ('odom', 'map', 'body'):
             return
+        follow_fence = frame.get('follow_fence')
+        if is_follow_goal(frame) and (follow_fence is None or follow_fence != s.follow_rgb_fence()):
+            return self._state(goal_id, 'failed', 'LEASE_LOST', self.policy())
         caps = follow_caps(frame)
         # (x, y, yaw, z): z (판 1.4) 는 marks 되돌리기만. 길 찾기 · 따라가기는 [:2] · [2] 만 본다
         point = (float(x), float(y), None if yaw is None else float(yaw), None if z is None else float(z))
@@ -216,6 +219,7 @@ class RealGoal:
         if walkable is False:
             return self._state(goal_id, 'failed', 'POSTURE', policy)
         g = dict(carry=carry, caps=caps, id=goal_id, lease=s.lease_id, policy=policy, frame=kind,
+                 follow_fence=follow_fence,
                  map_version=frame.get('map_version_id') if kind == 'map' else None,
                  marks=[point], owner=[], mark=0, adding=[], tail=point, follower=None, first=True,
                  lost_at=None, remaining_at=self.now(), future=None)
@@ -277,6 +281,8 @@ class RealGoal:
             return self._end('cancelled', 'REMOTE')
         if s.core.latch:
             return self._end('failed', 'LATCHED')
+        if g.get('follow_fence') is not None and g['follow_fence'] != s.follow_rgb_fence():
+            return self._end('cancelled', 'LEASE_LOST')
         pose = self.pose(g)
         if pose is None:
             g['lost_at'] = g['lost_at'] or self.now()

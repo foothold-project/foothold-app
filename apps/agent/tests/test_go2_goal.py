@@ -93,6 +93,44 @@ def test_follow_capture_is_scoped_to_the_current_unlocked_lease(g):
     assert g.session.follow_rgb_fence() is None
 
 
+def test_legacy_follow_goal_without_capture_proof_never_moves(g):
+    from uuid import uuid4
+
+    generation = g.session.core.stop_gen
+    goal(g, 2.39, .08, frame='body', request_id='follow-old-server', speed_max=.9,
+         goal_id=str(uuid4()))
+    assert not any(any(axes) for axes in step(g, 20))
+    assert not g.session.goal.active
+    assert not g.session.core.latch and not g.session.operator_stop
+    assert g.session.core.stop_gen == generation
+
+
+def arm_follow_goal(g):
+    from uuid import uuid4
+
+    fence = str(uuid4())
+    g.frame('follow.capture', lease_id=g.session.lease_id, fence=fence)
+    return fence
+
+
+def test_follow_goal_must_match_live_fence_throughout_execution(g):
+    from uuid import uuid4
+
+    fence = arm_follow_goal(g)
+    generation = g.session.core.stop_gen
+    goal(g, 2., 0., frame='body', request_id='follow-mismatch', speed_max=.9, follow_fence=str(uuid4()))
+    assert not any(any(axes) for axes in step(g, 3))
+    assert not g.session.goal.active
+    goal(g, 2., 0., frame='body', request_id='follow-current', speed_max=.9, follow_fence=fence)
+    assert any(axes[0] > 0 for axes in step(g, 20))
+    new_fence = arm_follow_goal(g)
+    assert new_fence != fence
+    assert not any(any(axes) for axes in step(g, 5))
+    assert not g.session.goal.active
+    assert not g.session.core.latch and not g.session.operator_stop
+    assert g.session.core.stop_gen == generation
+
+
 def test_remote_release_does_not_rearm_an_old_follow_capture(g, monkeypatch):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -739,7 +777,7 @@ def test_goal_output_follows_the_configured_limits(g, follow):
     g.sink.limits = narrow
     g.session.goal.limits = lambda: narrow
     if follow:
-        goal(g, 3., 2., frame='body', request_id='follow-clip', speed_max=1.)
+        goal(g, 3., 2., frame='body', request_id='follow-clip', speed_max=1., follow_fence=arm_follow_goal(g))
     else:
         g.policy[0] = 'start'
         goal(g, 3., 2.)
@@ -1005,6 +1043,7 @@ def test_factory_follow_keeps_gap_without_changing_ordinary_goals(g):
     from apps.server.fh_server.detect import CAMERA_X_M
 
     person = 1. + CAMERA_X_M
+    fence = arm_follow_goal(g)
     previous_target = None
     gaps, speeds = [], []
     for _ in range(34):
@@ -1015,7 +1054,7 @@ def test_factory_follow_keeps_gap_without_changing_ordinary_goals(g):
             if previous_target is None or abs(previous_target - absolute) > FOLLOW_MOVE_M:
                 uid = uuid4()
                 goal(g, target[0], 0., frame='body', goal_id=str(uid), request_id=f'follow-{uid.hex[:8]}',
-                     speed_max=follow_speed((gap, 0.)))
+                         speed_max=follow_speed((gap, 0.)), follow_fence=fence)
                 previous_target = absolute
         speeds.extend(out[0] for out in step(g, 30))
         person += .6 * .60

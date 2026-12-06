@@ -19,7 +19,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 
 from foothold_agent.safety.core import STATE_STALE
-from .route import GoalFollower, body_point, follow_caps, slew_command, POLICY_DT
+from .route import GoalFollower, body_point, follow_caps, is_follow_goal, slew_command, POLICY_DT
 
 FRONT_EVERY_S = .1          # 예전 앱: 10 Hz 라이다 한 바퀴를 앞 거리에 다시 씀
 REMAINING_EVERY_S = 1.
@@ -56,6 +56,9 @@ class SimGoal:
             goal_id = uuid(frame.get('goal_id'))
         except (ValueError, TypeError, AttributeError):
             return
+        # Simulated observations do not carry a live RGB and depth capture proof.
+        if is_follow_goal(frame):
+            return self._state(goal_id, 'failed', 'LEASE_LOST')
         x, y, yaw = frame.get('x'), frame.get('y'), frame.get('yaw')
         if not all(type(v) in (int, float) and math.isfinite(v) for v in (x, y)) or not (
                 yaw is None or (type(yaw) in (int, float) and math.isfinite(yaw))):

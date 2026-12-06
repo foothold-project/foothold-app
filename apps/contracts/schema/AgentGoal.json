@@ -22,6 +22,19 @@
       "default": null,
       "title": "Floor Id"
     },
+    "follow_fence": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Follow Fence"
+    },
     "frame": {
       "enum": [
         "map",
