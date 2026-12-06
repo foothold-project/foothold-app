@@ -417,7 +417,17 @@ export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
     if (!x || !rid || !gait || !ok || late) return;
     setBusy(true); setMsg(null);
     const at = base;
-    api.addSlot({ robot_id: rid, scenario_id: x.id, scenario_version: x.number, gait, start: isoAt(start), end: isoAt(end), kind: 'CONFIRMED' }, crypto.randomUUID(), cancel)
+    // 단추 전수 F7(12/06 17:33): 배정 없는 칸은 서버가 그 시각에 NO_ASSIGNMENT 로 건너뜀(scheduler.py). 이 로봇 · 이 판의 ACTIVE 배정을 찾고, 없으면 만들어 칸에 붙인다
+    const same = (a: Assignment) => a.status === 'ACTIVE' && a.robot_id === rid && a.scenario_id === x.id && a.scenario_version === x.number;
+    const assignment = async () => {
+      const found = (await api.assignments(rid, cancel)).find(same);
+      if (found) return found.id;
+      const made = await api.assign({ scenario_id: x.id, scenario_version: x.number, robot_id: rid }, crypto.randomUUID(), cancel)
+        .catch(async (e: ApiFail) => { if (e.code !== 'ASSIGNMENT_EXISTS') throw e; const again = (await api.assignments(rid, cancel)).find(same); if (!again) throw e; return again; });
+      if (!same(made)) throw Object.assign(new Error('배정이 결재를 기다립니다. 결재가 끝난 뒤 일정에 넣으세요.'), { code: 'ASSIGNMENT_PENDING' });
+      return made.id;
+    };
+    assignment().then((assignment_id) => api.addSlot({ robot_id: rid, scenario_id: x.id, scenario_version: x.number, gait, start: isoAt(start), end: isoAt(end), kind: 'CONFIRMED', assignment_id }, crypto.randomUUID(), cancel))
       .then((r) => { setBusy(false); setClash([]); setMade({ key: at, id: r.id }); setMsg({ text: `일정에 넣었습니다 (${start}~${end}).`, ok: true }); setDn((k) => k + 1); },
         (e: ApiFail) => { if (e.code === 'CANCELED') return; setBusy(false);
           if (e.code === 'SCHEDULE_CONFLICT') { const ids = Array.isArray(e.detail?.slot_ids) ? (e.detail!.slot_ids as unknown[]).filter((v): v is string => typeof v === 'string') : [];

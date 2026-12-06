@@ -2,7 +2,7 @@
  *  지점 = 지도 좌표(m) + 할 일(임무 GET /missions). 지도 누름 · 우클릭 = 그 자리에 할 일 고르는 둥근 차림(u6_5). 경로 검사 = POST /scenarios/preview(저장 전 · 초안 내용).
  *  단계별 분은 서버 Estimate.legs 가 오면 채운다(서버에 요청함) · 그 전엔 빈칸 */
 import { KIND_NAME, robotKind } from '../fleetorder';
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import type { Mission, Scenario, ScenarioWaypoint, ScenarioWrite } from '../../../contracts/ts';
 import type { Robot } from '../fake';
 import { ACT, FINISH } from './missions';
@@ -253,6 +253,11 @@ export function EditMap({ e, x, route, sel, setSel, pending, setPending, robot, 
 
 /** u6_3 왼쪽 «할 일 순서»: 지점마다 이동 · 할 일 두 줄 + 끝 동작 · 끌어서 순서 · 고른 줄 자세히.
  *  할 일 추가 = 종류 단추 다섯(u6_4 · v3k) → 지도 우클릭한 자리에 넣음, 또는 이 지도 점검 자리(찾기) */
+// 후보 한 쪽 줄 수(1 ~ 4 · 줄 72 + 쪽 넘김 52). top 은 화면 좌표(축소 반영), clientH · offsetH 는 칸 좌표라 배율 rectH/offsetH 로 나눠 같은 단위로 맞춘다
+export const candPer = (clientH: number, offsetH: number, rectH: number, topOnScreen: number) => {
+  const k = offsetH > 0 && rectH > 0 ? rectH / offsetH : 1;
+  return Math.max(1, Math.min(4, Math.floor((clientH - topOnScreen / k - 52) / 72)));
+};
 export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, cands, putCand, pending = null, setPending = () => {} }: { e: Edit; route: Route; sel: number | 'end' | null; setSel: (i: number | 'end' | null) => void; adding: boolean;
   /** 새 할 일 고르기 켜고 끄기(k = 끼울 자리 · 없으면 끝) */ setAdding: (b: boolean, k?: number) => void; at: number | null;
   /** 이 지도 할 일 후보(W131) · 고르면 끼울 자리(at 또는 끝)에 */ cands: Cand[]; putCand: (c: Cand, k: number) => void;
@@ -282,24 +287,30 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, ca
   };
   const w = typeof sel === 'number' ? e.body.waypoints[sel] : undefined, job = w ? e.jobs[w.mission_id] : undefined, curK = w ? kindOf(w, e.jobs) : null;
   const set = (p: Partial<ScenarioWaypoint>) => typeof sel === 'number' && e.put({ ...e.body, waypoints: e.body.waypoints.map((y, k) => (k === sel ? { ...y, ...p } : y)) });
+  // 점검 자리 후보 한 쪽 줄 수 = 칸에 남는 높이에 맞춤(1 ~ 4 줄 · 줄 72 + 쪽 넘김 52). 칸 밖으로 잘리던 마지막 줄 · 숨은 스크롤 대신 쪽 넘김(장부 N1 · 22:30 스크롤바 금지)
+  const addBox = useRef<HTMLDivElement>(null), [per, setPer] = useState(4);
+  useLayoutEffect(() => { const c = addBox.current, l = c?.querySelector<HTMLElement>('[data-cands]'); if (!c || !l) return;
+    const cb = c.getBoundingClientRect(), n = candPer(c.clientHeight, c.offsetHeight, cb.height, l.getBoundingClientRect().top - cb.top); if (n !== per) setPer(n); });
   const ql = q.trim().toLowerCase(), found = !ql ? cands : cands.filter((c) => `${jobTitle(c.m)} ${c.at} ${kindLabel(missionKind(c.m))}`.toLowerCase().includes(ql));
-  return <div className="pane u6-plan-pane" style={{ left: '24px', top: '156px', width: '500px', bottom: '24px', padding: '22px' }} aria-label="할 일 순서">
+  // 칸은 세로 흐름: 후보 상자가 위 할 일 목록 · 단추 뒤 남은 높이만 쓴다(기존 경로 8 지점에서 후보가 1080 밖으로 밀리던 것 · Codex 12/06 18:21)
+  return <div className="pane u6-plan-pane" style={{ left: '24px', top: '156px', width: '500px', bottom: '24px', padding: '22px', display: 'flex', flexDirection: 'column' }} aria-label="할 일 순서">
     <div className="row" style={{ justifyContent: 'space-between', marginBottom: '14px' }}><span className="ttl">할 일 순서</span>
       <span className="row" style={{ gap: '10px' }}><span className="lab" title="줄을 끌거나 Alt + 위 · 아래">끌어서 순서 바꾸기</span></span></div>
     {/* 넘길 것이 있으면 줄 상자 높이 = 한 쪽(줄 62 + 8) + 맨 아래 쪽 넘김: 마지막 쪽에서도 쪽 넘김 · 「할 일 추가」 가 그 자리 */}
-    <div className={routeRows > PER ? 'turn-box' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: '8px', height: routeRows > PER ? `${PER * 70 - 8 + 52}px` : undefined }}>{shown.map((r, k) => row(r, at * PER + k))}
-      <Pager n={routeRows} per={PER} at={at} go={setPage} label="할 일" box /></div>
+    {/* 할 일 고르는 동안은 위 목록을 접어 그 높이를 종류 · 후보에 준다(기존 경로 8 지점에서 후보 · 쪽 넘김이 1080 밖 · Codex 12/06 18:21). 넣을 자리는 안내 글이 말함 */}
+    {!adding && <div className={routeRows > PER ? 'turn-box' : undefined} style={{ display: 'flex', flexDirection: 'column', gap: '8px', height: routeRows > PER ? `${PER * 70 - 8 + 52}px` : undefined }} data-route-rows>{shown.map((r, k) => row(r, at * PER + k))}
+      <Pager n={routeRows} per={PER} at={at} go={setPage} label="할 일" box /></div>}
     <button type="button" className="btns" style={{ marginTop: '12px', height: '52px', fontSize: '14.5px', borderStyle: 'dashed', width: '100%', borderColor: needsPoint ? 'var(--bad)' : undefined }} disabled={e.ro} aria-pressed={adding}
       aria-describedby={needsPoint ? 'plan-waypoints-required' : undefined} onClick={() => { setAdding(!adding); setPending(null); }} data-add-step>
       <Ic d={IC.plus} />{adding ? '할 일 고르기 그만' : '할 일 추가'}</button>
-    {(adding || needsPoint) && <div className="u6-nobar" style={{ marginTop: '14px', overflow: 'auto', maxHeight: 'calc(100% - 330px)' }} data-add-cands>
+    {(adding || needsPoint) && <div ref={addBox} className="u6-nobar" style={{ marginTop: '14px', overflow: 'hidden', flex: '1 1 0', minHeight: 0 }} data-add-cands>
       {/* 빈 칸에 경고 글 대신 할 일 단추(팀장 12/02 · 12/03 12:07) */}
       <div className="lab" style={{ marginBottom: '8px', textAlign: 'center' }} id="plan-waypoints-required" data-waypoints-required={needsPoint || undefined}>{ins != null ? `${ins}번 뒤에 넣을 할 일을 고르고 지도에서 우클릭하세요` : needsPoint ? WAYPOINTS_REQUIRED : '할 일을 고르고 지도에서 우클릭한 자리에 넣습니다'}</div>
       <KindPick jobs={e.jobs} on={pending ? missionKind(pending) : null} ro={e.ro} pick={(_, m) => { setPending(m); if (!adding) setAdding(true); }} />
       {cands.length > 0 && <>
         <div className="row" style={{ justifyContent: 'space-between', margin: '14px 0 8px' }}><span className="lab">이 지도 점검 자리 {cands.length}</span></div>
         <label className="u6-find" style={{ marginBottom: '8px' }}><Ic d={<><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></>} /><input type="search" value={q} onChange={(ev) => setQ(ev.target.value)} placeholder="자리 · 할 일 찾기" aria-label="점검 자리 찾기" data-cand-find /></label>
-        <CandList cands={found} on={null} ro={e.ro} per={4} pick={(c) => putCand(c, ins ?? e.body.waypoints.length)} /></>}</div>}
+        <CandList cands={found} on={null} ro={e.ro} per={per} pick={(c) => putCand(c, ins ?? e.body.waypoints.length)} /></>}</div>}
     {!adding && w && <div style={{ marginTop: '22px', padding: '18px', borderRadius: '16px', background: 'rgba(255,255,255,.04)', border: '1px solid var(--line)' }} data-step-detail={sel}>
       <div className="row" style={{ gap: '10px' }}><span style={{ color: '#00c389' }}><Ic d={jobIc(job)} /></span><b style={{ fontSize: '15.5px' }} className="u6-ellip">{jobName(e, w)} · {place(w, route, sel as number)}</b>
         <span className="row" style={{ marginLeft: 'auto', gap: '6px' }}>
