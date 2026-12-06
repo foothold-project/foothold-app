@@ -804,7 +804,10 @@ class Scheduler:
             if reported and reported.get('run_id') == item['run_id']:
                 run = reported
         projected = rt.runs.get(rid)
-        if run is None and projected and str(projected.get('run_id')) == item['run_id']:
+        if projected and str(projected.get('run_id')) == item['run_id'] and (
+                run is None or (projected.get('status') in TERMINAL and run.get('status') not in TERMINAL)):
+            # 이미 접수 · 저장된 끝 보고가 같은 실행의 마지막 상태 프레임 (MOVING) 보다 앞선다 (Codex 7 차 12/06: +58 초
+            # MOVING 프레임 뒤 +59 초 run.update COMPLETED 가 rt.runs 에 있어도 칸이 STARTED 로 영영 남음).
             run = projected
         if item['lost']:
             return [(item['slot_id'], 'LATE', run['status'])] if run and run.get('status') in TERMINAL else []
