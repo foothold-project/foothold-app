@@ -98,6 +98,20 @@ def match(text, names, threshold=0.75, greeting=False):
     return best
 
 
+# Whisper 되묻기 (빠른 글로 판정이 안 선 말) 가 「헤이 <이름>」 을 들었다고 할 때, 빠른 글 (기본 · 위상 바꾼 둘) 가운데 하나는
+# 이만큼 「헤이 <이름>」 에 가까워야 받는다. Whisper 는 안내 글 (헤이 <이름>) 을 흐린 소리에 그대로 적는 일이 있다
+# (false-ack-1-dds: SenseVoice 「내 투표」 → Whisper 「헤이 풋홀드.」 위상 40 가지 모두 헛깨움). 12/07 재현: 깨움 말 없는
+# 녹음 10 개 × 위상 40 의 빠른 글은 최대 0.42, SenseVoice 가 틀리게 적은 진짜 깨움 (에이프플 · 이 포톨트) 은 0.56 이상.
+WHISPER_WAKE_NEAR = 0.5
+
+
+def near_wake(text, name):
+    """글 앞부분이 「헤이 <이름>」 과 자모로 얼마나 비슷한가 (0 ~ 1)."""
+    f, whole = flat(text), jamo('헤이' + flat(name))
+    return max((SequenceMatcher(None, whole, jamo(f[:cut])).ratio() for cut in range(1, min(len(f), len(name) + 5) + 1)),
+               default=0.0)
+
+
 def level_db(samples):
     if not samples:
         return -120.0
@@ -216,6 +230,16 @@ class Flow:
         """빠른 받아쓰기 글. local 에 정확한 받아쓰기 (full) 가 따로 있으면 그것은 판정이 안 설 때만 (step · stop_heard)."""
         return self.local(utterance)
 
+    def _again(self, utterance):
+        """빠른 받아쓰기를 시작 위치만 바꿔 다시 (SenseVoice.again · Dual.again). 없으면 빈 목록."""
+        again = getattr(self.local, 'again', None)
+        return [] if again is None else again(utterance)
+
+    def _texts(self, utterance):
+        """빠른 글, 그다음 (필요할 때만 계산하는) 다시 받아쓴 글들."""
+        yield self.hear(utterance)
+        yield from self._again(utterance)
+
     def _full(self, utterance):
         full = getattr(self.local, 'full', None)
         return None if full is None else full(utterance)
@@ -248,9 +272,12 @@ class Flow:
         if peek:
             if self.until is not None:
                 return 'pending', None
-            heard = self.hear(utterance)
-            hit = match(heard, self.names, self.threshold, greeting=True)
-            if hit is None or len(hit[1]) >= 1 or stop_said(heard, self.names, self.threshold):
+            # 빠른 글이 깨움이 아니면 시작 위치만 바꿔 한 번 더 (조각 경계에서 이름을 놓치지 않게 · 12/07 「1 초 안」)
+            for heard in self._texts(utterance):
+                hit = match(heard, self.names, self.threshold, greeting=True)
+                if hit is not None and len(hit[1]) < 1 and not stop_said(heard, self.names, self.threshold):
+                    break
+            else:
                 return 'pending', None
             self.last = {'heard': heard, 'score': hit[0]}
             self.until = self.now() + self.listen_s
@@ -268,11 +295,20 @@ class Flow:
                 return 'stop', utterance
             return 'command', utterance
         self.until = None
-        kind = self._decide(self.hear(utterance))
+        fast = [self.hear(utterance)]
+        kind = self._decide(fast[0])
+        for heard in self._again(utterance) if kind == 'ignore' else ():
+            fast.append(heard)
+            kind = self._decide(heard)  # 빠른 글을 시작 위치만 바꿔 다시 (Whisper 보다 먼저 · 팀장 12/07 「기본은 빠른 것」)
+            if kind != 'ignore':
+                break
         if kind == 'ignore':
-            again = self._full(utterance)  # 빠른 글로 판정이 안 섬: 정확한 받아쓰기 (예전 길) 로 한 번 더
+            again = self._full(utterance)  # 그래도 판정이 안 섬: 정확한 받아쓰기 (예전 길) 로 한 번 더
             if again is not None:
                 kind = self._decide(again)
+                # 이름으로 깨움 · 명령은 빠른 글도 그 소리에 가까울 때만 (Whisper 헛들음 · 잘못 깨움은 치명적, 팀장 12/07). 정지는 그대로.
+                if kind in ('wake', 'command') and max(near_wake(t, self.names[0]) for t in fast) < WHISPER_WAKE_NEAR:
+                    self.last, kind = None, 'ignore'
         if kind == 'stop':
             return 'stop', utterance
         if kind == 'command':

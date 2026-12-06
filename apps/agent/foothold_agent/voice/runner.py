@@ -408,6 +408,33 @@ class SenseVoice:
             self.model.decode_stream(stream)
             return sense_fix(stream.result.text.strip())
 
+    def again(self, pcm):
+        """같은 말을 시작 위치만 SHIFTS_MS 만큼 미뤄 다시 받아쓴 글들 (한 번에 묶어 계산). 빠른 글로 판정이 안 설 때만 (Flow).
+        SenseVoice 는 10 ms 프레임 6 개를 묶어 (60 ms) 보므로, 말이 조각 경계 어디서 시작했는지에 따라 같은 「헤이 풋홀드」 를
+        「에이프플」 로 적는 일이 있다 (12/07 격리 17 번 중 6 번 · 위상 40 가지 재현 10 %). 앞에 20 · 40 ms 조용함을 붙이면
+        묶음 위치가 바뀌어 맞게 적는다 (재현: 사람 녹음 640 번 모두 깨움 · 깨움 말 없는 녹음 400 번 헛깨움 0)."""
+        if self.thread is not None:
+            return self.thread.call(lambda: self._again(pcm))
+        return self._again(pcm)
+
+    def _again(self, pcm):
+        import numpy as np
+        if self.model is None:
+            self._call(b'\0\0' * 1600)   # 모델 올리기 (보통은 켤 때 이미 올라 있음)
+        samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
+        with self.lock:
+            streams = []
+            for ms in SHIFTS_MS:
+                stream = self.model.create_stream()
+                stream.accept_waveform(16000, np.concatenate([np.zeros(16 * ms, dtype=np.float32), samples]))
+                streams.append(stream)
+            self.model.decode_streams(streams)
+            return [sense_fix(stream.result.text.strip()) for stream in streams]
+
+
+# SenseVoice 다시 받아쓰기의 앞 조용함 (ms). 60 ms 묶음의 다른 두 위치 (SenseVoice.again).
+SHIFTS_MS = (20, 40)
+
 
 # SenseVoice int8 모델 sha256 (installer/jetson-wheels.lock.json 과 같음). 켤 때 대조해 다르면 Whisper 만 쓴다.
 SENSE_MODEL_SHA256 = 'c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51'
@@ -452,6 +479,17 @@ class Dual:
             except Exception as error:
                 self.off(type(error).__name__)
         return self.full(pcm)
+
+    def again(self, pcm):
+        """빠른 받아쓰기 다시 (SenseVoice.again). 빠른 것이 꺼졌으면 빈 목록 (그때는 __call__ 이 이미 Whisper)."""
+        again = getattr(self.fast, 'again', None)
+        if again is None:
+            return []
+        try:
+            return again(pcm)
+        except Exception as error:
+            self.off(type(error).__name__)
+            return []
 
 
 def pin(cpus=None, nice=None):

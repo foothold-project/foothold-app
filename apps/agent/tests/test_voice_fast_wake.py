@@ -84,9 +84,73 @@ def test_dual_uses_the_fast_text_when_it_decides():
 
 
 def test_dual_falls_back_to_whisper_when_the_fast_text_decides_nothing():
-    fast, full = Stt('해구.'), Stt('헤이 풋홀드.')
+    fast, full = Stt('에이프플.'), Stt('헤이 풋홀드.')
     flow = Flow(R.Dual(fast, full), R.sense_names(NAMES), now=Clock())
     assert flow.step(b'x') == ('wake', None) and fast.calls == 1 and full.calls == 1
+
+
+@pytest.mark.parametrize('fast_text', ['내 투표.', '해구.', '일구.', '오늘 오후에 사람들이 많이 지나가는데'])
+def test_whisper_alone_cannot_wake_when_the_fast_text_is_far_from_the_name(fast_text):
+    # false-ack-1-dds (12/03 Codex 반례): SenseVoice 「내 투표」 를 Whisper 가 안내 글 그대로 「헤이 풋홀드.」 로 적어 헛깨움
+    for whisper in ('헤이 풋홀드.', '헤이 풋홀드 앞으로'):
+        flow = Flow(R.Dual(Stt(fast_text), Stt(whisper)), R.sense_names(NAMES), now=Clock())
+        assert flow.step(b'x') == ('ignore', None) and flow.until is None and flow.last is None
+    flow = Flow(R.Dual(Stt(fast_text), Stt('멈춰')), R.sense_names(NAMES), now=Clock())
+    assert flow.step(b'x') == ('stop', b'x')   # 정지는 Whisper 만 들어도 그대로
+
+
+def test_near_wake_separates_garbled_names_from_other_speech():
+    from foothold_agent.voice.wake import WHISPER_WAKE_NEAR, near_wake
+    for garbled in ('에이프플.', '이 포톨트 앞에 사람이', '데이프톨린!', '헤이 풋홀드'):
+        assert near_wake(garbled, '풋홀드') >= WHISPER_WAKE_NEAR, garbled
+    for other in ('내 투표.', '그.', '일구.', '제국.', '안녕 하 세요.', '앞으로', '', '오늘 오후에 사람들이'):
+        assert near_wake(other, '풋홀드') < WHISPER_WAKE_NEAR, other
+
+
+class Shifted(Stt):
+    """SenseVoice 처럼 again (시작 위치만 바꾼 다시 받아쓰기) 이 있는 빠른 받아쓰기."""
+    def __init__(self, text, again):
+        super().__init__(text)
+        self.texts, self.again_calls = again, 0
+
+    def again(self, pcm):
+        self.again_calls += 1
+        return list(self.texts)
+
+
+def test_peek_tries_the_shifted_fast_text_before_giving_up():
+    # 12/07 격리: 조각 경계에 따라 SenseVoice 가 「에이프플」 로 적어 미리 보기를 놓치고 Whisper 되묻기로 2 ~ 4 s
+    fast, full = Shifted('에이프플.', ['에이프플.', '데이프톨린.']), Stt('헤이 풋홀드.')
+    flow = Flow(R.Dual(fast, full), R.sense_names(NAMES), now=Clock())
+    assert flow.step(b'x', peek=True) == ('wake', None)
+    assert fast.again_calls == 1 and full.calls == 0 and flow.last['heard'] == '데이프톨린.'
+
+
+def test_peek_does_not_shift_when_the_fast_text_already_wakes_or_never_wakes():
+    fast = Shifted('데이프톨린!', ['x'])
+    assert Flow(R.Dual(fast, Stt('')), R.sense_names(NAMES), now=Clock()).step(b'x', peek=True)[0] == 'wake'
+    assert fast.again_calls == 0
+    fast, full = Shifted('안녕하세요', ['안녕 하세요', '안녕하 세요']), Stt('헤이 풋홀드.')
+    flow = Flow(R.Dual(fast, full), R.sense_names(NAMES), now=Clock())
+    assert flow.step(b'x', peek=True) == ('pending', None) and flow.until is None and full.calls == 0
+
+
+def test_end_of_speech_tries_the_shifted_fast_text_before_whisper():
+    fast, full = Shifted('에이프플 앞으로', ['데이프톨린 앞으로']), Stt('헤이 풋홀드 앞으로')
+    flow = Flow(R.Dual(fast, full), R.sense_names(NAMES), now=Clock())
+    assert flow.step(b'x') == ('command', b'x') and full.calls == 0
+    fast, full = Shifted('해구.', ['해구', '해 구']), Stt('해구.')
+    flow = Flow(R.Dual(fast, full), R.sense_names(NAMES), now=Clock())
+    assert flow.step(b'x') == ('ignore', None) and fast.again_calls == 1 and full.calls == 1  # 그래도 안 서면 Whisper
+
+
+def test_dual_again_failure_switches_to_whisper_only():
+    class Broken(Stt):
+        def again(self, pcm):
+            raise RuntimeError('onnx')
+    dual = R.Dual(Broken('에이프플'), Stt('헤이 풋홀드.'))
+    assert dual.again(b'x') == [] and dual.fast is None and dual.again(b'x') == []
+    assert R.Dual(Stt('a'), Stt('b')).again(b'x') == []   # again 없는 빠른 받아쓰기: 다시 받아쓰기 없음
 
 
 def test_dual_stop_only_checks_whisper_too():
