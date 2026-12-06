@@ -158,6 +158,7 @@ describe('계정(u9_1)', () => {
     serve({ ...base(), 'DELETE /users/u-a/sessions/s2': { status: 204 } }); await open();
     expect(texts('[data-u9-dev]').map((t) => t!.replace('끊기', ''))).toEqual([`PC · 나${when(T1)}`, `폰 · 운영자 A${when(T2)}`]);   // 늦게 본 것부터, 끝난 세션은 뺌
     const n = calls.filter((c) => c.url.pathname.endsWith('/sessions')).length;
+    expect(calls.filter((c) => c.url.pathname.endsWith('/sessions')).every((c) => c.url.searchParams.get('active') === 'true')).toBe(true);   // N7: 끝난 세션 수천 건을 받지 않음
     await click([...pane('로그인 기기').querySelectorAll('button')].filter((b) => b.textContent === '끊기')[1]);
     expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.url.pathname)).toEqual(['/api/v1/users/u-a/sessions/s2']);
     expect(calls.filter((c) => c.url.pathname.endsWith('/sessions')).length).toBeGreaterThan(n);

@@ -952,10 +952,12 @@ def create_app(settings: Settings | None = None):
         event(db, actor.org_id, 'USER_ARCHIVED', actor.id, {'user_id': str(user.id)})
 
     @app.get(prefix + '/users/{user_id}/sessions', response_model=C.SessionList)
-    def sessions(user_id: UUID, auth: Identity, db: DB, limit: Limit = 50, cursor: str | None = None):
+    def sessions(user_id: UUID, auth: Identity, db: DB, limit: Limit = 50, cursor: str | None = None, active: bool = False):
         user = find_user(db, auth[0], user_id)
-        return page(db, select(Session).where(Session.org_id == user.org_id, Session.user_id == user.id),
-            Session, limit, cursor, lambda db, row: C.Session.model_validate(row, from_attributes=True))
+        query = select(Session).where(Session.org_id == user.org_id, Session.user_id == user.id)
+        if active:   # 설정 › 로그인 기기: 끝난 세션 수천 건을 쪽마다 받지 않게 살아 있는 것만 (N7 · 12/06)
+            query = query.where(Session.revoked_at.is_(None), Session.expires_at > now())
+        return page(db, query, Session, limit, cursor, lambda db, row: C.Session.model_validate(row, from_attributes=True))
 
     @app.delete(prefix + '/users/{user_id}/sessions/{session_id}', status_code=204)
     def revoke(user_id: UUID, session_id: UUID, auth: Identity, db: DB):

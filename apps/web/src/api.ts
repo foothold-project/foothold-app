@@ -255,7 +255,8 @@ export const api = {
   /** 임시 비밀번호 다시 정하기(서버 단위 4 cf56cf89 · 총괄만 · 204). 비밀번호는 응답 · 사건에 없다 */
   resetPassword: (id: string, temp_password: string, cancel?: AbortSignal) => call<void>('POST', `/users/${encodeURIComponent(id)}/password`, { temp_password } satisfies UserPasswordReset, { cancel }),
   deleteUser: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/users/${encodeURIComponent(id)}`, undefined, { cancel }),
-  sessions: (id: string, cancel?: AbortSignal) => pages<Session>(`/users/${encodeURIComponent(id)}/sessions`, cancel),
+  /** live = 살아 있는 세션만(서버 active=true · N7 12/06). 옛 서버는 모르는 값을 무시하고 전부 주므로 받는 쪽이 한 번 더 거른다 */
+  sessions: (id: string, cancel?: AbortSignal, live = false) => pages<Session>(`/users/${encodeURIComponent(id)}/sessions${live ? '?active=true' : ''}`, cancel),
   endSession: (id: string, sid: string, cancel?: AbortSignal) => call<void>('DELETE', `/users/${encodeURIComponent(id)}/sessions/${encodeURIComponent(sid)}`, undefined, { cancel }),
   settings: (cancel?: AbortSignal) => call<OrgNet>('GET', '/org/settings', undefined, { cancel }),
   saveSettings: (p: OrgSettingsPatch & { networks?: SiteNetwork[] }, cancel?: AbortSignal) => call<OrgNet>('PATCH', '/org/settings', p, { cancel }),

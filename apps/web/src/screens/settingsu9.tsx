@@ -171,7 +171,7 @@ function Devices({ cancel, pc, phone }: { cancel?: AbortSignal; pc: ReactNode; p
     const show = (done: boolean) => live && setRows({ v: got.flat().sort((p, q) => Date.parse(q.x.last_seen_at) - Date.parse(p.x.last_seen_at)), done });
     api.users(cancel).then(async (users) => {
       const now = Date.now();
-      await Promise.all(users.map(async (u, i) => { got[i] = (await api.sessions(u.id, cancel)).filter((x) => !x.revoked_at && Date.parse(x.expires_at) > now).map((x) => ({ u, x })); show(false); }));
+      await Promise.all(users.map(async (u, i) => { got[i] = (await api.sessions(u.id, cancel, true)).filter((x) => !x.revoked_at && Date.parse(x.expires_at) > now).map((x) => ({ u, x })); show(false); }));
       show(true);
     }).catch((e) => live && setRows({ err: (e as ApiFail).message ?? String(e) }));
     return () => { live = false; };
