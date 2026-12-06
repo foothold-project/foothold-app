@@ -98,3 +98,70 @@ def test_install_turns_autostart_on_by_default_and_same_version_turns_it_on_once
     assert I.install_or_update(other, V1, fake_install('v1'), ctl=ctl, enabled=lambda: False,
                                autostart=False, turn_on=on.append) == 'installed'
     assert on == [root, root]
+
+
+# ---- 12/06 Codex VERIFY-HIPAN-E5750 막음 1 · 2: 유닛 · 덧붙임의 FH_HIPAN_MODEL ----
+OLD_UNIT = '[Service]\nEnvironment="FH_HIPAN_MODEL=/x/foothold-robot/bundle/models/hipan-ctrl-m3200"\n'
+ROLLBACK = '[Service]\nEnvironment="FH_HIPAN_MODEL=%h/foothold-robot/bundle/models/hipan-ctrl-m3200"\n'
+VOICE = '[Service]\nEnvironment="FOOTHOLD_VOICE_NAME=풋홀드"\n'
+
+
+def service(tmp_path, unit=OLD_UNIT, **drop_ins):
+    import jetson_autostart as auto
+    path, drop = auto.unit_paths(tmp_path)
+    drop.mkdir(parents=True)
+    if unit is not None:
+        path.write_text(unit)
+    for name, text in drop_ins.items():
+        (drop/(name+'.conf')).write_text(text)
+    return path, drop
+
+
+def test_update_rewrites_old_unit_and_moves_hipan_drop_in_keeps_voice(tmp_path):
+    import jetson_autostart as auto
+    root, ctl = tmp_path/'foothold-robot', Ctl()
+    root.mkdir()
+    (root/'code.txt').write_text('old')
+    unit, drop = service(tmp_path, **{'hipan-model': ROLLBACK, 'zz-voice-a25': VOICE})
+    assert I.hipan_selected(root) == (str(root/'bundle/models/hipan-ctrl-m3200'), 'hipan-model.conf')
+    assert I.install_or_update(root, V2, fake_install('v2'), ctl=ctl, enabled=lambda: False, clock=CLOCK) == 'updated'
+    assert unit.read_text() == auto.unit_text(root) and 'FH_HIPAN_MODEL' not in unit.read_text()
+    assert not (drop/'hipan-model.conf').exists() and (drop/'zz-voice-a25.conf').read_text() == VOICE
+    keep = tmp_path/'foothold-robot.bak-old-20261204T080000Z'/I.SERVICE_BACKUP
+    assert (keep/auto.UNIT).read_text() == OLD_UNIT and (keep/'hipan-model.conf').read_text() == ROLLBACK
+    assert ('daemon-reload',) in ctl.calls
+    assert I.hipan_selected(root) == (str(root/I.HIPAN_DIR), 'launcher')   # 런처 기본값 = E
+
+
+def test_failed_update_restores_unit_and_drop_in(tmp_path):
+    root, ctl = tmp_path/'foothold-robot', Ctl()
+    root.mkdir()
+    (root/'code.txt').write_text('old')
+    unit, drop = service(tmp_path, **{'hipan-model': ROLLBACK})
+
+    def turn_on(_):   # 유닛을 새로 쓴 뒤 자동 시작에서 실패
+        raise ValueError('autostart failed')
+    with pytest.raises(ValueError):
+        I.install_or_update(root, V2, fake_install('v2'), ctl=ctl, enabled=lambda: True, clock=CLOCK, turn_on=turn_on)
+    assert unit.read_text() == OLD_UNIT and (drop/'hipan-model.conf').read_text() == ROLLBACK
+    assert (root/'code.txt').read_text() == 'old'
+
+
+def test_mixed_hipan_drop_in_stops_the_update_untouched(tmp_path):
+    root, ctl = tmp_path/'foothold-robot', Ctl()
+    root.mkdir()
+    (root/'code.txt').write_text('old')
+    mixed = '[Service]\nEnvironment="FH_HIPAN_MODEL=/m3200" "FOOTHOLD_VOICE_NAME=x"\n'
+    unit, drop = service(tmp_path, **{'mixed': mixed})
+    with pytest.raises(ValueError, match='mixes'):
+        I.install_or_update(root, V2, fake_install('v2'), ctl=ctl, enabled=lambda: False, clock=CLOCK)
+    assert unit.read_text() == OLD_UNIT and (drop/'mixed.conf').read_text() == mixed
+    assert (root/'code.txt').read_text() == 'old'
+
+
+def test_new_install_without_unit_writes_no_unit(tmp_path):
+    import jetson_autostart as auto
+    root, ctl = tmp_path/'foothold-robot', Ctl()
+    assert I.install_or_update(root, V1, fake_install('v1'), ctl=ctl, enabled=lambda: False) == 'installed'
+    assert not auto.unit_paths(tmp_path)[0].exists() and ctl.calls == []
+    assert not (tmp_path/'foothold-robot.service-pre').exists()

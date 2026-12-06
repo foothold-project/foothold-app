@@ -27,6 +27,7 @@ import sysconfig
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from jetson_bundle_common import checked_bundle, digest, unpack
+import jetson_autostart as autostart_unit
 
 BUNDLE = Path(__file__).resolve().parents[3]
 
@@ -56,9 +57,12 @@ for key, value in (('FOOTHOLD_VOICE_NAME', '풋홀드'), ('FOOTHOLD_VOICE_IO', '
 # 12/05 조정 16:38: 실기 앞 카메라를 Go2 X 와 같은 빠른 길 (한 웹소켓으로 20 fps 올림) 로. EDU 는 이 값이 없어 느린 HTTP 길이었고
 # 안전 사건 12 건이 모두 관절 재현이었다 (서버는 사건 앞 10 초 · 뒤 5 초를 1 초 넘는 빈틈 없이 덮어야 앞 카메라 영상으로 만든다).
 os.environ.setdefault('FH_GO2_MEDIA_WS', '1')
-# 12/05 Codex final4 막음 1: START 목표 길 HiPAN 정본 (12/06 E m5750) 은 묶음 안. 자동 시작 유닛도 같은 값을 준다 (유닛 · 덧붙임 설정이 이김).
-# 되돌리기: 유닛 덧붙임 설정에 FH_HIPAN_MODEL=<root>/bundle/models/hipan-ctrl-m3200 (같은 묶음에 앞 정본도 있다).
+# 12/05 Codex final4 막음 1: START 목표 길 HiPAN 정본 (12/06 E m5750) 은 묶음 안. 유닛은 이 값을 주지 않는다 (12/06 Codex
+# VERIFY-HIPAN-E5750 막음). 판만 되돌리기: 덧붙임 hipan-model.conf 에 FH_HIPAN_MODEL=<root>/bundle/models/hipan-ctrl-m3200
+# (다음 설치가 이 덧붙임을 앞 판 백업으로 옮긴다). 고른 폴더와 출처를 기록 (~/foothold-robot-run.log) 첫 줄에 남긴다.
+hipan_source = 'unit' if os.environ.get('FH_HIPAN_MODEL') else 'launcher'
 os.environ.setdefault('FH_HIPAN_MODEL', str(root/'bundle/models/hipan-e-m5750'))
+print('HIPAN_MODEL folder=%s source=%s' % (os.environ['FH_HIPAN_MODEL'], hipan_source), flush=True)
 args = [python, '-I', '-m', 'foothold_agent.setup', '--headless', '--onboard',
         '--config', str(root/'private/agent.json'), '--wheel-dir', str(root/'bundle/wheels'),
         '--server', config['server'], '--nic', config['nic'], '--port', str(config['port']),
@@ -115,6 +119,53 @@ def enable_autostart(root):
     subprocess.run(['/usr/bin/python3', '-I', str(root/'autostart.py'), 'enable'], check=True, timeout=120)
 
 
+SERVICE_BACKUP = 'service-backup'   # 앞 판 백업 폴더 안: 설치 전 유닛 파일 · HiPAN 덧붙임 (손 되돌리기 · 실패 되돌리기)
+
+
+def refresh_service(root, keep):
+    """12/06 Codex VERIFY-HIPAN-E5750 막음 1 · 2: 사용자 유닛이 있으면 새 판 본문으로 다시 쓰고 (옛 판 유닛의
+    FH_HIPAN_MODEL 이 새 런처 기본값을 이기지 않게), FH_HIPAN_MODEL 을 주는 덧붙임은 keep 폴더로 옮긴다. 다른 덧붙임 (음성 등)
+    은 그대로. 덧붙임에 FH_HIPAN_MODEL 과 다른 값이 섞여 있으면 손대지 않고 멈춘다. 되돌릴 (경로, 바이트) 목록을 돌려준다."""
+    unit, _ = autostart_unit.unit_paths(root.parent)
+    undo = []
+    for path in autostart_unit.hipan_drop_ins(root.parent):
+        lines = [l for l in path.read_text().splitlines() if l.strip() and not l.strip().startswith('#')]
+        if any(l.strip() != '[Service]' and not (l.startswith('Environment=') and l.count('=') == 2
+                                                  and autostart_unit.HIPAN_KEY+'=' in l) for l in lines):
+            raise ValueError('drop-in mixes FH_HIPAN_MODEL with other settings: '+str(path))
+        data = path.read_bytes()
+        keep.mkdir(parents=True, exist_ok=True)
+        (keep/path.name).write_bytes(data)
+        undo.append((path, data))
+        path.unlink()
+    if unit.is_file() and not unit.is_symlink():
+        data = unit.read_bytes()
+        keep.mkdir(parents=True, exist_ok=True)
+        (keep/unit.name).write_bytes(data)
+        text = autostart_unit.unit_text(root).encode()
+        if text != data:
+            undo.append((unit, data))
+            temporary = unit.with_name(unit.name+'.hipan.tmp')
+            temporary.write_bytes(text)
+            temporary.chmod(0o600)
+            temporary.replace(unit)
+    return undo
+
+
+def hipan_selected(root):
+    """유닛 · 덧붙임 · 런처 기본값을 systemd 순서로 합쳐 에이전트가 받을 FH_HIPAN_MODEL 과 출처."""
+    unit, _ = autostart_unit.unit_paths(root.parent)
+    folder, source = str(root/HIPAN_DIR), 'launcher'
+    for path in ([unit] if unit.is_file() else []) + autostart_unit.hipan_drop_ins(root.parent):
+        for line in path.read_text(errors='replace').splitlines():
+            if line.startswith('Environment='):
+                for pair in shlex.split(line[len('Environment='):]):
+                    if pair.startswith(autostart_unit.HIPAN_KEY+'='):
+                        folder = pair.split('=', 1)[1].replace('%h', str(root.parent)).replace('%%', '%')
+                        source = path.name
+    return folder, source
+
+
 def install_or_update(root, version, do_install, *, ctl=systemctl, enabled=autostart_enabled, clock=None,
                       autostart=False, turn_on=enable_autostart):
     """New install, or update keeping registration. Returns 'same', 'installed' or 'updated'.
@@ -123,7 +174,7 @@ def install_or_update(root, version, do_install, *, ctl=systemctl, enabled=autos
         if autostart and not enabled():
             turn_on(root)
         return 'same'
-    backup, was_on = None, False
+    backup, was_on, undo = None, False, []
     if root.exists():
         was_on = enabled()
         ctl('stop', UNIT)
@@ -136,9 +187,17 @@ def install_or_update(root, version, do_install, *, ctl=systemctl, enabled=autos
         if backup is not None and (backup/'private').is_dir():
             shutil.copytree(backup/'private', root/'private', symlinks=True, dirs_exist_ok=True)
         (root/'VERSION').write_text(json.dumps(version, indent=2)+'\n')
+        undo = refresh_service(root, (backup or root.with_name('foothold-robot.service-pre'))/SERVICE_BACKUP)
+        if undo:
+            ctl('daemon-reload')
         if was_on or autostart:
             turn_on(root)
     except BaseException:
+        for path, data in reversed(undo):   # 유닛 · 덧붙임을 설치 전 바이트로
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        if undo:
+            ctl('daemon-reload')
         if backup is not None:
             if root.exists():
                 root.rename(root.with_name(backup.name.replace('.bak-', '.failed-', 1)))
@@ -298,7 +357,8 @@ HIPAN_DIR = 'bundle/models/hipan-e-m5750'
 HIPAN_CHECK = ('import sys, numpy; from foothold_agent.policy import hipan; '
                "ok = hipan.loaded({'FH_HIPAN_MODEL': sys.argv[1]}); assert ok[0], ok; "
                'a = hipan.Actor(sys.argv[1]); v = a(numpy.zeros((1, a.width), numpy.float32)); '
-               'assert v.shape == (1, 3) and numpy.isfinite(v).all()')
+               'assert v.shape == (1, 3) and numpy.isfinite(v).all(); '
+               "print('HIPAN_CHECK ok canon=%s width=%d kind=%s folder=%s' % (a.name, a.width, a.kind, sys.argv[1]))")
 
 
 def install(bundle, root, lock, config):
@@ -362,6 +422,9 @@ def main(argv=None):
                                      autostart=not args.no_autostart)
         finally:
             os.umask(previous)
+        folder, source = hipan_selected(root)
+        print('HIPAN_SELECTED folder=%s source=%s (확인: 서비스 시작 뒤 ~/foothold-robot-run.log 의 HIPAN_MODEL · HIPAN_LOADED 줄)'
+              % (folder, source))
         if done == 'same':
             print('이미 이 판입니다: '+json.dumps(installed_version(root), ensure_ascii=False))
         elif done == 'updated':

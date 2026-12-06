@@ -496,18 +496,17 @@ def test_launcher_points_at_bundled_hipan_but_unit_or_drop_in_wins(tmp_path, mon
 
 
 @pytest.mark.parametrize('name', ['foothold-robot', 'space % path'])
-def test_autostart_unit_carries_fh_hipan_model_only_when_bundled(tmp_path, name):
+def test_autostart_unit_never_pins_the_hipan_model(tmp_path, name):
+    """12/06 Codex VERIFY-HIPAN-E5750 막음: 유닛에 FH_HIPAN_MODEL 을 박으면 묶음 교체 · 폴더 되돌리기 때 다른 판을 가리킨다.
+    런처가 설치된 판의 정본을 기본값으로 준다."""
     import jetson_autostart as auto
     root = tmp_path/name
     (root/'venv/bin').mkdir(parents=True)
     (root/'launch.py').touch()
     before = auto.unit_text(root)
-    assert 'FH_HIPAN_MODEL' not in before   # 옛 묶음: 줄 없음
-    (root/auto.HIPAN_DIR).mkdir(parents=True)
+    (root/installer.HIPAN_DIR).mkdir(parents=True)
     text = auto.unit_text(root)
-    line = next(l for l in text.splitlines() if 'FH_HIPAN_MODEL' in l)
-    assert line == 'Environment="FH_HIPAN_MODEL='+str(root/auto.HIPAN_DIR).replace('%', '%%')+'"'
-    assert text.replace(line+'\n', '') == before   # 그 밖의 줄은 그대로
+    assert 'FH_HIPAN_MODEL' not in text and text == before
     analyzer = shutil.which('systemd-analyze')
     if analyzer is None:
         return

@@ -99,6 +99,9 @@ def loaded(env=None):
             result = (False, 'hipan_not_installed')
     if env is None:
         _loaded, _active = result, spec or CANONS[0]
+        # 설치 뒤 확인 (12/06 Codex VERIFY-HIPAN-E5750): 에이전트가 실제로 고른 판을 기록에 한 줄
+        logging.getLogger(__name__).warning('HIPAN_LOADED canon=%s@%s ok=%s why=%s folder=%s', _active['name'],
+                                            _active['sha12'], result[0], result[1], folder or '-')
     return result
 
 
