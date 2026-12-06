@@ -73,3 +73,32 @@ def test_bay_cells_over_a_wall_in_the_height_field_stay_blocked(tmp_path):
     short = g.plan((0.5, -3.5), (2.0, -2.0), near_m=2.)
     assert short and short[-1] != (2.0, -2.0) and 0.6 < math.hypot(short[-1][0] - 2., short[-1][1] + 2.) <= 1.5
     assert g.plan((0.5, -3.5), (3.5, -0.5), near_m=2.)[-1] == (3.5, -0.5)          # 닿는 목표는 그대로 끝점
+
+
+def test_ame2_grid_opens_steps_the_policy_climbs_but_keeps_the_1m_wall(tmp_path):
+    """12/07 조정 00:53: AME-2 걸음일 때만 쓰는 grid.ame2 는 0.2 m 단 (계단 · 상자 · 팔레트 높이) 을 열고 1 m 벽은 막는다.
+    모든 걸음의 grid (START · Classic) 는 STEP_MAX_M 그대로라 0.2 m 단도 막힌다. 판 정보 없는 지도는 grid.ame2 가 없다."""
+    from array import array
+    from foothold_agent.mujoco_bridge.__main__ import shape_grid
+    from foothold_agent.mujoco_bridge.route import Grid
+    grid(tmp_path, [{'kind': 'pallets', 'rect_m': [0.0, 0.0, 4.0, 4.0]}])
+    n = 81
+    data = array('f', [0.] * (n * n))
+    for r in range(n):
+        for c in range(n):
+            if 28 <= r <= 52 and 28 <= c <= 52:
+                data[r * n + c] = 1.     # 1 m 탑
+            elif 60 <= r <= 75 and 10 <= c <= 30:
+                data[r * n + c] = .2     # 0.2 m 팔레트 단
+    (tmp_path / 'oa.bin').write_bytes(array('i', [n, n]).tobytes() + data.tobytes())
+    (tmp_path / 'arena.xml').write_text('<mujoco><asset><hfield name="oa" file="oa.bin" size="2.0 2.0 1.0 0.5"/></asset>'
+                                        '<worldbody><geom name="oa" type="hfield" hfield="oa" pos="2.0 -2.0 0.0"/></worldbody></mujoco>')
+    rows = [[255] * 40 for _ in range(40)]
+    g = shape_grid(Grid.from_image(rows, 0.1, (0.0, -4.0), inflate_m=0.0), tmp_path)
+    edge = (0.5, -0.95)   # 0.2 m 단 가장자리 (높이장 행 60 = y -0.95 쯤)
+    assert not g.free(*g.cell(*edge)) and g.ame2.free(*g.ame2.cell(*edge))
+    assert not g.free(*g.cell(1.45, -2.0)) and not g.ame2.free(*g.ame2.cell(1.45, -2.0))
+    plain = tmp_path / 'plain'; plain.mkdir()
+    p = Grid.from_image(rows, 0.1, (0.0, -4.0), inflate_m=0.0)
+    assert shape_grid(p, plain) is p and not hasattr(p, 'ame2')
+    assert shape_grid(p, None) is p and not hasattr(p, 'ame2')

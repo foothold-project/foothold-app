@@ -199,7 +199,7 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
                     x=p[1], y=p[2], yaw=p[3], confidence=1.))
     journal = RunOutbox(cfg['outbox'])
     source = GridSource(ScenarioSource(cfg['origin'], settings.token), grids)
-    source.shape = lambda grid: open_grid_bays(grid, sim_map_folder(os.environ))  # 경기장 학습 판 (다른 지도는 그대로)
+    source.shape = lambda grid: shape_grid(grid, sim_map_folder(os.environ))  # 경기장 학습 판 (다른 지도는 그대로)
     hub = Hub(verifier, sink, nav=nav, run_context=context, arrival_evidence=arrival,
               policy_name=cfg.get('policy', 'start-m15500'), policy_version='mujoco-local', simulation=True,
               scenario_source=source, run_journal=journal, simulation_binding=binding)
@@ -273,8 +273,12 @@ def terrain_heights(folder):
         return []
 
 
-def step_too_high(tiles, x, y):
-    """(x, y) 둘레 ± STEP_WINDOW_M 높이 차가 STEP_MAX_M 넘으면 True (벽 · 단 · 깊은 틈 가장자리). 높이장 밖이면 False."""
+AME2_STEP_MAX_M = .30  # AME-2 걸음의 길 (12/07 조정 00:53): 계단 (단 .17) · 상자 (.18) · 팔레트 낮은 단 · 경사는 열고,
+                       # 1 m 상자 단 벽 (oa-28) · 높은 턱처럼 몸 높이를 넘는 가장자리만 막는다. START 는 STEP_MAX_M 그대로
+
+
+def step_too_high(tiles, x, y, step_max=STEP_MAX_M):
+    """(x, y) 둘레 ± STEP_WINDOW_M 높이 차가 step_max 넘으면 True (벽 · 단 · 깊은 틈 가장자리). 높이장 밖이면 False."""
     for x0, y0, dx, dy, ncol, nrow, z0, zs, data in tiles:
         if not (x0 <= x <= x0 + dx * (ncol - 1) and y0 <= y <= y0 + dy * (nrow - 1)):
             continue
@@ -284,11 +288,11 @@ def step_too_high(tiles, x, y):
         for r in range(r0, r1 + 1):
             row = data[r * ncol + c0:r * ncol + c1 + 1]
             low, high = min(row) if low is None else min(low, min(row)), max(row) if high is None else max(high, max(row))
-        return (high - low) * zs > STEP_MAX_M
+        return (high - low) * zs > step_max
     return False
 
 
-def open_grid_bays(grid, folder, inflate_m=.3):
+def open_grid_bays(grid, folder, inflate_m=.3, step_max=STEP_MAX_M):
     """시나리오 길 (route.Grid · 서버 승인 판 그림) 에도 open_terrain_bays 와 같은 판 열기. 12/06 07:15 격리: 판 안 경유점
     (oa-28 · oa-21) 이 막힌 판 그림 위 A* 로 격자 전체를 훑느라 발행 스레드를 9 초 굶기고 NAV_TIMEOUT. 판 북서 모서리 =
     격자 왼쪽 위 (경기장 판 그림 전체가 격자일 때만).
@@ -307,7 +311,7 @@ def open_grid_bays(grid, folder, inflate_m=.3):
             line = grid.blocked[row]
             for col in range(max(0, int(x0 / res)), min(grid.width, int((x0 + w) / res))):
                 line[col] = False
-                if tiles and step_too_high(tiles, ox + (col + .5) * res, oy + (row + .5) * res):
+                if tiles and step_too_high(tiles, ox + (col + .5) * res, oy + (row + .5) * res, step_max):
                     walls.append((row, col))
     r = int(math.ceil(inflate_m / res))
     disc = [(dy, dx) for dy in range(-r, r + 1) for dx in range(-r, r + 1) if dx * dx + dy * dy <= r * r]
@@ -315,6 +319,19 @@ def open_grid_bays(grid, folder, inflate_m=.3):
         for dy, dx in disc:
             if 0 <= row + dy < grid.height and 0 <= col + dx < grid.width:
                 grid.blocked[row + dy][col + dx] = True
+    return grid
+
+
+def shape_grid(grid, folder):
+    """시나리오 길 격자 둘: 모든 걸음의 grid (open_grid_bays, STEP_MAX_M) 와 AME-2 걸음일 때만 LocalNav 가 쓰는 grid.ame2
+    (AME2_STEP_MAX_M). 판 정보가 없는 지도는 손대지 않고 grid.ame2 도 없다 (LocalNav 는 grid 그대로)."""
+    import copy
+    if folder is None or not terrain_bays(folder):
+        return grid
+    ame2 = copy.copy(grid)
+    ame2.blocked = [row[:] for row in grid.blocked]
+    open_grid_bays(grid, folder)
+    grid.ame2 = open_grid_bays(ame2, folder, step_max=AME2_STEP_MAX_M)
     return grid
 
 
@@ -533,6 +550,7 @@ async def run(settings, command, cfg=None):
         if local is not None:  # route.LocalNav: ame2 arrival radius · middle-waypoint heading skip
             local.gait = lambda: driver.gait_handler.current
             local.is_final = lambda binding, runs=hub.runs: final_goal(runs, binding)
+            local.child_goal = lambda point: bridge.goal(point)  # AME-2: world waypoint goal (same child line as goal.py · the app)
         goal = (attach_goal(session, cfg, pose, bridge, driver.gait_handler, __import__('time').monotonic)
                 if hub is not None else None)
         driver.action_handler = SimActions(bridge.action, battery=bridge.battery_refusal)

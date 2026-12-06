@@ -422,3 +422,90 @@ def test_final_goal_reads_the_run_step():
     assert final_goal(runs, b) is True
     assert final_goal(SimpleNamespace(current=None), b) is True
     assert final_goal(SimpleNamespace(current=dict(run_id='other', step=0, plan=plan)), b) is True
+
+
+def world_goals(local, sim):
+    """Records what LocalNav puts on the child's 'goal' line, with where the body stood then."""
+    sent = []
+    local.child_goal = lambda point: sent.append((sim.x, sim.y, sim.yaw, point))
+    return sent
+
+
+def test_ame2_walks_the_route_on_world_goals_and_turns_corners_toward_a_heading(r):
+    """12/07 조정 00:53: AME-2 gets each path vertex as a world goal (ame2WorldGoal, the app's line). Where the follower
+    would turn on the spot (corner through the door), the goal is the next vertex ahead with the leg's heading, never
+    the body's own spot. The goal is cleared when the waypoint ends."""
+    sim, local = rig(r, [(8., 3.)])
+    local.gait = lambda: 'ame2'
+    r.data['waypoints'][0].pop('yaw')
+    sent = world_goals(local, sim)
+    start(r)
+    assert advance(r, sim, local, 60, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    goals = [p for *_, p in sent if p is not None]
+    assert goals and sent[-1][3] is None
+    assert all(len(p) == 3 and all(math.isfinite(v) for v in p) for p in goals)
+    assert {(round(p[0], 1), round(p[1], 1)) for p in goals} >= {(8., 3.)}
+    # every goal while it stands far from its vertex points the way it is going: 1 m+ ahead of the body
+    far = [(x, y, p) for x, y, _, p in sent if p is not None and math.hypot(p[0] - x, p[1] - y) > 1.]
+    assert far and all(abs(math.atan2(p[1] - y, p[0] - x) - p[2]) < .9 for x, y, p in far)
+    turned = [(x, y, p) for x, y, _, p in sent if p is not None and math.hypot(p[0] - x, p[1] - y) < .3
+              and math.hypot(p[0] - 8., p[1] - 3.) > .5]
+    assert not turned  # no goal at the body's own spot before the last vertex
+
+
+def test_ame2_heading_turn_at_the_goal_is_a_point_ahead_on_that_heading(r):
+    sim, local = rig(r, [(3., 1.)])
+    local.gait = lambda: 'ame2'
+    r.data['waypoints'][0]['yaw'] = math.pi / 2
+    sent = world_goals(local, sim)
+    start(r)
+    assert advance(r, sim, local, 30, until=lambda: local.yaw_aligning)
+    local.spin()
+    x, y, h = sent[-1][3]
+    assert abs(h - math.pi / 2) < 1e-9 and abs(x - 3.) < 1e-6 and abs(y - (1. + local.AME2_TURN_AHEAD_M)) < 1e-6
+
+
+@pytest.mark.parametrize('gait', ['start', 'classic', 'sport', None])
+def test_other_modes_never_send_a_world_goal_and_drive_as_before(r, gait):
+    sim, local = rig(r, [(8., 3.)])
+    local.gait = lambda: gait
+    r.data['waypoints'][0].pop('yaw')
+    sent = world_goals(local, sim)
+    start(r)
+    assert advance(r, sim, local, 60, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    assert sent == []
+
+
+@pytest.mark.parametrize('gait, climbs', [('ame2', True), ('start', False), ('classic', False)])
+def test_ame2_plans_on_its_terrain_grid_other_modes_on_the_plain_one(r, gait, climbs):
+    """A waypoint on a pallet stack: closed in the plain grid (START · Classic: STEP_MAX_M), open in grid.ame2."""
+    sim, local = rig(r, [(2., 1.), (2., 4.)])
+    local.gait = lambda: gait
+    local.stuck_maps = frozenset({SHA})
+    plain = room_with_door()
+    for row in range(5, 16):
+        for col in range(15, 26):
+            plain.blocked[row][col] = True
+    plain.ame2 = room_with_door()
+    local.grids[SHA] = plain
+    world_goals(local, sim)
+    start(r)
+    assert advance(r, sim, local, 60, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    skipped = [e for e in local.log if e[0] == 'unreachable']
+    on_stack = any(1.6 < x < 2.4 and .6 < y < 1.4 for _, x, y, _ in sim.trace)
+    assert (not skipped and on_stack) if climbs else (skipped and not on_stack)
+
+
+def test_ame2_gives_the_policy_30s_on_a_ledge_and_walls_nothing_off(r):
+    sim, local = rig(r, [(6., 1.), (2., 4.)])
+    sim.__class__ = Ledge
+    local.stuck_maps = frozenset({SHA})
+    local.gait = lambda: 'ame2'
+    world_goals(local, sim)
+    start(r)
+    t0 = r.clock()
+    assert advance(r, sim, local, 120, until=lambda: any(e[0] == 'stuck' for e in local.log))
+    first_at_ledge = next(t for t, x, *_ in sim.trace if x >= 3.95)
+    assert r.clock() - first_at_ledge >= local.AME2_STUCK_S - .5 and r.clock() - t0 > local.AME2_STUCK_S
+    assert not local.stuck_spots.get(SHA)
+    assert advance(r, sim, local, 90, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
