@@ -1,14 +1,10 @@
 """Codex ROBOT3 막음 (안전 회귀) 재현 그대로: 현장 관문 닫힘 (승인 회수 · 만료 · NIC · 신원) 에서 첫 비상 Move(0) 가 3102 여도
-정지 송신이 성공해 앞 앱 속도가 남지 않는다 (가짜 SDK 는 마지막 성공 목표를 보존)."""
+정지 송신이 성공해 앞 앱 속도가 남지 않는다 (가짜 SDK 는 마지막 성공 목표를 보존). 팀장 12/06 22:42 규칙으로 그 정지는
+Move(0) 를 짧게 다시 보내는 것뿐이고 StopMove 는 0 건이다."""
 
-import inspect
-import sys
-import time
-from threading import Event, Thread
 
 import pytest
 
-from foothold_agent.go2_direct.sink import Go2Sink
 
 from test_go2_reconnect_resume import GatedRig
 from test_go2_feedback import low, sport
@@ -64,6 +60,7 @@ def test_active_revocation_gets_a_successful_zero(monkeypatch, first_zero_code, 
     print(f"reason={reason} gate_cause={rig.gate.closed_by} pre_revoke={motion} first_zero_code={first_zero_code} "
           f"after_600ms_fake_target={target} calls={calls}")
     assert tuple(target) == (0.0, 0.0, 0.0)
+    assert not any(call[1] == "StopMove" for call in calls)   # 관문 닫힘은 속도 0 만 (팀장 22:42)
 
 
 # Codex ROBOT3B 막음 둘 재현 그대로 (VERIFY-ROBOT3B-CODEX.md · probe_close_boundaries.py): 영점 RPC 도중 잡은 손 리모컨,
@@ -177,125 +174,32 @@ def test_failed_zero_before_closed_flag_still_gets_final_stop(monkeypatch):
     assert rig.gate.active is None and sink._closed.is_set()
     print(f"pre-closed first failure calls={calls} after_600ms_fake_target={target}")
     assert not any(target)
+    assert not any(call[0] == "StopMove" for call in calls)   # 관문 닫힘은 속도 0 만 (팀장 22:42)
 
 
-# Codex ROBOT3C 막음 재현 그대로 (VERIFY-ROBOT3C-CODEX.md · probe_last_remote_read.py): 마지막 리모컨 확인 직후 SDK 호출 전에
-# 들어온 손 입력. 송신 결정과 리모컨 표본 반영이 같은 관문 안에서 일어나 StopMove 0 건이어야 한다.
+# Codex ROBOT3C (마지막 리모컨 확인 직후 · SDK 전 손 입력) 재현은 StopMove 대체 길을 뺀 뒤 (팀장 12/06 22:42) Move(0) 다시
+# 보내기 시점으로 옮겨 test_close_link_final9b_compare.py 의 before_retry · after_retry_guard 에서 본다.
 
 
-@pytest.mark.parametrize("grab", ["before_final_read", "after_final_read", "no_grab"])
-def test_fallback_yields_if_handset_active_before_sdk(monkeypatch, grab):
+# 팀장 12/06 22:42 「다시 연결되면 이어서」: 승인 회수 · 만료 뒤 재승인과 같은 조종권이면 「조종 시작」 (unlock) 없이 손 뗌 한 번 뒤
+# 이어서 움직인다. 사람이 앱 STOP 을 누른 뒤의 회수는 잠금 유지. 소켓 · 링크 끊김의 이어 감은 test_go2_reconnect_resume.py.
+@pytest.mark.parametrize("cause", ["revoke", "expiry", "revoke_after_app_stop"])
+def test_reapproval_resumes_without_unlock_unless_app_stop(monkeypatch, cause):
     rig = GatedRig(monkeypatch)
-    sink = rig.gate.active.sink
-    assert sink.client.calls[-1][0] == "Move" and sink.client.calls[-1][1][0] > 0.0
-    assert sink._app_motion_count > sink._app_settled_count
-    neutral = low(rig.seq + 1)
-    neutral.wireless_remote = packet()
-    rig.inputs.lowstate(neutral)
-    assert sink.remote.snapshot()[0] is False
-
-    calls = []
-    hit = []
-    publish = Event()
-    published = Event()
-    sample = low(rig.seq + 2)
-    sample.wireless_remote = packet(ly=0.8)
-
-    def receive_lowstate():
-        if publish.wait(3.0):
-            rig.inputs.lowstate(sample)
-            published.set()
-
-    reader = Thread(target=receive_lowstate) if grab != "no_grab" else None
-    if reader:
-        reader.start()
-    source, first = inspect.getsourcelines(Go2Sink._quiet_zero)
-    markers = {
-        "before_final_read": "fallback = (",
-        "after_final_read": "if fallback:",
-    }
-    line = next((first + i for i, text in enumerate(source) if markers.get(grab, "no marker") in text), None)
-
-    def trace(frame, event, _arg):
-        if (event == "line" and frame.f_code is Go2Sink._quiet_zero.__code__
-                and frame.f_lineno == line and not hit):
-            hit.append((frame.f_lineno, frame.f_locals.get("fallback"), sink.remote.snapshot()[0]))
-            publish.set()
-            assert published.wait(1.0), "LowState callback did not complete before the next instruction"
-            assert sink.remote.snapshot()[0] is True
-        return trace
-
-    def move(*axes):
-        assert axes == (0.0, 0.0, 0.0)
-        calls.append(("Move", sink.remote.snapshot()[0], 3102))
-        return 3102
-
-    def stop():
-        calls.append(("StopMove", sink.remote.snapshot()[0], 0))
-        return 0
-
-    for sdk in (sink.client, sink.emergency_client):
-        sdk.Move = move
-        sdk.StopMove = stop
-    previous_trace = sys.gettrace()
-    try:
-        sys.settrace(trace)
-        rig.frame("field_approval", expires_at=None)
-    finally:
-        sys.settrace(previous_trace)
-        if reader:
-            publish.set()
-            reader.join(timeout=3.0)
-    assert reader is None or not reader.is_alive()
-    assert rig.gate.active is None and sink._closed.is_set()
-    print(f"grab={grab} guard_line_state={hit} sdk={calls}")
-    if grab == "no_grab":
-        assert not hit
-        assert calls == [("Move", False, 3102), ("StopMove", False, 0)]
+    if cause == "revoke_after_app_stop":
+        rig.frame("stop", cause="user_stop")
+        rig.run(2)
+    if cause == "expiry":
+        rig.clock.value = rig.gate.deadline
+        rig.gate.allowed()
     else:
-        assert len(hit) == 1
-        if grab == "after_final_read":
-            assert hit[0][1:] == (True, False)
-        assert calls == [("Move", False, 3102)]
-
-
-def test_handset_sample_is_not_delayed_by_close_stop_in_flight(monkeypatch):
-    """송신 관문이 StopMove RPC 동안 잡혀 있어도 LowState 손 입력 처리는 기다리지 않고, 읽는 쪽은 그 표본을 바로 본다."""
-    rig = GatedRig(monkeypatch)
+        rig.frame("field_approval", expires_at=None)
+    rig.run(4)
+    assert rig.gate.active is None
+    rig.up()
+    rig.run(10)
     sink = rig.gate.active.sink
-    neutral = low(rig.seq + 1)
-    neutral.wireless_remote = packet()
-    rig.inputs.lowstate(neutral)
-    assert sink.remote.snapshot()[0] is False
-    in_rpc, release = Event(), Event()
-    calls, took = [], []
-
-    def move(*axes):
-        calls.append("Move")
-        return 3102
-
-    def stop():
-        calls.append("StopMove")
-        in_rpc.set()
-        assert release.wait(3.0)
-        return 0
-
-    for sdk in (sink.client, sink.emergency_client):
-        sdk.Move, sdk.StopMove = move, stop
-    closer = Thread(target=lambda: rig.frame("field_approval", expires_at=None))
-    closer.start()
-    try:
-        assert in_rpc.wait(3.0)
-        sample = low(rig.seq + 2)
-        sample.wireless_remote = packet(ly=0.8)
-        started = time.monotonic()
-        rig.inputs.lowstate(sample)
-        took.append(time.monotonic() - started)
-        active = sink.remote.snapshot()[0]
-    finally:
-        release.set()
-        closer.join(timeout=3.0)
-    print(f"lowstate_during_stop_rpc_s={took[0]:.4f} active={active} calls={calls}")
-    assert not closer.is_alive()
-    assert took[0] < 0.05 and active is True
-    assert calls == ["Move", "StopMove"]
+    if cause == "revoke_after_app_stop":
+        assert rig.session.operator_stop and not rig.resumed()
+    else:
+        assert not sink.latched and not rig.session.core.latch and rig.resumed()

@@ -23,6 +23,8 @@ ZERO = (0., 0., 0.)
 DEADLINE_S = .30
 FEEDBACK_MAX_AGE_S = .20
 STOP_RETRY_S = .20
+CLOSE_ZERO_RETRIES = 2   # 관문 닫힘 Move(0) 실패의 그 자리 재시도 (StopMove 없음 · 팀장 12/06 22:42)
+CLOSE_ZERO_RETRY_S = .02
 QUIET_ZERO_RETRIES = 5   # 사람 아닌 정지의 Move(0) 송신 실패 재시도 상한 (길 · 세대마다, STOP_RETRY_S 간격)
 STOP_BACKOFF_AFTER = 5     # StopMove 가 이만큼 잇달아 실패 (3104 등) 하면 그 길의 재시도를 늦추고 기록을 줄인다 (L5)
 MOVE_FAILING_S = 1.0       # 순정 Move 3104 가 이만큼 이어지면 output_failing() (화면 표시 · 잠그지 않음)
@@ -558,26 +560,41 @@ class Go2Sink:
             self.pending = self._ramp_velocity = ZERO
         code = None
         yielded = []
+        retrying = False
 
         def hand_free():
             # final9b _movement_rpc 처럼 영점 SDK 송신 바로 앞에서 손 리모컨 (활동 · 자세 조합키 보호) 을 다시 본다
             # (Codex ROBOT3E 막음 1: 바깥 판단 뒤 · 송신 전 손 입력에 Move(0) 1 건).
             with self._lock:
                 free = not self._remote_active() and not self._hand_yield()
+                if free and retrying:   # 다시 보내기 전에 RPC 중 새로 본 쉬는 자세 (엎드림 · 앉음) 면 보내지 않음
+                    free = not self._resting_for_stop(self._posture_sample())
             if not free:
                 yielded.append(True)
             return free
 
-        try:
-            code = self._call(client, 'Move', *ZERO, guard=hand_free)
-        except (OSError, RuntimeError) as error:
-            code = getattr(error, 'sdk_code', None)
-            logging.getLogger(__name__).warning('GO2_QUIET_ZERO_FAILED code=%s', code)
-        if yielded:
-            with self._lock:   # 리모컨에 양보 (송신 안 함): 앞 확인에서 나간 것과 같이 보낸 기록을 남기지 않는다
-                if self._quiet_sent.get(lane) == key:
-                    del self._quiet_sent[lane]
-            return
+        for attempt in range(1 + CLOSE_ZERO_RETRIES):
+            if attempt:
+                # 관문 닫힘 (링크 · 소켓 · 승인 회수 · 만료 · NIC · 신원) 은 워커가 끝나 아래 재시도 시각을 돌릴 길이 없다.
+                # 그 자리에서 Move(0) 만 짧게 다시 보낸다. StopMove 로 올리지 않는다 (팀장 12/06 22:42 「끊기면 제자리에
+                # 서 있기 · 속도 값 0」 · 에이전트 스스로의 STOP 없음). 닫힘이 아니면 지금처럼 워커의 재시도에 맡긴다.
+                if not self._closed.is_set():
+                    break
+                time.sleep(CLOSE_ZERO_RETRY_S)
+                retrying = True
+            code = None
+            try:
+                code = self._call(client, 'Move', *ZERO, guard=hand_free)
+            except (OSError, RuntimeError) as error:
+                code = getattr(error, 'sdk_code', None)
+                logging.getLogger(__name__).warning('GO2_QUIET_ZERO_FAILED code=%s', code)
+            if yielded:
+                with self._lock:   # 리모컨에 양보 (송신 안 함): 앞 확인에서 나간 것과 같이 보낸 기록을 남기지 않는다
+                    if self._quiet_sent.get(lane) == key:
+                        del self._quiet_sent[lane]
+                return
+            if type(code) is int and code == 0:
+                break
         if type(code) is not int or code != 0:
             # 0 송신 실패 (3102 등): 성공할 때까지 STOP_RETRY_S 간격으로 다시 보낸다. StopMove 로 올리지 않는다 (Codex 12/06 5 차 막음 2)
             with self._lock:
@@ -586,39 +603,6 @@ class Go2Sink:
                 previous = self._quiet_retry_at.get(lane)
                 count = previous[2] + 1 if previous is not None and previous[0] == key else 1
                 self._quiet_retry_at[lane] = (key, self.now() + STOP_RETRY_S, count)
-            with self._lock:
-                # Codex ROBOT3B 막음 둘: 영점 RPC 도중 잡은 손 리모컨이 이기고 (실패 뒤 다시 읽음), 앱이 비영 속도를 내지 않던
-                # 몸 (서 있는 Classic 등) 에는 StopMove 를 내지 않는다 (자발 STOP 없음 · StopMove 는 Classic 을 Sports 로 되돌림).
-                # 링크 · 소켓 닫힘 (4403 등 재연결 금지 포함, _link_closing) 은 final9b 처럼 영점 Move(0) 만 (Codex ROBOT3D 막음).
-                fallback = (self._closed.is_set() and not self._link_closing
-                            and not self._remote_active() and not self._hand_yield()
-                            and not self._posture_stop_only and not self._resting_for_stop(self._posture_sample())
-                            and self._app_motion_count > self._app_settled_count)
-            if fallback:
-                # 관문 닫힘 (승인 회수 · 만료 · NIC · 신원) 은 워커가 끝나 위 재시도를 돌릴 길이 없다. 0 이 실패하면 이 길에서
-                # 바로 StopMove 로 정지 송신 성공 경로를 지킨다 (final9b 와 같음 · Codex ROBOT3 막음: 3102 뒤 0.60 초 동안
-                # 성공한 정지가 없고 앞 앱 속도가 남음). 리모컨을 쥔 때는 위에서 이미 나갔다. 마지막 손 리모컨 확인과 송신은
-                # 리모컨 송신 관문 안에서 함께 한다 (Codex ROBOT3C 막음: 확인 직후 · SDK 호출 전 손 입력에도 StopMove 1 건).
-                # 추가 정지 호출 직전에도 final9b 처럼 자세 조합키 보호 (_hand_yield) · 쉬는 자세 (영점 RPC 중 새로 본 엎드림) 를
-                # 다시 본다 (Codex ROBOT3E 막음 2 · 3).
-                # 순서는 final9b 와 같이 자세 조회 → 손 · 조합키 확인 → SDK (Codex ROBOT3F 막음: 자세 조회 중 들어온 손 입력).
-                def stop_ok(idle=None):
-                    with self._lock:
-                        resting = self._resting_for_stop(self._posture_sample())
-                        if resting or self._posture_stop_only:
-                            return False
-                        if idle is not None and not idle():
-                            return False
-                        return not self._remote_active() and not self._hand_yield()
-
-                try:
-                    if self.remote is None:
-                        code = self._call(client, 'StopMove', guard=stop_ok)
-                    else:
-                        code = self.remote.send_if_idle(lambda idle: self._call(
-                            client, 'StopMove', guard=lambda: stop_ok(idle)))
-                except (OSError, RuntimeError) as error:
-                    logging.getLogger(__name__).warning('GO2_CLOSE_STOP_FAILED code=%s', getattr(error, 'sdk_code', None))
 
     def button_neutral(self):
         """앱 동작 · 자세 단추 = 막대를 놓고 누른 것. 사람 STOP 이 아니고 리모컨을 쓰지 않으며 몸이 멈췄으면, 안쪽 잠금
