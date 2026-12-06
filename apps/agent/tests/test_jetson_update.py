@@ -383,6 +383,9 @@ def test_snapshot_readback_failure_while_restoring_never_starts(tmp_path, monkey
     monkeypatch.undo()
     assert failed and 'start' not in calls and turned == [] and (root/'code.txt').read_text() == 'old'
     assert 'SERVICE_RESTORE_FAILED' in capsys.readouterr().err
+    # 12/06 Codex F: 재조회 실패여도 먼저 옮긴 a 는 활성 경로로 돌아와야 한다
+    drop = tmp_path/'.config/systemd/user'/(I.UNIT+'.d')
+    assert (drop/'a-hipan.conf').read_text() == ROLLBACK and (drop/'b-hipan.conf').read_text() == ROLLBACK
 
 
 @pytest.mark.parametrize('state', ['active', 'deactivating', ''])
@@ -470,3 +473,41 @@ def test_restore_snapshot_leaves_unchanged_entries_untouched(tmp_path, monkeypat
     monkeypatch.setattr(Path, 'chmod', lambda self, *a, **k: touched.append(self) or real(self, *a, **k))
     I.restore_snapshot(tmp_path, before)
     assert touched == []
+
+
+def test_unreadable_second_drop_in_is_restored_with_the_first(tmp_path, monkeypatch):
+    """12/06 Codex F: 두 번째 삭제가 EBUSY 이고 그 파일이 0200 이 되어 읽을 수 없어도 a · b 모두 원래 바이트 · 모드로."""
+    import errno
+    root, _ = fault_home(tmp_path)
+    drop = tmp_path/'.config/systemd/user'/(I.UNIT+'.d')
+    (drop/'b-hipan.conf').chmod(0o640)
+    before = I.service_snapshot(tmp_path)
+    real = Path.unlink
+    def unlink(self, *a, **k):
+        if self.name == 'b-hipan.conf' and self.parent == drop and not (drop/'a-hipan.conf').exists():
+            self.chmod(0o200)
+            raise OSError(errno.EBUSY, 'busy')
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, 'unlink', unlink)
+    calls = []
+    with pytest.raises(OSError) as raised:
+        I.install_or_update(root, V2, fake_install('v2'), ctl=lambda *a: calls.append(a) or Done(0),
+                            enabled=lambda: True, clock=CLOCK, turn_on=lambda r: None)
+    monkeypatch.undo()
+    assert raised.value.errno == errno.EBUSY and not isinstance(raised.value, I.ServiceRestoreFailed)
+    assert I.service_snapshot(tmp_path) == before and (drop/'b-hipan.conf').stat().st_mode & 0o777 == 0o640
+    assert (root/'code.txt').read_text() == 'old'
+
+
+def test_restore_goes_on_past_an_unrestorable_entry(tmp_path, monkeypatch):
+    root, before = fault_home(tmp_path)
+    drop = tmp_path/'.config/systemd/user'/(I.UNIT+'.d')
+    (drop/'a-hipan.conf').unlink()
+    (drop/'zz-voice-a25.conf').unlink()
+    real = Path.write_bytes
+    monkeypatch.setattr(Path, 'write_bytes', lambda self, d: (_ for _ in ()).throw(OSError('disk'))
+                        if self.name == 'a-hipan.conf' else real(self, d))
+    with pytest.raises(I.ServiceRestoreFailed):
+        I.restore_snapshot(tmp_path, before)
+    monkeypatch.undo()
+    assert (drop/'zz-voice-a25.conf').read_text() == VOICE   # a 를 못 써도 뒤 칸은 되돌림

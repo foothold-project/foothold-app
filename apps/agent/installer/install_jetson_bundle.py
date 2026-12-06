@@ -177,52 +177,70 @@ def service_snapshot(home):
 
 def restore_snapshot(home, snap):
     """snapshot 그대로 되돌리고 바이트 · 모드 · 링크 대조. 이미 같은 칸은 건드리지 않는다 (링크를 따라가 chmod 하지 않음).
-    실패하면 ServiceRestoreFailed (크게 알림)."""
+    한 칸을 읽거나 쓰지 못해도 나머지 칸은 끝까지 되돌린다 (12/06 Codex F: 재조회 실패가 먼저 옮긴 덧붙임 복원을
+    막지 않게). 하나라도 실패하거나 대조가 다르면 ServiceRestoreFailed (크게 알림)."""
     unit, drop = autostart_unit.unit_paths(home)
-    try:
-        if service_snapshot(home) == snap:
+    unknown = object()
+    def current(path):
+        try:
+            return service_entry(path)
+        except OSError:
+            return unknown      # 읽지 못함: 다른 것으로 보고 다시 쓴다
+    def remove(path):
+        if path.is_symlink():
+            path.unlink()
+        elif path.exists():
+            path.chmod(0o600)
+            path.unlink()
+    def put(path, value):
+        if current(path) == value:
             return
-        def remove(path):
+        if value is None:
+            remove(path)
+        elif value[0] == 'symlink':
+            remove(path)
+            os.symlink(value[1], path)
+        elif value[0] == 'other':
+            return     # 다시 만들 수 없음 · 아래 대조가 실패로 알린다
+        else:
             if path.is_symlink():
                 path.unlink()
             elif path.exists():
                 path.chmod(0o600)
-                path.unlink()
-        def put(path, value):
-            if service_entry(path) == value:
+            path.write_bytes(value[0])
+            path.chmod(value[1])
+    errors = []
+    def step(fn, *args):
+        try:
+            fn(*args)
+        except Exception as error:
+            errors.append(error)
+    try:
+        try:
+            if service_snapshot(home) == snap:
                 return
-            if value is None:
-                remove(path)
-            elif value[0] == 'symlink':
-                remove(path)
-                os.symlink(value[1], path)
-            elif value[0] == 'other':
-                return     # 다시 만들 수 없음 · 아래 대조가 실패로 알린다
-            else:
-                if path.is_symlink():
-                    path.unlink()
-                elif path.exists():
-                    path.chmod(0o600)
-                path.write_bytes(value[0])
-                path.chmod(value[1])
-        put(unit, snap['unit'])
+        except OSError:
+            pass
+        step(put, unit, snap['unit'])
         if snap['drop'] is None:
             if drop.is_dir():
-                drop.chmod(0o700)
-                for p in drop.iterdir():
-                    put(p, None)
-                drop.rmdir()
+                step(drop.chmod, 0o700)
+                for p in list(drop.iterdir()):
+                    step(put, p, None)
+                step(drop.rmdir)
         else:
             drop.mkdir(parents=True, exist_ok=True)
             if drop.stat().st_mode & 0o7777 != 0o700:
-                drop.chmod(0o700)
-            for p in drop.iterdir():
+                step(drop.chmod, 0o700)
+            for p in list(drop.iterdir()):
                 if p.name not in snap['drop']:
-                    put(p, None)
+                    step(put, p, None)
             for name, value in snap['drop'].items():
-                put(drop/name, value)
+                step(put, drop/name, value)
             if drop.stat().st_mode & 0o7777 != snap['drop_mode']:
-                drop.chmod(snap['drop_mode'])
+                step(drop.chmod, snap['drop_mode'])
+        if errors:
+            raise ServiceRestoreFailed('could not restore: '+'; '.join(map(repr, errors)))
         if service_snapshot(home) != snap:
             raise ServiceRestoreFailed('restored service files differ from snapshot')
     except ServiceRestoreFailed:
