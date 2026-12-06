@@ -75,6 +75,7 @@ DB_READ_TIMEOUT = 2.0
 # 3 절에서 2 초로 늘렸다가, 권한을 뺏긴 화면이 최대 약 2 초 더 보이는 것을 줄이려 예전 0.5 초로 되돌림 (5 차 검증 12/06).
 # 주기 state 는 큐 밖 표시라, DB 읽기가 늦어 writer 가 기다리는 동안에도 화면 큐는 차지 않는다 (늦을 뿐).
 SCREEN_READ_STALE_S = 0.5
+TX_GAP_LOG_S = 1.0  # 피어 송신 공백이 이 이상이면서 그 피어 최대일 때 한 줄 (note_tx_gap)
 SCREEN_QUEUE = 1024  # 화면 순서 큐 칸 (전이 · 사건 · 응답만). 이것이 차는 것은 writer 가 수 초 멈춘 고장이라 그때만 1013
 PHONE_ACK_STORAGE_TIMEOUT = 5.0
 TRANSIENT_DB = (DBAPIError, OSError, asyncio.TimeoutError, PoolTimeout)
@@ -702,7 +703,25 @@ class Realtime:
         peer.closing = True
         if peer.close_reason is None:
             peer.close_reason = reason
-            log.warning('Realtime link closed 1013 (%s): %s', reason, self.peer_label(peer))
+            tx_at = peer.__dict__.get('tx_at')
+            log.warning('Realtime link closed 1013 (%s): %s · last send %.2f s ago · max send gap %.2f s', reason,
+                        self.peer_label(peer), self.clock() - tx_at if tx_at is not None else -1.0,
+                        peer.__dict__.get('tx_gap_max', 0.0))
+
+    def note_tx_gap(self, peer):
+        """피어별 송신 공백 (보낸 프레임 사이 최대 간격). 웹 SILENT_MS · 에이전트 LINK_TIMEOUT 3 초 침묵 끊김을 가리려고
+        (8830 12/06 15:44), 지금까지의 최대를 넘고 1 초 이상이면 한 줄 남긴다 (피어마다 최대가 늘 때만이라 줄 수는 적다)."""
+        at = self.clock()
+        last = peer.__dict__.get('tx_at')
+        peer.tx_at = at
+        if last is None:
+            return
+        gap = at - last
+        if gap > peer.__dict__.get('tx_gap_max', 0.0):
+            peer.tx_gap_max = gap
+            if gap >= TX_GAP_LOG_S:
+                log.warning('Realtime send gap %.2f s (peer max): %s queue=%d', gap, self.peer_label(peer),
+                            peer.queue.qsize())
 
     async def close_retry(self, peer, reason):
         """The server's own 1013 close (retry later): record why and leave one log line."""
@@ -2375,6 +2394,7 @@ class Realtime:
                         await peer.socket.send_text(text)
             finally:
                 peer.sending_at = None
+            self.note_tx_gap(peer)
             if start is not None:
                 start.phase = 'issued'
             if start_receipt is not None:

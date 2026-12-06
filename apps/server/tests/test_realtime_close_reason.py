@@ -4,6 +4,7 @@
 """
 import asyncio
 import logging
+import time
 
 import pytest
 from starlette.websockets import WebSocketDisconnect
@@ -193,3 +194,72 @@ def test_latched_speed_jitter_at_threshold_makes_one_transition(rt):
     assert keys[0] != keys[1] and len(set(keys[1:])) == 1
     assert key(0.051, latched=False) != keys[-1]
     assert key(0.06, gen=6) != key(0.04, gen=6)  # 새 STOP 세대는 다시 확인부터
+
+
+def test_send_gap_is_logged_per_peer_max(client, rt, caplog):
+    """8830 12/06 15:44 3 초 침묵 끊김 조사용: 피어별 최대 송신 공백이 1 초를 넘으면 한 줄, 1013 줄에도 마지막 송신 · 최대 공백."""
+    async def check():
+        peer = Peer(Sink(), queue=asyncio.Queue(1))
+        await rt.send_body(peer, {'t': 'reply', 'id': '1'})
+        peer.tx_at = rt.clock() - 1.5  # 1.5 초 동안 아무것도 못 보냄
+        await rt.send_body(peer, {'t': 'reply', 'id': '2'})
+        await rt.send_body(peer, {'t': 'reply', 'id': '3'})  # 짧은 공백은 줄을 남기지 않는다
+        rt.put(peer, {'t': 'state'})
+        rt.put(peer, {'t': 'state'})
+        await asyncio.sleep(.05)
+        return peer
+    peer = run(client, check)
+    assert 1.5 <= peer.tx_gap_max < 2
+    gaps = [r.getMessage() for r in caplog.records if 'Realtime send gap' in r.getMessage()]
+    assert len(gaps) == 1 and 'send gap 1.5' in gaps[0], gaps
+    closed = [r.getMessage() for r in caplog.records if 'closed 1013 (send_queue_full)' in r.getMessage()]
+    assert closed and 'max send gap 1.5' in closed[0], closed
+
+
+def test_ping_replies_keep_flowing_while_the_screen_writer_waits_on_db(client, seeded, rt):
+    """화면 writer 가 권한 DB 를 2.5 초 기다려도 ping 응답 (urgent 길) 은 따로 나가, 웹 SILENT_MS (3 초) 안에 늘 프레임이 있다.
+    주기 state 는 큐 밖이라 그동안 큐도 차지 않는다."""
+    from dataclasses import replace
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        ag.send_json(state(30))
+        assert reply(ws, send(ws, 'sub', robots=[rid], streams=['state']))['ok']
+        receive(ws, 'state')
+        peer = next(iter(rt.screens.values()))
+        hold = {'release': None}
+        real = rt.refresh_policy
+
+        async def blocked(p, **kw):
+            if hold['release'] is not None and not hold['release'].is_set():
+                if asyncio.current_task() is hold.get('writer'):
+                    hold['entered'] = rt.clock()
+                await hold['release'].wait()  # 권한 DB 가 멈춘 것처럼 (모든 읽기)
+            return await real(p, **kw)
+
+        async def stall():
+            hold['release'] = asyncio.Event()
+            hold['writer'] = next(t for t in asyncio.all_tasks() if t.get_coro().__qualname__.endswith('.writer')
+                                  and t.get_coro().cr_frame and t.get_coro().cr_frame.f_locals.get('peer') is peer)
+            rt.refresh_policy = blocked
+            peer.policy = replace(peer.policy, checked=rt.clock() - 1.0)  # writer 는 다음 로봇 프레임에서 DB 를 기다린다
+            return rt.clock()
+
+        run(client, stall)
+        times, end = [], time.monotonic() + 2.5
+        async def event():  # 로봇 사건: writer 가 이 프레임에서 오래된 권한 때문에 DB 를 기다린다
+            assert rt.put(peer, {'t': 'event', 'robot': rid, 'code': 'RUN_HANDOVER_FAILED', 'data': {}})
+        run(client, event)
+        while time.monotonic() < end:
+            got = reply(ws, send(ws, 'ping'))  # 권한이 오래되어 POLICY_STALE 이어도 응답 프레임은 온다
+            assert got is not None
+            times.append(time.monotonic())
+            time.sleep(.5)
+
+        async def unblock():
+            stuck = 'entered' in hold and not hold['writer'].done()
+            del rt.refresh_policy
+            hold['release'].set()
+            return stuck, peer.queue.qsize(), peer.close_reason
+        stuck, qsize, reason = run(client, unblock)
+        assert stuck and reason is None and qsize <= 2, (stuck, qsize, reason)
+        assert len(times) >= 4 and max(y - x for x, y in zip(times, times[1:])) < 1.5, times
