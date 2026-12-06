@@ -209,7 +209,12 @@ def test_server_restart_waits_for_old_started_slot_without_agent_report(seeded, 
         frames = [(f.get('t'), f.get('cause')) for f in agent.seen[seen:]
                   if f.get('t') in {'stop', 'run.start'}]
         print(f'STARTED restart, overdue={overdue_seconds}s, timeline={history}, frames={frames}, gen={agent.gen}, latched={agent.latched}')
-        assert all(state == 'STARTED' and not opened for _, state, _, opened in history)
+        # Codex 6 차 (12/06 14:16) 보고대로: 보고 없는 옛 STARTED 는 재접속 +60 초에 RUN_REPORT_LOST 로 닫히고, 그 끝 사건부터
+        # 300 초 쉰 뒤 (+360 초) 새 칸 하나. 그 전에는 새 칸이 없다 (이전 기대는 STARTED 가 계속 남는 것이었음)
+        assert [(t, st) for t, st, _, _ in history[:2]] == [(0, 'STARTED'), (13, 'STARTED')]
+        assert history[2][1:3] == ('FAILED', 'RUN_REPORT_LOST')
+        assert all(not opened for _, _, _, opened in history[:4])
+        assert len(history[4][3]) == 1
 
 
 @pytest.mark.parametrize('soc', [95., 10.])

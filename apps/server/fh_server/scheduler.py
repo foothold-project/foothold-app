@@ -814,7 +814,8 @@ class Scheduler:
             # hello 의 snapshot) 은 새 보고가 아니다: 그것으로 갱신하면 무보고 STARTED 가 RUN_REPORT_LOST 로 닫히지
             # 않는다 (Codex 5 차 12/06: 모의 48 시간 STARTED).
             self.reported[item['slot_id']] = at
-        elif at >= item['end_at'] + REPORT_GRACE and at - seen >= REPORT_GRACE:
+        elif (not (run and run.get('status') in TERMINAL)  # 접수 · 저장된 끝 보고 (rt.runs) 는 마감보다 먼저 (Codex 6 차)
+              and at >= item['end_at'] + REPORT_GRACE and at - seen >= REPORT_GRACE):
             # No agent report past the slot's end (and for a grace this process watched): not STARTED forever.
             self.reported.pop(item['slot_id'], None)
             self._release(rid, None, item['run_id'])
