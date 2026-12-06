@@ -560,9 +560,15 @@ class DriveSession(Session):
             return ()
         return super()._submit_reconnect_unlock(frame)
 
+    def start_rest(self):
+        """START 중 신선한 LowState 가 정지인가. 피드백 대역 (시험 SimpleNamespace) 에 START 판정이 없으면 아니다."""
+        start = getattr(self.feedback, '_start_mode', None)
+        moving = getattr(self.feedback, 'low_moving', None)
+        return bool(start and moving and start() and moving() is False)
+
     def _state(self):
         result = {**super()._state(), **project(self.feedback.telemetry(), self.now())}
-        if result.get('speed') is None and self.feedback._start_mode() and self.feedback.low_moving() is False:
+        if result.get('speed') is None and self.start_rest():
             # START 중에는 순정 SportModeState (몸 속도) 가 오지 않는다 (Go2 X 12/06 19:27 ~ sport 0). 신선한 LowState 의 자이로 ·
             # 관절 속도가 정지면 몸 속도 0 으로 보고한다 (움직임 · 낡음 · 없음은 지금처럼 null). 웹 정지 확인 (restLatched) 이
             # speed null 에 걸려 「정지 확인 중 · 속도 확인 못 함」 에 멈추고 「조종 시작」 풀기를 보내지 않던 것.

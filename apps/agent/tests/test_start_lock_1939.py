@@ -1,5 +1,5 @@
 """Go2 X 12/06 19:27 ~ 19:38 실기 START 잠김 재현 (final9 311f1b291): START 중 순정 SportModeState 0 건 · LowState 만.
-앱 STOP 뒤 정지 확인이 늘 sample_old 로 꺾여 「조종 시작」 이 안 풀렸고, 잠금 중 엎드리기 · 앉기 · 순정 넘김이 LATCHED 로 거절됐다.
+앱 STOP 뒤 정지 확인이 늘 sample_old 로 꺾여 「조종 시작」 이 안 풀렸고, 잠금 중 엎드리기 · 앉기가 LATCHED 로 거절됐다.
 가짜 실행기 소켓 · 가짜 SDK 만. 로봇 · DDS 없음."""
 from test_go2_start_input import FakeRunner, runner, start_drive_rig, drive_forward  # noqa: F401 (fixture)
 
@@ -69,23 +69,37 @@ def test_start_latched_stand_up_moves_and_hello_still_wait_for_unlock(tmp_path, 
     assert not runner.keys
 
 
-def test_start_latched_exit_to_classic_and_sport_goes_to_runner(tmp_path, monkeypatch, runner):
-    # START 에서 순정 Classic · Sports 로 나가는 넘김은 잠금 중에도 실행기 키 (실행기 gait_under_stop_). START · AME-2 로는 풀기 뒤.
+def test_start_latched_gait_change_never_reaches_runner(tmp_path, monkeypatch, runner):
+    # Codex 12/06 20:21 막음 1: 실행기의 순정 넘김은 순정으로 돌아온 뒤 RecoveryStand (일어서기) 를 낸다. 잠금 중에는 어떤
+    # 전환도 실행기에 보내지 않는다 (START -> 순정은 「조종 시작」 으로 푼 뒤).
     _, sink, _, _, _, frame = latched_after_user_stop(tmp_path, monkeypatch, runner)
     runner.keys.clear()
-    frame('gait', request_id='g-ame2', lease_id='fake-lease', gait='ame2')
-    assert sink.gait.result['code'] in ('GAIT_LATCHED', 'GAIT_NOT_READY'), sink.gait.result
-    frame('gait', request_id='g-classic', lease_id='fake-lease', gait='classic')
-    assert (sink.gait.result['status'], sink.gait.result['code']) == ('RUNNING', 'RUNNER_SENT'), sink.gait.result
-    runner.serve(); sink.drain()
-    assert runner.keys[-1]['key'] == 'START+RIGHT'
+    for gait in ('classic', 'sport', 'ame2'):
+        frame('gait', request_id='g-' + gait, lease_id='fake-lease', gait=gait)
+        assert sink.gait.result['status'] == 'REJECTED', sink.gait.result
+        assert sink.gait.result['code'] in ('GAIT_LATCHED', 'GAIT_NOT_READY'), sink.gait.result
+    sink.drain(); runner.serve(wait=False)
+    assert not runner.keys
     assert sink.latched and sink._operator_stop
-    for _ in range(3):   # 같은 잠금으로는 넘김을 끊지 않는다
-        sink.drain()
-        assert sink.gait.result['code'] in ('RUNNER_SENT', 'RUNNER_STARTED'), sink.gait.result
-    frame('stop', cause='user_stop', stop_ref=2)   # 넘김 중 새 STOP 은 끊는다 (앱 STOP 즉시 그대로)
-    sink.drain()
-    assert sink.gait.result['code'] == 'GAIT_CANCELLED'
+
+
+def test_start_latched_lowering_keys_only_from_standing(tmp_path, monkeypatch, runner):
+    # Codex 12/06 20:21 막음 2: 앉아 있는 몸 (실행기 dog_sitting) 에 R1+B 는 dog_rise (일어서기). 잠금 중 낮추기 키는
+    # 실행기 정책 중 (서 있음) 일 때만 보내고, 앉음 · 엎드림 · 바뀌는 중에는 보내지 않는다.
+    for phase in ('dog_sitting', 'damping', 'standing_up'):
+        rig = tmp_path / phase
+        rig.mkdir()
+        _, sink, _, _, measured, frame = latched_after_user_stop(rig, monkeypatch, runner, phase=phase)
+        runner.keys.clear()
+        frame('action', request_id='sit-' + phase, lease_id='fake-lease', action='Sit', params={}, confirmed=False)
+        # 앉음 · 엎드림에서 앉기는 이어 하기 (일어서기 먼저) 라 잠금에서 그 첫 키가 막힌다 (RUNNER_IGNORED_STOPPED)
+        assert sink.actions.result['status'] == 'REJECTED', (phase, sink.actions.result)
+        assert sink.actions.result['code'] in ('LATCHED', 'RUNNER_IGNORED_STOPPED'), (phase, sink.actions.result)
+        frame('posture', request_id='down-' + phase, lease_id='fake-lease', action='stand_down')
+        assert (sink.posture_result or {}).get('code') != 'RUNNER_SENT', (phase, sink.posture_result)   # 엎드림은 noop
+        sink.drain(); runner.serve(wait=False)
+        assert not runner.keys, (phase, runner.keys)
+        assert sink.latched and sink._operator_stop
 
 
 def test_start_still_reports_speed_zero_for_the_web_stop_confirm(tmp_path, monkeypatch, runner):

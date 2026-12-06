@@ -95,6 +95,19 @@ class Actions:
                     and (action in EXECUTION_MAX_S or action == 'StopMove')
                     and not (action == 'RiseSit' and sample.get('sitting_settled', False)) else None)
 
+    def lowers(self, action):
+        """잠금 중 보내도 되는 키인가: 제자리에서 지금보다 낮추는 것만. 실행기 정책 중 (서 있음 · STANDING) 일 때만
+        엎드리기 · 앉기를 보낸다. 앉아 있는 몸에 R1+B 는 dog_rise (일어서기), 그 밖 (엎드림 · 바뀌는 중 · 모름) 도 보내지 않는다
+        (Codex 12/06 20:21 VERIFY-STARTLOCK1 막음 2)."""
+        if action not in LOWER_IN_PLACE:
+            return False
+        snapshot = self.sink.posture_feedback
+        try:
+            posture = snapshot() if snapshot is not None else None
+        except Exception:   # noqa: BLE001 - 모르면 보내지 않음
+            return False
+        return bool(posture) and posture.get('state') == 'STANDING' and bool(posture.get('walkable'))
+
     def runner(self, request_id, action, lease, confirmed, key=None):
         """START 중 요청 하나: (status, code). 실행기는 리모컨 키와 같은 조건 (정책 중 · 앉아 있는 중) 에서만 시작한다.
         SDK 자세 · 정지 판정은 순정 상태 보고가 없어 쓰지 않는다. 보냄은 실행기 접수도 동작 완료도 아니다.
@@ -110,7 +123,7 @@ class Actions:
                   # 제자리에서 낮추는 키 (엎드리기 L2+A · 앉기 R1+B 정책 중) 는 잠금 중에도 보낸다 (팀장 12/06 19:33 · 19:34 「앱에
                   # 엎드리기 있잖아. 왜 못 앉아.」): 실행기는 앱 STOP 중에도 이 키를 받고 (app_input.cpp: START 키만 stopped) 리모컨이
                   # 쓰는 중이면 remote 로 버린다. 순정 엎드리기도 잠금 중 그대로 받는다 (sink.posture_blocked).
-                  'LATCHED' if s.latched and action not in LOWER_IN_PLACE else
+                  'LATCHED' if s.latched and not self.lowers(action) else
                   'CONFIRM_REQUIRED' if action in DANGEROUS and confirmed is not True else None)
         if reason:
             return 'REJECTED', reason
