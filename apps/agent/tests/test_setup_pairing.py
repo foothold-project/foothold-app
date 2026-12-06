@@ -303,13 +303,12 @@ def test_revocation_stops_locks_and_cannot_rearm_same_approval(reason):
     gate.apply(MotionCommand(velocity=(1.5,0,0)))
     # 12/06 08:10 링크 끊김 · 연결 끊김 · 소켓 닫힘은 Core 를 잠그지 않음 (0 · 조종권 회수만). 걷힌 옛 출력기는 잠긴 채 버림
     assert gate.active is None and old_sink.latched
-    assert session.core.latch is (reason not in ('link-lost', 'disconnect', 'transport'))
-    if reason in ('disconnect', 'transport', 'link-lost'):
-        # 링크 끊김은 스스로 건 잠금: 앱 움직임이 없었으니 순정 몸에 아무것도 보내지 않는다 (12/03 18:28).
-        # 앱 움직임이 있었을 때의 Move(0) 만 (걸음 모드 유지) 은 test_go2_remote_yield 와 link_loss_gait 시험이 본다
-        assert made[0][1].calls[before:] == []
-    else:
-        assert made[0][1].calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    # 명시 승인 회수 (revoke) 도 사람 STOP 이 아니라 Core 를 잠그지 않는다 (LIVE9 · 팀장 12/06 17:44 자발 STOP 없음).
+    # 조종권 · 승인은 거두고, 걷힌 옛 출력기는 잠긴 채 버린다 (위 old_sink.latched)
+    assert session.core.latch is (reason not in ('link-lost', 'disconnect', 'transport', 'revoke'))
+    # 사람 입력 없는 닫힘의 몸 출력은 비상 길 영점 Move(0) 하나뿐 · StopMove 없음 (LIVE9 규칙).
+    # 영점이 실패하면 StopMove 로 정지 송신을 지킨다 (test_close_zero_fallback_final9c)
+    assert made[0][1].calls[before:] == [('Move',(0,0,0))]
     assert not session.lease_confirmed and session.lease_id is None
     wall.value = 1000; now.value = 0; nic_ok[0] = True
     client._emit(session.connect())
@@ -432,7 +431,7 @@ def test_fake_http_dds_and_real_loopback_ws_pair_save_approve_move_expire(tmp_pa
                            for kind, axes in motion[0][0].calls)
                 async with asyncio.timeout(2):
                     while observed['gate'].active is not None: await asyncio.sleep(.01)
-                assert motion[0][1].calls[-1] == ('StopMove',())
+                assert motion[0][1].calls[-1] == ('Move',(0,0,0))   # 닫힘 정지는 영점 (LIVE9 규칙 · StopMove 없음)
                 assert observed['session'].core.latch
                 await ws.send(json.dumps(dict(t='field_approval', expires_at=approval)))
                 await asyncio.sleep(.05)
@@ -602,7 +601,7 @@ def test_server_field_approval_clock_skew_and_expired_boundary(skew, accepted):
             assert gate.last_expiry == 2800
             wall.value = 2800
             gate.apply(MotionCommand(velocity=(1.5,0,0)))
-            assert gate.active is None and made[0][1].calls[-1] == ('StopMove',())
+            assert gate.active is None and made[0][1].calls[-1] == ('Move',(0,0,0))   # 만료 닫힘은 영점 (LIVE9 규칙)
     finally:
         gate.revoke()
 
@@ -832,7 +831,9 @@ def test_stop_while_field_gate_closed_reports_closed_and_outputs_nothing():
     calls = [list(pair.calls) for pair in made[0]]
     client._emit(session.receive({'t':'stop', 'stop_ref':7}))
     value = session._state()
-    assert value['field_gate'] == 'CLOSED' and value['latched'] is True
+    # 승인 회수는 Core 를 잠그지 않으므로 (LIVE9) 닫힌 관문의 앱 STOP 은 operator_stop 으로만 남고 latched 는 거짓이다.
+    # 관문이 닫혀 출력기가 없으니 몸 출력은 없다 (아래). 잠김 표시 차이는 Codex ROBOT3 가 상태 보고 차이로 적음
+    assert value['field_gate'] == 'CLOSED' and value['latched'] is False
     assert [list(pair.calls) for pair in made[0]] == calls and len(made) == 1
     assert session.operator_stop
     never = rig()

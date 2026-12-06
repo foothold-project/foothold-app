@@ -143,7 +143,7 @@ def test_identity_change_revokes_motion_stops_and_locks(change):
         else: identity.checked -= .21
         assert not gate.allowed() and gate.active is None and session.core.latch
         assert session.lease_id is None
-        assert made[0][1].calls[-2:] == [('Move', (0, 0, 0)), ('StopMove', ())]
+        assert made[0][1].calls[-1:] == [('Move', (0, 0, 0))]   # 신원 닫힘 정지는 영점 (LIVE9 규칙 · StopMove 없음)
     asyncio.run(scenario())
 
 
@@ -214,7 +214,7 @@ def test_runtime_continuously_checks_body_mac_and_stops_on_change():
             current[0] = '02:00:00:00:00:12'
             await until(lambda:seen['gate'].active is None)
             assert identity.fault and seen['session'].core.latch
-            assert made[0][1].calls[-1] == ('StopMove', ())
+            assert made[0][1].calls[-1] == ('Move', (0, 0, 0))   # 신원 닫힘 정지는 영점 (LIVE9 규칙)
         finally:
             stop.set(); seen['pulse'].cancel()
             await asyncio.wait_for(task, 2)
