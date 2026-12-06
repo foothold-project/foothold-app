@@ -122,6 +122,10 @@ def enable_autostart(root):
 SERVICE_BACKUP = 'service-backup'   # 앞 판 백업 폴더 안: 설치 전 유닛 파일 · HiPAN 덧붙임 (손 되돌리기 · 실패 되돌리기)
 
 
+class SystemctlFailed(OSError):
+    """systemctl --user 이 0 이 아닌 종료 코드."""
+
+
 class ServiceRestoreFailed(RuntimeError):
     """유닛 · 덧붙임을 설치 전으로 되돌리지 못함. 손으로 service-backup/snapshot 에서 되돌려야 한다."""
 
@@ -241,10 +245,16 @@ def install_or_update(root, version, do_install, *, ctl=systemctl, enabled=autos
         if autostart and not enabled():
             turn_on(root)
         return 'same'
+    def call(*args):
+        """systemctl 한 번. 예외 없이 비정상 종료 (returncode 0 아님 · False) 도 실패 (12/06 Codex VERIFY-HIPAN-E5750D)."""
+        result = ctl(*args)
+        if result is False or getattr(result, 'returncode', 0) not in (0, None):
+            raise SystemctlFailed('systemctl --user '+' '.join(args)+' exit '+str(getattr(result, 'returncode', result)))
+        return result
     backup, was_on, snap = None, False, None
     if root.exists():
         was_on = enabled()
-        ctl('stop', UNIT)
+        ctl('stop', UNIT)   # 유닛이 없거나 이미 멈춘 기체는 0 이 아니어도 된다 (바꾸는 것 없음)
         old = installed_version(root) or {}
         stamp = (clock or (lambda: datetime.now(timezone.utc)))().strftime('%Y%m%dT%H%M%SZ')
         backup = root.with_name(f"foothold-robot.bak-{str(old.get('commit') or 'old')[:8]}-{stamp}")
@@ -256,27 +266,32 @@ def install_or_update(root, version, do_install, *, ctl=systemctl, enabled=autos
         (root/'VERSION').write_text(json.dumps(version, indent=2)+'\n')
         snap = refresh_service(root, (backup or root.with_name('foothold-robot.service-pre'))/SERVICE_BACKUP)
         if snap is not None:
-            ctl('daemon-reload')
+            call('daemon-reload')
         if was_on or autostart:
             turn_on(root)
-    except BaseException:
-        restore_failed = None
-        if snap is not None:   # 유닛 · 덧붙임을 설치 전 바이트로 통째로 (대조 실패면 ServiceRestoreFailed 로 크게 멈춤)
+    except BaseException as error:
+        # 깃발 한 곳: 유닛 · 덧붙임 복원이 어디서든 실패하면 (refresh 안 · 여기 · 복원 뒤 reload) 서비스를 시작 · enable 하지 않는다
+        restore_failed = error if isinstance(error, ServiceRestoreFailed) else None
+        if snap is not None and restore_failed is None:   # 유닛 · 덧붙임을 설치 전 바이트로 통째로
             try:
                 restore_snapshot(root.parent, snap)
-                ctl('daemon-reload')
-            except ServiceRestoreFailed as failed:
-                restore_failed = failed
-                print('SERVICE_RESTORE_FAILED '+str(failed)+'; 손으로 앞 판 백업 '+SERVICE_BACKUP+'/snapshot 에서 되돌리세요',
-                      file=sys.stderr)
+                call('daemon-reload')
+            except BaseException as failed:
+                restore_failed = failed if isinstance(failed, ServiceRestoreFailed) else ServiceRestoreFailed(repr(failed))
+        if restore_failed is not None:
+            print('SERVICE_RESTORE_FAILED '+str(restore_failed)+'; 서비스를 켜지 않음. 손으로 앞 판 백업 '+SERVICE_BACKUP
+                  +'/snapshot 에서 ~/.config/systemd/user 로 되돌리고 daemon-reload', file=sys.stderr)
         if backup is not None:
             if root.exists():
                 root.rename(root.with_name(backup.name.replace('.bak-', '.failed-', 1)))
             backup.rename(root)
             if was_on and restore_failed is None:
-                ctl('start', UNIT)
-        if restore_failed is not None:   # 유닛 · 덧붙임이 설치 전과 다름: 서비스를 올리지 않고 크게 멈춘다
-            raise restore_failed
+                try:
+                    call('start', UNIT)
+                except SystemctlFailed as failed:   # 원래 오류를 덮지 않고 알림
+                    print('앞 판 서비스 다시 시작 실패: '+str(failed), file=sys.stderr)
+        if restore_failed is not None:
+            raise restore_failed from error
         raise
     return 'installed' if backup is None else 'updated'
 

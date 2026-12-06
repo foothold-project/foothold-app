@@ -260,3 +260,55 @@ def test_restore_snapshot_detects_mismatch(tmp_path, monkeypatch):
     monkeypatch.setattr(I, 'service_snapshot', lambda home: {'unit': None, 'drop': None, 'drop_mode': None})
     with pytest.raises(I.ServiceRestoreFailed):
         I.restore_snapshot(tmp_path, before)
+
+
+# ---- 12/06 Codex VERIFY-HIPAN-E5750D: systemctl 종료 코드 · 복원 실패 깃발 ----
+class Done:
+    def __init__(self, code):
+        self.returncode, self.stdout, self.stderr = code, '', ''
+
+
+def test_daemon_reload_nonzero_exit_fails_install_and_restores(tmp_path):
+    root, before = fault_home(tmp_path)
+    calls = []
+    def ctl(*args):
+        calls.append(args)
+        return Done(1 if args == ('daemon-reload',) and calls.count(args) == 1 else 0)
+    with pytest.raises(I.SystemctlFailed):
+        I.install_or_update(root, V2, fake_install('v2'), ctl=ctl, enabled=lambda: True, clock=CLOCK, turn_on=lambda r: None)
+    assert I.service_snapshot(tmp_path) == before and (root/'code.txt').read_text() == 'old'
+    assert calls[-1] == ('start', I.UNIT)
+
+
+@pytest.mark.parametrize('where', ['restore-reload', 'restore-files', 'inside-refresh'])
+def test_any_restore_failure_raises_flag_and_never_starts(tmp_path, monkeypatch, where):
+    root, before = fault_home(tmp_path)
+    calls = []
+    def ctl(*args):
+        calls.append(args)
+        return Done(1 if args == ('daemon-reload',) else 0)   # 첫 reload 실패 → 복원, 복원 뒤 reload 도 실패
+    if where == 'restore-files':
+        monkeypatch.setattr(I, 'restore_snapshot', lambda h, s: (_ for _ in ()).throw(OSError('injected')))
+    if where == 'inside-refresh':
+        real = Path.unlink
+        monkeypatch.setattr(Path, 'unlink', lambda self, *a, **k: (_ for _ in ()).throw(OSError('injected'))
+                            if self.name == 'b-hipan.conf' else real(self, *a, **k))
+        monkeypatch.setattr(I, 'restore_snapshot', lambda h, s: (_ for _ in ()).throw(I.ServiceRestoreFailed('injected')))
+    turned = []
+    with pytest.raises(I.ServiceRestoreFailed):
+        I.install_or_update(root, V2, fake_install('v2'), ctl=ctl, enabled=lambda: True, clock=CLOCK, turn_on=turned.append)
+    assert not any(c[0] in ('start', 'enable') for c in calls) and turned == []
+    assert (root/'code.txt').read_text() == 'old'
+
+
+def test_main_exit_3_on_restore_failure(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(I, 'destination', lambda: tmp_path/'foothold-robot')
+    monkeypatch.setattr(I, 'checked_bundle', lambda b: (None, {}))
+    monkeypatch.setattr(I.platform, 'system', lambda: 'Linux')
+    monkeypatch.setattr(I.platform, 'machine', lambda: 'aarch64')
+    monkeypatch.setattr(I.sys, 'version_info', (3, 10, 12))
+    monkeypatch.setattr(I.shutil, 'which', lambda *a, **k: '/usr/bin/x')
+    monkeypatch.setattr(I, 'bundle_version', lambda b: V2)
+    monkeypatch.setattr(I, 'install_or_update', lambda *a, **k: (_ for _ in ()).throw(I.ServiceRestoreFailed('x')))
+    monkeypatch.setattr(I.Path, 'is_file', lambda self: True)
+    assert I.main(['--install', '--server', 'https://127.0.0.1:8810']) == 3
