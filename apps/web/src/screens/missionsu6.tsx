@@ -143,8 +143,26 @@ export function MissionsU6(c: MissionProps & { initial?: View }) {
     pick: (f: string) => { setMapFloor(f); const first = listed.find((s) => s.floor_ids[0] === f); m.setSel(first?.id ?? ''); } };
   const [view, setView] = useState<View>(() => {
     const pick = tabTop.missions ? null : keptMission.setupRobot;   // 위쪽 탭 「임무」 로 들어옴 = 첫 화면(남은 준비 화면 열지 않음 · 팀장 12/03 20:32)
-    return c.initial ?? (back ? { at: 'day' } : pick?.user === c.user.id ? { at: 'setup', robot: pick.id } : { at: 'main' });
+    // X14(팀장 12/06 18:47): 로봇 탭 「임무 추가」 = 새 임무가 아니라 첫 화면에서 그 로봇이 돌 수 있는 지도의 임무를 골라 배정(로봇은 골라 둔 채)
+    return c.initial ?? (back ? { at: 'day' } : { at: 'main' });
   });
+  const [forRobot] = useState(() => (!tabTop.missions && keptMission.setupRobot?.user === c.user.id ? keptMission.setupRobot.id : ''));
+  const [forNote, setForNote] = useState('');
+  useEffect(() => {
+    if (!forRobot || !setupMaps.length) return;
+    let live = true;
+    const now = new Date(), t1 = new Date(now.getTime() + 60_000).toISOString(), name = c.robots.find((r) => r.id === forRobot)?.name ?? '로봇';
+    // 그 로봇을 후보로 주는 첫 등록 지도(서버 floor_id 거름 = 그 세계 · 짝 지도)
+    (async () => { for (const p of setupMaps) {
+      const ok = await api.availability(now.toISOString(), t1, c.cancel, p.floor.id).then((r) => r.items.some((a) => a.robot_id === forRobot), () => false);
+      if (!live) return;
+      if (ok) { setMapFloor(p.floor.id); const first = listed.find((y) => y.floor_ids[0] === p.floor.id); if (first) m.setSel(first.id);
+        setForNote(`${name} 이 돌 수 있는 ${floorName(p.floor.name)} 임무입니다 · 임무를 고르고 「일정에 추가」 를 누르세요`); return; }
+    } setForNote(`${name} 이 돌 수 있는 등록 지도를 찾지 못했습니다 · 새 임무로 만드세요`); })();
+    return () => { live = false; };
+  }, [forRobot, setupMaps.length, listed.length > 0]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!forNote) return; const t = setTimeout(() => setForNote(''), 12_000); return () => clearTimeout(t); }, [forNote]);
+  useToast('mission-for-robot', forNote && view.at === 'main' ? <span data-tone="info" data-for-robot>{forNote}</span> : null);
   useEffect(() => { dayBack.want = false; if (tabTop.missions) { tabTop.missions = false; keptMission.setupRobot = null; } }, []);
   const main = () => { keptMission.setupRobot = null; setView({ at: 'main' }); setAt(null); m.again(); };
   const rehearse = (id: string) => { m.setSel(id); setView({ at: 'rehearse' }); };

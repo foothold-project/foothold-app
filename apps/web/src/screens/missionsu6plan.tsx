@@ -218,7 +218,7 @@ function MapLook({ ed, route, x, r, robots, user, p, name, sel, setSel, pending,
     {sim && (sr && bot ? <SimDrive key={sr.id} user={user} r={sr} /> : <div className="g dk" role="status" style={{ left: '50%', top: '84px', transform: 'translateX(-50%)', padding: '12px 16px', borderRadius: '14px', zIndex: 4, fontSize: '14px', fontWeight: '700', maxWidth: '620px' }} data-sim-none>{!can3 ? SIM_NO_3D : reh.msg || REH_STARTING}</div>)}
     {sim && rb && sr === rb && <span className="g dk pill" style={{ left: '24px', bottom: '96px', height: '30px', fontSize: '12.5px', zIndex: 4 }} data-rehearsal-bot={rb.id}>{REH_NOTE}</span>}
     {/* 키 안내 = 로봇 탭 조종 뷰 아래 키 안내 줄과 같은 꼴(KeyLine · Hint) · 같은 자리 하나만(mai 16:0x) */}
-    {sim && sr && bot && <div className="g u6-khint" style={{ left: '50%', right: 'auto', transform: 'translateX(-50%)', bottom: '24px', zIndex: 4 }} data-sim-keys><KeyLine><Hint h={SIM_HINT} /></KeyLine></div>}
+    {sim && sr && bot && <div className="g u6-khint" style={{ left: '50%', right: 'auto', transform: 'translateX(-50%)', bottom: '24px', zIndex: 4 }} data-sim-keys><KeyLine><LeftHand /><Hint h={SIM_HINT} /></KeyLine></div>}
     {/* 오른쪽 위 작은 지도: 누르면 큰 지도와 자리 바꿈(W27 · v3k 07a/07b) */}
     {can3 && <div className="g dk" style={{ right: '24px', top: '24px', width: '372px', height: '230px', borderRadius: '16px', overflow: 'hidden', padding: 0, zIndex: 3 }} data-mini={big === '2d' ? '3d' : '2d'}>
       <div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} still={big !== '2d'} /></div>
@@ -229,7 +229,16 @@ function MapLook({ ed, route, x, r, robots, user, p, name, sel, setSel, pending,
 }
 
 /** 시뮬 보기 키 안내(로봇 탭 조종 뷰 KEY_HINT 와 같은 말 · 같은 꼴) */
-export const SIM_HINT: [string, string][] = [['방향키 W S', '이동'], ['A D', '돌기'], ['Space', '정지'], ['끌기', '시점'], ['우클릭', '이 자리에 할 일']];
+// C10(팀장 12/06 18:47): 임무에서 시뮬로 할 때만 왼손 조작(WASD) 안내 · 조종 뷰 안내(로봇 탭 KEY_HINT)는 그대로
+export const SIM_HINT: [string, string][] = [['Space', '정지'], ['끌기', '시점'], ['우클릭', '이 자리에 할 일']];
+/** 왼손 키 묶음 그림: W 위 · A S D 아래(키보드 자리 그대로) + W S 앞뒤 · A D 돌기 */
+export function LeftHand() {
+  const k = (c: string) => <kbd className="u6-kbd" style={{ width: '22px', height: '20px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}>{c}</kbd>;
+  return <span className="row" style={{ gap: '8px', alignItems: 'center' }} data-left-hand>
+    <span style={{ display: 'inline-grid', gridTemplateColumns: 'repeat(3, 22px)', gap: '2px' }} aria-label="왼손 W A S D">
+      <span />{k('W')}<span />{k('A')}{k('S')}{k('D')}</span>
+    <span>왼손 · W S 앞뒤 · A D 돌기</span></span>;
+}
 export const SIM_NO_WORLD = '이 지도는 서버 시뮬 목록에 없어 예행 로봇을 띄울 수 없습니다.';
 export const SIM_NO_3D = '이 지도는 3D 판이 없어 시뮬 보기를 쓸 수 없습니다.';
 export const REH_STARTING = '예행 로봇을 띄우는 중…';
