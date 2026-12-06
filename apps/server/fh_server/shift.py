@@ -1086,11 +1086,14 @@ def seat_write(factory, org_id, at, regroup, jobs):
                                     end_at=at + SEAT_INSPECT, memo=f'{SEAT_MEMO} · 점검', created_by=owner))
                 opened += 1
                 continue
-            last = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id == robot_id,
-                ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.duty.is_(True), ScheduleSlot.assignment_id.is_not(None),
-                ScheduleSlot.sim_history.is_(False)).order_by(ScheduleSlot.start_at.desc()).limit(1))
-            assignment = last and db.get(Assignment, last.assignment_id)
-            if assignment is None or assignment.status != 'ACTIVE':
+            # 본은 배정이 살아 있는 (ACTIVE) 마지막 근무조 칸. 12/06 21:00 관제 근무조를 큰 공장 1 층으로 되돌릴 때 현장 배정을
+            # REMOVED 로 내리면, 마지막 칸만 보던 앞 판은 그 로봇에 순찰을 다시는 열지 않았다 (duty_factory1f.py · DUTY-1F-2058.md)
+            last = db.scalar(select(ScheduleSlot).join(Assignment, (Assignment.org_id == ScheduleSlot.org_id)
+                & (Assignment.id == ScheduleSlot.assignment_id)).where(ScheduleSlot.org_id == org_id,
+                ScheduleSlot.robot_id == robot_id, ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.duty.is_(True),
+                ScheduleSlot.sim_history.is_(False), Assignment.status == 'ACTIVE', Assignment.robot_id == robot_id)
+                .order_by(ScheduleSlot.start_at.desc()).limit(1))
+            if last is None:
                 continue
             db.add(ScheduleSlot(org_id=org_id, robot_id=robot_id, kind='CONFIRMED', start_at=at, end_at=at + SEAT_PATROL,
                                 scenario_id=last.scenario_id, scenario_version=last.scenario_version, gait=last.gait,

@@ -223,3 +223,30 @@ def test_fixed_sim_keeps_walking_and_charges_when_low(demo, seeded):
     assert ('theirs', 'BATTERY_SWAP', None) in got, got
     assert not any(n == 'theirs' and k == 'CONFIRMED' for n, k, _ in got), got
     assert a.run is not None and a.run['status'] == 'MOVING'
+
+
+def test_seat_patrol_copies_the_last_slot_whose_assignment_is_still_active(demo, seeded):
+    """12/06 21:00 관제 근무조 1 층: 현장 배정을 REMOVED 로 내린 로봇도 살아 있는 1 층 배정 칸을 본떠 순찰을 연다.
+    앞 판은 마지막 칸 (배정 REMOVED) 만 보고 그 로봇에 순찰을 다시는 열지 않았다."""
+    from uuid import UUID
+    from apps.server.fh_server.models import Assignment
+    client, sched, clock = demo
+    good = synthetic_assignment(seeded)
+    site = synthetic_assignment(seeded)   # 다른 층 (현장) 시나리오 · 배정, 아래에서 내림 (duty_factory1f)
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY'))
+    patrols(seeded, good, 'mine', [(kst(2, 20, 0), kst(2, 20, 30))])
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        removed = db.get(Assignment, UUID(site['assignment_id']))
+        removed.status, removed.removed_at = 'REMOVED', kst(3, 8, 0)
+        db.add(ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots']['mine'], kind='CONFIRMED',
+            scenario_id=UUID(site['scenario_id']), scenario_version=1, assignment_id=UUID(site['assignment_id']),
+            start_at=kst(2, 22, 0), end_at=kst(2, 23, 0), memo='현장 칸', created_by=seeded['users']['one'],
+            confirmed_by=seeded['users']['one'], duty=True))
+        db.commit()
+    assert shift.seat_write(sched.factory, seeded['org'], kst(3, 9, 0), [], [(str(seeded['robots']['mine']), 'run')]) == 1
+    with DBSession(engine) as db:
+        row = db.scalar(select(ScheduleSlot).where(ScheduleSlot.memo == f'{shift.SEAT_MEMO} · 순찰'))
+        assert str(row.scenario_id) == good['scenario_id'] and str(row.assignment_id) == good['assignment_id']
+        assert db.get(Assignment, row.assignment_id).status == 'ACTIVE'
+    engine.dispose()
