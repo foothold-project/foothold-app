@@ -61,12 +61,30 @@ stop_children() {
   return 0
 }
 trap stop_children EXIT
-# 12/06 조정 18:55: 앱 스캔 녹화 (raw_recording CAMERA_TOPICS) 와 앞 카메라 업로드 (D435iColor) 가 쓰는 D435i 컬러를 켬.
-# 3DGS 학습 사진이라 크게 · 15 fps (1280x720 JPEG 압축이 이 코어 5 에서 깊이와 같이 돈다 · 실기 부하 미측정).
-# FH_D435I_COLOR_PROFILE= (빈 값) 이면 예전처럼 컬러 끔 · 1920x1080x15 처럼 바꿀 수 있음.
-COLOR=${FH_D435I_COLOR_PROFILE-1280x720x15}
-if [ -n "$COLOR" ]; then COLOR_ARGS="enable_color:=true rgb_camera.color_profile:=$COLOR"; else COLOR_ARGS="enable_color:=false"; fi
-taskset -c 5 ros2 launch realsense2_camera rs_launch.py $COLOR_ARGS enable_infra1:=false enable_infra2:=false \
+# 컬러는 앱 스캔 녹화 중에만 (Codex 19:17 3 · 조정 19:38). 카메라는 늘 깊이 단독으로 띄우고, 스캔 표시 파일이 살아 있을 때만
+# 같은 노드에 enable_color 를 켠다 (realsense2_camera 4.x 실행 중 센서 켜고 끄기). 컬러가 안 오거나 깊이가 끊기면 바로 끄고
+# 그 스캔 동안 다시 켜지 않는다 (COLOR_FAILED). 켜는 중 노드가 죽어도 표시가 남아 systemd 재시작 뒤 깊이 단독.
+# 프로필: USB3 1280x720x15 · USB2 640x480x15 (USB2 · 3 이 오가는 기체). FH_D435I_COLOR_PROFILE= (빈 값) 이면 컬러를 아예 안 씀.
+SCAN_FILE=${FH_SCAN_ACTIVE_FILE:-/tmp/foothold-scan-active}
+COLOR_FAILED=${FH_D435I_COLOR_FAILED_FILE:-/tmp/foothold-d435i-color-failed}
+COLOR_START_S=${FH_D435I_COLOR_START_S:-10}
+COLOR_CHECK_S=${FH_D435I_COLOR_CHECK_S:-5}
+NODE=${FH_D435I_NODE:-/camera/camera}
+usb_speed() {
+  local d
+  for d in "${FH_USB_SYSFS:-/sys/bus/usb/devices}"/*; do
+    [ "$(cat "$d/idVendor" 2>/dev/null):$(cat "$d/idProduct" 2>/dev/null)" = 8086:0b3a ] && { cat "$d/speed" 2>/dev/null || echo 0; return; }
+  done
+  echo 0
+}
+SPEED=$(usb_speed)
+if [ "${SPEED%%.*}" -ge 5000 ] 2>/dev/null; then COLOR=${FH_D435I_COLOR_PROFILE-1280x720x15}; else COLOR=${FH_D435I_COLOR_PROFILE-640x480x15}; fi
+PROFILE_ARGS=; [ -n "$COLOR" ] && PROFILE_ARGS="rgb_camera.color_profile:=$COLOR"
+heard() { timeout "${FH_ROS_ECHO_S:-4}" ros2 topic echo --once "$1" >/dev/null 2>&1; }
+color_set() { timeout 15 ros2 param set "$NODE" enable_color "$1" >/dev/null 2>&1; }
+color_off() { color_set false; color_on=0; touch "$COLOR_FAILED"; echo "depth: $1 → 컬러 끔 · 이 스캔 동안 깊이 단독"; }
+color_on=0; color_t=0; color_seen=0
+taskset -c 5 ros2 launch realsense2_camera rs_launch.py enable_color:=false $PROFILE_ARGS enable_infra1:=false enable_infra2:=false \
   depth_module.depth_profile:=640x480x30 initial_reset:=false > "$TRACE/depth-camera-$(date +%Y%m%d-%H%M%S).log" 2>&1 &
 CAM=$!
 cd "$HOME/foothold-policy-1122/run"
@@ -78,8 +96,26 @@ while kill -0 $HEALTH 2>/dev/null && kill -0 $CAM 2>/dev/null; do
   read -r n badlat < <(depth_status)
   # 12/04 팀장: 스캔 중에는 건강 기록이 깊이를 받지 않는다 (/tmp/foothold-scan-active, 에이전트가 5 초마다 새로 찍음).
   # 그동안 0 장 · 첫 장 기다림 · 지연을 카메라 고장으로 세지 않는다. 30 초 넘은 파일은 무시 (에이전트가 죽은 경우).
-  scan_at=$(stat -c %Y /tmp/foothold-scan-active 2>/dev/null || echo 0); scan_age=$(( $(date +%s) - scan_at ))
-  if [ "$scan_age" -ge -5 ] && [ "$scan_age" -le 30 ]; then zero=0; badn=0; t=0; continue; fi
+  scan_at=$(stat -c %Y "$SCAN_FILE" 2>/dev/null || echo 0); scan_age=$(( $(date +%s) - scan_at ))
+  if [ "$scan_age" -ge -5 ] && [ "$scan_age" -le 30 ]; then
+    if [ -n "$COLOR" ] && [ $color_on = 0 ] && [ ! -e "$COLOR_FAILED" ]; then
+      echo "depth: 앱 스캔 녹화 → 컬러 켬 ($COLOR · USB ${SPEED})"
+      touch "$COLOR_FAILED"   # 확인 전까지는 실패로 둔다: 켜다 노드가 죽으면 재시작 뒤 다시 켜지 않음
+      color_on=1; color_t=0; color_seen=0
+      color_set true || color_off "컬러 켜기 거부"
+    elif [ $color_on = 1 ]; then
+      color_t=$((color_t + 1))
+      if [ $((color_t % COLOR_CHECK_S)) = 0 ]; then
+        if ! heard "$NODE/depth/camera_info"; then color_off "깊이 끊김"
+        elif heard "$NODE/color/camera_info"; then color_seen=1; rm -f "$COLOR_FAILED"
+        elif [ $color_seen = 1 ] || [ $color_t -ge "$COLOR_START_S" ]; then color_off "컬러 안 옴"
+        fi
+      fi
+    fi
+    zero=0; badn=0; t=0; continue
+  fi
+  rm -f "$COLOR_FAILED"
+  if [ $color_on = 1 ]; then color_set false; color_on=0; echo "depth: 스캔 끝 → 컬러 끔 (깊이 단독)"; fi
   if [ "$n" -gt 0 ]; then seen=1; zero=0; else zero=$((zero + 1)); fi
   # 11/24 팀장: 시계가 카메라보다 늦게 맞춰져 지연이 터무니없으면 (음수 · 0.5 초 넘음) 5 초 이어질 때 카메라를 다시 켬.
   # START (우리 모드) 중에는 다시 켜지 않음 (걷는 중 깊이가 몇 초 끊기지 않게 · 기록만 남음).

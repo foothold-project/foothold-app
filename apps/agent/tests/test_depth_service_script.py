@@ -228,9 +228,112 @@ def test_service_stop_during_camera_start_runs_graceful_shutdown_once(tmp_path):
     assert unit_keys(UNIT)[('Service', 'KillMode')] == ['mixed']
 
 
-def test_d435i_color_is_on_for_scan_photos():
-    """앱 스캔 녹화 (CAMERA_TOPICS) 와 D435iColor 가 쓸 컬러를 켠다 (조정 12/06 18:55 · 3DGS 사진). 빈 값이면 끔."""
-    script = SCRIPT.read_text()
-    assert 'FH_D435I_COLOR_PROFILE-1280x720x15' in script
-    assert 'enable_color:=true rgb_camera.color_profile:=$COLOR' in script
-    assert 'rs_launch.py $COLOR_ARGS ' in script and 'rs_launch.py enable_color:=false' not in script
+
+def color_run(tmp, *, speed=5000, color_works=True, depth_dies_with_color=False, node_dies_on_color=False,
+              scan=True, end_scan_after=None, run_s=7, failed_marker=False):
+    """Codex 19:17 3 · 조정 19:38: 컬러는 앱 스캔 중에만 · 실패하면 깊이 단독. 가짜 ros2 가 launch · param · topic 을 나눠 받는다.
+    상태 파일: color_state (param 으로 바뀜) · 컬러는 color_works 일 때만 들림 · 깊이는 depth_dies_with_color 면 컬러 켠 동안 끊김."""
+    b = tmp / 'bin'
+    b.mkdir()
+    log, state = tmp / 'ros.log', tmp / 'color_state'
+    (b / 'ros2').write_text(textwrap.dedent(f'''\
+        #!{sys.executable}
+        import os, signal, sys, time
+        log = open({str(log)!r}, 'a', buffering=1)
+        state = {str(state)!r}
+        on = os.path.exists(state) and open(state).read() == 'true'
+        if sys.argv[1] == 'launch':
+            log.write('launch ' + ' '.join(sys.argv[2:]) + '\\n')
+            open({str(tmp / 'node.pid')!r}, 'w').write(str(os.getpid()))
+            signal.signal(signal.SIGINT, lambda *_: (log.write('int\\n'), sys.exit(0)))
+            signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+            while True:
+                time.sleep(.1)
+        if sys.argv[1] == 'param':
+            log.write('param ' + sys.argv[-1] + '\\n')
+            open(state, 'w').write(sys.argv[-1])
+            if sys.argv[-1] == 'true' and {node_dies_on_color!r}:
+                os.kill(int(open({str(tmp / 'node.pid')!r}).read()), signal.SIGKILL)
+            sys.exit(0)
+        if sys.argv[1] == 'topic':
+            topic = sys.argv[-1]
+            ok = (on and {color_works!r}) if '/color/' in topic else not (on and {depth_dies_with_color!r})
+            sys.exit(0 if ok else 1)
+        sys.exit(2)
+        '''))
+    (b / 'python3').write_text(f'#!/bin/bash\nif [ "$1" = "-m" ]; then trap "" INT; trap "exit 0" TERM; while true; do sleep 0.1; done; fi\nexec {sys.executable} "$@"\n')
+    (b / 'lsusb').write_text('#!/bin/bash\necho "Bus 002 Device 012: ID 8086:0b3a Intel Corp. RealSense 435i"\n')
+    (b / 'timedatectl').write_text('#!/bin/bash\necho yes\n')
+    (b / 'taskset').write_text('#!/bin/bash\nshift 2\nexec "$@"\n')
+    (b / 'nice').write_text('#!/bin/bash\nshift 2\nexec "$@"\n')
+    for f in b.iterdir():
+        f.chmod(0o755)
+    usb = tmp / 'usb' / '2-1'
+    usb.mkdir(parents=True)
+    for k, v in (('idVendor', '8086'), ('idProduct', '0b3a'), ('speed', str(speed))):
+        (usb / k).write_text(v + '\n')
+    home = tmp / 'home'
+    (home / 'foothold-policy-1122' / 'run').mkdir(parents=True)
+    (home / 'foothold-policy-1122' / 'trace').mkdir()
+    (tmp / 'ros.bash').write_text('')
+    scan_file, marker = tmp / 'scan-active', tmp / 'color-failed'
+    if scan:
+        scan_file.touch()
+    if failed_marker:
+        marker.touch()
+    env = dict(os.environ, HOME=str(home), PATH=f'{b}:{os.environ["PATH"]}', FH_ROS_SETUP=str(tmp / 'ros.bash'),
+               FH_DEPTH_FIRST_FRAME_S='60', FH_DEPTH_STOP_GRACE_S='2', FH_DEPTH_TERM_GRACE_S='1', FH_DEPTH_DEVICE_POLL_S='0.2',
+               FH_SCAN_ACTIVE_FILE=str(scan_file), FH_D435I_COLOR_FAILED_FILE=str(marker), FH_USB_SYSFS=str(tmp / 'usb'),
+               FH_D435I_COLOR_START_S='3', FH_D435I_COLOR_CHECK_S='1', FH_ROS_ECHO_S='2')
+    p = subprocess.Popen(['bash', str(SCRIPT)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    start = time.monotonic()
+    while time.monotonic() - start < run_s and p.poll() is None:
+        if end_scan_after is not None and time.monotonic() - start > end_scan_after and scan_file.exists():
+            os.utime(scan_file, (time.time() - 120, time.time() - 120))
+        time.sleep(.1)
+    if p.poll() is None:
+        p.terminate()
+    out, _ = p.communicate(timeout=30)
+    return p.returncode, out, log.read_text() if log.exists() else '', marker.exists()
+
+
+def test_camera_starts_depth_only_with_the_usb_speed_profile(tmp_path):
+    """스캔이 아니면 컬러를 켜지 않는다 (옛 판: 늘 enable_color:=true). USB3 는 1280x720x15 를 미리 걸어 둔다."""
+    code, out, ros, _ = color_run(tmp_path, scan=False, run_s=3)
+    launch = next(l for l in ros.splitlines() if l.startswith('launch'))
+    assert 'enable_color:=false' in launch and 'rgb_camera.color_profile:=1280x720x15' in launch, launch
+    assert 'param' not in ros, ros
+
+
+def test_usb2_uses_the_small_colour_profile(tmp_path):
+    code, out, ros, _ = color_run(tmp_path, speed=480, scan=False, run_s=2)
+    assert 'rgb_camera.color_profile:=640x480x15' in ros and 'enable_color:=false' in ros, ros
+
+
+def test_colour_on_only_while_the_app_scan_records_then_off(tmp_path):
+    code, out, ros, failed = color_run(tmp_path, end_scan_after=4, run_s=7)
+    params = [l for l in ros.splitlines() if l.startswith('param')]
+    assert params == ['param true', 'param false'], (ros, out)
+    assert '앱 스캔 녹화 → 컬러 켬' in out and '스캔 끝 → 컬러 끔' in out, out
+    assert ros.count('launch ') == 1 and not failed
+
+
+@pytest.mark.parametrize('case, why', [
+    (dict(color_works=False), '컬러 안 옴'),               # USB2 에서 컬러만 거부 · 깊이는 계속
+    (dict(depth_dies_with_color=True), '깊이 끊김'),        # 컬러를 켜자 깊이가 멈춤
+])
+def test_colour_failure_falls_back_to_depth_only_for_this_scan(tmp_path, case, why):
+    code, out, ros, failed = color_run(tmp_path, run_s=8, **case)
+    params = [l for l in ros.splitlines() if l.startswith('param')]
+    assert params == ['param true', 'param false'], (ros, out)   # 한 번만 켜 보고 끈 뒤 다시 켜지 않음
+    assert why + ' → 컬러 끔' in out and failed, out
+    assert ros.count('launch ') == 1, ros   # 카메라 노드 (깊이) 는 다시 띄우지 않음
+
+
+def test_node_crash_while_enabling_colour_restarts_depth_only(tmp_path):
+    """켜다 노드가 죽으면 (USB2 동시 거부) systemd 재시작 뒤 같은 스캔 동안은 깊이 단독 (표시 파일)."""
+    code, out, ros, failed = color_run(tmp_path, node_dies_on_color=True, run_s=5)
+    assert code == 1 and failed, (code, out, ros)
+    (tmp_path / 'again').mkdir()
+    code2, out2, ros2, _ = color_run(tmp_path / 'again', failed_marker=True, run_s=4)
+    assert 'param' not in ros2 and 'enable_color:=false' in ros2, (out2, ros2)
