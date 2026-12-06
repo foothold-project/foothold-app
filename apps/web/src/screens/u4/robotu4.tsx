@@ -1009,7 +1009,7 @@ export const REAL_UNAPPLIED = `정지 적용 확인 못 함 · ${FIELD_PHONE}`; 
 const SELF_LATCH = new Set(['BOOT', 'LINK_LOST', 'DEVICE_FAULT', 'POLICY']);
 const unappliedText = (s: NonNullable<Live['state']>) => stopReach(s) === 'unknown' && SELF_LATCH.has((s as { latch_reason?: string | null }).latch_reason ?? '') ? SELF_LOCK_LINE : REAL_UNAPPLIED;
 export const heldGap = (s: Live['state'], sim: boolean) => s?.connection !== 'ONLINE' || s.latched !== true || stopConfirmed(s) ? ''
-  : stopReach(s) === 'gate' ? gateStopText(s.field_gate_reason) : s.applied == null ? '출력 확인 못 함' : s.speed == null ? (sim ? '속도 확인 못 함' : `속도 확인 못 함 · ${FIELD_PHONE}`) : movingNow(s) ? LATCH_MOVING : !sim && (stopReach(s) === 'other' || stopReach(s) === 'unknown') ? unappliedText(s) : stopReach(s) !== 'applied' ? '정지 적용 확인 못 함' : '';
+  : stopReach(s) === 'gate' ? gateStopText(s.field_gate_reason) : s.applied == null ? '출력 확인 못 함' : s.speed == null && s.control !== 'LOWLEVEL' ? (sim ? '속도 확인 못 함' : `속도 확인 못 함 · ${FIELD_PHONE}`) : movingNow(s) ? LATCH_MOVING : !sim && (stopReach(s) === 'other' || stopReach(s) === 'unknown') ? unappliedText(s) : stopReach(s) !== 'applied' ? '정지 적용 확인 못 함' : '';
 /** 조종권 없이 정지 잠금을 본 사람에게: 무엇을 하면 풀 수 있는지(서버 lease_actions 단추와 같은 판정 → 쥔 사람 → 조종 허용) */
 /** 멈춘 임무 단추 이름(팀장 11/30 01:13 「이거 뭐야?」 → 한눈에). 이름은 팀장 말 「충전 자리로 복귀」 하나(팀장 11/30 02:48 · 충전 자리가 없으면 서버가 임무 출발점으로 보냄 · 로봇 설정 「충전 자리」 글) */
 /** 목록에 아직 없는 실시간 임무(이름은 목록이 따라오면 채움) */

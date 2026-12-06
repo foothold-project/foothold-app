@@ -95,6 +95,8 @@
 .u4 .ctl .talk{border-radius:27px}
 .u4 .ctl .keys{position:relative;flex:1;height:54px;display:flex;align-items:center;justify-content:center;gap:4px;border-radius:16px;font-size:12px;font-weight:600;white-space:nowrap}
 .u4 .ctl.dim .btn,.u4 .deck.dim{opacity:.35;pointer-events:none;filter:grayscale(1)}
+/* 팀장 12/06 19:34 「앱에 엎드리기 있잖아. 왜 못 앉아.」: 정지 잠금(.deck.dim)에도 제자리 낮추기(엎드리기 · 앉기)는 누름. 에이전트 · 실행기도 잠금 중 이 둘만 받음 */
+.u4 .deck.dim .act [data-u4-act="StandDown"],.u4 .deck.dim .act [data-u4-act="Sit"]{pointer-events:auto}
 .u4 kbd{display:inline-flex;min-width:22px;height:22px;padding:0 5px;border-radius:7px;align-items:center;justify-content:center;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.25);font:700 11px Inter Tight,Noto Sans KR,Noto Sans CJK KR;margin-right:2px}
 .proto.light .u4 kbd{background:#FFFFFF;border-color:#DCE0DE;color:#1F2421}
 .u4 .deck{position:absolute;left:0;right:0;bottom:0;top:682px;border-radius:22px;background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.02));border:1px solid var(--line);--js:150px}
