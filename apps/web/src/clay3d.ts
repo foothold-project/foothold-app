@@ -134,15 +134,37 @@ export function simBoxes(objs: readonly MapSimObject[] | null | undefined, z: nu
   const g = new THREE.Group(); g.name = 'sim-objects'; g.userData.simObjects = (objs ?? []).length;
   if (up === 'y') g.rotation.x = -Math.PI / 2;   // (x, y, z)world → (x, z, -y)three
   for (const o of objs ?? []) {
-    const geo = new THREE.BoxGeometry(o.sx, o.sy, o.h), dash = Math.max(o.sx, o.sy, o.h) / 14;   // 점선 마디 = 상자 크기에 비례(2D '6 4' 와 같은 성김)
-    const fill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.1, depthWrite: false }));
-    const edge = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineDashedMaterial({ color, dashSize: dash, gapSize: dash * 0.67 }));
-    edge.computeLineDistances();
-    const box = new THREE.Group(); box.add(fill, edge);
-    box.position.set(o.x, o.y, z + o.h / 2); box.rotation.z = o.yaw; box.userData.simObject = o.name;
+    const kind = simKind(o.name), dash = Math.max(o.sx, o.sy, o.h) / 14;   // 점선 마디 = 상자 크기에 비례(2D '6 4' 와 같은 성김)
+    const part = (geo: THREE.BufferGeometry) => {
+      const fill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.1, depthWrite: false }));
+      const edge = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineDashedMaterial({ color, dashSize: dash, gapSize: dash * 0.67 }));
+      edge.computeLineDistances(); return [fill, edge] as const;
+    };
+    const box = new THREE.Group(); box.rotation.z = o.yaw; box.userData.simObject = o.name; box.userData.simKind = kind;
+    if (kind === 'stairs') { box.add(...part(stairsGeometry(o))); box.position.set(o.x, o.y, z); }
+    else if (kind === 'ramp') {
+      // MuJoCo(objects.mjs) 와 같은 판: 두께 RAMP_T · 길이 = 빗변 · +x 쪽이 높음 · 판 가운데 높이 h/2 − t/(2 cos a)
+      const a = Math.atan2(o.h, o.sx), p = new THREE.Group(); p.add(...part(new THREE.BoxGeometry(Math.hypot(o.sx, o.h), o.sy, RAMP_T)));
+      p.rotation.y = -a; p.position.z = o.h / 2 - RAMP_T / 2 / Math.cos(a); box.add(p); box.position.set(o.x, o.y, z);
+    } else { box.add(...part(new THREE.BoxGeometry(o.sx, o.sy, o.h))); box.position.set(o.x, o.y, z + o.h / 2); }
     g.add(box);
   }
   return g;
+}
+/** 지도 편집 「지형 추가」 이름(mapedit terrainOf · simmgr terrain_kind: 「계단 n」 · 「경사 n」) → 시뮬 모양. 그 밖은 상자 */
+export const simKind = (name: string | null | undefined): 'stairs' | 'ramp' | 'box' => (name?.startsWith('계단 ') ? 'stairs' : name?.startsWith('경사 ') ? 'ramp' : 'box');
+/** 시뮬(apps/simagent/objects.mjs STAIR_RISE · 경사 판 두께)와 같은 값 */
+export const STAIR_RISE = 0.12, RAMP_T = 0.04;
+/** 계단 = MuJoCo 와 같은 단: n = round(h / 0.12) 단 · 단 너비 sx / n · k 번째 단 윗면 h(k+1)/n · +x 쪽으로 올라감. 옆 단면을 sy 만큼 밀어낸 꼴(몸 자리 = 바닥 가운데) */
+export function stairsGeometry(o: Pick<MapSimObject, 'sx' | 'sy' | 'h'>) {
+  const n = Math.max(1, Math.round(o.h / STAIR_RISE)), run = o.sx / n, x0 = -o.sx / 2, s = new THREE.Shape();
+  s.moveTo(x0, 0);
+  for (let k = 0; k < n; k++) { const hk = (o.h * (k + 1)) / n; s.lineTo(x0 + run * k, hk); s.lineTo(x0 + run * (k + 1), hk); }
+  s.lineTo(o.sx / 2, 0); s.closePath();
+  const geo = new THREE.ExtrudeGeometry(s, { depth: o.sy, bevelEnabled: false });
+  geo.rotateX(Math.PI / 2); geo.translate(0, o.sy / 2, 0);   // 단면 (x, 높이) → (x, z) · 밀어낸 쪽 = y 가운데
+  geo.userData.steps = n;
+  return geo;
 }
 /** 판(밝음 · 어둠)이 바뀌면 --accent 를 다시 입힌다 */
 export function tintSimBoxes(g: THREE.Object3D, color: THREE.ColorRepresentation) {

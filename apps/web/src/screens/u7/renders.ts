@@ -23,12 +23,12 @@ export function renderList(): Promise<Record<string, Render>> {
 /** 받아 둔 목록(아직이면 null) · 판 고르기 전에 쓰는 동기 확인(modelOf) */
 export const renderNow = () => now;
 /** 시험용: 다음 부름에서 다시 받기 */
-export const resetRenders = () => { list = null; now = null; };
+export const resetRenders = () => { list = null; now = null; roots.clear(); rootsNow.clear(); };
 // 로그인 전에 미리 받아 둠: 서버 모형 없는 시뮬 월드 판도 목록의 glb 로 3D 를 연다(modelOf · 팀장 12/06 05:59 「시뮬레이션은 3D 로 구성」). 시험은 직접 부름
 if (import.meta.env.MODE !== 'test' && typeof fetch === 'function') void renderList();
 
 type Lineage = { id: string; copied_from_id?: string | null; base_version_id?: string | null };
-const roots = new Map<string, Promise<string | undefined>>();
+const roots = new Map<string, Promise<string | undefined>>(), rootsNow = new Map<string, string | undefined>();
 /** 렌더가 묶인 판 id: 편집 저장 · 되돌리기로 생긴 새 판은 목록에 없으니 앞 판(copied_from_id · base_version_id)을 거슬러 올라가 목록에 있는 판을 찾는다
  *  (팀장 12/06 23:56 「편집 저장 뒤 큰 칸 컬러 그림이 점토로」). 목록이 비었거나 끝까지 없으면 undefined */
 export function renderRoot(v: Lineage): Promise<string | undefined> {
@@ -45,10 +45,18 @@ export function renderRoot(v: Lineage): Promise<string | undefined> {
         cur = await api.version(up).catch(() => null);
       }
       return undefined;
-    });
+    }).then((r) => { rootsNow.set(v.id, r); return r; });
     roots.set(v.id, p);
   }
   return p;
+}
+/** 판의 렌더 줄을 지금 바로(동기 · modelOf): 그 판 → 이미 찾은 앞 판(renderRoot) → 바로 앞 판(copied_from_id · base_version_id).
+ *  편집 저장 판(v6)이 부모 판(v5)의 top · glb · persp 를 이어 씀(Codex 12/07 00:48 「L2 v6 큰 칸 회색 모형」). 목록 전이면 undefined */
+export function renderOf(v?: Lineage | null): Render | undefined {
+  const m = now; if (!v || !m) return undefined;
+  const r = rootsNow.get(v.id);
+  for (const k of [v.id, r, v.copied_from_id, v.base_version_id]) if (k && m[k]) return m[k];
+  return undefined;
 }
 /** renderRoot 를 화면에서: null = 찾는 중 · undefined = 렌더 없는 판 */
 export function useRenderRoot(v?: Lineage | null): string | null | undefined {

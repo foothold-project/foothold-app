@@ -13,13 +13,13 @@ import { ApiFail, api, authMark, onAuthEnd } from '../api';
 import { rt, useRt } from '../rt';
 import { robotStatus, type Robot, type Tone } from '../fake';
 import { useTheme } from '../theme';
-import { perspFov, renderList, renderNow, renderUrl, type PerspCam } from './u7/renders';
+import { perspFov, renderOf, renderRoot, renderUrl, type PerspCam } from './u7/renders';
 import './voxel3d.css';
 
 /** 판의 3D 모형 sha(계약 MapVersion.model_sha256). null = 모형 없음 · 거절됨 → 2D 만.
  *  서버 모형이 없는 판(시뮬 월드 판: 경기장 · 공동구 · 해외 · 큰 공장 2 층 · 지붕)은 렌더 목록 그 판 줄의 glb(같은 세계 m 의 현장 모형) = `render:<파일>` */
 export const BORROWED = 'render:';
-export const modelOf = (v?: MapVersion | null) => v?.model_sha256 || (v && renderNow()?.[v.id]?.glb ? BORROWED + renderNow()![v.id].glb : null);
+export const modelOf = (v?: MapVersion | null) => { const glb = renderOf(v)?.glb; return v?.model_sha256 || (glb ? BORROWED + glb : null); };   // 편집 저장 판 = 부모 판 줄의 glb(renderOf)
 
 type P3 = [number, number, number];
 /** glTF(+Y 위) → 지도 world(z 위) */
@@ -73,8 +73,8 @@ export async function readFactoryModel(signal: AbortSignal) {
 }
 
 /** 렌더 목록(/map-renders/index.json)의 그 판 "glb" 컬러 모형(2 층 · 지붕처럼 서버 판은 점토인 층 · 팀장 12/04 18:2x). 없음 · 못 받음 = null(점토 그대로) */
-export async function colorModel(vid: string, signal: AbortSignal): Promise<THREE.Group | null> {
-  const f = (await renderList())[vid]?.glb;
+export async function colorModel(v: Pick<MapVersion, 'id' | 'copied_from_id' | 'base_version_id'>, signal: AbortSignal): Promise<THREE.Group | null> {
+  const root = await renderRoot(v), f = root ? renderOf({ ...v, id: root })?.glb : undefined;   // 편집 저장 · 되돌리기 판 = 렌더가 있는 앞 판의 glb(Codex 12/07 00:48 L2 v6)
   if (typeof f !== 'string' || !f) return null;
   try { const r = await fetch(renderUrl(f), { signal }); return r.ok ? await decodeMapModel(await r.arrayBuffer()) : null; }
   catch (e) { if (signal.aborted) throw e; return null; }
@@ -185,7 +185,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
       let root: THREE.Group;
       try {
         // 컬러 모형: 큰 공장 1 층 = 관제 질감판 · 다른 층은 렌더 목록의 glb(임무 탭 3D 와 같은 것). 없으면 등록 판(점토)
-        root = (factory ? await readFactoryModel(stop.signal) : await colorModel(v.id, stop.signal))
+        root = (factory ? await readFactoryModel(stop.signal) : await colorModel(v, stop.signal))
           ?? await decodeMapModel(await modelBytes(v.id, sha, stop.signal));
       } catch (e) {
         if (!live) return;
