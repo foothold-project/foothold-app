@@ -423,6 +423,10 @@ export type MapInfo = { floor: string; place?: Place; maps: Place[]; vers: Recor
 function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, mi }: { c: MissionProps; m: List; plan: Plan; route: Route; go: (v: View) => void;
   fix: Fix; fixOff: boolean; setFixOff: (v: boolean) => void; rehearseFix: (scenario: string) => void; mi: MapInfo }) {
   const x = m.cur, [pick, setPick] = useState<string | null>(null), [hide, setHide] = useState<Hide>({});
+  // 임무 넘김 알림(X9): 넘긴 뒤 머리줄 알림 섬에 한 장 · 10 초 뒤 내림
+  const [handed, setHanded] = useState('');
+  useEffect(() => { if (!handed) return; const t = setTimeout(() => setHanded(''), 10_000); return () => clearTimeout(t); }, [handed]);
+  useToast('mission-handover', handed ? <span data-tone="ok" data-handover-note>{handed}</span> : null);
   const [dismissed, setDismissed] = useState<string | null>(null), [picking, setPicking] = useState(false), [ins, setIns] = useState<Ins | null>(null);
   const [cam, setCam] = useState<CamState>({ view: 'top', follow: null, stopped: false });
   const org = useOrgBusy(c.cancel);
@@ -511,7 +515,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
     </div>
     {showFix ? <Fix f={fix} close={() => setFixOff(true)} names={(id) => m.all?.find((y) => y.id === id)?.name} rehearse={rehearseFix} />
       : slot && sr && sx ? <PreSide key={slot.id} robot={sr} scen={sx} slot={slot} name={m.nm(sx)} all={(m.all ?? []).filter((y) => y.floor_ids[0] === sx.floor_ids[0]).map(m.nm)} user={c.user} cancel={c.cancel} close={unpick} place={route.place && sx.floor_ids[0] === route.place.floor.id ? route.place : undefined}
-        showMap={() => { setHide((h) => ({ ...h, route: false, zone: false })); setCam({ view: 'top', follow: null, stopped: true }); }} />
+        showMap={() => { setHide((h) => ({ ...h, route: false, zone: false })); setCam({ view: 'top', follow: null, stopped: true }); }} onHanded={(t) => { setHanded(t); p.again(); }} />
       : <Side x={slot ? sx : x} robots={c.robots} p={p} slot={slot} ins={ins} insRobot={insRobot} m={m} pickScen={(id) => { m.setSel(id); setCam(pick3); }}
         cancelIns={() => setIns(null)} rehearse={() => go({ at: 'day' })} preWhy={preWhy} unpick={unpick} />}
     <Day robots={c.robots} p={p} names={(id) => { const y = m.all?.find((z) => z.id === id); return y && m.nm(y); }} fix={showFix ? fix : null} made={made} ins={ins} busy={hide.busy ? undefined : org.busy} floor={mi.floor} scens={m.all ?? []}

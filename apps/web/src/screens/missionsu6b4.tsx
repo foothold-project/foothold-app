@@ -24,7 +24,8 @@ import { LOW_BAT, fleetAt, idleSpans, opsDay, rehearseDay, type DayResult, type 
 import { Pager } from './pageturn';
 import { rehearsalReport, storeReport, type MissionReport, type SavedAt } from './rehearsereport';
 import { RehearsalWin, openInHistory } from './missionreport';
-import { api } from '../api';
+import { api, type ApiFail } from '../api';
+import type { Assignment, RobotAvailability } from '../../../contracts/ts';
 import { useToast } from '../proto/toasts';
 import { dayRun } from '../rehearseisle';
 
@@ -162,10 +163,11 @@ export function TimeGrid({ p, robotName, busy, close }: { p: Plan; robotName?: s
 
 /** s5 시작 전 점검(오른쪽 칸 · 시뮬 · 데모 · 실기 같음). 창을 띄우지 않아 「팝업이 뒤에 뜨는」 일이 없다(R-05).
  *  줄: 연결 · 배정 · 지도 판 · 로봇 상태 · 시작 자리 · 조종권(useRunGate 실제 값). 「지금 시작」 = 막힌 관문(배정 · 조종권 · 잠금)을 차례로 풀고 실행(R-04) */
-export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [], name = scen.name, showMap }: { robot: Robot; scen: Scenario; slot: ScheduleSlot; user: User; cancel?: AbortSignal; close: () => void; place?: Place; /** 같은 지도 임무 이름(제목 겹침 구별) */ all?: string[]; /** 화면 이름(자리 붙임 · 없으면 임무 이름) */ name?: string;
-  /** 경로 구역 실패 줄의 「지도에서 보기」: 임무 지도에 경로 · 구역을 켜고 겹친 구간(빨간 점선)을 보임 */ showMap?: () => void }) {
+export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [], name = scen.name, showMap, onHanded }: { robot: Robot; scen: Scenario; slot: ScheduleSlot; user: User; cancel?: AbortSignal; close: () => void; place?: Place; /** 같은 지도 임무 이름(제목 겹침 구별) */ all?: string[]; /** 화면 이름(자리 붙임 · 없으면 임무 이름) */ name?: string;
+  /** 경로 구역 실패 줄의 「지도에서 보기」: 임무 지도에 경로 · 구역을 켜고 겹친 구간(빨간 점선)을 보임 */ showMap?: () => void;
+  /** 임무를 다른 로봇에게 넘긴 뒤 알림 글(X9 · 머리줄 넘김 알림) */ onHanded?: (text: string) => void }) {
   const g = useRunGate(robot, scen, user, cancel);
-  const [want, setWant] = useState(false), tried = useRef('');
+  const [want, setWant] = useState(false), tried = useRef(''), [giving, setGiving] = useState(false);
   useEffect(() => { setWant(false); tried.current = ''; }, [robot.id, scen.id, slot.id]);
   // 누른 뒤: 실행할 수 있으면 실행 · 막힌 관문의 단추가 있으면 한 번씩 누름 · 단추 없는 까닭이면 멈추고 까닭을 보임
   useEffect(() => {
@@ -186,8 +188,10 @@ export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [
     { key: 'lease', ok: g.lease ? true : null, label: '조종권', text: g.lease ? '나만 조종' : `${(g.rows.find((r) => r.key === 'lease')?.text ?? '').replace(' · 잡아야 시작', '')} · 시작을 누르면 이 실행이 잡음` },
   ];
   return <><div className="pane u6-schedule-side" style={{ left: '1524px', top: '80px', width: '372px', height: '608px', padding: '20px' }} aria-label="시작 전 점검" data-preflight-box>
-    {/* 오른쪽 위 작은 「‹」 닫기는 뺌(팀장 12/06 img2 「오류처럼 보임」) · 닫기는 아래 「닫기」 단추 하나 */}
-    <div className="row" style={{ justifyContent: 'space-between' }}><div className="lab">시작 전 점검 · 시뮬 · 데모 · 실기 같음</div></div>
+    {/* 오른쪽 위 작은 「‹」 닫기는 뺌(팀장 12/06 img2 「오류처럼 보임」) · 닫기는 아래 「닫기」 단추 하나. 그 자리는 「다른 로봇에게 넘기기」(X9) */}
+    <div className="row" style={{ justifyContent: 'space-between' }}><div className="lab">{giving ? '임무 넘기기' : '시작 전 점검 · 시뮬 · 데모 · 실기 같음'}</div>
+      {!started && !g.on && <button type="button" className="lab u6-link" onClick={() => setGiving((v) => !v)} data-handover-open>{giving ? '‹ 점검으로' : '다른 로봇에게 넘기기 ›'}</button>}</div>
+    {giving ? <Handover robot={robot} scen={scen} slot={slot} cancel={cancel} done={(to) => { setGiving(false); onHanded?.(`${robot.name} 의 「${name}」 ${hm(slot.start)}~${hm(slot.end)} 을 ${to} 에게 넘겼습니다.`); close(); }} /> : <>
     <div className="ttl u6-schedule-name row" style={{ marginTop: '4px', gap: '8px' }}><Code c={code} /><span translate="no">{title} · <span data-scheduled-robot={robot.id}>{robot.name}</span></span></div>
     <div className="lab num" style={{ marginTop: '4px' }}>{hm(slot.start)} ~ {hm(slot.end)}{slot.gait ? ` · ${({ classic: 'Classic', sport: 'Sports', start: 'START', ame2: 'AME-2' } as Record<string, string>)[slot.gait]}` : ''}</div>
     <div style={{ marginTop: '10px' }}>{rows.map((r, i) => <div key={r.key} className="ck u6-ck2" data-ck={r.key} data-ok={r.ok ?? 'wait'}>
@@ -205,10 +209,51 @@ export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [
       <button type="button" className="btnp" style={{ flex: '1', height: '52px', fontSize: '15.5px' }} disabled={started || want || g.sending || (!g.can && !g.act)} onClick={() => { tried.current = '';
         // 지난 실패 글(g.say)이 남아 있으면 효과가 바로 멈추므로, 막힌 관문 단추를 여기서 한 번 누름(같은 시도면 같은 key 로 다시 보냄)
         if (g.say && g.act && !g.act.busy) { tried.current = g.act.label; g.act.run(); }
-        setWant(true); }} data-preflight-go><Ic d={IC.play} />{started ? '시작함' : g.sending || want ? '시작하는 중…' : '지금 시작'}</button></div>
+        setWant(true); }} data-preflight-go><Ic d={IC.play} />{started ? '시작함' : g.sending || want ? '시작하는 중…' : '지금 시작'}</button></div></>}
   </div>
-    {/* 중복 점검 거절(RUN_DUPLICATE_INSPECTION)은 다른 시작 자리(Preflight · 모의 실행)와 같은 확인 창을 맨 앞에(검증 3857a1f8) */}
+    {/* 중복 점검 거절(RUN_DUPLICATE_INSPECTION)은 다른 시작 자리(Preflight · 모의 실행)와 같은 확인 창을 맨 앞에(검증 3857a1f8) */}{/* giving 끝 */}
     {g.dup && <DupAsk dup={g.dup} cancel={g.dupCancel} go={g.dupGo} />}</>;
+}
+
+/** 임무 넘기기(장부 X9 · 팀장 12/06 18:47): 이 칸의 시간에 비어 있고 이 임무 지도를 돌릴 수 있는 다른 로봇(서버 floor_id)을 골라
+ *  그 로봇의 ACTIVE 배정(없으면 새로)으로 같은 시간 새 칸을 넣고 옛 칸을 뺀다. 이미 시작한 임무는 넘기지 않는다(멈춤은 사람이 · 앱이 스스로 STOP 하지 않음) */
+function Handover({ robot, scen, slot, cancel, done }: { robot: Robot; scen: Scenario; slot: ScheduleSlot; cancel?: AbortSignal; done: (to: string) => void }) {
+  const [free, setFree] = useState<RobotAvailability[] | null>(null), [to, setTo] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [pg, setPg] = useState(0);
+  useEffect(() => { let live = true;
+    api.availability(slot.start, slot.end, cancel, scen.floor_ids[0]).then((r) => { if (!live) return; const l = r.items.filter((a) => a.robot_id !== robot.id && (a.state === 'FREE' || a.state === 'CHARGING')); setFree(l); setTo(l[0]?.robot_id ?? ''); },
+      (e: ApiFail) => { if (live && e.code !== 'CANCELED') setErr(`비어 있는 로봇을 받지 못했습니다. ${e.message}`); });
+    return () => { live = false; }; }, [slot.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const give = async () => {
+    const a = free?.find((x) => x.robot_id === to); if (!a || slot.scenario_version == null) return;
+    setBusy(true); setErr('');
+    const same = (x: Assignment) => x.status === 'ACTIVE' && x.robot_id === to && x.scenario_id === scen.id && x.scenario_version === slot.scenario_version;
+    try {
+      const found = (await api.assignments(to, cancel)).find(same);
+      const made = found ?? await api.assign({ scenario_id: scen.id, scenario_version: slot.scenario_version, robot_id: to }, crypto.randomUUID(), cancel);
+      if (!same(made)) throw Object.assign(new Error('받을 로봇의 배정이 결재를 기다립니다. 결재가 끝난 뒤 넘기세요.'), { code: 'ASSIGNMENT_PENDING' });
+      await api.addSlot({ robot_id: to, scenario_id: scen.id, scenario_version: slot.scenario_version, ...(slot.gait ? { gait: slot.gait } : {}), start: slot.start, end: slot.end, kind: slot.kind, assignment_id: made.id }, crypto.randomUUID(), cancel);
+      await api.dropSlot(slot.id, cancel);
+      setBusy(false); done(a.robot_name);
+    } catch (e) { setBusy(false); if ((e as ApiFail).code !== 'CANCELED') setErr(`넘기지 못했습니다. ${(e as Error).message}`); }
+  };
+  const per = 4, list = free ?? [];
+  return <div data-handover>
+    <div className="lab" style={{ marginTop: '8px', lineHeight: '1.5' }}>{`${hm(slot.start)} ~ ${hm(slot.end)} 에 비어 있고 이 지도에서 돌 수 있는 로봇에게 넘깁니다.`}</div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', marginTop: '10px' }} aria-label="받을 로봇">
+      {list.slice(pg * per, pg * per + per).map((a) => { const on = a.robot_id === to;
+        return <button key={a.robot_id} type="button" className={`rob${on ? ' on' : ''}`} aria-pressed={on} onClick={() => setTo(a.robot_id)} data-handover-to={a.robot_id}>
+          <i style={{ width: '8px', height: '8px', borderRadius: '50%', background: on ? '#00c389' : '#5e6662' }} /><span translate="no">{a.robot_name}</span>
+          <small>{a.sim ? (a.demo ? '데모' : '시뮬') : '실기'}{a.location_label ? ` · ${a.location_label}` : ''}</small>
+          <span className="r num">{a.battery_pct == null ? '받는 중' : `${Math.round(a.battery_pct)} %`}</span></button>; })}
+      <Pager n={list.length} per={per} at={pg} go={setPg} label="받을 로봇" box />
+      {free && !list.length && <Why>이 시간에 비어 있고 이 지도에서 돌 수 있는 다른 로봇이 없습니다.</Why>}
+      {!free && !err && <Why>비어 있는 로봇을 찾는 중…</Why>}
+    </div>
+    <div className="u6-whyslot"><p className={`lab u6-why${err ? ' bad' : ''}`} role={err ? 'alert' : 'status'} data-handover-why>{err}</p></div>
+    <div className="row u6-schedule-actions">
+      <button type="button" className="btnp" style={{ flex: '1', height: '52px', fontSize: '15.5px' }} disabled={!to || busy} onClick={() => void give()} data-handover-go>
+        {busy ? '넘기는 중…' : `${list.find((a) => a.robot_id === to)?.robot_name ?? '로봇'} 에게 넘기기`}</button></div>
+  </div>;
 }
 
 /** s6 하루 모의 실행: 오늘 이 지도 일정 전체(로봇 n 대)를 배속으로 재생 · 지금까지 점검 · 로봇마다 맡은 양 · 아래 시각 줄.
