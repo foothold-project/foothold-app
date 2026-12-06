@@ -224,7 +224,9 @@ async def tick(sched, at, items):
     await cool_handed_over(sched, at, seed)
     fired.intersection_update(i['slot_id'] for i in items)  # 끝난 칸은 잊는다 (며칠 돌아도 늘지 않게 · DB 사건이 다시 막음)
     for rid, f in list(forced.items()):
-        if at - f['at'] > FORCE_WAIT:
+        # 앞 만료를 저장하는 (await) 사이 총괄 API 가 이 로봇의 요청을 바꿨으면 옛 요청은 바뀐 것이지 만료가 아니다. 새 요청을
+        # 지우지 않는다 (Codex 12/07 08:52 막음: 202 로 받은 미래 예약이 사라짐)
+        if forced.get(rid) is f and at - f['at'] > FORCE_WAIT:
             forced.pop(rid)
             await asyncio.to_thread(note_expired, sched.factory, sched.org_id, rid, at, f)
     wanted = {rid for rid, f in forced.items() if at >= f['at']}  # 거르기만: 쓸 때 아래에서 다시 읽는다

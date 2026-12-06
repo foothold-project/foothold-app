@@ -269,3 +269,23 @@ def test_auto_event_refused_by_the_queue_is_not_marked_fired(monkeypatch):
     sched.rt.put = lambda p, f: sent.append(f) or True
     asyncio.run(S.tick(sched, at + timedelta(seconds=2), items))
     assert [f['kind'] for f in sent] == ['PUSH'] and 's-a' in sched.sim_event_fired
+
+
+def test_expiry_keeps_a_replacement_accepted_while_another_expiry_is_saved(monkeypatch):
+    """Codex 12/07 08:52 막음: A 의 만료를 저장하는 (await) 사이 202 로 받은 B 의 새 예약 (5 분 뒤 PUSH) 을 B 의 옛 만료가 지우면
+    안 된다. 옛 B 는 바뀌었으니 만료로 적지 않고, 새 B 는 그 시각에 한 번 나간다."""
+    asyncio, S, at, sent, rows, sched, items = _forced_rig(monkeypatch, lambda f: True)
+    old = at - S.FORCE_WAIT - timedelta(minutes=1)
+    new_b = dict(kind='PUSH', at=at + timedelta(minutes=5), n=1, user_id=None)
+    sched.sim_event_forced = {'z': dict(kind='OVERHEAT', at=old, n=0, user_id=None),
+                              'a': dict(kind='FALL', at=old, n=0, user_id=None)}
+
+    def note(factory, org_id, rid, when, f):
+        rows.append(('EXPIRED', rid, f['kind']))
+        if rid == 'z':  # A 저장 중에 총괄 API 가 B (여기 'a') 를 바꿈
+            sched.sim_event_forced['a'] = new_b
+    monkeypatch.setattr(S, 'note_expired', note)
+    asyncio.run(S.tick(sched, at, items))
+    assert rows == [('EXPIRED', 'z', 'OVERHEAT')] and sched.sim_event_forced == {'a': new_b} and sent == []
+    asyncio.run(S.tick(sched, at + timedelta(minutes=5), items))
+    assert [f['kind'] for f in sent] == ['PUSH'] and rows[1][0] == 'SIM_EVENT_INJECTED' and sched.sim_event_forced == {}
