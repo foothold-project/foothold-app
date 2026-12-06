@@ -586,7 +586,7 @@ def test_dds_depth_with_fast_sensor_clock_does_not_fence_a_sample_from_before():
     assert seen[-1] == fence   # 표식 뒤에 찍혀 충분히 지나 받은 표본은 표식을 받는다
 
 
-def codex11_dds(before_ms, elapsed):
+def codex11_dds(before_ms, elapsed, skew_ms=400):
     """VERIFY-FOLLOWME11-CODEX delayed_reader_depth (ahead_delayed_dds · ahead_prehandover_early_dds) 그대로:
     센서 시계 +400 ms, 표식 before_ms 전 촬영 표본이 표식 뒤 elapsed 초에 도착. 표식이 붙었으면 True."""
     from datetime import timedelta
@@ -598,7 +598,7 @@ def codex11_dds(before_ms, elapsed):
     msg = raw()
     rows = image_topics(endpoints(('rt/custom/depth', IMAGE)))
     reads = []
-    shift = timedelta(milliseconds=400)
+    shift = timedelta(milliseconds=skew_ms)
 
     def stamped(shot):
         n = int(shot.timestamp() * 1e9)
@@ -637,6 +637,11 @@ def codex11_dds(before_ms, elapsed):
 def test_codex11_prehandover_depth_past_the_half_second_gets_no_fence(before_ms, elapsed):
     # 11 차 막음 2: 표식 112.7 ms 전 촬영 · 표식 600 ms 뒤 수신 (센서 +400 ms) 표본이 표식을 받아 앞 2.41 m 목표가 났다
     assert not codex11_dds(before_ms, elapsed)
+
+
+def test_codex12_fast_sensor_clock_beyond_the_half_second_gets_no_fence():
+    # 12 차: 센서 시계 +800 ms · 전달 약 700 ms 에서 표식 82.1 ms 전 촬영 표본을 약 600 ms 뒤 읽어 표식이 붙었다
+    assert not codex11_dds(82.1, .7, skew_ms=800)
 
 
 def test_dds_depth_proof_excludes_cached_sample_and_read_being_replaced():

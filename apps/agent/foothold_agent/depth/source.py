@@ -21,6 +21,7 @@ STALL_SECONDS = 12.
 RETRY_SECONDS = 1.
 REPORT_SECONDS = 30.
 DELAY_WINDOW = 50  # 전달 늦음을 견줄 최근 표본 수 (약 10 초)
+CLOCK_AHEAD_TOL_S = .05  # 따라와 12 차: 받은 시각보다 이만큼 넘게 뒤인 센서 시각이 있으면 센서 시계가 빠르다 (표식 안 줌)
 FENCE_SETTLE_S = .5  # 따라와 10 · 11 차: 가장 빠른 전달 지연의 상한으로 본다 (센서 시계가 빨라도 그 전 촬영은 못 지남)
 LOG = logging.getLogger(__name__)
 
@@ -197,11 +198,14 @@ class Source:
                                         # 이 기계 시계로, 앞 표본과 견준 늦음과 FENCE_SETTLE_S (가장 빠른 전달의 상한으로 둔 값) 를
                                         # 함께 빼도 표식 뒤인 것만 (11 차: 늦음 0.29 s 로 0.6 s 뒤 받은 표식 전 표본을 막음).
                                         # 센서 시각도 FENCE_SETTLE_S 를 빼고 표식 뒤여야 한다 (센서 시계가 이만큼 빨라도 지킴).
-                                        # 시계가 FENCE_SETTLE_S 넘게 빠르고 동시에 가장 빠른 전달도 그보다 늘 느린 장비는 미확인.
+                                        # 12 차: 겉보기 전달 (받은 시각 - 센서 시각) 이 음수면 센서 시계가 빠른 것이 드러났으므로
+                                        # 표식을 주지 않는다 (+800 ms · 전달 700 ms). 시계가 FENCE_SETTLE_S 넘게 빠르면서
+                                        # 전달도 그만큼 더 느려 겉보기가 음수가 아닌 장비는 미확인.
                                         fence_wall = self.wall() - (self.now() - fenced[1]) if fenced is not None else None
                                         if (fenced is not None and self.follow_capture() == fenced and marker
                                                 and marker / 1e9 - FENCE_SETTLE_S > fence_wall
                                                 and late is not None
+                                                and min(delays) + self.wall() - self.now() >= -CLOCK_AHEAD_TOL_S
                                                 and received - late - FENCE_SETTLE_S > fenced[1]):
                                             frame['follow_fence'] = fenced[0]
                                         self.latest = received, frame, payload

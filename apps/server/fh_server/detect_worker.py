@@ -103,6 +103,10 @@ def color_histogram(cv2, np, patch):
 
 
 TRACK_MAX_GAP_S = .5
+# 따라와 12 차: 깊이로 잰 자리는 이만큼까지 오래돼도 RGB 광류로 이어 간다 (확인은 여전히 새 깊이 + 외형이 있어야
+# 하고, 자리 비교 여유는 TRACK_MAX_GAP_S 몫으로 묶는다). 에이전트는 인계 표식 뒤 0.5 s 넘어서야 깊이를 내주므로
+# 0.5 s 로는 첫 사람 ID 를 잃어 not_seen 이었다. 탐지 대기 GOAL_WAIT_S (1.5 s) 와 같게 둔다.
+TRACK_DEPTH_GAP_S = 1.5
 TRACK_MIN_POINTS = 8
 TRACK_POSITION_NOISE_M = .08
 TRACK_MAX_RELATIVE_M_S = 2.5  # walking subject plus forward motion of the camera
@@ -379,7 +383,7 @@ class PersonTracks:
                 coverage = [((x >= x0) & (x < x1) & (y >= y0) & (y < y1)).mean()
                             for x0, y0, x1, y1 in bounds]
                 candidates = [i for i, fraction in enumerate(coverage) if fraction >= .25]
-                if len(candidates) != 1 or now - track.position[0] > TRACK_MAX_GAP_S:
+                if len(candidates) != 1 or now - track.position[0] > TRACK_DEPTH_GAP_S:
                     continue
                 index = candidates[0]
                 if coverage[index] < .7:
