@@ -112,6 +112,14 @@ def settle(db, org_id, row, state, code=None):
                            'MISSED': 'SCHEDULE_RUN_MISSED'}[state], reason=code)
 
 
+def fixed_started(factory, org_id, robot_id):
+    """그 로봇의 도는 (STARTED) 상시 걷기 칸 id, 없으면 None (Codex 11 차: 재접속 직후 첫 틱)."""
+    with factory() as db:
+        return db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id,
+            ScheduleSlot.robot_id == UUID(str(robot_id)), ScheduleSlot.run_state == 'STARTED',
+            ScheduleSlot.memo == shift.FIXED_MEMO).limit(1))
+
+
 def slot_state(factory, org_id, slot_id):
     with factory() as db:
         return db.scalar(select(ScheduleSlot.run_state).where(ScheduleSlot.org_id == org_id, ScheduleSlot.id == slot_id))
@@ -430,6 +438,9 @@ class Scheduler:
         outcomes = []
         yielding = self.__dict__.setdefault('yielding', {})
         for item in claimed:
+            if not item.get('fixed') and not (self.rt.scheduled_runs.get(item['robot_id']) or {}).get('fixed'):
+                # Codex 11 차: 재접속 직후 첫 틱엔 relink (watch 뒤쪽) 가 고정 표지를 아직 안 되살렸다. DB 의 도는 고정 칸을 본다
+                item['fixed_running'] = await asyncio.to_thread(fixed_started, self.factory, self.org_id, item['robot_id'])
             if self.yield_fixed(item, at):
                 yielding[item['slot_id']] = dict(item, yield_deadline=at + FIXED_YIELD_WAIT)
                 continue
@@ -440,7 +451,11 @@ class Scheduler:
             outcomes += begun
         for slot_id, item in list(yielding.items()):
             # 비켜 주는 중인 상시 걷기가 끝나면 (watch 가 끝을 받아 scheduled_runs 에서 뺌) 사용자 칸을 시작한다
-            if (self.rt.scheduled_runs.get(item['robot_id']) or {}).get('fixed'):
+            fixed_running = item.get('fixed_running')
+            if ((self.rt.scheduled_runs.get(item['robot_id']) or {}).get('fixed')
+                    or (fixed_running is not None  # 재접속 뒤 relink 전: DB 의 고정 칸이 아직 STARTED 면 계속 기다림
+                        and await asyncio.to_thread(slot_state, self.factory, self.org_id, fixed_running) == 'STARTED')):
+                self.yield_fixed(item, at)  # relink 가 표지를 되살린 뒤 아직 안 보낸 finish 를 보낸다 (한 번만)
                 if at >= item['yield_deadline']:
                     yielding.pop(slot_id)
                     outcomes.append((slot_id, 'SKIPPED', 'RUN_ACTIVE'))
@@ -672,8 +687,12 @@ class Scheduler:
         STOP · 잠금 · StopMove 없는 보통 끝. 끝 보고가 오면 다음 틱에 사용자 칸을 시작한다 (FIXED_YIELD_WAIT 넘으면 RUN_ACTIVE)."""
         rt, rid = self.rt, item['robot_id']
         running = rt.scheduled_runs.get(rid) or {}
-        if item.get('fixed') or not running.get('fixed'):
+        if item.get('fixed'):
             return False
+        if not running.get('fixed'):
+            # 재접속 뒤 relink 가 아직 표지를 되살리기 전: 그 로봇에 도는 (STARTED) 상시 걷기 칸이 있으면 기다린다.
+            # relink 가 같은 실행을 이어 받으면 (fixed 표지 되살림) 다음 틱에 finish 를 보낸다. 멈춤 중 finish 는 바로 COMPLETED.
+            return item.get('fixed_running') is not None
         peer = rt.agents.get(rid)
         holder = rt.arbiter.robot(rid).holder
         if (peer is None or peer.closing or not peer.simulation or holder is None or holder.holder_type != 'RUN'
