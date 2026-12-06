@@ -650,7 +650,7 @@ def test_follow_holds_for_worker_recheck_then_resumes_only_confirmed_subject(cli
         assert resumed['x'] == pytest.approx(2.80) and resumed['y'] == 0.
 
 
-@pytest.mark.parametrize('exposure', ['gain', 'tone', 'neutral'])
+@pytest.mark.parametrize('exposure', ['gain', 'tone', 'neutral', 'white_balance'])
 def test_exposure_changes_keep_the_walking_person_but_not_a_color_swap(exposure):
     cv2 = pytest.importorskip('cv2')
     np = pytest.importorskip('numpy')
@@ -663,15 +663,22 @@ def test_exposure_changes_keep_the_walking_person_but_not_a_color_swap(exposure)
         texture = np.random.default_rng(7009).integers(28, 225, (155, 112, 3), dtype=np.uint8)
     rows = np.arange(57)[:, None]
 
-    def picture(center, gain=1., gamma=1., black=0., *, replacement=False):
-        image = np.full((360, 640, 3), 31, dtype=np.uint8)
+    def picture(center, gain=1., gamma=1., black=0., *, replacement=False, blocked=False, shade=1.):
+        # Tone and white balance need reference light levels outside the person.
+        background = (np.linspace(30, 190, 360, dtype=np.uint8)[:, None, None]
+                      if exposure in ('tone', 'white_balance') else 51)
+        image = np.empty((360, 640, 3), dtype=np.uint8)
+        image[:] = 0 if blocked else background
         image[102:257, center-56:center+56] = texture
         stripe = (199, 60, 30) if replacement else (171, 60, 58)
         image[52:109, center-17:center+17] = np.where((rows // 7 % 2 == 0)[..., None],
                                                      (45, 105, 175), stripe)
-        values = np.arange(256, dtype=np.float32) / 255.
-        curve = np.clip(255. * gain * values**gamma + black, 0, 255).astype(np.uint8)
-        ok, encoded = cv2.imencode('.jpg', cv2.LUT(image, curve), [cv2.IMWRITE_JPEG_QUALITY, 89])
+        actor = image[52:257, center-56:center+56]
+        if shade != 1.:
+            actor[:] = np.clip(actor * shade, 0, 255).astype(np.uint8)
+        values = image.astype(np.float32) / 255.
+        lit = np.clip(255. * np.asarray(gain) * values**gamma + black, 0, 255).astype(np.uint8)
+        ok, encoded = cv2.imencode('.jpg', lit, [cv2.IMWRITE_JPEG_QUALITY, 89])
         assert ok
         decoded = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
         bounds = ((center-56)/640, 40/360, (center+56)/640, 330/360)
@@ -684,8 +691,12 @@ def test_exposure_changes_keep_the_walking_person_but_not_a_color_swap(exposure)
     image, anchor = picture(320)
     tracker.update(key, 1., image, [anchor])
     assert anchor.get('track')
-    a, b = ((.98, 1.11, -4.), (1.03, .90, 5.)) if exposure == 'tone' else (
-        (.8, 1., 0.), (1.2, 1., 0.))
+    if exposure == 'tone':
+        a, b = (.98, 1.11, -4.), (1.03, .90, 5.)
+    elif exposure == 'white_balance':
+        a, b = ((.95, 1.05, .99), 1., 0.), ((1.04, .95, 1.05), 1., 0.)
+    else:
+        a, b = (.8, 1., 0.), (1.2, 1., 0.)
     for index, light in enumerate((a, b) * 5, 1):
         image, same = picture(320 + 5*index, *light)
         tracker.update(key, 1. + .08*index, image, [same])
@@ -695,6 +706,33 @@ def test_exposure_changes_keep_the_walking_person_but_not_a_color_swap(exposure)
     tracker.update(key, 1.88, image, [replaced])
     assert replaced.get('recheck_track') == anchor['track']
     assert D.matching_person([replaced], anchor) is None
+    image, darker = picture(378, *a, shade=.85)
+    tracker.update(key, 1.96, image, [darker])
+    assert D.matching_person([darker], anchor) is None
+    image, blocked = picture(380, *a, blocked=True)
+    tracker.update(key, 2.04, image, [blocked])
+    assert D.matching_person([blocked], anchor) is None
+
+
+def test_background_correction_excludes_both_frames_person_boxes():
+    cv2 = pytest.importorskip('cv2')
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server.detect_worker import background_curve, background_tiles
+
+    initial = np.full((240, 320, 3), 100, np.uint8)
+    altered = np.full_like(initial, (80, 110, 125))
+    first = dict(x0=.1, y0=.1, x1=.5, y1=.95)
+    second = dict(x0=.3, y0=.1, x1=.7, y1=.95)
+    initial[24:228, 32:160] = (230, 75, 40)
+    altered[24:228, 96:224] = (115, 164, 240)
+    before = background_tiles(cv2, np, initial, [first])
+    after = background_tiles(cv2, np, altered, [second])
+    curve = background_curve(np, before, after)
+    assert tuple(curve[[80, 110, 125], range(3)]) == (100, 100, 100)
+
+    covered = dict(x0=.01, y0=.01, x1=.98, y1=.99)
+    obscured = background_tiles(cv2, np, altered, [covered])
+    assert background_curve(np, before, obscured) is None
 
 
 @pytest.mark.parametrize('during_handover', ['replacement', 'missing', 'same', 'moved'])

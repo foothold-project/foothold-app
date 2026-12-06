@@ -98,10 +98,7 @@ def color_histogram(cv2, np, patch):
     colorful = (saturation >= 48) & (value >= 32)
     # OpenCV hue wraps at 180. Center a bin on red so small shifts across that seam stay in it.
     hue_bin = ((hue.astype(np.int16) + 11) % 180) * 8 // 180
-    # For neutral cloth, keep shade differences within the torso. Absolute
-    # value bins would change just by walking under a brighter light.
-    relative = value / max(1., np.median(value))
-    bins = np.where(colorful, hue_bin, 8 + np.digitize(relative, (.72, .87, 1.18)))
+    bins = np.where(colorful, hue_bin, 8 + value.astype(np.int16) // 64)
     return (np.bincount(bins.ravel(), minlength=12) / bins.size).round(4).tolist()
 
 
@@ -115,7 +112,9 @@ TRACK_LAYOUT_MAX_DISTANCE = .065
 TRACK_LAYOUT_MAX_BLOCK_DISTANCE = .16
 TRACK_LAYOUT_MAX_DIRECTION_CHANGE = .25
 PALETTE_QUANTIZATION_LAB = 4.5
-PALETTE_CONTRAST_QUANTIZATION_LAB = 5.5
+TORSO_COLOR_MAX_DIFFERENCE = 10.
+BACKGROUND_ROWS, BACKGROUND_COLUMNS = 24, 32
+BACKGROUND_MIN_TILES = 128
 
 
 @dataclass
@@ -125,8 +124,17 @@ class PersonTrack:
     center: tuple
     position: tuple | None  # (capture time, depth, lateral position) from most recent valid depth
     upper: object
-    exposure: object
+    torso: object
     confirmations: int = 2
+
+
+@dataclass
+class TrackFrame:
+    at: float
+    gray: object
+    tracks: list
+    background: tuple
+    anchor: tuple
 
 
 def upper_layout(cv2, np, patch):
@@ -139,35 +147,57 @@ def upper_layout(cv2, np, patch):
     return cells if np.ptp(cells, axis=(0, 1)).mean() >= .04 else None
 
 
-def exposure_levels(np, gray, bounds):
-    x0, y0, x1, y1 = bounds
-    torso = gray[y0:y1, x0:x1]
-    if torso.size < 36:
+def background_tiles(cv2, np, image, people):
+    """Sample only tiles that do not touch any detected person."""
+    rows, columns = BACKGROUND_ROWS, BACKGROUND_COLUMNS
+    pixels = cv2.resize(image.astype(np.float32), (columns, rows), interpolation=cv2.INTER_AREA)
+    valid = np.all((pixels >= 16) & (pixels <= 239), axis=2)
+    for box in people:
+        # Include a tile of margin for box jitter and JPEG chroma at clothing edges.
+        x0 = max(0, math.floor(box['x0'] * columns) - 1)
+        y0 = max(0, math.floor(box['y0'] * rows) - 1)
+        x1 = min(columns, math.ceil(box['x1'] * columns) + 1)
+        y1 = min(rows, math.ceil(box['y1'] * rows) + 1)
+        valid[y0:y1, x0:x1] = False
+    return pixels, valid
+
+
+def background_curve(np, reference, current):
+    old, old_valid = reference
+    new, new_valid = current
+    common = old_valid & new_valid
+    if np.count_nonzero(common) < BACKGROUND_MIN_TILES:
         return None
-    return np.percentile(torso, (10, 25, 50, 75, 90))
-
-
-def compensate_exposure(cv2, np, patch, reference, current):
-    """Put the upper colours on the anchor's brightness scale using only torso observations."""
-    if reference is None or current is None or min(reference[2], current[2]) < 20:
-        return patch
-    gain, offset = reference[2] / current[2], 0.
-    # For a low-contrast torso, the centre supports a gain but cannot also
-    # identify a black-level change. Otherwise fit the two across the quantiles.
-    gain_residual = np.max(np.abs(reference - gain * current))
-    if gain_residual > 1.2 and min(reference[-1] - reference[0], current[-1] - current[0]) >= 20:
-        x, y = current - current.mean(), reference - reference.mean()
-        slope = (x @ y) / (x @ x)
-        black_level = np.median(reference - slope * current)
-        # JPEG quantization alone can produce a small apparent black-level shift.
-        if abs(black_level) >= 3.:
-            gain, offset = slope, black_level
-    if not .6 <= gain <= 1.65 or abs(offset) > 32.:
-        return patch
-    # Apply one curve to every channel. Fitting the stripes or fitting each
-    # channel separately could make a different person's clothes look alike.
-    curve = np.clip(np.rint(gain * np.arange(256) + offset), 0, 255).astype(np.uint8)
-    return cv2.LUT(patch, curve)
+    before, after = old[common], new[common]
+    linear_gain = np.median(before / after, axis=0)
+    linear_error = np.abs(before - after * linear_gain)
+    gain, exponent, error = linear_gain, 1., linear_error
+    # A curved exposure response requires background spread across multiple
+    # light levels. A uniformly lit wall can establish channel gains only.
+    light = after.mean(axis=1)
+    dark, bright = np.quantile(light, (.20, .80))
+    median_error = np.median(linear_error)
+    if bright - dark >= 40 and median_error > .5:
+        dark_tiles, bright_tiles = light <= dark, light >= bright
+        log_before, log_after = np.log(before / 255), np.log(after / 255)
+        dark_x, bright_x = np.median(log_after[dark_tiles], axis=0), np.median(log_after[bright_tiles], axis=0)
+        dark_y, bright_y = np.median(log_before[dark_tiles], axis=0), np.median(log_before[bright_tiles], axis=0)
+        span = bright_x - dark_x
+        distinct = span > .20
+        if np.count_nonzero(distinct) >= 2:
+            power = np.median((bright_y - dark_y)[distinct] / span[distinct])
+            if .7 <= power <= 1.4:
+                curved = 255 * (after / 255) ** power
+                scale = np.median(before / curved, axis=0)
+                residual = np.abs(before - curved * scale)
+                if np.median(residual) + .5 < median_error:
+                    gain, exponent, error = scale, power, residual
+    # The same transform must explain most visible background tiles.
+    stable = np.all(error <= 2. + .035 * before, axis=1)
+    if np.any((gain < .6) | (gain > 1.65)) or np.count_nonzero(stable) < BACKGROUND_MIN_TILES or stable.mean() < .70:
+        return None
+    levels = np.arange(256, dtype=np.float32)[:, None] / 255
+    return np.clip(np.rint(255 * levels ** exponent * gain), 0, 255).astype(np.uint8)
 
 
 def layout_directions(np, cells):
@@ -197,13 +227,12 @@ def palette_and_phase_agree(np, reference, current):
     changed = (old_side != (new_projection > split))[stable[0] | stable[1]]
     if changed.mean() > .125:
         return False
-    shifts = np.array([np.median(observed[mask], axis=0) - np.median(original[mask], axis=0)
-                       for mask in stable])
-    if np.any(np.linalg.norm(shifts[:, 1:], axis=1) > PALETTE_QUANTIZATION_LAB):
-        return False
-    # A shared exposure can leave a common luminance shift. Compare the
-    # contrast between palette regions, including luminance, separately.
-    return np.linalg.norm(shifts[0] - shifts[1]) <= PALETTE_CONTRAST_QUANTIZATION_LAB
+    for mask in stable:
+        before = np.median(original[mask], axis=0)
+        after = np.median(observed[mask], axis=0)
+        if np.linalg.norm(after - before) > PALETTE_QUANTIZATION_LAB:
+            return False
+    return True
 
 
 def person_observation(image, box, source, now, *, depth_fresh=True):
@@ -232,23 +261,20 @@ def continues_position(track, observation, now, elapsed):
     return True
 
 
-def confirms_appearance(cv2, np, track, patch, exposure):
+def confirms_appearance(np, track, upper, torso):
     # An identical shirt can pass optical flow. Require independent spatial
     # appearance from the upper region, compared to the original observation.
-    if min(patch.shape[:2]) < 12:
+    if upper is None or np.max(np.abs(track.torso - torso)) > TORSO_COLOR_MAX_DIFFERENCE:
         return False
     original = track.upper
-    adjusted = upper_layout(cv2, np, compensate_exposure(cv2, np, patch, track.exposure, exposure))
-    if adjusted is None:
-        return False
-    distance = np.abs(original - adjusted)
+    distance = np.abs(original - upper)
     blocks, side = TRACK_LAYOUT_BLOCKS, TRACK_LAYOUT_BLOCK_SIZE
     block_distances = distance.reshape(blocks, side, blocks, side, 3).mean(axis=(1, 3, 4))
     if distance.mean() > TRACK_LAYOUT_MAX_DISTANCE or block_distances.max() > TRACK_LAYOUT_MAX_BLOCK_DISTANCE:
         return False
-    directions = layout_directions(np, adjusted) - layout_directions(np, original)
+    directions = layout_directions(np, upper) - layout_directions(np, original)
     return (np.abs(directions).mean() <= TRACK_LAYOUT_MAX_DIRECTION_CHANGE
-            and palette_and_phase_agree(np, original, adjusted))
+            and palette_and_phase_agree(np, original, upper))
 
 
 class PersonTracks:
@@ -257,16 +283,6 @@ class PersonTracks:
     def __init__(self, cv2, np):
         self.cv2, self.np = cv2, np
         self.streams = {}
-
-    def flow_image(self, gray):
-        # Local contrast makes the same feature comparable across global exposure
-        # changes. The blur and variance floor keep codec noise from dominating.
-        cv2, np = self.cv2, self.np
-        image = cv2.GaussianBlur(gray.astype(np.float32), (5, 5), .8)
-        mean = cv2.boxFilter(image, -1, (17, 17))
-        mean_square = cv2.sqrBoxFilter(image, -1, (17, 17))
-        contrast = np.sqrt(np.maximum(mean_square - mean * mean, 81.))
-        return np.clip(128. + 32. * (image - mean) / contrast, 0, 255).astype(np.uint8)
 
     def features(self, gray, bounds):
         x0, y0, x1, y1 = bounds
@@ -308,20 +324,30 @@ class PersonTracks:
 
     def update(self, key, now, image, boxes, *, depth_fresh=True):
         # A frame gap, missing person box or ambiguous crossing expires continuity.
-        self.streams = {k: v for k, v in self.streams.items() if now - v[0] <= TRACK_MAX_GAP_S}
+        self.streams = {k: v for k, v in self.streams.items() if now - v.at <= TRACK_MAX_GAP_S}
         previous = self.streams.pop(key, None)
         people = [b for b in boxes if b['label'] == '사람']
         if not people:
             return
-        gray = self.cv2.cvtColor(image, self.cv2.COLOR_BGR2GRAY)
+        cv2, np = self.cv2, self.np
+        background = background_tiles(cv2, np, image, people)
+        anchor = previous.anchor if previous else background
+        # Each change needs evidence in the two adjacent frames. Measure the
+        # anchor again for the actual correction to avoid accumulating error.
+        adjacent = background_curve(np, previous.background, background) if previous else None
+        curve = background_curve(np, anchor, background) if previous is None or adjacent is not None else None
+        if curve is not None:
+            image = cv2.LUT(image, curve[:, None, :])
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         bounds = [torso_bounds(gray.shape, tuple(b[k] for k in ('x0', 'y0', 'x1', 'y1'))) for b in people]
         observations = [person_observation(image, box, key[1], now, depth_fresh=depth_fresh)
                         for box in people]
-        exposures = [exposure_levels(self.np, gray, area) for area in bounds]
-        gray = self.flow_image(gray)
+        patches = [image[y0:y1, x0:x1] for x0, y0, x1, y1 in bounds]
+        colors = [np.median(patch.reshape(-1, 3), axis=0) if patch.size else None for patch in patches]
+        layouts = [upper_layout(cv2, np, observation[2]) for observation in observations]
         matches = [[] for _ in people]
-        if previous and previous[0] < now and previous[1].shape == gray.shape:
-            for track, projected in self.project(previous[1], gray, previous[2]):
+        if previous and previous.at < now and previous.gray.shape == gray.shape:
+            for track, projected in self.project(previous.gray, gray, previous.tracks):
                 x, y = projected.T
                 coverage = [((x >= x0) & (x < x1) & (y >= y0) & (y < y1)).mean()
                             for x0, y0, x1, y1 in bounds]
@@ -332,16 +358,17 @@ class PersonTracks:
                 if coverage[index] < .7:
                     continue
                 observation = observations[index]
-                confirmed = (observation[1] is not None
-                             and continues_position(track, observation, now, now - previous[0])
-                             and confirms_appearance(self.cv2, self.np, track, observation[2], exposures[index]))
+                confirmed = (curve is not None and colors[index] is not None and observation[1] is not None
+                             and continues_position(track, observation, now, now - previous.at)
+                             and confirms_appearance(np, track, layouts[index], colors[index]))
                 matches[index].append((track, confirmed))
         tracks = []
-        for box, area, observation, exposure, candidates in zip(people, bounds, observations, exposures, matches):
+        for box, area, observation, patch, color, upper, candidates in zip(
+                people, bounds, observations, patches, colors, layouts, matches):
             points = self.features(gray, area)
             if points is None:
                 continue
-            center, position, upper_patch = observation
+            center, position, _ = observation
             if len(candidates) == 1:
                 previous_track, confirmed = candidates[0]
                 streak = min(2, previous_track.confirmations + 1) if confirmed else 0
@@ -352,15 +379,17 @@ class PersonTracks:
                     center, position = previous_track.center, previous_track.position
                 else:
                     box['track'] = previous_track.id
+                    box['appearance'] = color_histogram(cv2, np, patch)
                 tracks.append(PersonTrack(previous_track.id, points, center, position, previous_track.upper,
-                                          previous_track.exposure, streak))
+                                          previous_track.torso, streak))
             else:
-                upper = upper_layout(self.cv2, self.np, upper_patch)
-                if upper is None or position is None:
+                if curve is None or upper is None or color is None or position is None:
                     continue
                 track_id = box['track'] = uuid4().hex
-                tracks.append(PersonTrack(track_id, points, center, position, upper, exposure))
-        self.streams[key] = now, gray, tracks
+                box['appearance'] = color_histogram(cv2, np, patch)
+                tracks.append(PersonTrack(track_id, points, center, position, upper, color))
+        if tracks:
+            self.streams[key] = TrackFrame(now, gray, tracks, background, anchor)
 
 
 def yoloe_detector(weights, vocab, conf):
