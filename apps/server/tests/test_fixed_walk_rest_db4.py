@@ -253,3 +253,41 @@ def test_canceled_after_link_drop_reopens_walk_or_charge_after_rest(seeded, soc)
             print(f'CANCELED after link drop soc={soc} opened={opened}')
             assert opened[0][1] == [] and opened[1][1] == []
             assert opened[3][1] == ['BATTERY_SWAP' if soc < 20 else 'CONFIRMED']
+
+
+@pytest.mark.parametrize('cause,reopens', [('link_lost', True), ('user_stop', False)])
+def test_fixed_sim_auto_latch_reopens_after_rest_but_user_stop_stays(seeded, cause, reopens):
+    """가상 운용 kick6 (12/06 14:52): 걷는 중 끊겨 시뮬이 자동 잠금 (LINK_LOST · AUTO) 된 채 실행이 CANCELED. 쉼 300 초 뒤
+    칸을 다시 열고 그 칸 시작이 잠금을 푼다. 사람 STOP (user_stop) 잠금이면 열지 않는다."""
+    configure_fixed(seeded, 'mine')
+    good = synthetic_assignment(seeded)
+    first = add_slot(seeded, good, start=T0, minutes=80)
+    clock = [T0 + timedelta(seconds=1)]
+    with server(seeded, clock) as (client, sched):
+        with ExitStack() as stack:
+            agent = attach(stack, client, seeded, 'mine', good)
+            for _ in range(25):
+                tick(client, sched, agent)
+                if slot_row(seeded, first)['state'] == 'STARTED':
+                    break
+            assert slot_row(seeded, first)['state'] == 'STARTED'
+            run = dict(agent.run)
+        clock[0] = T0 + timedelta(minutes=10)
+        with ExitStack() as stack:
+            agent = attach(stack, client, seeded, 'mine', good)
+            send = agent.ws.send_json
+            agent.ws.send_json = lambda body: send({**body, 'latch_cause': cause}
+                                                   if body.get('t') == 'state' and agent.latched else body)
+            agent.latched = True
+            agent.run = {**run, 'status': 'CANCELED'}
+            tick(client, sched, agent)
+            rid = str(seeded['robots']['mine'])
+            assert sched.rt.agents[rid].state.get('latch_reason') == ('LINK_LOST' if reopens else 'USER_STOP')
+            assert slot_row(seeded, first)['state'] == 'FAILED'
+            ended = clock[0]
+            opened = []
+            for seconds in (299, 300, 310):
+                clock[0] = ended + timedelta(seconds=seconds)
+                tick(client, sched, agent)
+                opened.append(len(auto_slots(sched)))
+            assert opened == ([0, 1, 1] if reopens else [0, 0, 0])

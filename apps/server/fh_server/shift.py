@@ -1273,7 +1273,10 @@ async def fixed_walk(sched, at):
         soc = ((state or {}).get('battery') or {}).get('soc')
         run = ((state or {}).get('reported_run') or {}).get('status')
         # safety_reason (시뮬 멈칫 sim_stale 등) 이 있으면 scheduler.unready 가 SKIPPED · SAFETY_STOP 으로 닫을 칸이라 열지 않는다
-        if (state is None or soc is None or sched.user_holds(rid) or state.get('latched')
+        # 잠금: 시뮬의 자동 잠금 (LINK_LOST · LEASE_END · BOOT, latch_kind AUTO) 은 건너뛰지 않는다. 칸 시작이 그 잠금을
+        # 풀고 걷는다 (팀장 12/06: 서버 · 에이전트가 스스로 건 정지로 시뮬이 영영 서 있지 않게). 사람 STOP · 그 밖은 그대로 둔다
+        if (state is None or soc is None or sched.user_holds(rid)
+                or (state.get('latched') and sched.latch_kind(rid, peer) != 'AUTO')
                 or state.get('safety_reason') is not None
                 or ((state.get('robot_info') or {}).get('fallen')) is True
                 or (run is not None and run not in ACTIVE_DONE) or rid in getattr(rt, 'scheduled_runs', {})
