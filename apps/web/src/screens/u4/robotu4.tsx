@@ -2009,8 +2009,6 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const backable = mine && leaseNow(r) === 'return';
   // 「다시 눌러 주세요」(풀림 보고 없음 · unlockState unconfirmed)가 뜨면 단추는 바로 다시 눌림(Codex UI3 3: 옛 goAt 이 AUTO_RESUME_MS 까지 남아 aria-busy · TAKING)
   const kept = d.unlockState === 'unconfirmed', goBusy = !kept && (unlockGo != null || unlockBusy);
-  // 내 조종권 · 잠김 · 풀 수 있음(lentWhy 없음)이면 아래 조종 자리도 「조종 시작」 = 풀기(조종권 없음과 같은 말 · 같은 자리). 풀 수 없는 빌린 조종(lentWhy)은 그 자리 「조종 끝내기」 로 돌려줌
-  const slotGo = mine && relatch && !lentWhy && leaseNow(r) !== 'return';   // 회수 · 빌린 조종권(lease_actions return)은 돌려주기가 할 일 = 「조종 끝내기」(D11 · 팀장 12/02 15:20)
   const retryGo = () => { goAt.current = null; goPhase.current = null; goSent.current = false; goAgain.current = null; startGo(); };
   const driveClick = () => { if (next) say(next); else if (!can && !backable) say(noDrive(c, r, demo)); else if (mine && !relatch) { if (endRun) setEndAsk(true); else endDrive(); } else if (!mine && d.off) say(ROBOT_OFF); else if (!mine && d.takeWhy) say(d.takeWhy); else if (relatch) { if (kept) retryGo(); else if (unlockGo != null) say(TAKING); else if (unlockBusy) say(UNLOCKING); else startGo(); } else d.take(); };
   // 정지 잠금 칩(머리 줄 · GUARD cc2e06e9 · mai 20:04 6 · 20:29): 「정지 잠금」 + 짧은 까닭 한 줄. Space 처리 · 안전 값은 그대로
@@ -2115,8 +2113,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   useIslandMorph(keysEl, merged ? `alert|${isleKey}` : isle, { on: zoom, keep: `keys:${r.id}` });
   // 「조종 시작」(잠금 풀고 조종)은 섬 오른쪽 끝 한 자리(W118 round 2b · 팀장 01:06)
   // 내 조종 · 잠김이면 이 단추가 잠금 풀기 자리(W133: 아래 조종 단추는 「조종 끝내기」) → 빌린 조종 막음(lentWhy)이어도 보이고 누르면 까닭 · 풀기 표시(data-u4-drive-unlock)는 여기
-  const isleGo = holdEl && relatch && can && (!lentWhy || mine) ? <button type="button" className="ibtn" onClick={driveClick} data-u4-isle-go data-u4-drive-unlock={(mine && !slotGo) || undefined} data-a23={mine && !slotGo ? 'resume' : undefined}
-    aria-disabled={(mine && !!lentWhy) || undefined} aria-busy={(mine && goBusy) || undefined} title={(mine && lentWhy) || undefined}>{driveLabel({ mine: false })}</button> : null;   // 잠김이면 섬 · 아래 모두 「조종 시작」(팀장 11/30 STOP 뒤 풀기 = 조종 시작 하나 · Codex UI3 1)
+  const isleGo = holdEl && relatch && can && (!lentWhy || mine) ? <button type="button" className="ibtn" onClick={driveClick} data-u4-isle-go data-u4-drive-unlock={mine || undefined} data-a23={mine ? 'resume' : undefined}
+    aria-disabled={(mine && !!lentWhy) || undefined} aria-busy={(mine && goBusy) || undefined} title={(mine && lentWhy) || undefined}>{driveLabel({ mine: false })}</button> : null;   // 잠금 풀기 = 섬 「조종 시작」 하나(팀장 11/30 · Codex UI3 1) · 아래 「조종 끝내기」 = 잠금 유지한 채 반납(Codex UI4)
   const isleInner = <><div className="ibody">
     <div className="irows">
       {isleLead ? <>
@@ -2150,10 +2148,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const infoEls = <>{qrInfo}{remoteWalk}</>;
   const hasInfo = !!(qrInfo || remoteWalk);
   const ctlBtns = <>
-        {/* 조종 단추 한 자리(W133 · mai 03:14): 조종권 없음 = 「조종 시작」(잠금이면 풀고 조종) · 내 조종 = 「조종 끝내기」(옛 아래 작은 letgo 없앰). 잠김이면 내 조종권이어도 「조종 시작」 = 풀기(섬 isleGo 와 같은 말 · 팀장 11/30 · Codex UI3 1) */}
-        <div className={`g dk btn${mine && !slotGo ? ' drv' : ''}`} role="button" tabIndex={0} data-u4-drive={mine ? 'mine' : 'take'} data-u4-drive-unlock={(relatch && (!mine || slotGo)) || undefined} data-a23={relatch && (!mine || slotGo) ? 'resume' : undefined} aria-disabled={mine ? (!can && !relatch && !backable) || undefined : !can || d.off || !!d.takeWhy || !!next || (relatch && !!lentWhy) || undefined} aria-busy={(relatch && (!mine || slotGo) && goBusy) || undefined} title={(!mine && relatch && lentWhy) || driveWhy || undefined}
-          onClick={mine && relatch && !slotGo ? endDrive : driveClick}>
-          <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><line x1="6" x2="10" y1="11" y2="11" /><line x1="8" x2="8" y1="9" y2="13" /><line x1="15" x2="15.01" y1="12" y2="12" /><line x1="18" x2="18.01" y1="10" y2="10" /><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z" /></svg>{driveLabel({ mine: mine && !slotGo })}</div>
+        {/* 조종 단추 한 자리(W133 · mai 03:14): 조종권 없음 = 「조종 시작」(잠금이면 풀고 조종) · 내 조종 = 「조종 끝내기」(잠금이어도 같은 자리 · 잠금은 유지한 채 lease.release · final9 그대로 · Codex UI4). 잠금 풀기는 섬 「조종 시작」 하나(isleGo · 팀장 11/30) */}
+        <div className={`g dk btn${mine ? ' drv' : ''}`} role="button" tabIndex={0} data-u4-drive={mine ? 'mine' : 'take'} data-u4-drive-unlock={(!mine && relatch) || undefined} data-a23={!mine && relatch ? 'resume' : undefined} aria-disabled={mine ? (!can && !relatch && !backable) || undefined : !can || d.off || !!d.takeWhy || !!next || (relatch && !!lentWhy) || undefined} aria-busy={(!mine && relatch && goBusy) || undefined} title={(!mine && relatch && lentWhy) || driveWhy || undefined}
+          onClick={mine && relatch ? endDrive : driveClick}>
+          <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><line x1="6" x2="10" y1="11" y2="11" /><line x1="8" x2="8" y1="9" y2="13" /><line x1="15" x2="15.01" y1="12" y2="12" /><line x1="18" x2="18.01" y1="10" y2="10" /><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z" /></svg>{driveLabel({ mine })}</div>
         {(() => {   // D11 조종권 단추: 서버 lease_actions 그대로(none · 모름 = 없음). 회수 · 돌려주기 전에는 내 입력을 0 으로
           const x = rt.get(r.id), now0 = leaseNow(r), a = now0 === 'request' && x.outgoing && !x.lease ? 'cancel' as const : now0, recalling = a === 'recall' && x.busy === 'take', t = a && (recalling ? '회수 중…' : LEASE_LABEL[a]);   // 보낸 요청의 답 전 · 서버 프레임 전에는 「요청 취소」(서버가 다른 값을 주면 그 값)
           const held = recalling || (a === 'cancel' && !!x.outgoing?.canceling) || (a === 'request' && x.cooldown > rt.now());   // 취소 중 · 재요청 제한(폰 조종 단추와 같게)

@@ -745,12 +745,14 @@ describe('로봇 탭 「조종 시작」 = 잠금 풀기(W95)', () => {
     u4(R('s1', { sim: true, demo: false }), false, true);
     expect($('[data-u4-letgo]')).toBeNull();
     const g = $('[data-u4-drive="mine"]')!;
-    expect(g.textContent).toBe('조종 시작');   // Codex UI3 1 · 팀장 11/30: 잠김이면 내 조종권이어도 같은 자리 「조종 시작」 = 풀기(조종권 없음과 같은 말)
+    expect(g.textContent).toBe('조종 끝내기');   // 잠금 중 반납 길(final9 · Codex UI4) · 풀기는 섬 「조종 시작」 하나
+    expect(btn()).toBe($('[data-u4-isle-go]'));
     expect($('[data-u4-isle-go]')!.textContent).toBe('조종 시작');
     const u0 = of('s1').filter((x) => x === 'unlock').length;
     click(g); tick(50);
-    expect(of('s1').filter((x) => x === 'lease.release').length).toBe(0);
-    expect(of('s1').filter((x) => x === 'unlock').length).toBe(u0 + 1);
+    expect(of('s1').filter((x) => x === 'lease.release').length).toBe(1);
+    expect(of('s1').filter((x) => x === 'unlock').length).toBe(u0);
+    expect($('[data-u4-drive]')!.textContent).toBe('조종 시작');
   });
   it('[mai 18:18 (4)] 임무를 이어 간 뒤 큰 보기에서 「조종 끝내기」 = 조종 전 보통 보기(큰 보기 닫힘)', () => {
     u4(R('s1', { sim: true, demo: false }), false, true);
