@@ -127,7 +127,7 @@ def test_a_real_robot_boots_unlatched_and_its_bridge_boot_stop_is_released(real)
     assert not real.hub.session.core.latch and real.hello['latched'] is False
     assert any(c.kind == 'unlock' for c in real.outputs) and real.hub.session.core.need_neutral
     server_stop(real, 'agent_connected', 1)
-    assert real.hub.session.core.latch
+    assert not real.hub.session.core.latch  # 12/06 NOLATCH3: 서버 새 연결 회수 (agent_connected) 는 잠그지 않고 서기만
 
 
 def test_no_release_before_the_sim_has_confirmed_its_stop():
@@ -178,7 +178,7 @@ def test_a_person_holding_control_at_boot_needs_no_unlock(sim):
         h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()
 
 
-def test_a_real_robot_still_latches_when_the_server_link_drops():
+def test_a_real_robot_stands_without_latch_on_the_servers_reconnect_revoke():
     h = Harness(simulation=False)
     try:
         observer = Observer(h.hub)
@@ -186,7 +186,7 @@ def test_a_real_robot_still_latches_when_the_server_link_drops():
         h.state(False)
         observer.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'agent_connected'})
         observer.receive({'t': 'stop', 'by_user_id': None, 'stop_ref': 1, 'cause': 'agent_connected'})
-        assert h.hub.session.core.latch
+        assert not h.hub.session.core.latch and h.hub.session.core.out == (0, 0, 0)  # 12/06 NOLATCH3: 서버 새 연결 회수 (agent_connected) 는 잠그지 않고 서기만
         observer._messages.close()
     finally:
         h.hub.close(); h.verifier.close()
@@ -211,13 +211,13 @@ def test_a_server_user_stop_still_latches_a_simulation_robot(sim):
     assert sim.hub.session.core.latch
 
 
-def test_a_real_robot_unlocked_by_its_phone_latches_on_the_servers_reconnect_revoke(real):
+def test_a_real_robot_unlocked_by_its_phone_stands_on_the_servers_reconnect_revoke(real):
     peer, _, _ = real.connect()
     assert real.take(peer)['ok']
     real.unlock(peer)
     assert not real.hub.session.core.latch
     server_stop(real, 'agent_connected', 1)
-    assert real.hub.session.core.latch
+    assert not real.hub.session.core.latch and real.hub.session.core.need_neutral  # 12/06 NOLATCH3: 서버 새 연결 회수 (agent_connected) 는 잠그지 않고 서기만
 
 
 def relay_run(h):

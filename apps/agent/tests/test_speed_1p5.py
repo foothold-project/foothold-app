@@ -66,8 +66,8 @@ def test_physical_phone_1p5_stops_and_never_restores_old_input(physical_h, event
     assert h.hub.session.core.need_neutral
     if event != 'disconnect':
         assert h.cmd(owner, 1.5)['applied'] == list(Z)
-    if event in ('stop', 'disconnect'):
-        assert h.hub.session.core.latch
+    # 12/06 NOLATCH3 폰 끊김은 잠그지 않고 서기만 (조종권 놓음 · 손 뗌 뒤). 앱 STOP 만 잠금
+    assert h.hub.session.core.latch is (event == 'stop')
 
 
 @pytest.mark.parametrize('event', ['stop', 'watchdog', 'drain_expiry'])
@@ -83,11 +83,12 @@ def test_1p5_sdk_stop_and_watchdog_discard_pending_motion(event):
         clock.value += .30001
     if event == 'watchdog':
         assert sink.check_watchdog()
-        assert emergency.calls[-2:] == [('Move', Z), ('StopMove', ())]
+        assert emergency.calls[-1] == ('Move', Z) and ('StopMove', ()) not in emergency.calls   # 12/06 NOLATCH3 Move(0) 만
     sink.drain()
-    # 12/06 08:10 출력 멈춤 (watchdog · drain 만료) 은 잠그지 않음: 0 · StopMove · 손 뗌 한 번. 앱 STOP 만 잠금
+    # 12/06 08:10 출력 멈춤 (watchdog · drain 만료) 은 잠그지 않음: 0 · 손 뗌 한 번. 앱 STOP 만 잠금
     assert sink.latched is (event == 'stop') and sink.pending == Z and sink._neutral_required
-    assert normal.calls[-2:] == [('Move', Z), ('StopMove', ())]
+    # 12/06 NOLATCH3 앱 STOP 은 Move(0) · StopMove, 사람 STOP 아닌 출력 멈춤은 Move(0) 만
+    assert normal.calls[-2:] == ([('Move', Z), ('StopMove', ())] if event == 'stop' else [('Move', (1.5, 0, 0)), ('Move', Z)])
     sink.apply(command(velocity=(1.5, 0, 0)), source='phone')
     sink.drain()
     assert normal.calls[-1] == ('Move', Z)   # 쥔 막대는 다시 움직이지 않음 (손 뗌 전)

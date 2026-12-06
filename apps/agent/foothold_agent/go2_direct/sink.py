@@ -722,8 +722,15 @@ class Go2Sink:
         emit('stop', cause)
         self._stall_sequence += 1
         self._stall_halted = True
+        self._gait_zero_only()
         self._halt()
         return True
+
+    def _gait_zero_only(self):
+        # Caller owns the memory lock. 사람 STOP 이 아닌 출력 멈춤 · 3102 정지는 입력 끊김과 같이 Move(0) 만. StopMove 는
+        # Classic 을 100 으로 풀어 걸음 모드를 바꾼다 (Codex NOLATCH3 3 · 12/01 00:09). 다음 앱 움직임이 이 표시를 지운다
+        if not self._operator_stop and not self._special_busy():
+            self._gait_hold = True
 
     def _halt(self):
         """잠그지 않는 정지: 속도 0 · 진행 중 Move 세대 끊기 · 다음 움직임은 새 손 뗌 (0) 뒤. latched 는 그대로."""
@@ -1069,7 +1076,11 @@ class Go2Sink:
                 lane = 'normal' if client is self.client else 'emergency'
                 with self._lock:
                     if method == 'Move' and args != ZERO and not self.latched:
+                        self._gait_zero_only()
                         self._halt()
+                        # 세션 (Core) 도 0 · 입력 버림: 출력기 손 뗌은 Core 의 입력 기한 0 으로도 풀리므로, 다시 움직임은
+                        # 앱 · 키보드 · 조이스틱의 실제 중립 (0) 입력 뒤에만 (Codex NOLATCH3 1, 잠금 아님)
+                        self._stall_sequence += 1
                 if self._stop_log_due(lane):
                     logging.getLogger(__name__).warning('GO2_SEND_FAILED method=%s code=3102 (잠그지 않음 · 0 · 손 뗌)',
                                                         method)

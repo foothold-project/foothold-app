@@ -31,6 +31,9 @@ TAKEN_CAUSES = frozenset({'robot_changed', 'access_revoked'})
 # 화면이 닫혀 거둔 것 (로그인 만료 4401 · 과부하 닫기 1013 · 형식 오류, mai 12/01 02:20): 사람이 가져간 것이 아니다.
 # 시뮬 · 실기 모두 0 으로 서기만 한다. 거부 (4403) 는 서버가 access_revoked 로 따로 보낸다 (TAKEN_CAUSES, 잠금).
 SCREEN_END_CAUSES = frozenset({'screen_auth_revoked'})
+# 서버가 에이전트 연결이 바뀌어 (새 연결 · 끊김 · 조용함) 거둔 것 (mai 12/01 01:36): 사람 STOP · 빼앗김이 아니다.
+# 12/06 Codex NOLATCH3 2 · 팀장 12/04 「STOP 은 앱 · 음성 둘뿐」: 시뮬 · 실기 모두 0 으로 서기만 (다음 움직임은 손 뗌 뒤).
+SERVER_LINK_CAUSES = frozenset({'agent_connected', 'agent_disconnected', 'agent_silent'})
 AGENT_CAUSES = frozenset({
     'startup', 'connection_changed', 'link_grace_expired', 'output_stalled',
     'generation_exhausted', 'protocol_mismatch', 'history_blocked', 'history_unavailable',

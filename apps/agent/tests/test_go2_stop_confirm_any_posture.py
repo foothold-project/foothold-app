@@ -44,9 +44,11 @@ def test_remote_raised_standing_confirms_and_unlocks(motion_state):
 
 
 def test_lying_1001_confirms_and_returns_server_stop_ref():
-    _, sink, _, _, session, _, measured, frame = rig(0)
+    clock, sink, _, _, session, _, measured, frame = rig(0)
     frame('stop', stop_ref=7)
-    measured(0, body_height=.08, error_code=1001)
+    for _ in range(8):   # 12/06 앉음 · 엎드림 정지 확인은 Sport 정지 0.3 s 유지 뒤 (CTLMATRIX2)
+        clock.value += .05
+        measured(0, body_height=.08, error_code=1001)
     assert session.feedback.posture_snapshot()['state'] == 'LYING'
     assert session.core.st['stop_requested'] is True
     assert session._state()['stop_ref'] == 7

@@ -145,6 +145,12 @@ class RosSink:
         with self._lock:
             return self._stall_sequence, self._held
 
+    def halt_sequence(self):
+        """잠그지 않는 정지 (soft_deadline 의 시한 만료 · 발행 멈춤) 순번. 세션은 바뀌면 Core.halt (0 · 손 뗌 뒤 다시).
+        output_safety 의 멈춤 순번 (잠그는 길 · 진단) 과 따로 둔다 (12/06 Codex NOLATCH3)."""
+        with self._lock:
+            return getattr(self, '_halt_sequence', 0)
+
     def observe_stop(self, generation=None):
         """Only fresh, validated stop_requested=true feedback may release a feedback hold."""
         with self._lock:
@@ -185,6 +191,7 @@ class RosSink:
 
     def check_watchdog(self, *, defer_emergency=False):
         trip = False
+        soft_before = (self._expired, self._publisher_expired)
         with self._lock:
             now = self.now()
             if ((self._stall_started is not None and now >= self._stall_started + STALL_RECOVERY_TIMEOUT)
@@ -222,6 +229,11 @@ class RosSink:
                 self._hold_locked()
                 self._safety_log.emit('watchdog', 'apply_deadline' if self._expired else 'publisher_deadline',
                                       _log_source(), sink_generation=self._generation)
+        if (self._expired, self._publisher_expired) != soft_before:
+            # 시한 만료 · 발행 멈춤 (잠그는 STOP 길 · soft 의 속도 0 길 모두): 세션이 0 · 입력 버림 (Core.halt) 하고, 이 출력기가
+            # 스스로 낸 STOP 되먹임은 잠그지 않고 풂. 다시 움직임은 중립 (0) 입력 뒤 (12/06 Codex NOLATCH3 1 · 2, 잠금 아님)
+            with self._lock:
+                self._halt_sequence = getattr(self, '_halt_sequence', 0) + 1
         if trip:
             if defer_emergency:
                 self._start_emergency()

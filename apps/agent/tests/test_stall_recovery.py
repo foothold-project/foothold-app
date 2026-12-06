@@ -312,7 +312,8 @@ def test_phone_stall_requires_new_stop_feedback_unlock_and_neutral(simulation):
         assert outputs.count('RESUME') == 1
         assert h.cmd(peer)['applied'] == list(Z)
         feedback(False)
-        assert h.hub.state(peer)['safety_reason'] is None
+        # 12/06 NOLATCH3: 출력기 스스로의 STOP 은 기동 STOP 처럼 풀리고, 남은 것은 손 뗌 (중립) 한 번 (화면 이유 그대로 알림)
+        assert h.hub.state(peer)['safety_reason'] == 'NEED_NEUTRAL'
         assert h.cmd(peer)['applied'] == list(Z)  # unlock does not replay old intent
         h.cmd(peer, 0)
         h.clock.t += .06

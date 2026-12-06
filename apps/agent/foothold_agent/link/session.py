@@ -8,7 +8,7 @@ on_robot_state() must receive real bridge feedback before Core can allow motion.
 
 from .history import History
 from .metrics import GAIT_MESSAGE, GOAL_NAV, advertised, attach, gait_message
-from foothold_agent.safety.lock_log import (AGENT_CAUSES, HOLD_CAUSES, SCREEN_END_CAUSES, SERVER_CAUSES,
+from foothold_agent.safety.lock_log import (AGENT_CAUSES, HOLD_CAUSES, SCREEN_END_CAUSES, SERVER_CAUSES, SERVER_LINK_CAUSES,
                                              STALE_CAUSES, server_cause)
 import asyncio
 from copy import deepcopy
@@ -153,6 +153,8 @@ class Session:
         self._retry_event = None
         self._buffer_dropped = 0
         self.output_safety = None
+        self.output_halt = None        # 잠그지 않는 출력 정지 순번 (RosSink.halt_sequence): 바뀌면 Core.halt
+        self._output_halt_seen = 0
         self._output_stall_seen = 0
         self._output_stall_locked = False
         self._output_feedback_held = False
@@ -376,6 +378,17 @@ class Session:
 
     def _sync_output_hold(self):
         """Serialize watchdog observations before accepting input or reporting state."""
+        halt_source = self.output_halt or getattr(getattr(self.output_safety, '__self__', None), 'halt_sequence', None)
+        halt = halt_source() if halt_source is not None else None
+        if halt is not None and halt != self._output_halt_seen:
+            # 출력기가 스스로 0 으로 섰다 (잠금 아님): 앱 쪽도 0 · 입력 버림, 다시 움직임은 중립 (0) 입력 뒤 (12/06 NOLATCH3)
+            self._output_halt_seen = halt
+            self.core.halt("output stalled")
+            if not self.core.latch and not self.operator_stop:
+                # 기본 ROS 발행기의 시한 만료 · 발행 멈춤 STOP 이 다리 stop_requested 로 돌아와도 잠그지 않는다: 기동 STOP 과
+                # 같이 사람 없이 풂 (boot_resume) (12/06 Codex NOLATCH3 2 · 팀장 12/01 · 12/04)
+                self.core.boot_release = True
+                self.core.boot_unlock_at = None
         if self.output_safety is None:
             return
         sequence, self._output_feedback_held = self.output_safety()
@@ -764,7 +777,7 @@ class Session:
                 self.posture_handler.cancel('LEASE_CHANGED')
             if self.gait_handler is not None:
                 self.gait_handler.cancel()
-            if self.core.controller is not None and not invalid and server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES:
+            if self.core.controller is not None and not invalid and server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES | SERVER_LINK_CAUSES:
                 self.core.release(self.core.controller, "server lease", cause=server_cause(frame),
                                   source="server" if self.server_link else "agent")
             elif self.core.controller is not None:
@@ -847,7 +860,7 @@ class Session:
         # A normal handover STOP (lease null came first) only stands the robot: zero, no latch.
         # 서버 스스로의 권한 확인 늦음 (STALE_CAUSES) 도 0 · 서기만, 잠그지 않는다 (mai 12/01 01:10).
         # 화면 로그인 만료 · 과부하 닫기 (SCREEN_END_CAUSES) 도 같다, 실기 포함 (mai 12/01 02:20).
-        hold = urgent_stop and (server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES
+        hold = urgent_stop and (server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES | SERVER_LINK_CAUSES
                                 # LINK-CHAIN L4: 같은 조종권자 재연결 대기 중 연결 쪽 원인 STOP (옛 서버의 agent_connected
                                 # 등) 은 잠그지 않고 서기만. 빼앗김 · 사람 STOP 은 이 집합에 없어 지금처럼 잠근다.
                                 or (self._reconnect_resume is not None and self.core.reconnect_watch is True

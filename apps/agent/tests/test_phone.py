@@ -258,14 +258,14 @@ def test_phone_disconnect_stops_and_reserves_then_reconnects_with_new_lease(h):
     a, claims = h.moving()
     old_lease = h.hub.session.lease_id
     h.hub.disconnect(a)
-    assert h.outputs[-1].velocity == Z and h.hub.session.core.latch
+    assert h.outputs[-1].velocity == Z and not h.hub.session.core.latch   # 12/06 NOLATCH3: 폰 끊김 · ping 끊김은 잠그지 않고 0 으로 서기 · 조종권 놓음
+    assert h.hub.session.core.need_neutral
     assert h.hub.owner is None and h.hub.reservation['identity'] == (claims['sub'], claims['device'])
     other, _, _ = h.connect()
     assert not h.take(other)['ok']
     same, _, _ = h.connect(user=claims['sub'], device=claims['device'])
     assert h.take(same)['ok'] and h.hub.session.lease_id != old_lease
-    assert h.hub.session.core.latch
-    h.unlock(same)
+    assert not h.hub.session.core.latch   # 12/06 NOLATCH3: 폰 끊김 · ping 끊김은 잠그지 않고 0 으로 서기 · 조종권 놓음
     assert h.cmd(same)['applied'] == list(Z)
     h.cmd(same, 0)
     assert h.cmd(same)['applied'] == [.6, 0, 0]
@@ -279,7 +279,8 @@ def test_phone_ping_loss_stops_at_three_seconds_clears_at_fifteen(h):
     h.clock.t = 3
     expired = h.hub.tick()
     assert expired and expired[0][1].code == 'PHONE_LINK_LOST'
-    assert h.hub.session.core.latch and h.hub.session.core.out == Z
+    assert not h.hub.session.core.latch and h.hub.session.core.out == Z   # 12/06 NOLATCH3: 폰 끊김 · ping 끊김은 잠그지 않고 0 으로 서기 · 조종권 놓음
+    assert h.hub.owner is None and h.hub.session.core.need_neutral
     assert h.hub.reservation is not None
     h.clock.t = 14.99
     h.hub.tick()
@@ -298,7 +299,8 @@ def test_phone_cmd_does_not_replace_ping(h):
         h.cmd(a)
     except PhoneError:
         pass
-    assert h.hub.owner is None and h.hub.session.core.latch
+    assert h.hub.owner is None and not h.hub.session.core.latch   # 12/06 NOLATCH3: 폰 끊김 · ping 끊김은 잠그지 않고 0 으로 서기 · 조종권 놓음
+    assert h.hub.session.core.out == Z
 
 
 def test_phone_deadman_boundary_and_held_input_resumes(h):
@@ -554,7 +556,8 @@ def test_phone_ws_two_clients_disconnect_and_state_stream(h):
                         if h.hub.owner is None:
                             break
                         await asyncio.sleep(.01)
-                    assert h.hub.owner is None and h.hub.session.core.latch and h.outputs[-1].velocity == Z
+                    # 12/06 NOLATCH3: 폰 WS 닫힘은 잠그지 않고 0 으로 서기 · 조종권 놓음
+                    assert h.hub.owner is None and not h.hub.session.core.latch and h.outputs[-1].velocity == Z
             finally:
                 server.stopping.set()
                 await asyncio.wait_for(task, 2)

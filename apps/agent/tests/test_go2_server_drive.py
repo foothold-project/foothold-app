@@ -520,8 +520,8 @@ def test_safety_stop_bypasses_in_progress_ramp_without_elapsed_time(reason):
     stamp = now()
     assert sink.check_watchdog()
     assert now() == stamp
-    # 소켓 끊김은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30)
-    expected = [('Move',(0,0,0))] if reason == 'disconnect' else [('Move',(0,0,0)), ('StopMove',())]
+    # 소켓 끊김은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30). 12/06 NOLATCH3 출력 멈춤 (deadline) 도 Move(0) 만
+    expected = [('Move',(0,0,0))] if reason in ('disconnect', 'deadline') else [('Move',(0,0,0)), ('StopMove',())]
     assert emergency.calls[-len(expected):] == expected
     sink.drain()
     assert normal.calls[-len(expected):] == expected

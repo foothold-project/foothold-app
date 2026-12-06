@@ -197,6 +197,10 @@ def test_authenticated_ws_move_stop_feedback_resume_and_outages(env, monkeypatch
                     assert sink.pending == (0., 0., 0.)
                     assert all(v == (0., 0., 0.) for k, v in dds.clients[0].calls[mark:][-3:] if k == 'Move')
                     assert not any(k == 'StopMove' for k, _ in dds.clients[0].calls[mark:])
+                elif outage == 'disconnect':
+                    # 12/06 NOLATCH3 폰 소켓 끊김은 잠그지 않고 서기만: 조종권 놓음 · 출력 0 (앱 STOP 잠금은 위에서 풀림)
+                    await until(lambda: sink.pending == (0., 0., 0.) and hub.owner is None, task, timeout=1.)
+                    assert not hub.session.core.latch and hub.session.core.need_neutral
                 else:
                     await until(lambda: sink.latched and hub.session.core.latch, task, timeout=1.)
                 assert sink.pending == (0., 0., 0.)

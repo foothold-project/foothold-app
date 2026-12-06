@@ -84,6 +84,8 @@ def test_first_output_after_init_fails_closed_without_retrying_motion(method, co
         def Move(self, *velocity):
             assert self.initialized and velocity == ZERO
             calls.append((self.number, 'Move', velocity))
+            if self.number == 1:
+                stopped.set()   # 12/06 NOLATCH3 사람 STOP 아닌 정지의 비상 길은 Move(0) 만
             return self.result('Move')
         def StopMove(self):
             assert self.initialized
@@ -117,7 +119,8 @@ def test_first_output_after_init_fails_closed_without_retrying_motion(method, co
         # 12/06 08:10 켜짐은 잠그지 않음 · 첫 출력의 3102 · 3104 도 고장 · 잠금이 아님: 0 으로 서고 다시 움직이지 않음
         sink.apply(NS(kind='apply', velocity=ZERO), source='server')
         assert sink.error is None and not sink.latched and sink.pending == ZERO
-        assert {which for which, current, _ in calls if current == 'StopMove'} == {0, 1}
+        # 12/06 NOLATCH3 두 길 모두 정지 출력을 냄 (사람 STOP 아닌 정지는 비상 길 Move(0) 만)
+        assert {which for which, _, _ in calls} == {0, 1}
     finally:
         sink.close()
     # Later fake calls succeed; the failure never retried motion (only ZERO Move · StopMove reached the SDK).

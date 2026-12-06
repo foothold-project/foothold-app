@@ -108,8 +108,11 @@ def test_low_speed_sink_stop_and_watchdog_discard_pending(end):
     sink.drain()
     # 12/06 08:10 출력 멈춤 (timeout) 은 잠그지 않음: 0 · 손 뗌 한 번 (앱 STOP 은 그대로 잠금)
     assert sink.latched is (end == 'stop') and sink.pending == Z and sink._neutral_required
-    assert normal.calls[-2:] == [('Move', Z), ('StopMove', ())]
-    assert emergency.calls[-2:] == [('Move', Z), ('StopMove', ())]
+    # 12/06 NOLATCH3 앱 STOP 은 Move(0) · StopMove, 사람 STOP 아닌 출력 멈춤은 두 길 모두 Move(0) 만
+    expected = [('Move', Z), ('StopMove', ())] if end == 'stop' else [('Move', Z)]
+    assert normal.calls[-len(expected):] == expected and emergency.calls[-len(expected):] == expected
+    if end != 'stop':
+        assert ('StopMove', ()) not in emergency.calls
 
 
 @pytest.mark.parametrize('sign', [-1, 1])

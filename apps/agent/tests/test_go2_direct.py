@@ -276,8 +276,9 @@ def test_watchdog_stops_and_never_auto_unlocks(stalled):
     clock.value += .31
     if stalled == 'output':
         sink.apply(command(velocity=(1.5, 0., 0.)), source='phone')
+    before = len(emergency.calls)
     assert sink.check_watchdog()
-    assert emergency.calls[-2:] == [('Move', (0., 0., 0.)), ('StopMove', ())]
+    assert emergency.calls[before:] == [('Move', (0., 0., 0.))]   # 12/06 NOLATCH3 사람 STOP 아닌 출력 멈춤은 Move(0) 만 (StopMove 없음)
     # 12/06 08:10 출력 멈춤 · 출처 바뀜은 잠그지 않음: 속도 0 · 손 뗌 한 번 (팀장 12/01 · Codex VERIFY-FINAL7 3)
     assert not sink.latched and sink._neutral_required
     sink.apply(command(velocity=(1.5, 0., 0.)), source='phone')
@@ -290,10 +291,11 @@ def test_output_itself_rejects_expired_input_before_watcher():
     unlock(sink, clock)
     sink.apply(command(velocity=(1.5, 0., 0.)), source='phone')
     clock.value += .31
+    before = len(normal.calls)
     sink.drain()
     # 12/06 08:10 출력 멈춤 · 출처 바뀜은 잠그지 않음: 속도 0 · 손 뗌 한 번 (팀장 12/01 · Codex VERIFY-FINAL7 3)
     assert not sink.latched and sink._neutral_required and sink.pending == (0., 0., 0.)
-    assert normal.calls[-2:] == [('Move', (0., 0., 0.)), ('StopMove', ())]
+    assert normal.calls[before:] == [('Move', (0., 0., 0.))]   # 12/06 NOLATCH3 사람 STOP 아닌 출력 멈춤은 Move(0) 만 (StopMove 없음)
 
 
 def test_drain_first_cannot_erase_expired_output_deadline():
@@ -311,9 +313,10 @@ def test_drain_first_cannot_erase_expired_output_deadline():
     # 12/06 08:10 출력 멈춤 · 출처 바뀜은 잠그지 않음: 속도 0 · 손 뗌 한 번 (팀장 12/01 · Codex VERIFY-FINAL7 3)
     assert not sink.latched and sink._neutral_required and sink.pending == (0., 0., 0.)
     assert sink.generation > generation
-    assert normal.calls[before:] == [('Move', (0., 0., 0.)), ('StopMove', ())]
+    assert normal.calls[before:] == [('Move', (0., 0., 0.))]   # 12/06 NOLATCH3 사람 STOP 아닌 출력 멈춤은 Move(0) 만 (StopMove 없음)
+    eb = len(emergency.calls)
     assert sink.check_watchdog()
-    assert emergency.calls[-2:] == [('Move', (0., 0., 0.)), ('StopMove', ())]
+    assert emergency.calls[eb:] == [('Move', (0., 0., 0.))]   # 12/06 NOLATCH3 사람 STOP 아닌 출력 멈춤은 Move(0) 만 (StopMove 없음)
     sink.apply(command(velocity=(1.5, 0., 0.)), source='phone')
     sink.drain()
     assert ('Move', (1.5, 0., 0.)) not in normal.calls[before:]
@@ -336,8 +339,9 @@ def test_late_sdk_return_cannot_refresh_expired_output_before_watcher():
     sink.drain()
     # 12/06 08:10 출력 멈춤 · 출처 바뀜은 잠그지 않음: 속도 0 · 손 뗌 한 번 (팀장 12/01 · Codex VERIFY-FINAL7 3)
     assert not sink.latched and sink._neutral_required and sink.pending == (0., 0., 0.)
-    assert normal.calls[-2:] == [('Move', (0., 0., 0.)), ('StopMove', ())]
-    assert sink.check_watchdog() and emergency.calls[-1][0] == 'StopMove'
+    assert normal.calls[-1] == ('Move', (0., 0., 0.)) and normal.calls[-2] == ('Move', (1.5, 0., 0.))   # 12/06 NOLATCH3 사람 STOP 아닌 출력 멈춤은 Move(0) 만 (StopMove 없음)
+    assert sink.check_watchdog() and emergency.calls[-1] == ('Move', (0., 0., 0.))
+    assert ('StopMove', ()) not in emergency.calls   # 12/06 NOLATCH3 사람 STOP 아닌 출력 멈춤은 Move(0) 만 (StopMove 없음)
 
 
 @pytest.mark.parametrize('expired', ['input', 'output'])
@@ -466,7 +470,10 @@ def test_dead_emergency_worker_still_attempts_normal_stop(trigger, fallback_fail
             clock.value += .31
         sink._threads[1].join(1)
         assert not sink._threads[1].is_alive(), 'failed emergency worker must have exited'
-        assert emergency.calls[-2:] == [('Move', (0., 0., 0.)), ('StopMove', ())]
+        if trigger == 'stop':
+            assert emergency.calls[-2:] == [('Move', (0., 0., 0.)), ('StopMove', ())]
+        else:
+            assert emergency.calls[-1] == ('Move', (0., 0., 0.))   # 12/06 NOLATCH3 사람 STOP 아닌 출력 멈춤은 Move(0) 만 (StopMove 없음)
         first_error = sink.error
         assert first_error is not None
         normal.result = 1 if fallback_fails else 0
@@ -534,13 +541,13 @@ def test_blocked_move_does_not_own_emergency_lane_and_late_move_is_compensated()
         clock.value += .31
         assert sink.check_watchdog()
         # 12/06 08:10 출력 멈춤 · 출처 바뀜은 잠그지 않음: 속도 0 · 손 뗌 한 번 (팀장 12/01 · Codex VERIFY-FINAL7 3)
-        assert emergency.calls[-1][0] == 'StopMove' and not sink.latched and sink._neutral_required
+        assert emergency.calls[-1] == ('Move', (0., 0., 0.)) and not sink.latched and sink._neutral_required   # 12/06 NOLATCH3 사람 STOP 아닌 출력 멈춤은 Move(0) 만 (StopMove 없음)
     finally:
         release.set()
         worker.join(2)
     assert not worker.is_alive()
-    assert normal.calls[-3:] == [('Move', (1.5, 0., 0.)),
-                                ('Move', (0., 0., 0.)), ('StopMove', ())]
+    # 12/06 NOLATCH3 사람 STOP 아닌 출력 멈춤의 늦은 보상은 Move(0) 만 (StopMove 없음)
+    assert normal.calls[-2:] == [('Move', (1.5, 0., 0.)), ('Move', (0., 0., 0.))]
 
 
 def test_closed_output_and_same_client_are_rejected():

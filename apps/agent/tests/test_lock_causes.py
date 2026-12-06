@@ -6,7 +6,8 @@ from types import SimpleNamespace as NS
 import pytest
 
 from foothold_agent.safety.core import Core, SCHEMA, Z
-from foothold_agent.safety.lock_log import HOLD_CAUSES, LockLog, SCREEN_END_CAUSES, SERVER_CAUSES, STALE_CAUSES
+from foothold_agent.safety.lock_log import (HOLD_CAUSES, LockLog, SCREEN_END_CAUSES, SERVER_CAUSES, SERVER_LINK_CAUSES,
+                                            STALE_CAUSES)
 from foothold_agent.link.session import Session, MotionCommand
 from foothold_agent.setup.runtime import Gate, GatedSession
 from foothold_agent.go2_direct.feedback import Feedback
@@ -22,7 +23,8 @@ def records(caplog, *, kind=None):
 # Normal handovers stand without a latch (owner 11/28 19:24): test_handover_hold.py.
 # 서버 권한 확인 늦음 (STALE_CAUSES) · 화면 로그인 만료 · 과부하 닫기 (SCREEN_END_CAUSES) 도 서기만 (mai 12/01):
 # test_policy_stale_hold.py.
-@pytest.mark.parametrize('cause', sorted(SERVER_CAUSES - HOLD_CAUSES - STALE_CAUSES - SCREEN_END_CAUSES))
+# 12/06 NOLATCH3: 서버 연결 원인 (SERVER_LINK_CAUSES) 은 잠그지 않고 서기만: 아래 test_server_link_stop_stands_without_latch.
+@pytest.mark.parametrize('cause', sorted(SERVER_CAUSES - HOLD_CAUSES - STALE_CAUSES - SCREEN_END_CAUSES - SERVER_LINK_CAUSES))
 def test_server_stop_code_is_preserved_and_behavior_matches_legacy(cause, caplog):
     sessions = [Session(lambda: 100.), Session(lambda: 100.)]
     for session in sessions:
@@ -52,6 +54,18 @@ def test_server_stop_code_is_preserved_and_behavior_matches_legacy(cause, caplog
     assert sessions[1].core.stop_gen == sessions[0].core.stop_gen
     assert sessions[1].core.latch and sessions[1].lease_confirmed
     assert any(f'kind=stop cause={cause} source=server ' in line for line in records(caplog))
+
+
+@pytest.mark.parametrize('cause', sorted(SERVER_LINK_CAUSES))
+def test_server_link_stop_stands_without_latch(cause):
+    # 12/06 NOLATCH3 (Codex 2): 새 서버 연결 · 끊김 · 조용함으로 서버가 보낸 STOP 은 사람 STOP 이 아니다. 잠금 · 세대 없이 0
+    session = Session(lambda: 100.)
+    session.connect()
+    session.receive(dict(t='lease', lease_id='fake-lease', holder_type='USER'))
+    gen = session.core.stop_gen
+    effects = session.receive(dict(t='stop', stop_ref=12, cause=cause))
+    assert not session.core.latch and session.core.stop_gen == gen and session.core.need_neutral
+    assert session.core.out == Z and not any(m.kind == 'stop' for m in effects.motion)
 
 
 @pytest.mark.parametrize('bad', [None, [], {}, 1, 'secret-value', 'user_stop\nTOKEN=x'])
