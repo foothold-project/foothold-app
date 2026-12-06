@@ -112,7 +112,10 @@ const HEAT_RAMP_CPS = Number(process.env.FH_SIM_HEAT_RAMP_CPS) || 0.8;
 //   않는다. 대신 맡을 로봇이 없으면 보내지 않아 그대로 올라 80 °C 보호 엎드림. 그 아래는 열 모형 (tauS) 대로 천천히 식는다.
 const HEAT_COOL_CPS = Number(process.env.FH_SIM_HEAT_COOL_CPS) || 0.1;
 // 넘어짐 일으키기: 힘 빼고 엎드린 몸이 이만큼 곧추서 있지 않으면 (약 26°) 먼저 곧추 놓는다. 우리 선택 값 (SDK 값 아님)
-const RIGHT_UPRIGHT = 0.9;
+// RIGHT_S: 곧추 놓기를 이 시뮬 초에 걸쳐 굴린다 (사건 클립 10 Hz 에 12 틀 · 틀마다 15° 안팎). 우리 선택 값
+const RIGHT_UPRIGHT = 0.9, RIGHT_S = 1.2;
+// righting: 곧추 놓는 중 { plan (world.rightPlan), t }. STOP · 전원 없음 · 리셋이면 그 자리에서 그만두고 힘 뺀 채 떨어진다 (posture.settle)
+let righting = null;
 let heatRamp = null;
 function simEvent(m) {
   if (m.kind === 'BATTERY_DRAIN' && Number.isFinite(m.value) && m.value >= 0 && m.value <= 100) vitals.drainTo(m.value);
@@ -233,7 +236,7 @@ const stats = process.env.FH_SIM_STEP_STATS ? (() => {
 })() : null;
 // 걷기 정책 바꾸기: 가져올 월드가 없으면 뒤에서 불러오고, 있으면 서 있고 (자세 · 몸짓 · 리셋 중 아님) 몸이 그대로일 때 넘긴다.
 // 불러오기 실패 (파일 없음 · sha 다름) 면 지금 정책 그대로 걷고 stderr 에 한 줄 · 상태 줄 policy_failed.
-const swapBlocked = () => resetting || !(posture.state === 'STANDING' || posture.state === 'LYING') || posture.actionBusy;
+const swapBlocked = () => resetting || righting !== null || !(posture.state === 'STANDING' || posture.state === 'LYING') || posture.actionBusy;
 function switchPolicy() {
   const next = worlds[wantPolicy];
   if (!next) {
@@ -268,7 +271,7 @@ const loop = setInterval(async () => {
   if (busy) return;
   busy = true;
   try {
-    if (resetPending) { resetPending = false; simBase += sim.t; sim.reset(); posture.reset(); autoRising = poweredDown = false; episode++; resetting = false; }
+    if (resetPending) { resetPending = false; simBase += sim.t; sim.reset(); posture.reset(); autoRising = poweredDown = false; righting = null; episode++; resetting = false; }
     if (wantPolicy !== walkingPolicy) switchPolicy();
     const due = Math.min(Math.floor((now() - start) / POLICY_DT), steps + 10);
     for (; steps < due; steps++) {
@@ -294,11 +297,21 @@ const loop = setInterval(async () => {
       // 엎드림 · 붙잡힘 (STOP 으로 멈춘 일어서기) 둘 다 posture.request 가 받는다. 옮기는 중이면 거절이라 다음 걸음에 다시 본다.
       if (!off && poweredDown && !stopRequested && !resetting && posture.request('stand_up')) { poweredDown = false; autoRising = true; }
       // 넘어짐 일으키기 (posture.mjs FALL_*, 실기 lowlevel.py 의 RecoveryStand 자리): 넘어져 힘을 빼고 엎드림 (LYING) 이 되면
-      // 기울어 있으면 그 자리에 곧추 놓고 (world.rightBody) 다시 힘 뺀 채 내려앉히고, 곧추 엎드렸으면 일어선다 (반듯이 서기 → 명령이 오면 정책).
+      // 기울어 있으면 그 자리에서 RIGHT_S 초에 걸쳐 곧추 굴려 놓고 (world.rightPlan · rightPlace) 다시 힘 뺀 채 내려앉히고,
+      // 곧추 엎드렸으면 일어선다 (반듯이 서기 → 명령이 오면 정책). 일어서기는 autoRising 이라 STOP 이 오면 그 자리에서 붙잡고
+      // (stop 줄 처리 · Codex 12/07 04:29 막음 1), 조종 시작 (resume) 뒤에 poweredDown 길로 마저 선다.
       // 전원 없음 (충전 · 빈 배터리 · 과열 보호) · STOP · 리셋 동안은 엎드린 채 기다린다 (힘을 뺐으니 관절은 식는다).
-      if (posture.fell && posture.state === 'LYING' && !off && !stopRequested && !resetting) {
-        if (world.upright() < RIGHT_UPRIGHT) { world.rightBody(LIE_MJ); posture.settle(); process.stderr.write(JSON.stringify({ event: 'fall_right' }) + '\n'); }
-        else if (posture.standFromFall()) process.stderr.write(JSON.stringify({ event: 'fall_stand' }) + '\n');
+      if (!righting && posture.fell && posture.state === 'LYING' && !off && !stopRequested && !resetting) {
+        if (world.upright() < RIGHT_UPRIGHT) righting = { plan: world.rightPlan(LIE_MJ), t: 0 };
+        else if (posture.standFromFall()) { autoRising = true; process.stderr.write(JSON.stringify({ event: 'fall_stand' }) + '\n'); }
+      }
+      if (righting && (off || stopRequested || resetting)) { righting = null; posture.settle(); }
+      else if (righting) {
+        righting.t += POLICY_DT;
+        world.rightPlace(righting.plan, Math.min(1, righting.t / RIGHT_S));
+        sim.cmd = world.command(Z); lastApplied = Z; sim.t += POLICY_DT; sim.hold(0);
+        if (righting.t >= RIGHT_S - 1e-9) { righting = null; posture.settle(); process.stderr.write(JSON.stringify({ event: 'fall_right' }) + '\n'); }
+        continue;
       }
       if (autoRising && posture.state === 'STANDING') autoRising = false;
       const live = !(off || stopRequested || resetting || now() - cmdAt > CMD_TTL_S), applied = live ? cmd : Z;

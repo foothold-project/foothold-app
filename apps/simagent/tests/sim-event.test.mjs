@@ -25,7 +25,7 @@ function startChild(args = [], env = {}) {
     w.check();
   });
   const send = (o) => p.stdin.write(JSON.stringify(o) + '\n');
-  return { p, until, send, stderr: () => stderr };
+  return { p, until, send, stderr: () => stderr, states };
 }
 
 test('방전 · 과열 · 넘어짐 줄은 몸으로 일어나고 잘못된 값은 버린다', { skip, timeout: 90000 }, async () => {
@@ -159,5 +159,47 @@ test('넘어짐: 정책을 멈추고 힘을 뺀 뒤 그 자리에서 일어선�
     assert.match(c.stderr(), /"event":"fall_stand"/);
     c.send({ t: 'cmd', v: [0.4, 0, 0] });
     await c.until((s) => s.policy_hz !== null && s.cmd_applied[0] === 0.4, 10000);  // 다시 걷는다
+  } finally { c.p.kill(); }
+});
+
+// 회복 중 STOP (Codex 12/07 04:29 막음 1 · 팀장 규칙: STOP 뒤에는 어떤 자동 동작도 움직이지 않고, 풀기는 조종 시작 = resume):
+// 넘어짐 일으키기가 시작된 뒤 STOP 이 오면 그 자리에서 붙잡혀 서지 않고, resume 뒤에야 마저 선다.
+test('넘어짐 회복 일어서기 중 STOP: 서지 않고 붙잡힘 · 조종 시작 뒤에 마저 선다', { skip, timeout: 90000 }, async () => {
+  const c = startChild();
+  try {
+    await c.until(() => true);
+    c.send({ t: 'resume' });
+    await c.until((s) => !s.stop_requested && s.sim_t > 2 && s.body_still && s.posture === 'STANDING', 20000);
+    c.send({ t: 'event', kind: 'FALL', value: null });
+    await c.until((s) => s.fallen === true, 10000);
+    const rising = await c.until(() => /"event":"fall_stand"/.test(c.stderr()), 20000);
+    c.send({ t: 'stop' });
+    const stopped = await c.until((s) => s.stop_requested && s.sim_t > rising.sim_t, 5000);
+    const after = await c.until((s) => s.sim_t > stopped.sim_t + 3, 15000);
+    const held = [stopped, after];
+    assert.notEqual(after.posture, 'STANDING', 'STOP 뒤 3 초 안에 서면 안 된다');
+    assert.ok(after.base_height - stopped.base_height < 0.05, `STOP 뒤 몸통 높이 ${stopped.base_height.toFixed(3)} → ${after.base_height.toFixed(3)} m`);
+    assert.ok(held.every((s) => !s.policy_running), 'STOP 동안 정책 없음');
+    c.send({ t: 'resume' });
+    await c.until((s) => !s.stop_requested && s.posture === 'STANDING' && s.tilt_deg < 10, 20000);
+  } finally { c.p.kill(); }
+});
+
+// 화면 자세 급변 (Codex 12/07 04:29 막음 2): 곧추 놓기가 한 걸음 순간 이동이면 0.02 초에 177° → 0° 로 튀었다.
+// 넘어짐 주입 (FALL 은 굴린 자세로 놓는 순간 이동) 뒤 정책이 멈춘 때부터 다시 설 때까지, 상태 줄 (0.05 s) 사이 기울기 변화가 30° 아래.
+test('넘어짐 곧추 놓기는 굴려서: 상태 줄 사이 기울기가 튀지 않는다', { skip, timeout: 90000 }, async () => {
+  const c = startChild();
+  try {
+    await c.until(() => true);
+    c.send({ t: 'resume' });
+    await c.until((s) => !s.stop_requested && s.sim_t > 2 && s.body_still && s.posture === 'STANDING', 20000);
+    c.send({ t: 'event', kind: 'FALL', value: null });
+    const off = await c.until((s) => s.fallen === true && !s.policy_running, 10000);
+    const up = await c.until((s) => s.posture === 'STANDING' && !s.fallen && s.tilt_deg < 10, 30000);
+    const seen = c.states.filter((s) => s.episode === off.episode && s.sim_t >= off.sim_t && s.sim_t <= up.sim_t);
+    assert.match(c.stderr(), /"event":"fall_right"/, '곧추 놓기를 탔다 (기울어 엎드림)');
+    let jump = 0;
+    for (let i = 1; i < seen.length; i++) jump = Math.max(jump, Math.abs(seen[i].tilt_deg - seen[i - 1].tilt_deg));
+    assert.ok(jump < 30, `상태 줄 사이 최대 기울기 변화 ${jump.toFixed(1)}°`);
   } finally { c.p.kill(); }
 });

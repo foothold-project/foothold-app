@@ -279,7 +279,7 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
     },
     /** 넘어져 힘을 뺐고 아직 일으키지 않음 (FALL_UPRIGHT · FALL_HOLD_S) */
     get fell() { return fell; },
-    /** 넘어짐 일으키기: 몸을 곧추 놓은 (world.rightBody) 뒤 힘을 뺀 채 다시 내려앉힘 (주저앉으면 LYING) */
+    /** 넘어짐 일으키기: 몸을 곧추 굴려 놓은 (world.rightPlace) 뒤 힘을 뺀 채 다시 내려앉힘 (주저앉으면 LYING) */
     settle() { pausePolicy(); job = null; damping = 0; state = 'TRANSITIONING'; },
     /** 넘어짐 일으키기: 곧추 엎드린 몸을 일으킨다 (stand_up 과 같은 길). LYING 이 아니면 false */
     standFromFall() {
