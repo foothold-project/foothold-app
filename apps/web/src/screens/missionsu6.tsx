@@ -177,7 +177,7 @@ export function MissionsU6(c: MissionProps & { initial?: View }) {
       draft={m.cur && plan.rid && plan.ok && plan.gait ? { id: 'draft', robot_id: plan.rid, scenario_id: m.cur.id, scenario_version: m.cur.number, gait: plan.gait, gait_chosen: true, start: isoAt(plan.start), end: isoAt(plan.end), kind: 'DRAFT', assignment_id: null, memo: '', created_by: c.user.id, created_at: new Date().toISOString(), run_state: null, run_id: null, run_code: null, confirmed_by: null } : null} />}
     {view.at === 'main' && <Main c={c} m={m} mi={mi} plan={plan} route={route} go={setView} fix={fix} fixOff={fixOff} setFixOff={setFixOff}
       rehearseFix={(sid) => { m.setSel(sid); setPend(true); setView({ at: 'rehearse' }); }} />}
-    {view.at === 'setup' && <Setup robots={c.robots} maps={setupMaps.length ? setupMaps : missionMaps} cancel={c.cancel} p={plan} initialRobot={view.robot ?? plan.rid} close={main}
+    {view.at === 'setup' && <Setup robots={c.robots} maps={setupMaps} cancel={c.cancel} p={plan} initialRobot={view.robot ?? plan.rid} close={main}
       make={(floor, robot, gait) => {
         keptMission.setupRobot = null;
         plan.setRid(robot);
