@@ -6,8 +6,8 @@ import { useRobotLine } from '../../proto/u11';
 /** 시안 u11_2 ~ u11_4 머리줄 칩: 로봇 탭에서 보는 로봇이 리모컨 우선(내 조종) = 「K-01 리모컨 우선」 · 넘겨준 뒤 = 「K-01 보기 전용」 ·
  *  내 요청을 기다리는 동안 = 「(지금 조종자) 조종 중」. 그 밖 = 내 조종권 로봇들(「K-01 조종 중」 · 「K-01 외 n 대 조종 중」) · 없으면 칩 없음 */
 export function barChipText(o: { at: 'link' | 'remote' | 'ask' | 'handed' | null; name: string; holder: string | null; driving: string[]; /** 이 화면에 알림 섬이 있음(로봇 탭 · W123) */ isle?: boolean }) {
-  // 리모컨 상태는 섬 한 곳(「리모컨 조종 중」 · mai 01:41 W123): 섬이 있는 로봇 탭에서는 머리줄 「리모컨 우선」 칩을 내지 않음
-  if (o.at === 'remote' && !o.isle) return `${o.name} 리모컨 우선`;
+  // 리모컨이 쥐면 머리줄도 그 로봇은 「리모컨 조종 중」(팀장 12/06 16:00: 섬 「리모컨 조종 중」 인데 칩이 「조종 중」 으로 남아 상태가 둘로 읽힘 · 옛 W123 은 섬에서만 말함)
+  if (o.at === 'remote') return o.isle ? `${o.name} 리모컨 조종 중` : `${o.name} 리모컨 우선`;
   if (o.at === 'handed') return `${o.name} 보기 전용`;
   if (o.at === 'ask' && o.holder) return `${o.holder} 조종 중`;
   return !o.driving.length ? null : o.driving.length > 1 ? `${o.driving[0]} 외 ${o.driving.length - 1} 대 조종 중` : `${o.driving[0]} 조종 중`;

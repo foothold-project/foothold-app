@@ -1663,8 +1663,10 @@ describe('W118 섬 하나 · 빈 알약 없음 · 같은 줄 두 번 없음', ()
     expect(times(seen(isle()), '리모컨 조종 중')).toBe(1);
     expect(document.querySelector('[data-bar-chip="remote"]')).toBeNull();
     expect(document.body.textContent).not.toContain('리모컨 우선');
-    expect(barChipText({ at: 'remote', name: 'Go2-7', holder: null, driving: [], isle: true })).toBeNull();
-    expect(barChipText({ at: 'remote', name: 'Go2-7', holder: null, driving: ['Go2-7'], isle: true })).toBe('Go2-7 조종 중');
+    // 팀장 12/06 16:00: 리모컨이 쥐면 칩도 「리모컨 조종 중」(옛: 섬에서만 · 칩은 「조종 중」 으로 남음)
+    expect(barChipText({ at: 'remote', name: 'Go2-7', holder: null, driving: [], isle: true })).toBe('Go2-7 리모컨 조종 중');
+    expect(barChipText({ at: 'remote', name: 'Go2-7', holder: null, driving: ['Go2-7'], isle: true })).toBe('Go2-7 리모컨 조종 중');
+    expect(document.querySelector('.livechip')?.textContent).toBe('Go2-7 리모컨 조종 중');
     expect(barChipText({ at: 'remote', name: 'Go2-7', holder: null, driving: [] })).toBe('Go2-7 리모컨 우선');
   });
 });
