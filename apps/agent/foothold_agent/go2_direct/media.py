@@ -97,12 +97,19 @@ def dimensions(data):
     raise ValueError('bounded JPEG raster required')
 
 
-def video(data, *, fast=False):
+def video(data, *, fast=False, trusted=True):
+    """trusted=False (D435i ROS 장): 작은 장도 풀어 보고 넘긴다. 머리 치수만 맞고 본문이 깨진 장을 바이너리로 중계하지 않게 (Codex 19:17 2)."""
     if not 4 <= len(data) <= MAX_INPUT_BYTES:
         raise ValueError('bounded camera input required')
     raw = bytes(data)
     w, h = dimensions(raw)
     if fast and w <= 640 and h <= 360 and len(raw) <= 65536:
+        if not trusted:
+            import cv2
+            import numpy as np
+            image = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
+            if image is None or image.shape[:2] != (h, w):
+                raise ValueError('camera decode failed')
         return dict(t='media.video', source='go2_front', frame='go2_front_camera',
                     mime='image/jpeg', width=w, height=h), raw
     import cv2
@@ -552,7 +559,7 @@ class Source:
             frame = None
             if color is not None:
                 try:
-                    frame = video(color, fast=True) if self.fast_camera else video(color)
+                    frame = video(color, fast=True, trusted=False) if self.fast_camera else video(color)
                     frame[0].update(source='d435i_rgb', frame='d435i_color')
                 except (ValueError, TypeError, OSError, ImportError):
                     frame = None   # 깨진 D435i 장: 이 go2_front 장을 바로 보냄 (Codex 18:32 2)

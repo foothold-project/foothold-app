@@ -65,3 +65,29 @@ def test_broken_d435i_jpeg_publishes_the_go2_front_frame_at_once():
         reader.queue.append(SimpleNamespace(data=[0xFF, 0xD8, 0xFF, 0xD9]))
         s.convert_camera(0., jpeg((640, 360), (0, 255, 0)), record=False)
     assert [f['source'] for f in s.sent] == ['go2_front'] * 3
+
+
+def sos_broken(size):
+    """SOF 는 정상 (치수 읽힘) · SOS 길이만 1 로 깨고 EOI 를 붙인 JPEG (Codex 19:17 2 재현)."""
+    data = bytearray(jpeg(size, (0, 0, 255)))
+    at = data.index(b'\xff\xda')
+    data[at + 2:at + 4] = (1).to_bytes(2, 'big')
+    return bytes(data[:at + 8]) + b'\xff\xd9'
+
+
+def test_small_broken_d435i_jpeg_is_not_relayed_on_the_fast_binary_path():
+    """빠른 (WS 바이너리) 길: 480x270 · 64 KiB 아래 D435i 장도 풀어 보고, 못 풀면 그 호출의 go2_front 장을 보낸다."""
+    import cv2
+    import numpy as np
+    bad = sos_broken((480, 270))
+    assert cv2.imdecode(np.frombuffer(bad, np.uint8), cv2.IMREAD_COLOR) is None
+    reader = Reader()
+    s = source(D435iColor(participant=lambda: None, images=lambda p, sel: reader, now=lambda: 0.))
+    s.fast_camera = True
+    for _ in range(2):
+        reader.queue.append(SimpleNamespace(data=list(bad)))
+        s.convert_camera(0., jpeg((640, 360), (0, 255, 0)), record=False)
+    assert [f['source'] for f in s.sent] == ['go2_front'] * 2
+    reader.queue.append(SimpleNamespace(data=list(jpeg((480, 270), (0, 0, 255)))))   # 정상 작은 D435i 는 그대로 D435i
+    s.convert_camera(0., jpeg((640, 360), (0, 255, 0)), record=False)
+    assert s.sent[-1]['source'] == 'd435i_rgb'
