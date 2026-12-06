@@ -274,9 +274,11 @@ def robot_objects(db, robots, user, realtime, session=None):
     other = {run_uuid(st['reported_run'].get('run_id')) for _, st in snapshots.values()
              if st.get('reported_run')} - {r.id for r in current_runs.values()} - {None}
     if other:
-        for run_id, name in db.execute(select(Run.id, ScenarioVersion.name).join(ScenarioVersion,
-                ScenarioVersion.id == Run.scenario_version_id).where(Run.org_id == user.org_id, Run.id.in_(other))):
-            reported_names[str(run_id)] = name
+        # 시나리오를 영구 삭제하면 실행의 판 id 가 비고 이름은 scenario_name_snapshot 에 남는다(바깥 조인 · 판 이름 먼저)
+        for run_id, name, kept in db.execute(select(Run.id, ScenarioVersion.name, Run.scenario_name_snapshot).outerjoin(
+                ScenarioVersion, ScenarioVersion.id == Run.scenario_version_id).where(Run.org_id == user.org_id, Run.id.in_(other))):
+            if name or kept:
+                reported_names[str(run_id)] = name or kept
     agent_versions = getattr(realtime, 'agent_versions', {})
     result = []
     for robot in robots:
