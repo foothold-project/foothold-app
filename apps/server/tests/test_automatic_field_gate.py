@@ -35,6 +35,9 @@ def relay():
     rt.arbiter = Arbiter(rt.clock)
     rt.apply = lambda effects: None
     rt.put = lambda peer, body: None
+    # __new__ 로 __init__ 을 건너뛰므로 audit 큐가 없다. 버린 단추 기록 (note_button_dropped · 178abf1dc) 은 받개로 받는다.
+    rt.audits = []
+    rt.note_audit = lambda rid, body: rt.audits.append((rid, body))
     return rt, rid, owner, peer, sent
 
 

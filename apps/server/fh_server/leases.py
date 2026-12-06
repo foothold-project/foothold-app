@@ -49,6 +49,10 @@ def period_seconds(duration, at):
     return None
 
 
+# 사람 입력 없는 관문 닫힘: 서버는 t=stop 을 보내지 않고 lease null 만 (에이전트는 Move(0) 로 제자리).
+# 팀장 12/06 22:42 「앱 연결이나 현장 승인이 끊기면 속도 0」 · Codex ROBOT3H 막음 3 · 4.
+GATE_ONLY_CAUSES = frozenset({'archive_blocked', 'field_approval_revoked'})
+
 class LeaseError(Exception):
     def __init__(self, code, message, status=409, detail=None):
         self.code, self.message, self.status = code, message, status
@@ -264,11 +268,13 @@ class Arbiter:
         r.holder = r.transfer = None
         if r.recall and ((h and h.actor == r.recall[0]) or (tr and tr.actor == r.recall[0])):
             r.recall = None  # the recalling admin let go (release, expiry, a new handover)
-        r.stop_ref = min(MAX_SAFE_INTEGER, r.stop_ref + 1)
         # Safety ordering is contractual: lease null reaches the agent before stop.
-        effects = [self.effect('agent', robot, t='lease', lease_id=None, holder_type=None, cause=cause),
-                   self.effect('agent', robot, t='stop', by_user_id=actor.user if actor else None, stop_ref=r.stop_ref, cause=cause),
-                   self.announce(robot), *self.cancel_request(robot), *offer]
+        effects = [self.effect('agent', robot, t='lease', lease_id=None, holder_type=None, cause=cause)]
+        if cause not in GATE_ONLY_CAUSES:
+            r.stop_ref = min(MAX_SAFE_INTEGER, r.stop_ref + 1)
+            effects.append(self.effect('agent', robot, t='stop', by_user_id=actor.user if actor else None,
+                                       stop_ref=r.stop_ref, cause=cause))
+        effects += [self.announce(robot), *self.cancel_request(robot), *offer]
         if h and h.actor:
             body = self.announce(robot).body
             if notice:

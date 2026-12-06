@@ -1553,7 +1553,7 @@ class Go2Sink:
 
     def _runner_stop_now(self):
         with self._lock:
-            if not self._operator_stop:
+            if not self._operator_stop or self._closed.is_set():   # 관문 닫힘은 실행기에 새 stop=1 없음 (ROBOT3H 막음 2)
                 return
             if not self._runner_stopping:
                 self._runner_stopping = True
@@ -1611,7 +1611,9 @@ class Go2Sink:
                     self._runner_stopping = True
                     self._runner_stop_id = max(self._runner_stop_id + 1, time.monotonic_ns())
                 self._runner_release_until = None
-                if not self._hand_yield():   # 리모컨이 쓰이는 동안 drain 마다 정지 묶음을 내지 않는다 (12/03 18:56)
+                # 리모컨이 쓰이는 동안 drain 마다 정지 묶음을 내지 않는다 (12/03 18:56).
+                # 관문 닫힘 뒤에도 새 stop=1 을 내지 않는다: 닫힘은 속도 0 만 (팀장 12/06 22:42 · ROBOT3H 막음 2).
+                if not self._hand_yield() and not self._closed.is_set():
                     self.runner.stop(True, self._runner_stop_id)
             elif self._runner_stopping:   # 잠금 풀기 직후
                 self._runner_stopping = False
@@ -1636,6 +1638,17 @@ class Go2Sink:
     def _stop_output(self, client, *, force=False):
         with self._lock:
             releasing = self._app_control is False and not self._operator_stop
+            # 관문 닫힘 (앱 STOP 을 기억하는 중이어도) · 사람 STOP 아닌 출력 고장 (3201 등): 에이전트가 새로 거는 STOP 없이
+            # 속도 0 만 (팀장 12/06 22:42 · Codex ROBOT3G 막음 2 · 3 · ROBOT3H 막음 2). 앱 STOP 잠금은 그대로 남는다.
+            gate_zero = self._closed.is_set() or (self.error is not None and not self._human_stop)
+            runner_zero = (gate_zero and self.runner is not None
+                           and not self._remote_active() and not self._hand_yield())
+        if gate_zero:
+            if runner_zero:
+                self.runner.velocity(ZERO)   # 실행기에는 stop=1 이 아니라 속도 0 묶음 (UDP 한 묶음 · 막히지 않음)
+            if self._start_route():
+                return
+            return self._quiet_zero(client)
         if self._start_route():
             # START 중 정지 = 실행기 속도 0 (실행기가 감속해 제자리에 선다 · 엎드리지 않음).
             # 조종권 없는 자동 정지는 리모컨과 다투지 않게 실행기에도 보내지 않는다 (#511 조용히와 같은 뜻).
@@ -1648,9 +1661,6 @@ class Go2Sink:
             self._runner_stop_now()
         with self._lock:
             quiet = self._quiet_now()
-            # 관문 닫힘 (앱 STOP 을 기억하는 중이어도) · 사람 STOP 아닌 출력 고장 (3201 등) 은 에이전트가 새로 거는 STOP 을 내지 않고 Move(0) 만
-            # (팀장 12/06 22:42 · Codex ROBOT3G 막음 2 · 3). 앱 STOP 잠금 자체는 그대로 남는다.
-            quiet = quiet or self._closed.is_set() or (self.error is not None and not self._human_stop)
         if quiet:
             return self._quiet_zero(client)
         if releasing:
