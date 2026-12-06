@@ -162,7 +162,9 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
     nav = NavExecutor(PolicyAdapter(dict(allow_curves=False, yaw_zero_threshold_rps=.04,
         commands=[dict(si=[0, 0, 0], axes=[0, 0, 0]), dict(si=[.6, 0, 0], axes=[1, 0, 0])])), GoalActions())
     grids = {}
-    local = LocalNav(nav, pose, grids=grids, now=now)
+    # Rubble world: arrival heading is best effort (route.LocalNav yaw_soft_maps).
+    soft = frozenset(b['sha256'] for b in cfg['bindings'] if str(b['world_id']).startswith('collapsed_house'))
+    local = LocalNav(nav, pose, grids=grids, now=now, yaw_soft_maps=soft)
     # No phone listener here: the verifier holds a random key nobody has, so no phone can connect.
     verifier = Verifier(cfg['robot'], {'mujoco-no-phone': os.urandom(32)}, org=cfg['org'],
                         replay_path=':memory:', clock_trusted=True)

@@ -215,6 +215,18 @@ def test_arrival_yaw_timeout_fails_and_stops(r):
     assert r.hub.session.core.out == Z
 
 
+def test_arrival_yaw_timeout_on_soft_map_counts_as_arrived(r):
+    sim, local = rig(r, [(1., 1.), (2., 1.)])
+    local.yaw_timeout_s = 1.2
+    local.yaw_soft_maps = frozenset({SHA})  # rubble world (collapsed_house): heading is best effort
+    r.data['waypoints'][0]['yaw'] = math.pi / 2
+    sim.step = lambda: None  # the body does not move at all
+    start(r)
+    assert advance(r, sim, local, 2, until=lambda: r.runs.snapshot()['progress']['done'] == 1)
+    assert r.runs.snapshot()['status'] != 'FAILED'
+    assert any(e[0] == 'result' and e[3]['result'] == 'SUCCEEDED' and e[3]['detail']['yaw'] == 'TIMEOUT' for e in local.log)
+
+
 def test_arrival_yaw_leaves_position_margin_for_turn_drift(r):
     sim, local = rig(r, [(1., 1.)], start_pose=(.79, 1., 0.))
     r.data['waypoints'][0]['yaw'] = math.pi / 2

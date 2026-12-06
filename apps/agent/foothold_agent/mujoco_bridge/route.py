@@ -203,13 +203,17 @@ class LocalNav:
     # Same bound as the sim state link (STATE_STALE): on a loaded host (load 40~46, demo 11/28)
     # poses arrived ~0.5 s late and the old 0.2 s bound failed runs as LOCALIZATION_LOST.
     def __init__(self, nav, pose, *, grids=None, follower=None, now=time.monotonic, pose_max_age_s=STATE_STALE,
-                 yaw_tolerance_rad=.15, yaw_timeout_s=15.):
+                 yaw_tolerance_rad=.15, yaw_timeout_s=15., yaw_soft_maps=frozenset()):
         self.nav, self.actions, self.pose, self.now = nav, nav.actions, pose, now
         self.grids = grids if grids is not None else {}  # map sha256 -> Grid; no grid -> straight line
         self.follower = follower or Follower()
         self.velocity_filter = None
         self.pose_max_age_s = pose_max_age_s
         self.yaw_tolerance_rad, self.yaw_timeout_s = yaw_tolerance_rad, yaw_timeout_s
+        # map sha256 whose arrival heading is best effort: at the goal, a turn that times out ends the
+        # goal as reached (rubble floors, collapsed_house_v2: the body could not settle within 0.15 rad
+        # in 15 s, 12/06 iso). Other maps keep ABORTED / YAW_TIMEOUT.
+        self.yaw_soft_maps = frozenset(yaw_soft_maps)
         self.target_yaw = self.yaw_deadline = None
         self.yaw_aligning = False
         self.active = self.path = self.planning = None
@@ -279,7 +283,10 @@ class LocalNav:
         if pose[0] != self.active.episode:
             return  # no intent: NavExecutor's source deadline decides, never a cached command
         if self.yaw_deadline is not None and self.now() >= self.yaw_deadline:
-            self._finish(self.active, 'ABORTED', 'YAW_TIMEOUT')
+            if self.active.map_sha in self.yaw_soft_maps:
+                self._finish(self.active, 'SUCCEEDED', dict(pose=pose[1:4], yaw='TIMEOUT'))
+            else:
+                self._finish(self.active, 'ABORTED', 'YAW_TIMEOUT')
             return
         reach_m = self.follower.reach
         if self.target_yaw is None:
