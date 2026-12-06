@@ -58,7 +58,7 @@ describe('사전 · 규칙', () => {
     const want: [string, string][] = [
       // 지도 편집 · 조종 지도
       ['고른 것 ·', 'Selected ·'], ['크기', 'Size'], ['시뮬 물체 1', 'Sim objects 1'], ['시뮬 물체 · 14 × 9.0 × 1.6 m', 'Sim object · 14 × 9.0 × 1.6 m'],
-      ['무엇을 왜 바꿨는지', 'What changed and why'], ['3D 는 보기만 · 편집 도구를 고르면 2D 로 돌아갑니다', '3D is view only · picking an edit tool returns to 2D'],
+      ['3D 는 보기만 · 편집 도구를 고르면 2D 로 돌아갑니다', '3D is view only · picking an edit tool returns to 2D'],
       ['빈 곳에 떠 있는 작은 점을 지웁니다', 'Removes small points floating in empty space'], ['시뮬에만 있는 상자를 지도에 놓습니다 · 실측 그림은 그대로', 'Places a sim-only box on the map · the measured map stays as is'],
       ['새 펌프 · 시뮬에만 있는 물체', '새 펌프 · sim-only object'],
       ['시뮬 물체 새 펌프', 'Sim object 새 펌프'], ['시뮬 물체 새 펌프 지우기', 'Remove sim object 새 펌프'], ['가로(m)', 'Width (m)'], ['돌림(도, 반시계 +)', 'Rotation (deg, counterclockwise +)'], ['이 요소 지우기', 'Remove this element'],

@@ -55,6 +55,15 @@ export const BOX = { side: 20, h: 5, name: 40, first: { sx: 1, sy: 1, h: 1 } } a
 /** 물체 네 모서리(지도 m) — 가운데 x,y · 돌림 yaw · 가로 sx · 세로 sy */
 export { boxCorners };   // 상자 네 모서리 = 2D 보기(mapbase Shapes)와 한 함수
 const objs = (f: MapFeatures) => f.objects ?? [];
+/** 버전 기록에 남길 이유(입력 칸 없이): 이번 편집에서 늘고 준 요소 수 */
+export function autoReason(f: MapFeatures, v: { features: MapFeatures }, tidied = 0) {
+  const parts = (Object.keys(WHAT) as (keyof typeof WHAT)[]).map((k) => {
+    const d = (f[k]?.length ?? 0) - (v.features[k]?.length ?? 0);
+    return d ? `${WHAT[k]} ${d > 0 ? '+' : ''}${d}` : '';
+  }).filter(Boolean);
+  if (tidied) parts.push(`떠 있는 점 ${tidied.toLocaleString('ko-KR')} 지움`);
+  return `지도 편집${parts.length ? ` · ${parts.join(' · ')}` : ' · 요소 고침'}`;
+}
 /** 검사에 걸린 요소: path 는 서버 detail.element 와 같은 모양(features.zones.0.polygon …) */
 export type Bad = { path: string; text: string };
 
@@ -172,7 +181,6 @@ const STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 25, 50, 100];
 export const gridStep = (v: Pick<MapVersion, 'width' | 'height' | 'resolution'>) => { const span = Math.max(v.width, v.height) * v.resolution; return STEPS.find((g) => span / g <= 60) ?? 100; };
 const onGrid = (n: number, g: number) => Number((Math.round(n / g) * g).toFixed(4));
 /** 겹(D15): 지도 위에 보일 무리 · 지형 = 바탕 지도 그림. 숨겨도 저장 내용은 그대로 */
-const LAYS: [keyof Lay, string][] = [['zones', '구역'], ['waypoints', '지점'], ['connectors', '연결점'], ['edits', '벽'], ['terrain', '지형']];
 type Lay = Record<Group | 'terrain', boolean>;
 const pointsOf = (x: Item): P[] => ('polygon' in x ? x.polygon : 'polyline' in x ? x.polyline : [[x.x, x.y]]) as P[];
 /** 저장하지 않은 편집 — 폰 틀로 바뀌어 지도 탭이 내려가도 남겨 PC 로 돌아오면 이어 쓴다(B3). 나가기 확인·저장·로그아웃 때 비운다 */
@@ -214,7 +222,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   const [undo, setUndo] = useState<{ text: string; after: MapFeatures } | null>(null), [open, setOpen] = useState(true);
   // D15: 편집 한 단계씩 되돌리기 · 다시(끌기 한 번 = 한 단계 · 최근 100) · 격자 맞춤 · 겹 · 원본(편집 시작 판 요소)
   const [hist, setHist] = useState<{ past: EditStep[]; future: EditStep[] }>({ past: [], future: [] });
-  const [grid, setGrid] = useState(false), step = gridStep(v), [lay, setLay] = useState<Lay>({ zones: true, waypoints: true, connectors: true, edits: true, objects: true, terrain: true });
+  const [grid, setGrid] = useState(false), step = gridStep(v), [lay] = useState<Lay>({ zones: true, waypoints: true, connectors: true, edits: true, objects: true, terrain: true });
   const base0 = useMemo(() => JSON.stringify({ ...v.features, edits: v.features.edits ?? [], objects: v.features.objects ?? [] }), [v]);
   // 저장 중에는 편집을 모두 막는다 — 캔버스 누름·끌기·그리기와 모든 고치기(보낸 내용과 초안이 달라지지 않게). STOP 은 App 머리줄 그대로
   // over = 저장 직전 겹침 검사 결과(겹치는 시나리오 목록, null = 검사 실패) — 저장 창 안에서 묻는다. checking = 검사 중(편집 잠금)
@@ -330,7 +338,6 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     else if (!mod && (e.key === 'Delete' || e.key === 'Backspace') && sel && itemOf(f, sel)) { e.preventDefault(); drop(sel); }
   };
   useEffect(() => { const h = (e: KeyboardEvent) => keyRef.current(e); addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, []);
-  const showLay = (k: keyof Lay) => { setLay({ ...lay, [k]: !lay[k] }); if (lay[k] && k !== 'terrain' && sel.startsWith(`${k}.`)) setSel(''); };
   const fv: MapFeatures = { zones: lay.zones ? f.zones : [], waypoints: lay.waypoints ? f.waypoints : [], connectors: lay.connectors ? f.connectors : [], edits: lay.edits ? f.edits : [] };   // 시뮬 물체는 Shapes 밖(아래 data-objects 점선)
   const vxs = (sg === 'zones' || sg === 'edits') && cur && lay[sg] && !lock && !pts.length ? pointsOf(cur) : null;   // 고른 구역 · 선의 꼭짓점 손잡이
   const at = (e: PointerEvent): P => fromScreen(svg.current!, v, e.clientX, e.clientY);
@@ -417,7 +424,8 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     if (!dirty && !tidy) return setMsg({ text: '바꾼 것이 없습니다. 도구로 지도를 고친 뒤 저장하세요.' });
     const b = check(f, v, others.map((x) => x.id));
     if (b) return toBad(b);
-    const why = reasonBad(reason, '바꾼 이유');
+    // 「바꾼 이유」 칸은 시안 u7_5 에 없는 옛 칸이라 뺌(팀장 12/06 16:11 「지도 편집 예전 잔재」). 버전 기록의 이유는 바뀐 것으로 채운다
+    const why = reason.trim() ? reasonBad(reason, '바꾼 이유') : null;
     if (why) return setMsg({ text: why });
     // 겹침은 이번 편집으로 새로 생기거나 모양·종류가 바뀐 접근 금지 구역만 묻는다 — 벽·지점·연결점·감속 값만 바꾼 저장은 그대로 저장(원래 있던 구역의 겹침으로 막지 않는다)
     const was = new Set(v.features.zones.filter((z) => z.type === 'NO_GO').map((z) => JSON.stringify(z.polygon)));
@@ -435,7 +443,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     setBusy(true); setMsg(null); setBad(null); setStale(false); setOver(null);
     const j: Job = { floor: p.floor.id, base: v.id, go, wait: Promise.resolve() };
     const image = tidy ? api.upload(tidy.blob, 'image/png', undefined, cancel).then((u) => api.derivedUpload(v.id, u.upload_id, cancel)).then((u) => u.upload_id) : Promise.resolve(v.upload_id!);
-    j.wait = image.then((id) => api.saveVersion(p.floor.id, { base_version_id: v.id, image: id, features: clean(f), reason: reason.trim() }, cancel)).then(shape(isVersion))   // 빈·어긋난 201 = 저장 불확실(status 0)
+    j.wait = image.then((id) => api.saveVersion(p.floor.id, { base_version_id: v.id, image: id, features: clean(f), reason: reason.trim() || autoReason(f, v, tidy?.removed ?? 0) }, cancel)).then(shape(isVersion))   // 빈·어긋난 201 = 저장 불확실(status 0)
       .then((x) => { j.done = { ok: x }; }, (y) => { j.done = { fail: y as ApiFail }; });
     kept.job = j;
     follow(j);
@@ -504,7 +512,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   };
   const ic = (d: string, w = 17) => <svg className="ic" aria-hidden="true" viewBox="0 0 24 24" style={{ width: `${w}px`, height: `${w}px` }} dangerouslySetInnerHTML={{ __html: d }} />;
   const nNoGo = f.zones.filter((z) => z.type === 'NO_GO').length, nSlow = f.zones.filter((z) => z.type === 'SLOW').length;
-  // 시안 u7_5_edit: 머리줄 = ‹ · 층 이름 · 편집 중 · 2D/3D · 취소 · 바꾼 이유 + 새 버전으로 저장(옛 «지도 저장» 창 없음). 지형 추가는 시뮬 지형 편집기를 연다
+  // 시안 u7_5_edit: 머리줄 = ‹ · 층 이름 · 편집 중 · 2D/3D · 취소 · 새 버전으로 저장(옛 «지도 저장» 창 없음). 지형 추가는 시뮬 지형 편집기를 연다
   return <div className={`proto${document.documentElement.dataset.theme === 'light' ? ' light' : ''} u7`} aria-label="지도 편집 화면" data-u7="u7_5_edit">
     <div className="pane side"><span className="ttl">지형 추가</span>
       <p className="mu2" style={{ fontSize: '12.5px', margin: '8px 4px 0', lineHeight: '1.5' }}>학습 지형에서 골라 시뮬 지형 편집기에서 지도 위에 놓습니다.</p>
@@ -523,9 +531,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
         {objs(f).length > 0 && <div className="row" style={{ gap: '8px' }} data-edit-objects={objs(f).length}><i className="sw2 e-line" style={{ background: 'none', border: '1.5px dashed var(--accent)' }} />{tool === 'object' ? '시뮬 물체 놓는 중' : `시뮬 물체 ${objs(f).length}`}</div>}
         {tidy && <div className="row" style={{ gap: '8px' }} data-tidy={tidy.removed}><i className="sw2 e-line" />{`다듬기 · 떠 있는 점 ${tidy.removed.toLocaleString('ko-KR')} 지움`}
           <button type="button" className="mx-x" aria-label="점 정리 되돌리기" title="되돌리기" disabled={lock} onClick={() => setTidy(null)} style={{ marginLeft: 'auto' }}>✕</button></div>}</div>
-      <div role="group" aria-label="겹" data-edit-layers><div className="h3" style={{ marginTop: '18px' }}>겹</div>
-        {LAYS.map(([k, t]) => <label key={k} className="lay" data-edit-layer={k}><i className="sw2" style={{ background: k === 'zones' ? 'var(--bad)' : k === 'waypoints' ? 'var(--accent)' : k === 'connectors' ? 'var(--warn)' : k === 'edits' ? 'var(--muted)' : 'var(--mu2)' }} aria-hidden="true" />{t}
-          <input type="checkbox" role="switch" className="u7-hide" checked={lay[k]} onChange={() => showLay(k)} /><span className={`sw${lay[k] ? ' on' : ''}`} aria-hidden="true" /></label>)}</div>
+      {/* 왼쪽 「겹」 켜고 끄기는 시안 u7_5 에 없는 옛 칸이라 뺌(팀장 12/06 16:11). 겹은 늘 다 보임 */}
       <div style={{ position: 'absolute', left: '20px', right: '20px', bottom: '20px', fontSize: '12.5px', lineHeight: '1.55', color: 'var(--mu2)' }}>저장하면 새 버전이 생깁니다. 임무 탭 모의 실행에서 이 버전을 고르면, 실제 로봇에 보내기 전에 시뮬로 먼저 걸어 봅니다.</div>
     </div>
     <div className="head">
@@ -533,10 +539,8 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       <span className="ttl" style={{ fontSize: '26px' }}>{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}</span>
       <span className="tag w" style={{ height: '30px', fontSize: '13px' }} data-editing>{unsaved ? '편집 중 · 저장 안 됨' : '편집 중'}</span>
       {/* 머리줄 오른쪽(팀장 12/03 22:27 그림 15 · 22:30 256): 2D · 3D 보기는 보기 화면과 같은 자리 · 보기의 «편집» 자리 = «새 버전으로 저장»(같은 폭).
-          그 왼쪽에 바꾼 이유 입력 → 취소 */}
+          그 왼쪽에 취소. 바꾼 이유 칸은 시안 u7_5 에 없어 뺌(팀장 12/06 16:11 예전 잔재) */}
       <form className="row" style={{ gap: '12px', marginLeft: 'auto' }} onSubmit={save} noValidate aria-label="지도 저장">
-        <label className="row" style={{ gap: '8px', fontSize: '13px', fontWeight: '600' }}><span className="mu2">바꾼 이유</span>
-          <input className="g dk" style={{ position: 'relative', height: '46px', width: '240px', padding: '0 14px', borderRadius: '12px', color: 'inherit', font: 'inherit' }} maxLength={2000} value={reason} placeholder="무엇을 왜 바꿨는지" disabled={lock || !!over} onChange={(e) => lock || setReason(e.target.value)} data-edit-reason /></label>
         <div className="btns" style={{ height: '46px', width: '110px', fontSize: '14px' }} role="button" tabIndex={0} aria-disabled={lock || undefined} data-edit-cancel onClick={() => lock || out()}
           onKeyDown={(e) => { if (!lock && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); out(); } }}>취소</div>
       <div className="seg2" role="group" aria-label="2D·3D"><button type="button" className={see3 ? '' : 'on'} aria-pressed={!see3} data-model-toggle="2D" onClick={() => setSee3(false)}>2D 보기</button>
