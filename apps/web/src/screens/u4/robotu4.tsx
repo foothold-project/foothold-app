@@ -2164,8 +2164,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 서버 끊김 줄이 있으면 아래 「서버 연결이 끊겨 조종할 수 없습니다 …」 주의 줄은 같은 뜻(W123 · 섬 한 상태 한 줄)
   const linkSaid = line?.at === 'link';
   const inoteDup = !!inote && (cutOnLink || cutBack || (!!lineTxt && headKey(inote.title) === headKey(lineTxt)) || (inote.title === LATCH_LINE && (!!stopTag || lockTag === LATCH_LINE)) || (!!lockTag && lockTag.endsWith(` ${sentence(inote.title)}`)));   // W133(mai 04:17): 잠금 줄 꼬리에 이미 있는 까닭(「로봇 연결 안 됨」 · 「웹 조종 꺼짐」)은 다시 쓰지 않음   // 잠금 줄이 이미 있으면 LATCHED 거절 알림(같은 글)은 다시 쓰지 않음(W127 · 섬 한 줄)   // 지나가는 알림이 위 줄과 같은 제목(「서버 연결 끊김 · 입력 0 전달 모름」)이면 그 줄 하나
-  const keyWhyRow = keyWhyIsle && !linkSaid && !leadHeads.has(headKey(keyWhyIsle)) ? keyWhyIsle : '', actWhyRow = actWhyShown && !linkSaid && !leadHeads.has(headKey(actWhyShown)) ? actWhyShown : '';
-  const leaseEl = remote ? <b data-u4-whyb="drive">{REMOTE_LINE}</b> : mine ? (zoom ? null : <b>{r.holder?.driving === true ? LEASE_MINE : LEASE_HELD}</b>)
+  // 점검 · 로봇 설정 탭(팀장 X4 「옛 문구 삭제」 · 12/07 02:31): 조종 단추가 없는 칸이라 조종 안내(조종하려면 … 누르세요 · 조종권 까닭 · 동작 단추 까닭)는 섬에 쓰지 않음. 리모컨 · 경고 · 끊김 줄은 그대로
+  const driveTab = tab === 'drive';
+  const keyWhyRow = driveTab && keyWhyIsle && !linkSaid && !leadHeads.has(headKey(keyWhyIsle)) ? keyWhyIsle : '', actWhyRow = driveTab && actWhyShown && !linkSaid && !leadHeads.has(headKey(actWhyShown)) ? actWhyShown : '';
+  const leaseEl = remote ? <b data-u4-whyb="drive">{REMOTE_LINE}</b> : !driveTab ? null : mine ? (zoom ? null : <b>{r.holder?.driving === true ? LEASE_MINE : LEASE_HELD}</b>)
     : holder?.type === 'USER' ? <b><span translate="no">{holder.name || NONE}</span> <span>조종 중</span></b>
     : !holder && can && !d.off && !zoom ? <b data-u4-isle-start>{START_NEXT}</b> : null;   // 큰 보기는 키 안내 알약 「조종 시작 전」 이 같은 말   // 아무도 안 쥔 로봇(시뮬 등)도 남이 쥔 로봇과 같은 섬 한 줄(팀장 12/02 14:30 A1)
   // 알약은 보일 줄이 있을 때만(W118 · 팀장 「조종 시작 전 아래 빈 알약」): 주의가 덧말(d.notes)뿐이면 알약 꼴에서 덧말을 숨기므로 빈 알약이 됐음 → 조종권 줄로, 그것도 없으면 섬 없음
