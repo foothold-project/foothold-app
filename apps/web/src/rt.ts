@@ -20,6 +20,8 @@ import type { CmdSource } from './padkeys';
 export const REQUEST_S = 10, COOLDOWN_S = 30, SILENT_MS = 3000, PING_MS = 1000, CMD_MS = 50;
 /** STOP 응답 시한: WS 답이 이만큼 없으면 HTTP 대체 경로(서버는 받는 즉시 답한다), HTTP 도 이만큼 없으면 접수 확인 못함. 재시도 간격 초기화 = 3 s 유지(§9.4) */
 export const STOP_WS_MS = 2000, STOP_HTTP_MS = 5000, STEADY_MS = 3000;
+/** 「보내는 중」 이 WS + HTTP 시한을 넘어 이만큼 더 남으면 접수 확인 못 함으로 내림(img4) */
+export const STOP_STUCK_MS = 1500;
 /** 반납: 이 안에 서버 답이 없으면 «확인 못함»(늦은 성공은 그래도 받는다) */
 export const RELEASE_MS = 3000;
 /** 요청 창 수락 · 거절 답 기다림 한도(요청 창 남은 시간이 더 짧으면 그쪽 · 조정 22:33) */
@@ -1189,6 +1191,8 @@ export const rt = {
       });
     };
     const late = setTimeout(() => { if (via === 'ws') http(); }, STOP_WS_MS);
+    // 안전망(팀장 12/06 18:47 img4 「정지 요청을 보내는 중」 에 머묾): WS · HTTP 어느 답도 이 STOP 을 끝내지 못하면(HTTP 거둠 CANCELED · 주 스레드 밀림) 「보내는 중」 대신 접수 확인 못 함 · 현장 확인. STOP 을 다시 보내지 않음
+    setTimeout(() => { const t = get(id).stop; if (t?.n === k && t.phase === 'sending') set(id, { stop: { ...t, phase: 'unsure', at: now() } }); }, STOP_WS_MS + STOP_HTTP_MS + STOP_STUCK_MS);
     mainPump.end(id);   // 주 스레드 길: 한도로 미뤄 둔 움직임이 STOP 뒤에 나가지 않게
     const L = get(id).lease; if (L) sock?.cmd?.(id, L, [0, 0, 0]);   // 워커 펌프에 0 을 먼저(바뀌면 바로 보냄): STOP 글과 이 글 사이에 펌프 틱이 옛 축을 보내지 않게(reviewer 19:57)
     viaWs = send({ t: 'stop', robot: id }, (r) => {

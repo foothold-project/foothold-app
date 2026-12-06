@@ -11,7 +11,7 @@ import { ROBOTS, USERS, phoneList, type Robot } from './fixtures';
 import { fleetNames, fleetRow } from './fleetRow';
 import { PHONE_HOME, PHONE_V4, tabFromHash } from '../menu';
 import { api, onAuthLost as setAuthLost } from '../api';
-import { CHIEF_NO_TAKE, COOLDOWN_S, FAIL_TEXT, GRANT_TEXT, FREE_TEXT, REQUEST_S, SITTING_TEXT, STOP_HTTP_MS, STOP_WS_MS, rt } from '../rt';
+import { CHIEF_NO_TAKE, COOLDOWN_S, FAIL_TEXT, GRANT_TEXT, FREE_TEXT, REQUEST_S, SITTING_TEXT, STOP_HTTP_MS, STOP_STUCK_MS, STOP_WS_MS, rt } from '../rt';
 import { BODY_FAULT, IDENTITY_FAULT_LABEL, MEDIA_FAULT, simMedia } from '../drivemedia';
 import driveMediaSrc from '../drivemedia.ts?raw';
 import { FakeWS, fail, lease, state } from './fakeWs';
@@ -1217,6 +1217,22 @@ describe('PR #12 검토 1차', () => {
     expect(band()).toContain('Go2-7 정지 접수 확인 못 함 · 현장에서 직접 멈추세요');
     expect(band()).not.toContain('서버가 제시간에 답하지 않았습니다');
     expect(band()).not.toContain('보내지 못했습니다');
+  });
+  it('[img4 12/06] WS 답도 HTTP 답도 끝나지 않으면 「보내는 중」 에 머물지 않고 접수 확인 못 함 · STOP 을 다시 보내지 않음', async () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    const st = vi.spyOn(api, 'stop').mockReturnValue(new Promise(() => {}));
+    w.auto = (m) => (m.t === 'ping' ? { ok: true } : undefined);
+    click($('[data-stop]'));
+    tick(STOP_WS_MS); await settle();
+    tick(STOP_HTTP_MS + STOP_STUCK_MS - 1); await settle();
+    expect(band()).toContain('정지 요청을 보내는 중');
+    tick(1); await settle();
+    expect(band()).not.toContain('정지 요청을 보내는 중');
+    expect(band()).toContain('현장에서 직접 멈추세요');
+    expect(st).toHaveBeenCalledTimes(1);
+    expect(w.of('stop')).toHaveLength(1);
+    st.mockRestore();
   });
   it('[N2] HTTP 대체 경로 중에 같은 STOP 의 WS 접수가 오면 성공 — 뒤의 HTTP 시한 초과가 거짓 실패로 덮지 않음', async () => {
     mount(true, 'u-park', '#/drive/r7');
