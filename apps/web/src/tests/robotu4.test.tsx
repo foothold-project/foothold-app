@@ -180,6 +180,48 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(u4css).toContain('.u4 .rlist::-webkit-scrollbar{display:none}');
   });
 
+  it('Rail 「외 N」 줄을 누르면 접힌 로봇이 차례로 나와 고를 수 있음(Codex VERIFY-ROBOTTAB-1931 K-19) · 근무조 펼침 · 칩 하나', () => {
+    const proto = HTMLElement.prototype, sh = Object.getOwnPropertyDescriptor(proto, 'scrollHeight'), ch = Object.getOwnPropertyDescriptor(proto, 'clientHeight');
+    Object.defineProperty(proto, 'scrollHeight', { configurable: true, get(this: HTMLElement) { return this.classList.contains('rlist') ? 100 * this.querySelectorAll('.rcard').length : 0; } });
+    Object.defineProperty(proto, 'clientHeight', { configurable: true, get(this: HTMLElement) { return this.classList.contains('rlist') ? 250 : 0; } });
+    try {
+      const shifted = ON.map((r) => ({ ...r, shiftGroup: 'ON_DUTY' as const }));
+      mount('u-kim', shifted); serve(...shifted.map((r) => r.id));
+      const cards = () => $$('.rail .rcard').map((r) => r.getAttribute('data-r')!);
+      /** 「외 N」 을 눌러 가며 모든 로봇이 한 번은 카드로 나오는지 · 한 화면은 그대로 */
+      const reachAll = (peek: string) => {
+        const seen = new Set(cards());
+        for (let i = 0; i < shifted.length && seen.size < shifted.length; i++) {
+          const p = $(`.rail [data-rail-peek="${peek}"]`)!;
+          expect(p.getAttribute('role')).toBe('button');
+          click(p);
+          expect($('.rail .rlist')!.scrollHeight).toBeLessThanOrEqual(250);
+          cards().forEach((n) => seen.add(n));
+        }
+        expect([...seen].sort()).toEqual(shifted.map((r) => r.name).sort());
+      };
+      click($('.rail [data-rail-shift="duty"] .rhead')!);
+      expect($('.rail [data-rail-peek="duty"]')).not.toBeNull();
+      reachAll('duty');
+      // 앞에 나온 접혔던 로봇을 누르면 골라짐
+      const last = shifted.find((r) => cards().includes(r.name) && r.name !== cards()[0])!;
+      click($(`.rail .rcard[data-r="${last.name}"]`)!);
+      expect($(`.rail .rcard[data-r="${last.name}"]`)!.className).toContain('on');
+      // 칩 하나만 볼 때도 같은 길
+      const chip = $$('.rchips [role="tab"]').find((x) => !/ 0$/.test(text(x)) && x.getAttribute('data-rail-chip') !== 'all')!;
+      const group = chip.getAttribute('data-rail-chip')!;
+      click(chip);
+      if ($(`.rail [data-rail-peek="${group}"]`)) {
+        const before = cards();
+        click($(`.rail [data-rail-peek="${group}"]`)!);
+        expect(cards()).not.toEqual(before);
+      }
+    } finally {
+      if (sh) Object.defineProperty(proto, 'scrollHeight', sh); else delete (proto as { scrollHeight?: number }).scrollHeight;
+      if (ch) Object.defineProperty(proto, 'clientHeight', ch); else delete (proto as { clientHeight?: number }).clientHeight;
+    }
+  });
+
   it('머리: 이름 · 칩 넷(연결 · 모드 · 배터리 · 온도) 순서 · 조종자는 알림 섬 알약(W111) · 오른쪽 탭 조종 · 점검 · 로봇 설정', () => {
     mount('u-park'); serve('r7');
     const hdr = $('.hdr')!;
