@@ -201,7 +201,8 @@ class Gait:
                         queued = s._chain_request('action', request_id, 'ClassicWalk', lease, steps,
                                                   params={'enabled': gait == 'classic'})
                     else:
-                        queued = s.actions.request(request_id, 'ClassicWalk', {'enabled': gait == 'classic'}, lease, False)
+                        queued = s.actions.request(request_id, 'ClassicWalk', {'enabled': gait == 'classic'}, lease, False,
+                                                   hold=not scan)   # 스캔 바꾸기 · 되돌리기는 잠금 · StopMove 없이
                     self.pending = dict(request_id=request_id, gait=gait, route='factory', deadline=None)
                     self.refresh()
                     return queued

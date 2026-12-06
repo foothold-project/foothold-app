@@ -236,8 +236,7 @@ class DriveSession(Session):
         moving = self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.)
         if gait.request(r['sent'], r['gait'], SCAN_START, moving=moving, latched=self.core.latch and self.operator_stop,
                         scan=True):   # 스캔 시작 바꾸기와 같은 관문: 사람 STOP 만 막는다
-            self.core.stop('gait requested')
-            self.posture_sink.actions.core_hold(self.core.stop_gen)
+            self.core.halt('gait requested')   # 잠금 · 정지 세대 · StopMove 없이 (아래 스캔 시작과 같음)
         return True
 
     def _refuse_scan_start(self, refuse):
@@ -281,8 +280,10 @@ class DriveSession(Session):
             if self.posture_sink.gait.request(request_id, 'classic', SCAN_START, moving=moving,
                                               latched=self.core.latch and self.operator_stop, scan=True):
                 self.scan_start['prep'] = self.posture_sink.chain.active
-                self.core.stop('gait requested')
-                self.posture_sink.actions.core_hold(self.core.stop_gen)
+                # 팀장 규칙: 에이전트가 스스로 거는 STOP · 잠금은 없다 (STOP 은 앱 · 음성 사람 STOP 뿐, 손 리모컨이 늘 이김).
+                # core.stop 은 정지 세대를 올려 StopMove 와 잠금을 낸다 (Codex 12/06 17:46 막음 3). 속도 0 · 입력 버림만 하고,
+                # 바꾸는 동안의 Move 는 sink 가 순정 동작 일감 (actions.busy · chain.active) 동안 0 으로 묶는다.
+                self.core.halt('gait requested')
             self._settle_scan_start()
             return self._finish(state=True)
         self.mapping.command(frame)

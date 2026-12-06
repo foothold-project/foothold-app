@@ -218,22 +218,38 @@ class OnboardRuntime(MappingRuntime):
         self.online=False
         self.next_report=float('-inf')
 
+    taking=()   # step 이 대기열에서 꺼냈지만 아직 handle_command 를 마치지 않은 프레임 (self.lock 으로 읽고 씀)
+
+    def _start_queued_locked(self):
+        # 부르는 쪽이 self.lock 을 쥔다. 대기열에 있거나 step 이 꺼내 처리 중인 (거절 아닌) start
+        return any(frame.get('op')=='start' and frame.get('_refuse') is None for frame in (*self.commands, *self.taking))
+
     def start_queued(self):
-        """넘겨받았지만 step 이 아직 꺼내지 않은 (거절 아닌) start 가 있다. 그동안 core 는 앞 세션 것이다."""
+        """넘겨받았지만 새 세션을 아직 열지 않은 (거절 아닌) start 가 있다. 그동안 core 는 앞 세션 것이다.
+        대기열에서 꺼낸 순간부터 handle_command 가 끝날 때까지도 참이다 (Codex 12/06 17:46 막음 1: 꺼낸 직후 Sport 로 되돌아감)."""
         with self.lock:
-            return any(frame.get('op')=='start' and frame.get('_refuse') is None for frame in self.commands)
+            return self._start_queued_locked()
+
+    def _scanning_session(self):
+        return (self.core.session_id is not None and not self.remote_terminal and self.save_requested is None
+                and self.frozen is None and self.core.status not in ('SAVED', 'CANCELLED')
+                and self.core.error_code not in ('SCAN_LATCHED', 'SCAN_GAIT_FAILED')
+                and not (self.core.error_code in START_FAILED and not self.core.cells))
+
+    def scan_view(self):
+        """(스캔 중, 새 점 있음) 을 한 번의 잠금 안에서 읽는다 (음성 단계용 · Codex 12/06 17:46 막음 2). 새 start 가 대기열 ·
+        처리 중이면 (참, 거짓): core 의 점은 앞 스캔 것이다. start 를 처리하는 동안 taking 이 참이라 그 사이 core 를 읽지 않는다."""
+        with self.lock:
+            if self._start_queued_locked():
+                return True, False
+            return self._scanning_session(), bool(self.core.cells)
 
     def scanning(self):
         """스캔 중: start 를 받은 세션이 아직 save · cancel 전이다 (잠시 멈춤 포함). 이 동안 걸음 바꾸기는 무시한다.
         넘겨받았지만 step 이 아직 꺼내지 않은 start 도 스캔 중이다 (Codex 12/06 17:0x 막음 1: 그 틈에 스캔 전 모드로 되돌아감).
         시작 실패 (칸 하나 못 쌓고 위치 · 서비스 준비 실패) 는 스캔 끝이다: 사람이 취소할 때까지 Classic 에 묶지 않고 바로
         스캔 전 모드로 되돌린다 (막음 2)."""
-        if self.start_queued():
-            return True
-        return (self.core.session_id is not None and not self.remote_terminal and self.save_requested is None
-                and self.frozen is None and self.core.status not in ('SAVED', 'CANCELLED')
-                and self.core.error_code not in ('SCAN_LATCHED', 'SCAN_GAIT_FAILED')
-                and not (self.core.error_code in START_FAILED and not self.core.cells))
+        return self.scan_view()[0]
 
     def level_enabled(self):
         # 바닥 +Z 맞춤 (팀장 12/04 18:02). FH_MAPPING_LEVEL=false 로 끈다.
@@ -936,7 +952,15 @@ class OnboardRuntime(MappingRuntime):
             return
         with self.lock:
             commands, self.commands = self.commands, deque(maxlen=8)
+            self.taking = tuple(commands)
             samples, self.pending_samples = self.pending_samples, {}
+        try:
+            self._step_taken(commands, samples)
+        finally:
+            with self.lock:
+                self.taking = ()
+
+    def _step_taken(self, commands, samples):
         if self.report_future is not None and self.report_future.done():
             try:
                 self.finish_remote_report(self.report_future.result(),self.report_changes[3])
@@ -949,6 +973,8 @@ class OnboardRuntime(MappingRuntime):
         self.refine_alignment(samples)
         for frame in commands:
             self.handle_command(frame)
+        with self.lock:
+            self.taking = ()   # 새 세션이 열렸다 (또는 start 를 거절함): 이제 scanning 은 core 로 판정
         self.check_services_health()
         if (self.core.session_id and self.core.status not in ('SAVED','CANCELLED','FAILED')
                 and not self.remote_terminal and self.save_requested is None
