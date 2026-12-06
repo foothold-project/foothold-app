@@ -977,6 +977,28 @@ describe('고정 속도 측정 단추', () => {
     expect($('[data-u4-meas-lock]')!.textContent).toBe(MEAS_LOCK);
     expect($('.chk [data-u4-meas-pane]')).toBeNull(); expect($('.chk [data-readycheck-list]')).not.toBeNull();   // 잠금이면 측정 보기로 바뀌지 않음
   });
+  it('측정 잠금은 실제 조종권 기준: 연결 전 · 연결 뒤 조종권 없음(can 참 · lease 없음) = 회색 잠금 · 조종권을 받으면 열림 (Codex RSC-0702 막음)', () => {
+    mount('u-kim', DEMO); serveAs(KIM, 'r3', 'r7');
+    click($('.rail .rcard[data-r="Go2-7"]')!);
+    click($('[data-seg="점검"]')!);
+    const locked = () => { const b = $('.chk [data-u4-measure="lock"] [data-u4-meas-open]')!; expect(b).not.toBeNull(); expect(b.getAttribute('aria-disabled')).toBe('true'); expect(b.title).toBe(MEAS_LOCK); click(b); expect($('[data-u4-meas-lock]')!.textContent).toBe(MEAS_LOCK); expect($('.chk [data-u4-meas-pane]')).toBeNull(); };
+    // 1 연결 전: 조종 화면을 붙일 수 없음(can 거짓)
+    expect($('.right[data-u4-can]')).toBeNull();
+    locked();
+    // 2 연결 뒤 조종 시작 전: can 참 · rt lease 없음 → 여전히 잠금
+    act(() => { w.recv({ ...lease('r7', null), lease_actions: 'take' }); });
+    expect($('.right[data-u4-can]')).not.toBeNull(); expect(rt.get('r7').lease).toBeFalsy();
+    click($('[data-seg="점검"]')!);   // 조종 화면이 붙으면 탭이 처음으로 돌아감
+    locked();
+    // 3 조종권을 받음: 잠금 풀림 · 누르면 점검 칸 안 측정 보기
+    click($('[data-seg="조종"]')!); click(begin()); unlock(); tick(200);
+    expect(rt.get('r7').lease).toBeTruthy();
+    click($('[data-seg="점검"]')!);
+    const b = $('.chk [data-u4-measure] [data-u4-meas-open]')!;
+    expect($('.chk [data-u4-measure="lock"]')).toBeNull(); expect(b.getAttribute('aria-disabled')).toBeNull();
+    click(b);
+    expect(b.getAttribute('aria-expanded')).toBe('true'); expect($('.chk [data-u4-meas-pane]')).not.toBeNull(); expect($('[data-u4-meas-lock]')).toBeNull();
+  });
   it('운영자(담당) 화면에는 측정 칸이 없음', () => {
     mount('u-park', DEMO); serveAs(PARK, 'r3', 'r7');
     click($('.rail .rcard[data-r="Go2-7"]')!);

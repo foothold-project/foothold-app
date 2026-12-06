@@ -2318,7 +2318,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <div className="pane2 set" role="region" aria-label="로봇 설정" data-u4-tab="settings">
         {/* 「점검으로 돌아가기」 는 위 탭(점검)과 같은 일이라 뺌(시안 u4_5 · W98). 머리 줄은 Settings 가 그림(오른쪽 「기본값으로 되돌리기」) */}
         <Settings c={c} r={r} head={<span className="ttl" style={{ display: 'inline-flex', alignItems: 'center' }}><span translate="no">{r.name}</span>&nbsp;로봇 설정{kindTag}</span>} /></div></div>
-      : tab === 'check' ? <div className="right" data-u4-can={can || undefined}><Check key={r.id} c={c} r={r} meas={c.user.role === 'ORG_ADMIN' && can && d.measure ? d.measure : null} measLock={c.user.role === 'ORG_ADMIN' && !can ? MEAS_LOCK : ''} /></div>
+      : tab === 'check' ? <div className="right" data-u4-can={can || undefined}><Check key={r.id} c={c} r={r} meas={c.user.role === 'ORG_ADMIN' && can && mine && d.measure ? d.measure : null} measLock={c.user.role === 'ORG_ADMIN' && !(can && mine) ? MEAS_LOCK : ''} /></div>
       : <div className="right" data-u4-can={can || undefined} {...(zoom || stageBig ? { 'data-u4-zoom': '' } : {})} {...(stageBig ? { 'data-u4-over': '' } : {})}><div className="views" ref={viewsEl} aria-label="로봇 보기" onDoubleClick={zoomDbl} title={zoom ? undefined : '더블클릭하면 크게 봅니다'}>
       {/* 큰 보기 왼쪽 위: 돌아가기 · 보기 고르기 줄 아래에 어떤 로봇인지(이름 · 종류 · 팀장 11/30 00:53) */}
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
