@@ -208,6 +208,13 @@ def test_state_cues_on_the_real_install_path(tmp_path):
     assert step(lease=True) == []
     assert step(latch=False) == ['unlatched', 'control-start']
     assert step(lease=False) == ['control-end']
+    # 팀장 12/06 19:39 「엎드려 있는데 조종을 종료하겠습니다」: 다른 사람 · 화면이 이어 받은 넘김은 조종이 끝난 것이 아님 (말 없음)
+    for handoff in ('lease_transfer', 'same_user_handover', 'admin_takeover'):
+        assert step(lease=True, lease_end=None) == ['control-start']
+        assert step(lease=False, lease_end=handoff) == [], handoff
+    assert step(lease=True, lease_end=None) == ['control-start']
+    assert step(lease=False, lease_end='screen_hidden') == ['control-end']   # 화면을 떠나 놓은 것은 그대로 끝
+    actor.state['lease_end'] = None
     assert step(run=True) == ['cue-mission']
     assert step(run=False) == ['mission-done']
     assert step(run=True) == ['cue-mission']
