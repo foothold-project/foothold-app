@@ -661,6 +661,11 @@ async def tick(sched, at, started_items, failed_slots):
             sched._release(item['robot_id'], None, item['run_id'])
         claimed = await asyncio.to_thread(claim, sched.factory, sched.org_id, slot_id, why, done, ready, at, floor,
                                           stops.get(slot_id))
+        if claimed is None and why == 'LINK_LOST' and item is not None and not sched.user_holds(item['robot_id']):
+            # SIM-REAL-1556: 받을 로봇이 없으면 다시 붙은 원래 로봇이 이어 간다 (대기조 출발 없음 = 한 임무 한 몸 그대로).
+            # 사람 STOP 잠금 · 넘어짐 · 사람 조종권은 relink · rearm_relink 가 그대로 둔다.
+            from .scheduler import rearm_relink
+            rearm_relink(rt, item['robot_id'], item['run_id'])
         if claimed is None:
             if why in ('BATTERY_LOW', 'OVERHEAT') and item is not None and slot_id not in sched.sent_home:
                 # 받을 로봇이 없어도 배터리 낮은 근무조는 걷기를 멈추고 충전 자리로 (8830 12/03 12:07 「배터리 0 으로 서 있다」:
