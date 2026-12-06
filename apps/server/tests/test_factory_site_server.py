@@ -239,3 +239,17 @@ def test_mission_points_take_their_zone_name(maps, seeded, factory_folder, name,
     labels = {i['robot_name']: i['location_label'] for i in
               http.get(P + '/robots/availability', headers=admin, params=query).json()['items']}
     assert labels['theirs'] == name, what
+
+
+def test_availability_floor_keeps_only_sim_robots_of_that_world(maps, seeded, factory_folder):
+    """팀장 12/06 img3: 1층 임무 후보에 지붕 세계 시뮬 로봇(K-03)이 떠 시작에서 MAP_PROOF_UNAVAILABLE. floor_id 를 주면 그 층 세계의 시뮬만 남긴다"""
+    http, admin, files = maps
+    seed(http, seeded, factory_folder, files)
+    _, _, floor = factory_floor(http, admin)
+    set_robot(seeded, 'mine', simulation=True, sim_world_id='factory_site')
+    set_robot(seeded, 'theirs', simulation=True, sim_world_id='site_factory_roof')
+    query = {'start': '2026-12-02T00:00:00Z', 'end': '2026-12-02T01:00:00Z'}
+    names = lambda q: {i['robot_name'] for i in http.get(P + '/robots/availability', headers=admin, params=q).json()['items']}
+    assert {'mine', 'theirs'} <= names(query)                      # 층을 안 주면 예전과 같음
+    on_floor = names({**query, 'floor_id': floor['id']})
+    assert 'mine' in on_floor and 'theirs' not in on_floor
