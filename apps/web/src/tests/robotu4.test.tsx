@@ -1756,7 +1756,9 @@ describe('W48 임무 전 = 지도 보기 없음(PC 로봇 탭)', () => {
       expect(mapB.getAttribute('aria-disabled')).toBeNull(); expect(mapB.textContent).toBe('지도');
       act(() => { (mapB as HTMLElement).click(); }); expect(big()).toBe('rgb');
       expect($('[data-u4-map3d] [data-lidar-map]')).not.toBeNull(); expect($('[data-u4-nomap]')).toBeNull();   // 팀장 12/05 22:00: 지도 없음 = 빈 3D 공간(Go2 모형 · 라이다 점)
+      expect($('[data-u4-lidar-side]')).toBeNull();   // 팀장 12/06 15:27: 지도 칸 「뒤보기」 단추 없음(뒤 2 m 하나)
       key('keydown', 'Digit2'); key('keyup', 'Digit2'); expect([big(), sub()]).toEqual(['rgb', 'lidar']);
+      expect($('.views .small[data-u4-sub-view="lidar"] [data-lidar-map]')).not.toBeNull(); expect($('[data-u4-lidar-side]')).toBeNull();   // 라이다 작은 칸도 단추 없음
       key('keydown', 'Digit3'); key('keyup', 'Digit3'); expect([big(), sub()]).toEqual(['rgb', 'depth']);
       key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect([big(), sub()]).toEqual(['rgb', 'map']);   // 4 = 지도 칸(지도 없음 = 빈 3D 공간 · 팀장 12/05 22:00)
       key('keydown', 'Digit1'); key('keyup', 'Digit1'); expect(big()).toBe('rgb');
