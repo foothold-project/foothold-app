@@ -4,7 +4,6 @@ Not a deployed motion service. SDK return=0 means request submission/response,
 never physical stopping. No fabricated Core feedback is emitted by this module.
 """
 
-import contextlib
 import math
 import logging
 import sys
@@ -423,10 +422,15 @@ class Go2Sink:
         inputs = getattr(self.remote, 'inputs', None)
         return bool((inputs is not None and inputs()[0]) or self.remote.snapshot()[0] is True)
 
-    def _posture_window(self):
-        # 자세 워커의 「리모컨 확인 → SDK 호출」 창 (RemoteActivity.posture_window). 모의 리모컨에는 없다.
-        window = getattr(self.remote, 'posture_window', None)
-        return window() if window is not None else contextlib.nullcontext()
+    def _remote_since(self, mark):
+        # Caller owns the memory lock. 자세 일감 접수 (mark) 뒤 막대 · 키 활동이 한 번이라도 있었다: 짧게 눌렀다 놓아
+        # hold (0.5 s) 가 지나도 리모컨이 이긴다 (Codex 12/06 7 차 막음 2). 모의 리모컨 (snapshot 만) 은 지금 누름만 본다.
+        inputs = getattr(self.remote, 'inputs', None) if self.remote is not None else None
+        return inputs is not None and inputs()[1] >= mark
+
+    def _posture_remote(self, job):
+        # Caller owns the memory lock. 자세 일감은 리모컨을 쥐고 있거나 접수 뒤 한 번이라도 만졌으면 양보한다.
+        return self._remote_holding() or self._remote_since(job['since'])
 
     def _body_stop_needed(self):
         # Caller owns the memory lock. 스스로 _operator_stop 을 올린 잠금 (실행기 잠김 · 출력 닫힘, Go2 X 12/03 18:11 · 18:13)
@@ -681,7 +685,7 @@ class Go2Sink:
         self._hold()
         self._posture_stop_only = True
         self._posture = dict(request_id=request_id, action=action, lease=lease,
-            stage='start', deadline=self.now()+15.)
+            stage='start', deadline=self.now()+15., since=self.now())
         self.posture_result = dict(request_id=request_id, action=action,
             status='RUNNING', code='STARTED', sdk_code=None)
         return True
@@ -756,7 +760,7 @@ class Go2Sink:
             if not self.posture_authorized(job['lease']) or self._closed.is_set():
                 self._posture_finish('FAILED', 'AUTHORITY_LOST', None)
                 return
-            if self._remote_holding():
+            if self._posture_remote(job):
                 # 접수 뒤 리모컨을 잡으면 자세 일감을 버린다: 리모컨이 늘 이긴다 (Codex 12/06 17:17 막음 1).
                 # 정지를 새로 내지 않는다 (REJECTED, FAILED 아님): 몸은 리모컨 것.
                 self._posture_finish('REJECTED', 'REMOTE_HELD', None)
@@ -800,17 +804,16 @@ class Go2Sink:
         # Recheck after every RPC. A concurrent STOP prevents later stages.
         if method == 'StandDown':
             try:
-                with self._posture_window():   # 확인과 호출 사이에 새 리모컨 표본이 끼지 않음 (Codex 12/06 6 차 막음 3)
-                    with self._lock:
-                        # 호출 직전에 한 번 더 (Codex 12/06 4 차 막음 1). 창은 LowState · 앱 STOP 길이 기다리지 않는다 (5 차 교착)
-                        if self._posture is not job or self._remote_holding():
-                            if self._posture is job:
-                                self._posture_finish('REJECTED', 'REMOTE_HELD', None)
-                            return
-                    code = self._call(self.client, 'StopMove')
                 with self._lock:
-                    if self._posture is job and self._remote_holding():
-                        # 앞 StopMove 와 겹쳐 잡은 리모컨: 이미 나간 RPC 는 거둘 수 없으니 StandDown 을 내지 않고 바로 양보
+                    # 호출 직전에 한 번 더 (Codex 12/06 4 차 막음 1). LowState · 앱 STOP 길은 어떤 잠금도 기다리지 않는다 (5 차 교착)
+                    if self._posture is not job or self._posture_remote(job):
+                        if self._posture is job:
+                            self._posture_finish('REJECTED', 'REMOTE_HELD', None)
+                        return
+                code = self._call(self.client, 'StopMove')
+                with self._lock:
+                    if self._posture is job and self._posture_remote(job):
+                        # 앞 StopMove 와 겹쳐 만진 리모컨 (확인 뒤 호출 전 입력 포함, 7 차): 이미 나간 RPC 는 거둘 수 없으니 StandDown 없이 양보
                         self._posture_finish('REJECTED', 'REMOTE_HELD', None)
                         return
                 if code == 3104:
@@ -825,35 +828,34 @@ class Go2Sink:
                 raise  # standing stop rejection remains a fatal output fault
         try:
             rpc = getattr(self.client, method)
-            with self._posture_window():   # 확인과 호출 사이에 새 리모컨 표본이 끼지 않음 (Codex 12/06 6 차 막음 3)
-                with self._lock:
-                    if self._posture is not job or not self.posture_authorized(job['lease']):
+            with self._lock:
+                if self._posture is not job or not self.posture_authorized(job['lease']):
+                    return
+                if self._posture_remote(job):   # StandDown 앞 StopMove 와 자세 RPC 사이에 만진 리모컨도 이긴다
+                    self._posture_finish('REJECTED', 'REMOTE_HELD', None)
+                    return
+                if method == 'StandDown':
+                    current = self._posture_sample()
+                    if current['state'] == 'UNKNOWN' and not current.get('standing_locked', False):
+                        return  # wait, then recheck StopMove before any StandDown
+                    if not self._standing(current) or not current['still']:
+                        self._posture_finish('FAILED', 'POSTURE_CHANGED', None)
                         return
-                    if self._remote_holding():   # StandDown 앞 StopMove 와 자세 RPC 사이에 잡은 리모컨도 이긴다
-                        self._posture_finish('REJECTED', 'REMOTE_HELD', None)
-                        return
-                    if method == 'StandDown':
-                        current = self._posture_sample()
-                        if current['state'] == 'UNKNOWN' and not current.get('standing_locked', False):
-                            return  # wait, then recheck StopMove before any StandDown
-                        if not self._standing(current) or not current['still']:
-                            self._posture_finish('FAILED', 'POSTURE_CHANGED', None)
-                            return
-                    self._motion_inflight = True
-                started = time.monotonic()
-                code = None
-                try:
-                    code = rpc()
-                finally:
-                    self._motion_returned()
-                    self._rpc_diagnostic(method, time.monotonic()-started, code)
+                self._motion_inflight = True
+            started = time.monotonic()
+            code = None
+            try:
+                code = rpc()
+            finally:
+                self._motion_returned()
+                self._rpc_diagnostic(method, time.monotonic()-started, code)
         except Exception:
             code = None
         with self._lock:
             if self._posture is not job:
                 return
-            if self._remote_holding():
-                # 마지막 확인과 RPC 사이에 잡은 리모컨 (Codex 12/06 17:3x 막음 1): 다음 단계 (BalanceStand 등) 없이 바로 양보
+            if self._posture_remote(job):
+                # 마지막 확인과 RPC 사이에 만진 리모컨 (Codex 12/06 17:3x 막음 1 · 7 차 짧은 누름): 다음 단계 (BalanceStand 등) 없이 바로 양보
                 self._posture_finish('REJECTED', 'REMOTE_HELD', None)
                 return
             if type(code) is not int or code != 0:

@@ -1,5 +1,4 @@
 """Read the handset packed into Go2 LowState, on the existing robot NIC."""
-import contextlib
 import math
 import os
 import struct
@@ -28,8 +27,6 @@ class RemoteActivity:
             raise ValueError('invalid Go2 remote deadband or hold duration')
         self.now, self.deadband, self.hold_s = now, deadband, hold_s
         self._lock = threading.Lock()
-        self._window = threading.Lock()   # 자세 창 (posture_window)
-        self._pending = None              # 창 동안 온 마지막 표본 (mask, axes, received)
         self._last_sample = self._last_activity = self._last_key = float('-inf')
         self._pressed = False   # 마지막 표본에 막대 · 키 입력이 있다
 
@@ -51,17 +48,10 @@ class RemoteActivity:
         if not all(math.isfinite(axis) and abs(axis) <= 1 for axis in axes):
             return
         mask = packet[2] | packet[3] << 8
-        # 자세 창 (posture_window) 이 열려 있으면 이 표본은 창이 닫힐 때 적는다. LowState 는 어떤 잠금도 기다리지 않는다
-        # (Codex 12/06 5 차 교착) · 창 안의 「확인 → SDK 호출」 뒤에 들어온 입력은 호출 뒤에 적힌다 (Codex 12/06 4 · 6 차 경합).
-        if not self._window.acquire(blocking=False):
-            with self._lock:
-                self._pending = (mask, axes, received)
-            return
-        try:
-            with self._lock:
-                self._apply(mask, axes, received)
-        finally:
-            self._window.release()
+        # 표본은 늘 바로 적는다: 정지 길 (snapshot · inputs) 이 새 손 리모컨을 같은 틱에 본다 (Codex 12/06 7 차 막음 1).
+        # LowState 는 어떤 잠금도 기다리지 않는다 (5 차 교착). 확인 뒤 SDK 호출 전에 온 입력은 sink 가 호출 뒤 활동 시각으로 본다.
+        with self._lock:
+            self._apply(mask, axes, received)
 
     def _apply(self, mask, axes, received):
         # Caller owns self._lock.
@@ -71,20 +61,6 @@ class RemoteActivity:
             self._last_activity = received
         if mask & POSTURE_SHOULDER and mask & POSTURE_FACE:
             self._last_key = received   # 순정 자세 조합 (L2+A · L2+B · R1+B · R2+A 등)
-
-    @contextlib.contextmanager
-    def posture_window(self):
-        """자세 워커만 쓴다: 이 창 안의 리모컨 확인과 SDK 호출 사이에 새 표본이 끼지 않는다. 창 동안 온 표본은 닫을 때 적는다.
-        정지 길 (snapshot · inputs) 과 LowState 는 이 창을 기다리지 않는다."""
-        self._window.acquire()
-        try:
-            yield
-        finally:
-            with self._lock:
-                pending, self._pending = self._pending, None
-                if pending is not None and pending[2] >= self._last_sample:
-                    self._apply(*pending)
-            self._window.release()
 
     def snapshot(self):
         """Unknown/active/idle stick · key activity and its latest time, even across a slow RPC."""

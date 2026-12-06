@@ -473,9 +473,9 @@ def test_revoke_zero_move_send_failure_retries_until_sent(cause):
 
 # ---- Codex 12/06 19:27 6 차 막음 (VERIFY-GO2X-LIVE6-CODEX) ----
 
-def test_remote_input_after_last_check_is_written_after_the_call():
-    """6 차 막음 3: 마지막 확인 뒤 SDK 진입 전 LowState 입력은 자세 창이 닫힐 때 적힌다 (호출 때 리모컨은 아직 비활성).
-    LowState 는 기다리지 않고 (5 차 교착 없음), 호출 뒤 다음 단계에서 REMOTE_HELD 로 양보한다."""
+def test_remote_input_after_last_check_yields_right_after_the_call():
+    """6 차 막음 3 (7 차에서 바꿈): 지금 누름 확인 뒤 들어온 LowState 입력은 바로 적힌다 (보류 없음, LowState 는 기다리지 않음).
+    같은 관문의 「접수 뒤 활동」 확인이 그 입력을 보아 StandUp 을 내지 않고 REMOTE_HELD 로 양보한다."""
     clock, sink, normal, emergency, session, client, measured, frame = rig()
     request(frame, 'stand_up')
     remote, threads = _inject_after_check(sink, clock, 2)
@@ -487,12 +487,11 @@ def test_remote_input_after_last_check_is_written_after_the_call():
         return 0
     normal.StandUp = stand_up
     sink.drain()
-    assert threads and not threads[0].is_alive(), 'LowState 가 자세 창을 기다림'
-    assert at_call in ([], [False]), at_call
-    assert remote.inputs()[0] is True   # 창이 닫힐 때 적힘
+    assert threads and not threads[0].is_alive(), 'LowState 가 자세 워커를 기다림'
+    assert at_call == [] and remote.inputs()[0] is True, at_call   # 바로 적힘 · 호출 없음
+    assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'REMOTE_HELD')
     measured(0); sink.drain()
     assert 'BalanceStand' not in _calls(normal, emergency)
-    assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'REMOTE_HELD')
 
 
 def _failing_zero(lanes):
@@ -549,3 +548,66 @@ def test_failed_zero_waiting_for_retry_does_not_spin_worker():
     zeros = [c for c in emergency.calls if c == ('Move', (0., 0., 0.))]
     assert 2 <= len(zeros) <= QUIET_ZERO_RETRIES + 1, len(zeros)
     assert 'StopMove' not in _calls(normal, emergency)
+
+
+# ---- Codex 12/06 20:2x 7 차 막음 (VERIFY-GO2X-LIVE7-CODEX) ----
+
+def _release_packet():
+    return bytes(40)
+
+
+def _stop_moves(normal, emergency):
+    return [name for name in _calls(normal, emergency) if name == 'StopMove']
+
+
+def test_app_stop_during_posture_rpc_yields_to_new_handset():
+    """7 차 막음 1: 자세 SDK 호출 도중 손 리모컨을 잡고 앱 STOP 을 누르면, STOP 은 접수되고 (잠금) 몸 출력은 손 리모컨에 양보한다:
+    정지 길이 새 리모컨 표본을 같은 틱에 보아 비상 StopMove 를 내지 않는다. 6 차의 자세 창 보류는 이 표본을 숨겼다."""
+    clock, sink, normal, emergency, session, client, measured, frame = rig()
+    remote = sink.remote
+    request(frame, 'stand_up')
+    during = []
+
+    def stand_up():
+        remote.observe(_press_packet(), clock())          # LowState: 호출 도중 손 리모컨을 잡음
+        frame('stop', stop_ref=70, cause='user_stop')     # 앱 STOP
+        sink.check_watchdog()
+        during.extend(_stop_moves(normal, emergency))
+        normal.calls.append(('StandUp', ()))
+        return 0
+    normal.StandUp = stand_up
+    sink.drain(); sink.check_watchdog()
+    assert sink._human_stop and session.core.latch          # 앱 STOP 은 먹음
+    assert during == [] and _stop_moves(normal, emergency) == [], (normal.calls, emergency.calls)
+    measured(0); sink.drain()
+    assert 'BalanceStand' not in _calls(normal, emergency)
+
+
+@pytest.mark.parametrize('when', ['during_stand_up', 'between_stages'])
+def test_short_press_release_sends_no_balance_stand(when):
+    """7 차 막음 2: 자세 일감 접수 뒤 손 리모컨을 짧게 눌렀다 놓으면 (hold 0.5 s 가 지나도) BalanceStand 를 내지 않는다."""
+    clock, sink, normal, emergency, session, client, measured, frame = rig()
+    remote = sink.remote
+    request(frame, 'stand_up')
+
+    def tap():
+        remote.observe(_press_packet(), clock())
+        clock.value += .02
+        remote.observe(_release_packet(), clock())
+
+    if when == 'during_stand_up':
+        def stand_up():
+            tap()
+            normal.calls.append(('StandUp', ()))
+            return 0
+        normal.StandUp = stand_up
+        sink.drain()
+    else:
+        sink.drain()
+        assert ('StandUp', ()) in normal.calls
+        tap()
+    clock.value += .6                                        # hold (0.5 s) 지남 · 리모컨은 놓인 상태
+    assert remote.inputs()[0] is False and remote.snapshot()[0] is not True
+    measured(0); sink.drain(); measured(0); sink.drain()
+    assert 'BalanceStand' not in _calls(normal, emergency), normal.calls
+    assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'REMOTE_HELD')
