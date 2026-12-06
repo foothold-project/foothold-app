@@ -156,9 +156,12 @@ export function MissionsU6(c: MissionProps & { initial?: View }) {
     (async () => { for (const p of setupMaps) {
       const ok = await api.availability(now.toISOString(), t1, c.cancel, p.floor.id).then((r) => r.items.some((a) => a.robot_id === forRobot), () => false);
       if (!live) return;
-      if (ok) { setMapFloor(p.floor.id); const first = listed.find((y) => y.floor_ids[0] === p.floor.id); if (first) m.setSel(first.id);
-        setForNote(`${name} 이 돌 수 있는 ${floorName(p.floor.name)} 임무 · 골라서 일정에 추가`); return; }
-    } setForNote(`${name} 이 돌 수 있는 등록 지도 없음 · 새 임무로`); })();
+      if (!ok) continue;
+      const first = listed.find((y) => y.floor_ids[0] === p.floor.id);
+      if (!first) continue;   // 그 지도에 임무가 없으면 다음 지도
+      setMapFloor(p.floor.id); m.setSel(first.id);
+      setForNote(`${name} 이 돌 수 있는 ${floorName(p.floor.name)} 임무 · 골라서 일정에 추가`); return;
+    } setView({ at: 'setup' }); })();   // 돌 수 있는 지도에 임무가 없음 = 예전처럼 그 로봇을 고른 새 임무 준비(W5 12/01)
     return () => { live = false; };
   }, [forRobot, setupMaps.length, listed.length > 0]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!forNote) return; const t = setTimeout(() => setForNote(''), 30_000); return () => clearTimeout(t); }, [forNote]);
