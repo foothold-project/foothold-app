@@ -119,13 +119,14 @@ def test_child_death_is_terminal_and_holds_output(tmp_path):
     asyncio.run(run())
 
 
-def test_garbage_state_line_holds_and_invalidates(tmp_path):
+def test_garbage_state_line_pauses_and_invalidates(tmp_path):
     async def run():
         bridge, _ = make(tmp_path, 'garbage')
         try:
             sink = await started(bridge, [])
             await asyncio.sleep(.8)
-            assert sink.output_safety()[1] is True
+            # Codex 8 차 12/06 · 팀장 규칙: 시뮬의 깨진 상태 줄은 STOP 되먹임 hold 가 아니다 (움직임 0 · 상태 무효만)
+            assert sink.output_safety()[1] is False
             assert bridge.inputs.telemetry.snapshot()['observation'] is None
         finally:
             bridge.close()
