@@ -107,7 +107,10 @@ def test_registration_real_client_dashboard_reassignment_stop_and_delete(seeded,
                     # management. The real path must never relay lease/STOP.
                     release_id = await send('lease.release', robot=rid)
                     assert (await receive('reply', lambda m: m['id'] == release_id))['ok']
-                    await until(lambda: session.lease_id is None and session.core.latch)
+                    # 팀장 규칙 (943aa2bd1 · 12/06): 에이전트 · 서버가 스스로 거는 잠금은 없다. 놓음 뒤에는 잠기지 않고
+                    # 움직임 0 으로 선다 (STOP 잠금은 앱 · 음성 사람 STOP 만).
+                    await until(lambda: session.lease_id is None and session.core.out == (0, 0, 0))
+                    assert not session.core.latch
                     engine = create_engine(seeded['urls']['migrate'])
                     with DBSession(engine) as db:
                         db.get(Robot, UUID(rid)).simulation = False
@@ -120,7 +123,8 @@ def test_registration_real_client_dashboard_reassignment_stop_and_delete(seeded,
                     await until(lambda: any(f.get('t') == 'stop' for f in session.frames[mark:]))
                     transitions = [f['t'] for f in session.frames[mark:] if f['t'] in ('lease', 'stop')]
                     assert transitions[:2] == ['lease', 'stop']
-                    assert session.lease_id is None and session.core.latch and session.core.out == (0, 0, 0)
+                    # 담당 바뀜 STOP 도 서버가 거는 것이라 잠그지 않고 0 으로 선다 (같은 규칙). 놓은 뒤 남은 명령으로 움직이지 않음은 출력 0 으로 본다.
+                    assert session.lease_id is None and not session.core.latch and session.core.out == (0, 0, 0)
                     assert sink.outputs[-1].velocity == (0, 0, 0)
                     ident = await send('lease.take', robot=rid)
                     assert not (await receive('reply', lambda m: m['id'] == ident))['ok']
