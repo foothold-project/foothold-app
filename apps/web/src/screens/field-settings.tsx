@@ -193,7 +193,8 @@ export function Network({ admin, cancel, mobile = false, online, total }: { admi
   // 끊긴 동안은 남은 초가 줄어들게 1 초마다 다시 그림
   const [, tick] = useState(0);
   useEffect(() => { if (!cut) return; const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, [cut]);
-  const wait = org.v?.link_loss_wait_s;
+  // 폰 설정(mobile) = 세부 값은 PC 에서만(팀장 12/06 17:4x · Codex VERIFY-MOBILE2): 로봇 연결 끊김 대기 시간은 폰 현장 연결에 보이지 않음. PC 는 그대로
+  const wait = mobile ? null : org.v?.link_loss_wait_s;
   const checks: Ck[] = [
     { s: net ? 'ok' : 'bad', name: net ? '이 기기 네트워크 연결됨' : '이 기기 네트워크 끊김', small: '브라우저 기준', attr: { 'data-ck': 'device' } },
     ping.v && !ping.err ? { s: 'ok', name: '서버까지 연결됨', small: `${PING_N} 번 잰 가운데 값`, r: `${ping.v.ms} ms`, attr: { 'data-ck': 'server', 'data-u9-ping': '', role: 'status' } }

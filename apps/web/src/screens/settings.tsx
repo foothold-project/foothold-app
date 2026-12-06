@@ -49,9 +49,9 @@ type Tab = (typeof GROUPS)[number][1][number][0];
 /** 폰 흐름 4 판 설정 왼쪽 줄(시안 set1 · set2 setNav 그대로): 나(계정 · 알림 · 밝기) · 현장(사용자와 권한 · 현장 연결) · 로봇과 안전(로봇). 밝기 = 「표시」 칸 */
 const GROUPS_V4 = [
   ['나', [['acct', '계정'], ['alert', '알림'], ['view', '밝기']]],
-  ['현장', [['users', '사용자와 권한', true, true], ['net', '현장 연결']]],
-  ['로봇과 안전', [['robot', '로봇']]],
+  ['현장', [['net', '현장 연결']]],
 ] as const satisfies readonly (readonly [string, readonly (readonly [Tab, string, boolean?, boolean?])[]])[];
+const V4_TABS = new Set<Tab>(GROUPS_V4.flatMap(([, ts]) => ts.map((t) => t[0])));
 const V4_IC: Partial<Record<Tab, JSX.Element>> = {
   acct: <><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>,
   alert: <><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></>,
@@ -97,7 +97,8 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
     if (!to) return;
     e.preventDefault(); go(to); document.getElementById(`st-t-${to}`)?.focus();
   };
-  const panel = (id: Tab, kids: ReactNode) => (c.only ? c.only.includes(id) && <div className="st-grid" data-only-panel={id}>{kids}</div>
+  // 폰 판 = 계정 · 알림 · 밝기 · 현장 연결 넷만(팀장 12/06 17:4x 「세부 값은 PC 에서」 · 사용자와 권한 · 로봇 · 조직 기준값은 PC 설정). 다른 묶음은 그리지도 않는다
+  const panel = (id: Tab, kids: ReactNode) => (c.v4 && !V4_TABS.has(id) ? null : c.only ? c.only.includes(id) && <div className="st-grid" data-only-panel={id}>{kids}</div>
     : <div className="st-grid" role="tabpanel" id={`st-p-${id}`} aria-labelledby={`st-t-${id}`} hidden={tab !== id}>{kids}</div>);
   const editWhy = 'st-edit-why';
   const showsOrgValues = (c.only ?? [tab]).some((id) => ['robot', 'safety', 'ctl', 'demo'].includes(id)
@@ -172,7 +173,7 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
   </div>;
   if (!c.v4) return page;
   return <section className={`p4 p4-set${c.v4.light ? ' L' : ' D'}`} aria-label="설정" data-p4="settings">
-    <P4Head back={c.v4.home} label="홈으로" title={<h1>설정</h1>} right={<span className="p4-me"><i>{c.user.name.slice(0, 1)}</i>{c.user.name}</span>} />
+    <P4Head back={c.v4.home} label="홈으로" title={<h1>설정</h1>} right={<span className="p4-me"><i>나</i>{c.user.name}</span>} />
     <div className="p4-body">{page}</div>
   </section>;
 }
