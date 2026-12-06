@@ -157,11 +157,11 @@ export function MissionsU6(c: MissionProps & { initial?: View }) {
       const ok = await api.availability(now.toISOString(), t1, c.cancel, p.floor.id).then((r) => r.items.some((a) => a.robot_id === forRobot), () => false);
       if (!live) return;
       if (ok) { setMapFloor(p.floor.id); const first = listed.find((y) => y.floor_ids[0] === p.floor.id); if (first) m.setSel(first.id);
-        setForNote(`${name} 이 돌 수 있는 ${floorName(p.floor.name)} 임무입니다 · 임무를 고르고 「일정에 추가」 를 누르세요`); return; }
-    } setForNote(`${name} 이 돌 수 있는 등록 지도를 찾지 못했습니다 · 새 임무로 만드세요`); })();
+        setForNote(`${name} 이 돌 수 있는 ${floorName(p.floor.name)} 임무 · 골라서 일정에 추가`); return; }
+    } setForNote(`${name} 이 돌 수 있는 등록 지도 없음 · 새 임무로`); })();
     return () => { live = false; };
   }, [forRobot, setupMaps.length, listed.length > 0]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!forNote) return; const t = setTimeout(() => setForNote(''), 12_000); return () => clearTimeout(t); }, [forNote]);
+  useEffect(() => { if (!forNote) return; const t = setTimeout(() => setForNote(''), 30_000); return () => clearTimeout(t); }, [forNote]);
   useToast('mission-for-robot', forNote && view.at === 'main' ? <span data-tone="info" data-for-robot>{forNote}</span> : null);
   useEffect(() => { dayBack.want = false; if (tabTop.missions) { tabTop.missions = false; keptMission.setupRobot = null; } }, []);
   const main = () => { keptMission.setupRobot = null; setView({ at: 'main' }); setAt(null); m.again(); };
