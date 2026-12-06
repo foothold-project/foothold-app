@@ -26,7 +26,7 @@ import pickSrc from '../screens/u7/pick.tsx?raw';
 import mapsSrc from '../screens/maps.tsx?raw';
 import { DriveLine, HOT_TOP } from '../proto/u11';
 import { barChipText } from '../screens/u4/barchip';
-import { ISLAND_PEEK_MS, KEYS_MINE, KEYS_READY, KEYS_REOPEN, KEY_SHOW_MS, KeyLine, PEEK_START, PEEK_TAKE, continueShown, releaseShown } from '../screens/u4/robotu4';
+import { ISLAND_PEEK_MS, KEYS_MINE, KEYS_READY, KEYS_REOPEN, KEY_SHOW_MS, KeyLine, MEAS_LOCK, PEEK_START, PEEK_TAKE, continueShown, releaseShown } from '../screens/u4/robotu4';
 import { REPORT_STALE_MS, TEMP_STALE_S, go2Pose, go2Temps } from '../go2model';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -965,6 +965,17 @@ describe('고정 속도 측정 단추', () => {
     expect(measureFeature.get()).toBe(true);
     expireAuth();
     expect(measureFeature.get()).toBe(false);
+  });
+  it('조종권 없는 총괄도 점검 머리 「측정」 자리는 회색 잠금 · 누르면 까닭 (시안 B2 · 숨기지 않음)', () => {
+    mount('u-kim', DEMO); serveAs(KIM, 'r3', 'r7');
+    click($('.rail .rcard[data-r="Go2-7"]')!);
+    click($('[data-seg="점검"]')!);
+    const b = $('.chk [data-u4-measure="lock"] [data-u4-meas-open]')!;
+    expect(b).not.toBeNull(); expect(b.getAttribute('aria-disabled')).toBe('true'); expect(b.title).toBe(MEAS_LOCK);
+    expect($('[data-u4-meas-lock]')).toBeNull();
+    click(b);
+    expect($('[data-u4-meas-lock]')!.textContent).toBe(MEAS_LOCK);
+    expect($('.chk [data-u4-meas-pane]')).toBeNull(); expect($('.chk [data-readycheck-list]')).not.toBeNull();   // 잠금이면 측정 보기로 바뀌지 않음
   });
   it('운영자(담당) 화면에는 측정 칸이 없음', () => {
     mount('u-park', DEMO); serveAs(PARK, 'r3', 'r7');
