@@ -64,7 +64,8 @@ export function mapLook(gl: THREE.WebGLRenderer, scene: THREE.Scene, root: THREE
     clayCoat(root);
     const { size, c } = clayFocus(root, clayBox(model));
     clayShade(scene, sun, size, z, v, c);
-    return { textured, apply: (light: boolean) => clayLight(gl, hemi, sun, root, light) };
+    // 실측 점토 판(서버 SLAM 모형 · 조선대 6 층) = 판 빛이 밝아도 모형 색은 어두운 판 점토(팀장 12/07 01:12 「밝은 회색 판 아님 · 앱 어두운 톤」) · 바탕은 map3d draw 가 field 로
+    return { textured, field, apply: (light: boolean) => clayLight(gl, hemi, sun, root, light && !field) };
   }
 
   root.traverse((o) => {
@@ -95,7 +96,7 @@ export function mapLook(gl: THREE.WebGLRenderer, scene: THREE.Scene, root: THREE
       if (surface.color && !mt.name.startsWith('nogo')) toned.set(surface, surface.color.clone());
     }
   });
-  return { textured, apply: (light: boolean) => {
+  return { textured, field, apply: (light: boolean) => {
     const mode = light ? 'light' : 'dark', k = TEX_LOOK[mode], tone = new THREE.Color(TEX_TONE[mode]);
     gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = k.exp;
     // 실측 판(현장 스캔 · 미로 glb)은 둘레가 빈 바닥 = 밝은 판 빛에서도 바탕은 앱 어두운 톤(조정 12/07 00:49 공개 final9e 「흰 바탕」). 가져온 지도 · 시험 지형은 그대로

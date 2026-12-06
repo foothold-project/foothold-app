@@ -117,6 +117,11 @@ const ThArt = () => <div className="th empty" data-th-art><EmptyArt className="a
 /** 빈 상태 그림 = W64 생성 그림(emptyart · 절대 주소) 하나. 지도 탭은 map 그림 */
 export const EmptyArt = ({ className }: { className?: string }) => <Art kind="map" className={className} />;
 const EmptyThumb = () => <EmptyArt className="th-none-art" />;
+/** 판 없는 층 줄: 렌더 목록에 층 id 로 썸네일(thumb)이 있으면 그것(조선대-HESAI-check · 팀장 12/07 01:12 「빈 판 그림 말고 같은 결」), 없으면 빈 그림 */
+export function FloorArt({ fid }: { fid: string }) {
+  const t = useRender(fid, 'thumb');
+  return t ? <div className="th"><img className="u7-render" src={t} alt="" data-render="thumb" /></div> : t === null ? <div className="th" /> : <ThArt />;
+}
 const levelName = (n: number) => (n < 0 ? `지하 ${-n}층` : `${n}층`);
 const BAD_LEVEL = '층 번호는 -1000~1000 사이 정수로 입력하세요(지하 1층 = -1).';
 /** 새 현장 등록(팀장 11/30 02:43 · 6 · 10): 현장 이름 + 첫 층 하나. 첫 건물은 현장과 같은 이름으로 등록한다.
@@ -531,7 +536,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
         <div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl">{mapName(cur.building.name, lang)} · {lang === 'en' ? 'Floors' : '층'}</span></div>{/* 「층마다 지도 하나」 는 왼쪽 줄 아래 「층마다 지도를 따로 등록합니다.」 와 같은 말이라 뺌(W182) */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: '0 1 auto', minHeight: 0, overflowY: 'auto' }} data-floor-list>{floors.map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, [tc, tt] = x ? tagOf(x) : ['', ''];
           return <div key={f.id} className={`frow${f.id === fl?.id ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={f.id === fl?.id} data-floor-row={f.id} {...press(() => selectFloor(f.id))}>
-            {f.approved_version_id ? <div className="th"><RenderThumb id={f.approved_version_id} v={x} /></div> : <ThArt />}
+            {f.approved_version_id ? <div className="th"><RenderThumb id={f.approved_version_id} v={x} /></div> : <FloorArt fid={f.id} />}
             <div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b translate="no">{mapName(f.name, lang)}</b>{x && <span className={tc}>{tt}</span>}
               {x && voxelOf(x) && <span className="tag m" style={{ marginLeft: '8px' }} data-voxel-chip>3D</span>}</div>
               {x && <div className="meta">{x.label && <span className="u7-ver-label" translate="no" title={x.label} data-ver-label>{x.label}</span>}<span>{pointsText(x) && `${pointsText(x)} · `}{areaOf(x)} ({meters(x).wh})</span><span>{dateOf(x)} · v{x.number}</span></div>}</div>
