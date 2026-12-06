@@ -73,3 +73,24 @@ def test_gait_reaches_agent_with_agent_auth_0_8_s_old_and_a_late_drop_is_recorde
             assert not any(item.get('t') == 'gait' for item in dropped)
             drops = [e.body['data'] for e in queued if e.body.get('op') == 'CMD_DROPPED']
             assert drops and drops[-1]['kind'] == 'gait' and drops[-1]['reason'] in ('BLOCKED', 'AUTH_STALE')   # 예전: 기록 없음
+
+
+def test_button_dropped_at_final_send_is_recorded(trial, seeded, monkeypatch):
+    """final9c · Codex START2 막음 3: 큐에 넣은 뒤 최종 송신 (send_body) 에서 손 리모컨 잡힘 등으로 버린 단추도
+    CMD_DROPPED (kind) 기록을 남긴다 (예전: gait 0 건 · 기록 0 건)."""
+    rid = str(seeded['robots']['mine'])
+    rt = trial.app.state.realtime
+    with agent(trial, seeded) as ag:
+        receive_open(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
+        with screen(trial, app_token(trial, 'admin')) as ws:
+            lease = take(ws, ag, rid)
+            queued = []
+            original = rt.queue_audit
+            monkeypatch.setattr(rt, 'queue_audit', lambda effect: (queued.append(effect), original(effect))[1])
+            peer = rt.agents[rid]
+            held = dict(peer.state)
+            monkeypatch.setattr(peer, 'state', {**held, 'remote_held': True})
+            body = {'t': 'gait', 'request_id': 'g-final', 'lease_id': lease, 'gait': 'sport'}
+            assert run(trial, lambda: rt.send_body(peer, body)) is False
+            drops = [e.body['data'] for e in queued if e.body.get('op') == 'CMD_DROPPED']
+            assert drops and drops[-1]['kind'] == 'gait' and drops[-1]['request_id'] == 'g-final', drops

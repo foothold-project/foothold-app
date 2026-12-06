@@ -2374,6 +2374,13 @@ class Realtime:
             if start_guard is not None:
                 start_guard()
             if self.blocked_agent_control(peer, body):
+                # 큐에 넣은 뒤 최종 송신에서 버린 단추 · cmd 도 기록을 남긴다 (final9c · Codex START2 막음 3:
+                # 화면 · 에이전트 인증 2.01 초 · 손 리모컨에서 BUTTON_DROPPED · CMD_DROPPED 0 건)
+                # (cmd 의 권한 늦음은 blocked_agent_control 이 이미 CMD_DROPPED 로 적는다)
+                if body.get('t') in BUTTON_FRAMES:
+                    rid = next((key for key, value in self.agents.items() if value is peer), None)
+                    if rid is not None:
+                        self.note_button_dropped(rid, body, 'BLOCKED')
                 return False
             start = None
             if body.get('t') == 'run.start' and not peer.simulation:
