@@ -2,10 +2,10 @@
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from apps.contracts import models as C
-from .models import Organization, Robot, RobotDevice, Run, RunStep, ScenarioVersion, User, now
+from .models import Organization, Robot, RobotDevice, Run, RunStep, Scenario, ScenarioVersion, ScheduleSlot, User, now
 from .shift import finished_step, returned_step
 from .org_roster_0052 import manages_lease
 
@@ -266,19 +266,30 @@ def robot_objects(db, robots, user, realtime, session=None):
                 scenario_version=version.number, progress=progress,
                 returning=True if run.id in returned else None)
     # 에이전트가 올린 실행이 DB 의 진행 중 실행과 다르면(막 시작 · 막 끝남) 그 실행 id 로 이름을 찾는다.
-    # 못 찾을 때만 자리 글(TABFIX-1132 · 12/06 관제 K-10 칸 「시나리오 이름 수신 대기」)
+    # 실행 줄이 아직 없으면(예약 칸이 시작을 보냈고 기록이 안 닿음 · 시작 실패) 그 칸의 시나리오 이름.
+    # 둘 다 없으면 지어낸 자리 글 없이 실행을 싣지 않는다 (LATEST-2000 8 · REQ-AUDIT-1508 18).
     reported_names = {}
     def run_uuid(v):
         try: return UUID(str(v))
         except ValueError: return None
+    # 다른 로봇의 진행 중 실행 id 도 빼지 않는다: 같은 로봇의 DB 실행과 같을 때만 이름이 이미 있다
     other = {run_uuid(st['reported_run'].get('run_id')) for _, st in snapshots.values()
-             if st.get('reported_run')} - {r.id for r in current_runs.values()} - {None}
+             if st.get('reported_run')} - {None}
     if other:
         # 시나리오를 영구 삭제하면 실행의 판 id 가 비고 이름은 scenario_name_snapshot 에 남는다(바깥 조인 · 판 이름 먼저)
         for run_id, name, kept in db.execute(select(Run.id, ScenarioVersion.name, Run.scenario_name_snapshot).outerjoin(
                 ScenarioVersion, ScenarioVersion.id == Run.scenario_version_id).where(Run.org_id == user.org_id, Run.id.in_(other))):
             if name or kept:
                 reported_names[str(run_id)] = name or kept
+        missing = {i for i in other if str(i) not in reported_names}
+        if missing:
+            number = func.coalesce(ScheduleSlot.scenario_version, Scenario.latest_version)
+            for run_id, name in db.execute(select(ScheduleSlot.run_id, ScenarioVersion.name)
+                    .join(Scenario, (Scenario.id == ScheduleSlot.scenario_id) & (Scenario.org_id == ScheduleSlot.org_id))
+                    .join(ScenarioVersion, (ScenarioVersion.scenario_id == Scenario.id) & (ScenarioVersion.number == number))
+                    .where(ScheduleSlot.org_id == user.org_id, ScheduleSlot.run_id.in_(missing))):
+                if name:
+                    reported_names[str(run_id)] = name
     agent_versions = getattr(realtime, 'agent_versions', {})
     result = []
     for robot in robots:
@@ -342,8 +353,9 @@ def robot_objects(db, robots, user, realtime, session=None):
             current_run = None
         if reported_run is not None:
             same = current_run is not None and str(current_run.id) == reported_run['run_id']
+            name = current_run.scenario_name if same else reported_names.get(reported_run['run_id'])
             current_run = (C.CurrentRun(id=reported_run['run_id'], status=reported_run['status'],
-                scenario_name=current_run.scenario_name if same else reported_names.get(reported_run['run_id'], '시나리오 이름 수신 대기'),
+                scenario_name=name,
                 assignment_id=current_run.assignment_id if same else None,
                 scenario_version_id=current_run.scenario_version_id if same else None,
                 scenario_id=current_run.scenario_id if same else None,
@@ -351,7 +363,7 @@ def robot_objects(db, robots, user, realtime, session=None):
                 # 복귀 중인 실행: 에이전트 progress 는 넘긴 지점까지 세므로 서버가 기록한 끝낸 지점을 쓴다
                 progress=current_run.progress if same and current_run.returning else reported_run['progress'],
                 returning=current_run.returning if same else None)
-                if reported_run['status'] not in TERMINAL_RUNS else None)
+                if reported_run['status'] not in TERMINAL_RUNS and name else None)
         result.append(C.RobotSummary(id=robot.id, name=robot.name, model=robot.model, simulation=robot.simulation,
             demo=robot.demo, rehearsal=getattr(robot, 'sim_rehearsal_at', None) is not None, equipment_tier=robot.equipment_tier,
             shift_group=robot.shift_group, shift_crew=robot.shift_crew, default_gait=robot.default_gait,
