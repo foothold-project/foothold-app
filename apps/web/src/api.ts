@@ -19,7 +19,7 @@ export type AppKind = AppDownload['kind'];
 export type RunPrecheck = { ok: boolean; simulation: boolean; items: { key: string; name: string; ok: boolean; message: string }[] };
 export type { SiteNetwork };
 export type OrgNet = OrgSettings;
-import type { Estimate, EstimateRequest, RobotAvailabilityList, ScheduleDay, ScheduleSlot, ScheduleSlotCreate } from '../../contracts/ts';
+import type { Estimate, EstimateRequest, RobotAvailabilityList, ScheduleDay, ScheduleSlot, ScheduleSlotCreate, ScheduleSlotPatch } from '../../contracts/ts';
 type AccountPreferences = User & Partial<Pick<Me, 'notify_prefs'>>;
 
 /** 저장된 지도 묶음 설명(서버 mapping_storage.py manifest — 계약 생성 타입 없음, 웹이 쓰는 칸만) */
@@ -410,6 +410,8 @@ export const api = {
   // 임무 탭 일정(#531): 하루 일정 · 일정 칸 만들기/지우기 · 기간 가용 · 예상. 같은 로봇 일정과 겹치면 409 SCHEDULE_CONFLICT(detail.slot_ids)
   schedule: (day: string, tz: string, cancel?: AbortSignal) => call<ScheduleDay>('GET', `/schedule?day=${encodeURIComponent(day)}&tz=${encodeURIComponent(tz)}`, undefined, { cancel }),
   addSlot: (p: ScheduleSlotCreate, key: string, cancel?: AbortSignal) => call<ScheduleSlot>('POST', '/schedule/slots', p, { cancel, key }),
+  /** 일정 칸 바꾸기 · 옮기기(PATCH). 임무 넘기기(X9)는 robot_id + 받는 로봇 배정 assignment_id 를 한 번에 = 한 거래(칸이 둘이 되지 않음) */
+  moveSlot: (id: string, p: ScheduleSlotPatch, cancel?: AbortSignal) => call<ScheduleSlot>('PATCH', `/schedule/slots/${encodeURIComponent(id)}`, p, { cancel }),
   dropSlot: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/schedule/slots/${encodeURIComponent(id)}`, undefined, { cancel }),
   // floor = 임무 층: 그 지도를 돌릴 수 없는 다른 세계 시뮬 로봇은 서버가 뺀다(팀장 12/06 img3 MAP_PROOF_UNAVAILABLE)
   availability: (start: string, end: string, cancel?: AbortSignal, floor?: string) => call<RobotAvailabilityList>('GET', `/robots/availability?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}${floor ? `&floor_id=${encodeURIComponent(floor)}` : ''}`, undefined, { cancel }),

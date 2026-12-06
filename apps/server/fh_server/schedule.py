@@ -387,6 +387,14 @@ def install(app, DB, Identity, fail):
         require_gait_ready(kind, walk or (robot_gait(db, robots[target]) if row.scenario_id is not None else None),
                            fail, app.state.realtime, target)
         require_free(db, user.org_id, target, start, end, fail, exclude=row.id)
+        if 'assignment_id' in values:   # 임무 넘기기 (X9): 받는 로봇의 같은 시나리오 · 판 ACTIVE 배정만
+            given = db.scalar(select(Assignment).where(Assignment.org_id == user.org_id,
+                Assignment.id == values['assignment_id']).with_for_update(read=True))
+            version = db.get(ScenarioVersion, given.scenario_version_id) if given is not None and given.scenario_version_id else None
+            if (given is None or given.status != 'ACTIVE' or given.robot_id != target or version is None
+                    or version.scenario_id != row.scenario_id or version.number != row.scenario_version):
+                fail(422, 'VALIDATION', '받는 로봇의 같은 임무 · 같은 판 배정이어야 합니다.')
+            row.assignment_id = given.id
         if kind != row.kind:  # who confirmed is who pre-pressed unlock (simulation scheduled run)
             row.confirmed_by = user.id if kind == 'CONFIRMED' else None
         if target != row.robot_id or kind != 'CONFIRMED':

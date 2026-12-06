@@ -231,11 +231,9 @@ export function Handover({ robot, scen, slot, cancel, done }: { robot: Robot; sc
       const found = (await api.assignments(to, cancel)).find(same);
       const made = found ?? await api.assign({ scenario_id: scen.id, scenario_version: slot.scenario_version, robot_id: to }, crypto.randomUUID(), cancel);
       if (!same(made)) throw Object.assign(new Error('받을 로봇의 배정이 결재를 기다립니다. 결재가 끝난 뒤 넘기세요.'), { code: 'ASSIGNMENT_PENDING' });
-      // 걷기는 고른 칸만 그대로(고르지 않은 칸은 받는 로봇 기본 걷기를 따름) · 메모도 옮김(Codex 20:25 X9)
-      const put = await api.addSlot({ robot_id: to, scenario_id: scen.id, scenario_version: slot.scenario_version, ...(slot.gait && slot.gait_chosen ? { gait: slot.gait } : {}), ...(slot.memo ? { memo: slot.memo } : {}), start: slot.start, end: slot.end, kind: slot.kind, assignment_id: made.id }, crypto.randomUUID(), cancel);
-      // 옛 칸 빼기가 거절되면(이미 실행 SCHEDULE_SLOT_RUN 등) 새 칸을 되돌려 일정이 둘이 되지 않게 함(Codex 20:25 X9)
-      try { await api.dropSlot(slot.id, cancel); }
-      catch (e) { await api.dropSlot(put.id).catch(() => {}); if (!found) await api.unassign(made.id).catch(() => {}); throw e; }
+      // 한 번의 PATCH 로 칸을 받는 로봇에게 옮김(서버 한 거래): 옛 칸 · 새 칸이 둘 다 남는 일이 없음 · 메모 · 고르지 않은 걷기(null)는 그대로(Codex 2차 X9)
+      try { await api.moveSlot(slot.id, { robot_id: to, assignment_id: made.id }, cancel); }
+      catch (e) { if (!found) await api.unassign(made.id).catch(() => {}); throw e; }
       setBusy(false); done(a.robot_name);
     } catch (e) { setBusy(false); if ((e as ApiFail).code !== 'CANCELED') setErr(`넘기지 못했습니다. ${(e as Error).message}`); }
   };

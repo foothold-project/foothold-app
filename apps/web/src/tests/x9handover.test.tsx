@@ -15,31 +15,35 @@ const SC = { id: 'sc1', name: '1층 순찰', version: 3, floor_ids: ['f1'] } as 
 const SLOT = { id: 'old', robot_id: 'r1', scenario_id: 'sc1', scenario_version: 3, start: '2099-01-01T01:00:00Z', end: '2099-01-01T02:00:00Z', kind: 'MISSION', gait: 'start', gait_chosen: false, memo: '밸브 둘 더' } as unknown as ScheduleSlot;
 const flush = async () => { for (let i = 0; i < 8; i++) await act(async () => { await Promise.resolve(); }); };
 
-async function give(oldDrop: () => Promise<void>) {
+async function give(move: () => Promise<unknown>, found = true) {
   vi.spyOn(api, 'availability').mockResolvedValue({ items: [{ robot_id: 'r2', robot_name: 'K-02', state: 'FREE', battery_pct: 80 }] } as never);
-  vi.spyOn(api, 'assignments').mockResolvedValue([{ id: 'as2', robot_id: 'r2', scenario_id: 'sc1', scenario_version: 3, status: 'ACTIVE' }] as never);
-  const add = vi.spyOn(api, 'addSlot').mockResolvedValue({ id: 'new' } as never);
-  const drop = vi.spyOn(api, 'dropSlot').mockImplementation(((id: string) => (id === 'old' ? oldDrop() : Promise.resolve())) as never);
+  vi.spyOn(api, 'assignments').mockResolvedValue((found ? [{ id: 'as2', robot_id: 'r2', scenario_id: 'sc1', scenario_version: 3, status: 'ACTIVE' }] : []) as never);
+  vi.spyOn(api, 'assign').mockResolvedValue({ id: 'as-new', robot_id: 'r2', scenario_id: 'sc1', scenario_version: 3, status: 'ACTIVE' } as never);
+  const unassign = vi.spyOn(api, 'unassign').mockResolvedValue(undefined as never);
+  const moved = vi.spyOn(api, 'moveSlot').mockImplementation((() => move()) as never);
+  const add = vi.spyOn(api, 'addSlot'), drop = vi.spyOn(api, 'dropSlot');
   const done = vi.fn();
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<Handover robot={R1} scen={SC} slot={SLOT} done={done} />); });
   await flush();
   act(() => { box.querySelector<HTMLButtonElement>('[data-handover-go]')!.click(); });
   await flush();
-  return { add, drop, done };
+  return { moved, add, drop, unassign, done };
 }
 
-describe('[X9 12/06] 다른 로봇에게 넘기기', () => {
-  it('메모는 옮기고 · 고르지 않은 걷기는 박지 않음', async () => {
-    const { add, done } = await give(() => Promise.resolve());
-    const body = add.mock.calls[0][0];
-    expect(body.memo).toBe('밸브 둘 더');
-    expect('gait' in body).toBe(false);
+describe('[X9 12/06 · Codex 2차] 다른 로봇에게 넘기기 = 칸 하나를 PATCH 로 옮김', () => {
+  it('robot_id + 받는 로봇 배정만 보냄(메모 · 걷기는 서버 칸 그대로) · 새 칸 POST · 옛 칸 DELETE 없음', async () => {
+    const { moved, add, drop, done } = await give(() => Promise.resolve({ id: 'old' }));
+    expect(moved.mock.calls[0].slice(0, 2)).toEqual(['old', { robot_id: 'r2', assignment_id: 'as2' }]);
+    expect(add).not.toHaveBeenCalled();
+    expect(drop).not.toHaveBeenCalled();
     expect(done).toHaveBeenCalledWith('K-02');
   });
-  it('옛 칸 빼기가 409 면 새 칸을 되돌리고 실패 글', async () => {
-    const { drop, done } = await give(() => Promise.reject(Object.assign(new Error('이미 실행한 칸입니다.'), { code: 'SCHEDULE_SLOT_RUN', said: true })));
-    expect(drop.mock.calls.map((c) => c[0])).toEqual(['old', 'new']);
+  it('옮기기가 409 면 칸은 그대로(하나) · 새로 만든 배정은 풂 · 실패 글', async () => {
+    const { add, drop, unassign, done } = await give(() => Promise.reject(Object.assign(new Error('예약 실행이 이미 걸린 일정은 바꾸거나 지울 수 없습니다.'), { code: 'SCHEDULE_SLOT_RUN', said: true })), false);
+    expect(add).not.toHaveBeenCalled();
+    expect(drop).not.toHaveBeenCalled();
+    expect(unassign.mock.calls.map((c) => c[0])).toEqual(['as-new']);
     expect(done).not.toHaveBeenCalled();
     expect(box.querySelector('[data-handover-why]')!.textContent).toContain('넘기지 못했습니다');
   });

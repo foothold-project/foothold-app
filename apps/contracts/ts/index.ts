@@ -5229,6 +5229,7 @@ export interface ScheduleSlotPatch {
   kind?: "CONFIRMED" | "DRAFT" | "BATTERY_SWAP" | "MAINTENANCE";
   gait?: "classic" | "sport" | "start" | "ame2";
   busy_label?: string | null;
+  assignment_id?: string;
 }
 
 export interface ScreenAction {

@@ -4564,6 +4564,8 @@ class ScheduleSlotPatch(Contract):
     kind: ScheduleKind = omitted()
     gait: GaitName = omitted()
     busy_label: SlotLabel | None = omitted()  # null = 지움 (기본 이름으로)
+    # 임무 넘기기 (X9 · 팀장 12/06): robot_id 와 함께 받는 로봇의 ACTIVE 배정 (같은 시나리오 · 같은 판). 한 거래로 옮겨 일정이 둘이 되지 않음 · 메모 · 고르지 않은 걷기는 그대로
+    assignment_id: UUID = omitted()
 
 
 class ScheduleDay(Contract):
