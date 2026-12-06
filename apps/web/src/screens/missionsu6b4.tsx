@@ -15,7 +15,7 @@ import { factoryFrame } from './u4/simcam';
 import { Map3D, modelOf } from './map3d';
 import { Thumb } from './mapthumb';
 import { useRender } from './u7/renders';
-import { GAIT_TABLE, confirmDay, hm, hourOf, taskSeconds, toConfirm, two, useOpsDay, type Gait, type Plan, type Route } from './missiontab';
+import { GAIT_TABLE, assignTargets, confirmDay, hm, hourOf, taskSeconds, toConfirm, two, useOpsDay, type Gait, type Plan, type Route } from './missiontab';
 import { IC, Ic, RouteStage, Why } from './missionsu6';
 import { DupAsk, useRunGate } from './missionsu6pre';
 import { useRouteView } from './missionsu6map3d';
@@ -299,6 +299,9 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   const t0 = res.from ? Math.max(day0, res.from - 5 * 60_000) : day0, end = res.to ? Math.min(day1, res.to) : day1;
   // 다른 탭에 갔다 온 같은 지도 모의 실행 = 그 자리에서 이어 감(재생 시계는 rehearseisle 의 dayRun 이 쥠 · 조정 20:25)
   const [back0] = useState(() => { const r = dayRun.get(); return r && r.floor === floor ? r : null; });
+  // 「이대로 배정」 범위 = 저장한 보고서의 칸(scope.slot_ids)과 그때의 오른쪽 입력 칸. 다른 탭에서 돌아와 같은 id 로 다시 그려도,
+  //  확정 뒤 가용성 갱신으로 오른쪽 입력이 비어도 이 값으로(Codex VERIFY-UIOWNER2 막음 1 · 2)
+  const [keep, setKeep] = useState<{ scope: string[]; draft: ScheduleSlot | null } | null>(() => (back0?.scope ? { scope: back0.scope, draft: back0.draft ?? null } : null));
   const [t, setT] = useState(t0), tAt = useRef(t0), [speed, setSpeed] = useState<number>(back0?.speed ?? 60), [run, setRun] = useState(!!back0 && back0.running), [pg, setPg] = useState(0);
   // 시작 전 = 재생 · 저장 없음. 「시작」 · 배속 · 「끝까지」 · 「결과 바로 보기」 를 누른 순간 시작(그때 예행 보고서 저장)
   const [started, setStarted] = useState(!!back0);
@@ -327,19 +330,19 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
     if (!can || started) return;
     setStarted(true);
     const r = rehearsalReport(res, { id: `reh-${floor}-${dayKey}-${Date.now()}`, day: dayKey, floor, speed, names: name });
-    setReport(r);
+    setReport(r); setKeep({ scope: r.scope.slot_ids, draft: draft ?? null });
     void storeReport(r, (w) => api.saveMissionReport(w as Parameters<typeof api.saveMissionReport>[0])).then(setSaved);
   };
   // 재생 상태를 모듈 시계에 둠: 탭을 떠나도 진행 · 다른 탭 위쪽 가운데 알림(RehearseIsle)이 읽음
   useEffect(() => {
     if (!started || !can) return;
-    dayRun.set({ floor, map: mapName, t0, end, t: tAt.current, w0: Date.now(), speed, running: run && tAt.current < end, reportId: report?.id ?? null });
-  }, [started, can, run, speed, report?.id, end]);   // eslint-disable-line react-hooks/exhaustive-deps
+    dayRun.set({ floor, map: mapName, t0, end, t: tAt.current, w0: Date.now(), speed, running: run && tAt.current < end, reportId: report?.id ?? null, scope: keep?.scope, draft: keep?.draft });
+  }, [started, can, run, speed, report?.id, end, keep]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (done && started) { setWin(true); dayRun.set(null); } }, [done]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 「이대로 배정」 할 칸(팀장 12/07 01:52): 이 예행 보고서에 든 칸(scope.slot_ids)만 · 그중 아직 확정 · 배정 안 된 것.
   //  보고서를 연 뒤 다시 받은 일정에 새로 생긴 칸은 예행하지 않았으므로 넣지 않음(Codex VERIFY-UIOWNER 막음 1).
   //  확정한 칸 id 는 기억(오른쪽 칸 draft 는 확정 뒤에도 남아 다시 세지 않게)
-  const pending = report ? toConfirm(mine, Date.now(), report.scope.slot_ids, assigned) : [];
+  const pending = report ? assignTargets(mine, keep ?? { scope: report.scope.slot_ids, draft: null }, assigned) : [];
   const seen = <X extends { t: number }>(l: X[]) => l.filter((c) => c.t <= t);
   const conf = seen(res.conflicts), dock = seen(res.dock), lowNow = res.runs.filter((r) => r.end <= t && r.endBattery < LOW_BAT).length;
   const rows = [...new Set(res.runs.map((r) => r.robot))].sort((a, b) => name(a).localeCompare(name(b))), max = Math.max(1, ...res.loads.map((l) => l.hours));
@@ -419,7 +422,7 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
     <button type="button" className="u6-close lab u6-link" onClick={close} data-day-close>‹ 임무 목록</button>
     {report && win && <RehearsalWin report={report} mapName={mapName} saved={saved} draft={report.scope.slot_ids.filter((x) => x === draft?.id).length}
       scen={(id) => byId.get(id)?.name ?? '임무'} robot={name} close={() => setWin(false)} toHistory={() => openInHistory(report.id)}
-      assign={{ n: pending.length, go: async () => { const l = await confirmDay(pending, draft?.id ?? null); setAssigned((a) => [...a, ...l.filter((x) => x.ok).map((x) => x.id)]); ops.again(); told?.(); return { ok: l.filter((x) => x.ok).length, fail: l.filter((x) => !x.ok).map((x) => x.why ?? '') }; } }} />}
+      assign={{ n: pending.length, go: async () => { const l = await confirmDay(pending, keep?.draft?.id ?? draft?.id ?? null); setAssigned((a) => [...a, ...l.filter((x) => x.ok).map((x) => x.id)]); ops.again(); told?.(); return { ok: l.filter((x) => x.ok).length, fail: l.filter((x) => !x.ok).map((x) => x.why ?? '') }; } }} />}
   </>;
 }
 

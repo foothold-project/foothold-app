@@ -450,6 +450,12 @@ export const toConfirm = (slots: ScheduleSlot[], now = Date.now(), only?: readon
   && (s.kind === 'DRAFT' || !s.assignment_id) && (!only || only.includes(s.id)) && !skip.includes(s.id));
 /** 예행 결과대로 그날 일정을 실제 배정으로 확정(임무 탭 「일정에 추가」 와 같은 API: 배정 찾기 · 만들기 → 칸 확정).
  *  draft = 서버에 없는 칸(오른쪽 칸 고르던 것)은 POST /schedule/slots · 서버 칸은 PATCH kind CONFIRMED + assignment_id. 칸마다 결과(하나가 실패해도 나머지는 감) */
+/** 「이대로 배정」 대상: 저장한 보고서 칸(keep.scope)만 · 그때의 오른쪽 입력 칸(keep.draft)은 지금 입력이 비어도 다시 넣음
+ *  (다른 탭 복귀 · 겹침 실패 뒤 가용성 갱신에도 같은 범위 · Codex VERIFY-UIOWNER2 막음 1 · 2) */
+export const assignTargets = (mine: ScheduleSlot[], keep: { scope: readonly string[]; draft: ScheduleSlot | null }, done: readonly string[], now = Date.now()) =>
+  toConfirm(keep.draft && !mine.some((x) => x.id === keep.draft!.id) ? [...mine, keep.draft] : mine, now, keep.scope, done);
+/** 예행 「이대로 배정」 겹침 까닭(SCHEDULE_CONFLICT) */
+export const CONFLICT_WHY = '같은 로봇의 다른 일정과 겹칩니다.';
 export async function confirmDay(slots: ScheduleSlot[], draftId: string | null, cancel?: AbortSignal) {
   const out: { id: string; ok: boolean; why?: string }[] = [];
   for (const s of slots) {
@@ -458,7 +464,9 @@ export async function confirmDay(slots: ScheduleSlot[], draftId: string | null, 
       if (s.id === draftId) await api.addSlot({ robot_id: s.robot_id, scenario_id: s.scenario_id, scenario_version: s.scenario_version, gait: s.gait ?? undefined, start: s.start, end: s.end, kind: 'CONFIRMED', assignment_id }, crypto.randomUUID(), cancel);
       else await api.moveSlot(s.id, { kind: 'CONFIRMED', assignment_id }, cancel);
       out.push({ id: s.id, ok: true });
-    } catch (e) { if ((e as ApiFail).code === 'CANCELED') throw e; out.push({ id: s.id, ok: false, why: (e as ApiFail).message }); }
+    } catch (e) { const f = e as ApiFail; if (f.code === 'CANCELED') throw e;
+      // 겹침은 코드로 정한 글(영어판 사전에 있음 · 서버 글은 번역이 없을 수 있음 · Codex VERIFY-UIOWNER2 막음 3)
+      out.push({ id: s.id, ok: false, why: f.code === 'SCHEDULE_CONFLICT' ? CONFLICT_WHY : f.message }); }
   }
   return out;
 }

@@ -7,7 +7,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { Assignment, ScheduleSlot } from '../../../contracts/ts';
 import { api } from '../api';
-import { confirmDay, toConfirm } from '../screens/missiontab';
+import { CONFLICT_WHY, assignTargets, confirmDay, toConfirm } from '../screens/missiontab';
 import { REPORT_FORMAT, type MissionReport } from '../screens/rehearsereport';
 import { RehearsalWin, riskLine } from '../screens/missionreport';
 import { en } from '../lang';
@@ -37,7 +37,7 @@ describe('이대로 배정 · 칸 고르기와 확정', () => {
     const add = vi.spyOn(api, 'addSlot').mockResolvedValue(slot('new'));
     const move = vi.spyOn(api, 'moveSlot').mockImplementation(async (id) => { if (id === 'bad') throw Object.assign(new Error('겹칩니다'), { code: 'SCHEDULE_CONFLICT', message: '겹칩니다' }); return slot(id); });
     const out = await confirmDay([slot('dr', { kind: 'DRAFT' }), slot('draft', { robot_id: 'K2', kind: 'DRAFT', assignment_id: null }), slot('bad', { kind: 'DRAFT' })], 'draft');
-    expect(out).toEqual([{ id: 'dr', ok: true }, { id: 'draft', ok: true }, { id: 'bad', ok: false, why: '겹칩니다' }]);
+    expect(out).toEqual([{ id: 'dr', ok: true }, { id: 'draft', ok: true }, { id: 'bad', ok: false, why: CONFLICT_WHY }]);
     expect(move.mock.calls.map((c) => [c[0], c[1]])).toEqual([['dr', { kind: 'CONFIRMED', assignment_id: 'as-1' }], ['bad', { kind: 'CONFIRMED', assignment_id: 'as-1' }]]);
     expect(made).toHaveBeenCalledTimes(1);
     expect(made.mock.calls[0][0]).toEqual({ scenario_id: 'A', scenario_version: 2, robot_id: 'K2' });
@@ -97,5 +97,30 @@ describe('이대로 배정 · 영어(Codex VERIFY-UIOWNER 막음 3)', () => {
     expect(en('1 건 배정 · 1 건 못 함 · 겹칩니다')).toBe('1 assigned · 1 failed · 겹칩니다');
     expect(en('배정 확인')).toBe('Confirm assignment');
     expect(en('모두 배정되어 있습니다')).toBe('Everything is already assigned');
+  });
+});
+
+describe('Codex VERIFY-UIOWNER2', () => {
+  it('막음 1: 다른 탭에서 돌아와 최신 일정에 새 칸이 있어도 저장한 보고서 scope 밖은 세지 않음', () => {
+    const mine = [slot('a', { kind: 'DRAFT' }), slot('b', { kind: 'DRAFT' }), slot('k06-new', { kind: 'DRAFT' })];
+    expect(assignTargets(mine, { scope: ['a', 'b'], draft: null }, [], NOW).map((x) => x.id)).toEqual(['a', 'b']);
+  });
+  it('막음 2: 겹침 실패 뒤 오른쪽 입력이 비어도(가용성 갱신) 저장해 둔 입력 칸을 다시 넣음 · 겹침만 실패면 단추 수 1', () => {
+    const d = slot('draft', { robot_id: 'GX', kind: 'DRAFT', assignment_id: null });
+    const t = assignTargets([slot('a', { kind: 'DRAFT' })], { scope: ['a', 'draft'], draft: d }, ['a'], NOW);
+    expect(t.map((x) => x.id)).toEqual(['draft']);
+  });
+  it('막음 2: 재시도 confirmDay 가 입력 칸을 다시 POST', async () => {
+    vi.spyOn(api, 'assignments').mockResolvedValue([asg('as-g', 'GX')] as never);
+    const add = vi.spyOn(api, 'addSlot').mockResolvedValue(slot('new'));
+    const d = slot('draft', { robot_id: 'GX', kind: 'DRAFT', assignment_id: null });
+    expect(await confirmDay([d], 'draft')).toEqual([{ id: 'draft', ok: true }]);
+    expect(add.mock.calls[0][0]).toMatchObject({ robot_id: 'GX', kind: 'CONFIRMED', assignment_id: 'as-g' });
+  });
+  it('막음 3: SCHEDULE_CONFLICT 는 코드로 정한 글 · 영어판에서 영어', async () => {
+    vi.spyOn(api, 'assignments').mockResolvedValue([asg('as-1', 'K1')] as never);
+    vi.spyOn(api, 'moveSlot').mockRejectedValue(Object.assign(new Error('서버 글'), { code: 'SCHEDULE_CONFLICT', message: '서버 글' }));
+    expect(await confirmDay([slot('x', { kind: 'DRAFT' })], null)).toEqual([{ id: 'x', ok: false, why: CONFLICT_WHY }]);
+    expect(en(`2 건 배정 · 1 건 못 함 · ${CONFLICT_WHY}`)).toBe('2 assigned · 1 failed · It overlaps another schedule for the same robot.');
   });
 });
