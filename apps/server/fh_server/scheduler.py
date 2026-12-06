@@ -163,6 +163,14 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
             settle(db, org_id, row, 'MISSED', 'SCHEDULER_RESTARTED')
             # 시작 중 재시작된 대신 맡기 칸: 잘랐던 배터리 교체 칸을 DB 의 SHIFT_SUBSTITUTED 기록으로 되살린다 (12/03 재검토 5).
             shift.restore_substitute(db, org_id, row.id)
+        # 이미 STARTED 인 다른 현장 칸 (조 시뮬을 1 층 월드로 옮기기 전에 시작한 것, duty_factory1f_sims --apply): 그 시뮬은 이제
+        # 그 층에 없으니 기록으로 닫는다. 남겨 두면 shift.seat_rows 가 칸 끝까지 순찰 중으로 세어 1 층 순찰 자리를 차지한다 (Codex 3 차 4)
+        for row in db.scalars(select(ScheduleSlot).join(Robot, and_(Robot.org_id == ScheduleSlot.org_id,
+                Robot.id == ScheduleSlot.robot_id)).where(ScheduleSlot.org_id == org_id,
+                ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.run_state == 'STARTED', Robot.simulation.is_(True),
+                Robot.shift_crew.is_not(None)).with_for_update(of=ScheduleSlot, skip_locked=True)).all():
+            if site_record(db, org_id, row):
+                settle(db, org_id, row, 'DONE', 'SITE_RECORD')
         rows = db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org_id,
             ScheduleSlot.kind == 'CONFIRMED', ScheduleSlot.run_state.is_(None), ScheduleSlot.start_at <= at)
             .order_by(ScheduleSlot.start_at, ScheduleSlot.id).with_for_update(skip_locked=True)).all()

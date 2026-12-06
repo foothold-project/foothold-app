@@ -1042,11 +1042,6 @@ def seat_bots(sched, rows, at):
         soc = ((state or {}).get('battery') or {}).get('soc')
         if state is None or soc is None:
             role = 'down'   # 끊김: 일을 열지 않는다
-        elif not starting and any(d.get('kind') == 'CAMERA_RGB' and d.get('state') != 'OK'
-                                  for d in state.get('devices') or () if isinstance(d, dict)):
-            # 카메라를 가진 몸인데 아직 OK 가 아님 (시뮬을 다시 띄워 렌더러가 데워지는 중 등): 사진 단계 순찰은 서버가
-            # EXECUTION_UNAVAILABLE 로 거절하고 그 실패가 자리 쉬기로 세어진다 (12/06 격리 23:12 · 23:25 K-11~K-15). 일을 열지 않는다
-            role = 'down'
         elif starting:
             # 시작 기계 (STOP → 풀기 → run.start) 가 도는 동안은 잠김 (latched) 으로 보여도 순찰이다. 12/06 가상 16 대:
             # 06:00:30 에 넷을 열고 2 초 뒤 그 넷이 잠김 → 'down' 으로 세어 넷을 더 열었다 (순찰 8 대)
@@ -1060,6 +1055,12 @@ def seat_bots(sched, rows, at):
             role = 'maint'
         elif 'BATTERY_SWAP' in kinds:
             role = 'charge'
+        elif not any(d.get('kind') == 'CAMERA_RGB' and d.get('state') == 'OK'
+                     for d in state.get('devices') or () if isinstance(d, dict)):
+            # 새 일을 받을 로봇인데 카메라 OK 보고가 없음 (MISSING · 데워지는 중 · 장치 보고 빔): 사진 단계 순찰은 서버가
+            # EXECUTION_UNAVAILABLE 로 거절하고 (runs.py 와 같은 기준) 그 실패가 자리 쉬기로 세어진다 (12/06 격리 23:12 · 23:25).
+            # 진행 중인 순찰 · 충전 · 점검은 위에서 그 역할을 지킨다 (Codex 3 차 3: 카메라 하나로 빼면 자리를 더 열었다)
+            role = 'down'
         else:
             role = 'idle'
         out.append(Bot(rid, name, group or 'STANDBY', role, float(soc or 0.0), (crew == 'DAY') == bool(day)))
