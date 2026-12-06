@@ -297,11 +297,15 @@ def finished_step(status, results):
     return status == 'DONE' or (status == 'SKIPPED' and not returned_step(status, results))
 
 
-def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, source_stop=None):
+def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, source_stop=None, *, connected=None,
+          photo_ok=None):
     """Make the substitute slot (STARTING) and return the start item for Scheduler.begin, or None.
 
     ready: {robot_id str: (soc, floor_id str, map_version_id str)} of standby simulation robots the scheduler
-    could start now (unready is None). Writes SHIFT_SUBSTITUTED, or SHIFT_SUBSTITUTE_NONE once per slot."""
+    could start now (unready is None). Writes SHIFT_SUBSTITUTED, or SHIFT_SUBSTITUTE_NONE once per slot.
+    connected: 연결된 (에이전트가 붙은) 로봇 id 집합. 충전 자리 보존은 이 로봇들의 충전 칸만 센다 (끊긴 로봇의 일정 행은 실제
+    충전이 아님, Codex 5 차 1). None 이면 일정 행 전부 (예전). photo_ok(rid): 사진 단계 칸이면 이것이 거짓인 후보를 뺀다
+    (실행 검사와 같은 기준, Codex 5 차 2)."""
     from .scheduler import run_id_for  # scheduler imports this module
     from .schedule import robot_gait
     new_id = substitute_slot_id(slot_id)
@@ -331,6 +335,9 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, 
             & (Robot.id == ScheduleSlot.robot_id)).where(ScheduleSlot.org_id == org_id, ScheduleSlot.kind == 'BATTERY_SWAP',
             ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at, Robot.simulation.is_(True), Robot.shift_crew.is_not(None),
             Robot.archived_at.is_(None))))
+        if connected is not None:
+            charging_now = {r for r in charging_now if str(r) in connected}
+        photo = photo_ok is not None and needs_photo(db, version)
         for robot in db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.archived_at.is_(None),
                 Robot.simulation.is_(True), Robot.shift_group.in_(('STANDBY', 'ON_DUTY')),
                 Robot.shift_crew.is_not(None), *(() if mine else (Robot.id != source.id,)),
@@ -348,6 +355,8 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, 
                 continue
             if charging and not (charging_now - {robot.id}):
                 continue   # 하나뿐인 충전 로봇: 충전 자리를 비우지 않는다
+            if photo and not photo_ok(str(robot.id)):
+                continue   # 사진 단계 칸을 사진 못 하는 로봇에 넘기지 않는다 (서버가 EXECUTION_UNAVAILABLE 로 거절)
             busy = db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id,
                 ScheduleSlot.robot_id == robot.id, ScheduleSlot.start_at < slot.end_at, ScheduleSlot.end_at > at,
                 ScheduleSlot.kind.in_(BLOCKING if soc > CALL_OUT_PCT else BLOCKING + ('BATTERY_SWAP',)), LIVE).limit(1))
@@ -667,8 +676,10 @@ async def tick(sched, at, started_items, failed_slots):
             fallen[slot_id] = (done, item['end_at'])
             outcomes.append((slot_id, 'FAILED', 'ROBOT_FALLEN'))
             sched._release(item['robot_id'], None, item['run_id'])
+        live = {rid for rid, p in sched.rt.agents.items() if not p.closing}
         claimed = await asyncio.to_thread(claim, sched.factory, sched.org_id, slot_id, why, done, ready, at, floor,
-                                          stops.get(slot_id))
+                                          stops.get(slot_id), connected=live,
+                                          photo_ok=lambda rid: can_photo(sched.rt, rid))
         if claimed is None and why == 'LINK_LOST' and item is not None and not sched.user_holds(item['robot_id']):
             # SIM-REAL-1556: 받을 로봇이 없으면 다시 붙은 원래 로봇이 이어 간다 (대기조 출발 없음 = 한 임무 한 몸 그대로).
             # 사람 STOP 잠금 · 넘어짐 · 사람 조종권은 relink · rearm_relink 가 그대로 둔다.
@@ -1032,6 +1043,30 @@ def seat_rows(factory, org_id, at):
         return [(str(r.id), r.name, r.shift_crew, r.shift_group, kinds.get(str(r.id), set())) for r in robots]
 
 
+def needs_photo(db, version):
+    """시나리오 판의 임무 단계가 photo.rgb 를 쓰는가 (runs 실행 검사가 요구하는 기능과 같은 계산)."""
+    from .models import MissionVersion
+    for w in version.waypoints or ():
+        try:
+            v = db.scalar(select(MissionVersion).where(MissionVersion.mission_id == UUID(str(w['mission_id'])),
+                                                       MissionVersion.number == w['mission_version']))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if v is not None and 'photo.rgb' in C.mission_capabilities([C.MissionStep.model_validate(x) for x in v.steps]):
+            return True
+    return False
+
+
+def can_photo(rt, rid):
+    """사진 순찰을 받을 수 있는가: RGB 카메라가 OK 아님이 아니고 (MISSING · 데워지는 중) 실행 검사로 photo.rgb 가 된다."""
+    peer = rt.agents.get(str(rid))
+    state = peer.state if peer is not None and not peer.closing else {}
+    if any(d.get('kind') == 'CAMERA_RGB' and d.get('state') != 'OK'
+           for d in state.get('devices') or () if isinstance(d, dict)):
+        return False
+    return photo_ready(rt, rid)
+
+
 def photo_ready(rt, rid):
     """실행 검사 (runs.execution_capabilities) 와 같은 기준으로 photo.rgb 를 할 수 있는지. 기능을 광고한 몸이 photo.rgb 를
     SUPPORTED 로 못 받으면 (장치 보고가 비었거나 RGB 카메라가 OK 아님) False: 1 층 순찰 칸은 사진 단계가 있어 서버가
@@ -1077,15 +1112,11 @@ def seat_bots(sched, rows, at):
             role = 'maint'
         elif 'BATTERY_SWAP' in kinds:
             role = 'charge'
-        elif (any(d.get('kind') == 'CAMERA_RGB' and d.get('state') != 'OK'
-                  for d in state.get('devices') or () if isinstance(d, dict)) or not photo_ready(rt, rid)):
-            # 새 일을 받을 로봇인데 카메라가 OK 가 아님 (MISSING · 데워지는 중): 사진 단계 순찰은 서버가 EXECUTION_UNAVAILABLE 로
-            # 거절하고 그 실패가 자리 쉬기로 세어진다 (12/06 격리 23:12 · 23:25). 진행 중인 순찰 · 충전 · 점검은 위에서 그 역할을
-            # 지킨다 (Codex 3 차 3: 카메라 하나로 빼면 자리를 더 열었다). 장치 보고가 빈 경우는 예전대로 idle (시험 몸이 빈 보고)
-            role = 'down'
         else:
             role = 'idle'
-        out.append(Bot(rid, name, group or 'STANDBY', role, float(soc or 0.0), (crew == 'DAY') == bool(day)))
+        # 사진 조건은 새 순찰에만 (duty_roles.needs 의 photo): 카메라 MISSING · 장치 보고 빔이어도 충전 · 점검은 받는다 (Codex 5 차 3)
+        out.append(Bot(rid, name, group or 'STANDBY', role, float(soc or 0.0), (crew == 'DAY') == bool(day),
+                       photo=state is not None and can_photo(rt, rid)))
     return out
 
 

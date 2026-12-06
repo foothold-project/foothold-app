@@ -322,17 +322,27 @@ def test_a_crew_robot_whose_camera_is_not_ok_gets_no_new_patrol(demo, seeded):
     try:
         sched.settings = sched.settings or C.OrgSettings()
         row = (rid, 'mine', 'DAY', 'ON_DUTY')
-        assert [b.role for b in shift.seat_bots(sched, [(*row, set())], kst(3, 9, 0))] == ['down']
+        # Codex 5 차 3: 사진 조건은 새 순찰에만. 카메라 MISSING 인 서 있는 로봇은 idle · photo 거짓 (순찰 없음, 충전 · 점검은 받음)
+        assert [(b.role, b.photo) for b in shift.seat_bots(sched, [(*row, set())], kst(3, 9, 0))] == [('idle', False)]
         assert [b.role for b in shift.seat_bots(sched, [(*row, {'starting'})], kst(3, 9, 0))] == ['run']
         # Codex 3 차 3: 진행 중인 순찰 · 충전 · 점검은 카메라 MISSING 하나로 빼지 않는다 (빼면 대기조 순찰을 더 열었다)
         for kinds, role in (({'run'}, 'run'), ({'BATTERY_SWAP'}, 'charge'), ({'MAINTENANCE'}, 'maint')):
             assert [b.role for b in shift.seat_bots(sched, [(*row, kinds)], kst(3, 9, 0))] == [role]
         cam['state'] = 'OK'
-        assert [b.role for b in shift.seat_bots(sched, [(*row, set())], kst(3, 9, 0))] == ['idle']
+        assert [(b.role, b.photo) for b in shift.seat_bots(sched, [(*row, set())], kst(3, 9, 0))] == [('idle', True)]
         # Codex 4 차: 기능을 광고한 몸이 장치 보고가 비면 실행 검사처럼 photo.rgb 불가 → 새 일 없음, 진행 중은 유지
         agent.state.update(devices=[], execution_capabilities=dict(contract='scenario/2', revision=1,
             actions=[dict(key='photo.rgb', state='SUPPORTED', reason=None)]))
-        assert [b.role for b in shift.seat_bots(sched, [(*row, set())], kst(3, 9, 0))] == ['down']
+        [bot] = shift.seat_bots(sched, [(*row, set())], kst(3, 9, 0))
+        assert (bot.role, bot.photo) == ('idle', False)
         assert [b.role for b in shift.seat_bots(sched, [(*row, {'run'})], kst(3, 9, 0))] == ['run']
+        # 순찰 넷이 찬 자리에서 빠진 점검 · 충전은 이 로봇이 받고 (55 %), 빠진 순찰은 받지 않는다
+        from apps.server.fh_server import duty_roles
+        runs = [duty_roles.Bot(f'r{i}', f'r{i}', 'ON_DUTY', 'run', 90.0, True) for i in range(4)]
+        low = duty_roles.Bot(bot.id, bot.name, 'ON_DUTY', 'idle', 55.0, True, photo=False)
+        assert {k for _, k in duty_roles.needs([low, *runs, duty_roles.Bot('c', 'c', 'ON_DUTY', 'charge', 50.0, True)])} == {'maint'}
+        assert {k for _, k in duty_roles.needs([low, *runs, duty_roles.Bot('m', 'm', 'ON_DUTY', 'maint', 90.0, True)])} == {'charge'}
+        full = duty_roles.Bot(bot.id, bot.name, 'ON_DUTY', 'idle', 95.0, True, photo=False)
+        assert 'run' not in {k for _, k in duty_roles.needs([full, *runs[:3]])}
     finally:
         sched.rt.agents.pop(rid, None)

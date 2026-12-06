@@ -32,6 +32,7 @@ class Bot:
     soc: float
     crew_on: bool     # 지금 시간대 조 (주간 DAY · 야간 NIGHT)
     left: float = 0.0  # 순찰 · 점검 칸이 끝나기까지 분 (0 = 모름 · 칸 없음)
+    photo: bool = True  # 사진 단계 순찰을 할 수 있음 (카메라 OK · 실행 검사 photo.rgb). 거짓이면 새 순찰만 받지 않는다
 
 
 RELIEVE_PCT = 70.0  # 충전 자리가 비면 이 아래 순찰 로봇을 먼저 쉬게 한다 (찬 대기조가 이어 받음)
@@ -54,7 +55,7 @@ def needs(bots, tick=0.5):
 
     # 순찰 자리 로봇은 배터리 낮음 (대신 맡기) 까지 순찰을 이어 간다 (12/04 00:48 「배터리 낮으면 대기조가 임무를 이어 받음」).
     # 묶음이 끝날 때마다 바꾸면 네 대가 한꺼번에 충전 → 충전 칸이 비는 때가 길다 (하루 모의 75 %): 이어 가면 내려오는 때가 흩어진다
-    go = [b for b in bots if (b.role == 'idle' or (b.role == 'run' and b.id in ending)) and (
+    go = [b for b in bots if (b.role == 'idle' or (b.role == 'run' and b.id in ending)) and b.photo and (
         b.soc >= READY_PCT or (b.group == 'ON_DUTY' and b.soc >= RUN_MIN_PCT))]
     for b in sorted(go, key=lambda b: (b.role != 'run', b.group != 'ON_DUTY', not b.crew_on, -b.soc, b.name)):
         if count['run'] >= SEATS['run']:
@@ -72,7 +73,7 @@ def needs(bots, tick=0.5):
     if count['charge'] == 0:
         # 충전 자리가 빔 (순찰 넷이 함께 시작해 함께 내려오는 사이): 가장 낮은 순찰 로봇을 찬 대기조와 바꿔 충전시킨다.
         # 내려오는 때가 흩어져 다음부터는 저절로 한 대 이상 충전 중이다
-        fresh = sorted((b for b in idle if b.id not in used and b.soc >= READY_PCT), key=lambda b: (not b.crew_on, -b.soc, b.name))
+        fresh = sorted((b for b in idle if b.id not in used and b.photo and b.soc >= READY_PCT), key=lambda b: (not b.crew_on, -b.soc, b.name))
         tired = sorted((b for b in bots if b.role == 'run' and b.id not in ending and b.soc < RELIEVE_PCT),
                        key=lambda b: (b.soc, b.name))
         if fresh and tired:
