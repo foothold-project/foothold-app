@@ -854,7 +854,7 @@ function Picked({ f, open, me, cancel, refresh, cells = false }: { f: TileFacts;
   useRt();
   const { got, err } = useDetail(f.x.id, f.x.owner, cancel, refresh), hidden = f.x.unknown === 'summary';
   const s = hidden ? null : rt.get(f.x.id).state, loc = s ? s.location : got?.location ?? null;
-  const run = got?.current_run, runText = run?.returning ? `${run.scenario_name} · 복귀 중` : run ? `${run.scenario_name} · ${RUN[run.status] ?? run.status} · 할 일 ${run.progress.done} / ${run.progress.total}` : f.mission ? `${f.mission.name}${f.mission.total ? ` · 할 일 ${f.mission.done} / ${f.mission.total}` : ''}` : '진행 중인 임무가 없습니다';
+  const run = got?.current_run, runText = run?.returning ? [run.scenario_name, '복귀 중'].filter(Boolean).join(' · ') : run ? [run.scenario_name, RUN[run.status] ?? run.status, `할 일 ${run.progress.done} / ${run.progress.total}`].filter(Boolean).join(' · ') : f.mission ? `${f.mission.name}${f.mission.total ? ` · 할 일 ${f.mission.done} / ${f.mission.total}` : ''}` : '진행 중인 임무가 없습니다';
   const lease = got?.lease, held = rt.get(f.x.id).holder;
   const who = held ? (held.id === me ? '나' : held.name) : lease ? (lease.holder_type === 'RUN' ? '임무' : lease.user ? (lease.user.id === me ? '나' : lease.user.display_name) : '') : '0 명';   // 아무도 안 쥠 = 개수(팀장 빈 칸 규칙 · 「없음」 금지 · 12/03 검증 t05-mini)
   return <div className="pane" style={{ padding: '18px 18px 18px' }} data-picked><div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl" translate="no" style={{ minWidth: 0, overflowWrap: 'anywhere' }} data-picked-name>{f.x.name}</span></div>

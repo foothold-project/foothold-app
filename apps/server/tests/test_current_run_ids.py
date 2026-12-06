@@ -1,10 +1,11 @@
 """current_run 에 배정 · 시나리오 판 id 를 싣는다 (같은 이름 배정이 여럿이어도 웹이 맞는 배정을 찾게)."""
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session as DBSession
 
-from apps.server.fh_server.models import Assignment, Run, ScenarioVersion
+from apps.server.fh_server.models import Assignment, Run, ScenarioVersion, ScheduleSlot, now
 from .test_direct_server import real_ping, real_robot, wait_detail
 from .test_realtime import app_token, hello, rt, state  # noqa: F401
 from .test_run_relay import synthetic_assignment
@@ -60,14 +61,31 @@ def test_reported_run_keeps_ids_only_for_the_same_db_run(client, seeded, rt):
             assert run['id'] == run_id and run['assignment_id'] == assignment_id
             assert run['scenario_version_id'] == version_id
             assert run['scenario_id'] == scenario_id and run['scenario_version'] == number
+        # 예약 칸이 시작을 보냈고 실행 줄은 아직 없음: 그 칸의 시나리오 이름 (REQ-AUDIT-1508 18 · id 는 비움)
+        slotted = uuid4()
+        engine = create_engine(seeded['urls']['migrate'])
+        with DBSession(engine) as db:
+            at = now()
+            db.add(ScheduleSlot(org_id=seeded['org'], robot_id=UUID(str(rid)), scenario_id=UUID(scenario_id),
+                scenario_version=number, start_at=at, end_at=at + timedelta(minutes=10), kind='CONFIRMED',
+                memo='', created_by=seeded['users']['one'], run_state='STARTING', run_id=slotted, run_at=at))
+            db.commit()
+        engine.dispose()
+        payload['reported_run'].update(run_id=str(slotted))
+        ag.send_json(payload)
+        wait_detail(client, rid, admin, lambda v: (v['current_run'] or {}).get('id') == str(slotted))
+        for run in current(client, rid, admin):
+            assert run['scenario_name'] == 'synthetic'
+            assert run['assignment_id'] is None and run['scenario_version_id'] is None
+            assert run['scenario_id'] is None and run['scenario_version'] is None
+        # 실행 줄도 예약 칸도 없는 실행 (폰 직결 등): 지어낸 자리 글 (「시나리오 이름 수신 대기」) 없이 빈 이름 · 진척만
         stranger = str(uuid4())
         payload['reported_run'].update(run_id=stranger)
         ag.send_json(payload)
         wait_detail(client, rid, admin, lambda v: (v['current_run'] or {}).get('id') == stranger)
         for run in current(client, rid, admin):
-            assert run['id'] == stranger and run['scenario_name'] == '시나리오 이름 수신 대기'
+            assert run['scenario_name'] == '' and run['progress'] == {'done': 1, 'total': 3}
             assert run['assignment_id'] is None and run['scenario_version_id'] is None
-            assert run['scenario_id'] is None and run['scenario_version'] is None
 
 
 def test_reported_run_ended_in_db_keeps_its_real_name(client, seeded, rt):
