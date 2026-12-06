@@ -967,6 +967,7 @@ export const EN: Record<string, string> = {
   '방금 넣은 작업 빼기': 'Remove the just-added task', '끝을': 'Extend the end to', '으로 늘리기': ' ', '다른 로봇과 나누기': 'Share with other robots', '이 임무': 'This mission', '모의 실행 전': 'Before simulation',
   '같은 시간대 다른 로봇': 'Other robots in the same window', '이 시간대(': 'No other schedule in this window (', ')는 다른 일정 없이 비어 있습니다.': ') is free of other schedules.', '이 임무 모의 실행': 'Simulate this mission', '하루 모의 실행': 'Simulate the day',
   '서버에 연결하는 중': 'Connecting to server', '로봇이 끊겨 있음': 'Robot disconnected', '상태를 받는 중': 'Getting status', '시작 자리': 'Start position', '로봇이 다른 층에 있음': 'Robot is on another floor',
+  '이 시간에 비어 있고 이 지도에서 돌 수 있는 다른 로봇이 없습니다.': 'No other robot is free at this time and able to run this map.', '비어 있는 로봇을 찾는 중…': 'Finding free robots…', '왼손 · W S 앞뒤 · A D 돌기': 'Left hand · W S forward/back · A D turn',
   '로봇 위치를 받지 못함': 'Robot position not received', '로봇과 임무를 고르세요.': 'Choose a robot and a mission.', '이 로봇에 이 임무의 배정이 없습니다.': 'This mission is not assigned to this robot.',
   '이 로봇에 이 임무의 배정이 없습니다. 배정은 담당 로봇에만 할 수 있습니다.': 'This mission is not assigned to this robot. You can assign only to robots you own.', '배정하는 중…': 'Assigning…', '이 로봇에 배정': 'Assign to this robot',
   '배정이 결재를 기다립니다.': 'The assignment awaits approval.', '배정을 확인하는 중…': 'Checking assignment…', '이 로봇은 이미 임무를 실행 중입니다.': 'This robot is already running a mission.', '실제 로봇': 'Real robot', '으로 시작': ': start', '어긋남': 'Off',
