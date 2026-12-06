@@ -1381,13 +1381,25 @@ describe('PR #12 검토 1차', () => {
     tick(60_000);
     expect(FakeWS.all).toHaveLength(1);
   });
-  it('[B2] 수락 전 3 s 매달림(시간 초과)은 거부로 세지 않음 — REST 확인 없이 다시 연결', () => {
+  it('[B2] 수락 전 10 s 매달림(시간 초과)은 거부로 세지 않음 · REST 확인 없이 다시 연결', () => {
     const f = me(200); vi.stubGlobal('fetch', f);
     mount(false, 'u-kim', '#/fleet');
     tick(60_000);
     expect((f.mock.calls as unknown as [string][]).filter(([u]) => !/\/(dashboard|robots\/|notifications|events|sites)/.test(String(u)))).toEqual([]);   // 관제 요약·상세·알림·최근 사건·지도 칸 층 목록 말고 인증 확인(REST)은 0
     expect(linkSay()).toContain('연결 끊김');
     expect(FakeWS.all.length).toBeGreaterThan(3);
+  });
+  it.each([4000, 8000])('[0050] 부하로 수락이 %i ms 늦어도 그 소켓으로 연결이 잡힘(수락 전 시한 10 s), 열린 뒤 3 s 조용함은 그대로 끊김', (late) => {
+    vi.stubGlobal('fetch', me(200));
+    mount(false, 'u-kim', '#/fleet');
+    const first = FakeWS.last;
+    tick(late);
+    expect(FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws'))).toHaveLength(1);   // 늦은 수락을 기다리는 동안 버리지 않음
+    act(() => first.open());
+    expect(box.querySelector('header [data-link], .bar [data-link]')?.getAttribute('aria-label') ?? '').not.toContain('끊김');
+    expect(first.readyState).toBe(1);
+    first.auto = null; tick(3250);   // 열린 뒤 아무것도 못 받으면(답 없음) 3 s 판정 그대로
+    expect(first.readyState).toBe(3);
   });
   it('[B2] 수락 전 끊김이라도 REST 도 안 닿으면(서버·네트워크) 계속 다시 연결, 열린 뒤 끊김은 REST 확인 안 함', async () => {
     const f = vi.fn(async () => { throw new TypeError('offline'); });

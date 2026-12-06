@@ -154,7 +154,8 @@ export const hotBub = (joint: string, c: number | string) => { const k = joint.c
 export function railLine(x: Robot, me: string, demo = false, word?: string | null) {
   const live = rt.get(x.id), h = x.holder ?? live.holder ?? null;
   const kind = KIND_NAME[robotKind(x, demo)];
-  if (x.unknown === 'link') return kind;   // 서버 실시간 끊김(W157 · run10): 끊김 글은 섬 「서버 연결 끊김 · 다시 연결 중」 한 곳 · 줄은 종류만(마지막 상태를 모름 · 「다시 연결 중」 · 「연결 끊김」 없음)
+  // 서버 실시간 끊김 · 첫 연결 중(W157 · 12-07 00:50): 끊김 글은 섬 「서버 연결 끊김 · 다시 연결 중」 한 곳 · 줄은 종류 · 「연결 중」 만(마지막 상태를 모름)
+  if (x.unknown === 'link' || (x.unknown && rt.link().at === 'connecting')) return `${kind} · 연결 중`;
   const who = h?.type === 'USER' ? (h.id === me ? '나' : h.name || '') : '';
   if (word) {
     const note = h?.type === 'USER' && word !== '조종 중' ? (x.holder?.driving === true ? '조종 중' : '조종권') : '';   // 조종 중 = 서버 lease.driving(입력 2 초 안 · 팀장 01:4x) · 내 조종권도 같은 기준(Codex UI3 2)
@@ -192,10 +193,11 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   // W181: 대기 묶음 머리는 연결된 대기와 끊긴 로봇을 따로 셈(옛 「대기 · 연결 끊김 8」 이 연결 1 ms 로봇까지 셌음) · 끊김 = 관제 배지 lost · relink
   //  배지를 아직 모르면(상태 받기 전) 줄 글(railLine 「연결 끊김」)과 같은 규칙
   const isCut = (x: Robot) => { const b = tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id))); return b ? b.key === 'lost' || b.key === 'relink' : x.unknown !== 'link' && x.unknown !== 'summary' && !x.online && (!x.sim || demo.has(x.id)); };
-  const cutN = by.idle.filter(isCut).length;
-  // 서버 실시간 끊김(W157): 묶음 머리(「대기 · 연결 끊김」)를 빼 끊김 글은 섬 한 곳 · 로봇 자체 끊김(서버 정상)은 그대로
-  const down = rt.link().at === 'lost' || rt.link().at === 'denied';
-  const keepRow = (x: Robot) => x.id === sel || railUrgent(x) != null;
+  const down = rt.link().at === 'lost' || rt.link().at === 'denied', quiet = down || rt.link().at === 'connecting';   // quiet = 서버 끊김 · 첫 연결 중(로봇 끊김을 셀 수 없음)
+  const cutN = quiet ? 0 : by.idle.filter(isCut).length;
+  // 서버 실시간 끊김(W157 · 12-07 00:50): 목록 틀(조 머리 · 근무조 펼침 · 대기조 접힘)은 그대로, 머리의 「연결 끊김 N」 만 빼 끊김 글은 섬 한 곳 · 로봇 자체 끊김(서버 정상)은 그대로
+  // 접혀도 밖에 남기는 로봇: 고른 로봇 · 경고 · 주의 · 로봇 자체 끊김. 서버 끊김(unknown link)은 16 대 모두라 사유에서 뺌(그대로 두면 머리 없이 16 줄)
+  const keepRow = (x: Robot) => x.id === sel || (railUrgent(x) != null && x.unknown !== 'link');
   // 펼친 조 머리를 다시 누르면 다른 조가 펼쳐짐(팀장 12/03 18:33 · foldTap). 접힌 줄 미리 보기(rpeek)는 그 조를 펼치기만
   const tap = (k: Shift) => foldTap(fold, k, (s) => sh[s].length > 0);
   // 한 화면 맞춤 · 스크롤 없음(팀장 12/03 07:25 그림 179 · R10 · 12/05 15:39 · 2fd9b0fa 되살림. 7a04f8a7b 가 지웠음):
@@ -232,16 +234,16 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
         // 근무조 · 대기조는 머리 줄을 눌러 펼침(하나만) · 임무 중은 칸이 모자랄 때만 접힘(위 한 화면 맞춤) · 접혀도 경고 · 주의 · 끊김 · 고른 로봇은 밖
         const can = k !== 'run', open = can ? fold === k && (chosen || lv < 1) : !runFold, f = cutTail(foldShift(sh[k], open, keepRow), fold === k && open ? cutN0 : 0);
         // 근무조 · 대기조 머리도 W181 처럼 연결된 로봇과 끊긴 로봇을 따로 셈(임무 중 칸에는 끊긴 로봇이 없음: 끊기면 배지가 끊김)
-        const cut = k === 'run' ? 0 : sh[k].filter(isCut).length;
+        const cut = k === 'run' || quiet ? 0 : sh[k].filter(isCut).length;
         const head = <><span>{SHIFT_HEAD[k]}</span>{' '}<b>{sh[k].length - cut}</b>{cut > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cut}</b></>}</>;
         return <div key={k} className="rgrp" data-rail-shift={k} data-open={open || undefined}>
-          {!down && (can ? <div className="rhead rfold" role="button" tabIndex={0} aria-expanded={open} onClick={() => setFold(tap(k))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(tap(k)); } }}>
-            {head}<span className="rchev">{ic(14, IC.down)}</span></div> : <div className="rhead">{head}</div>)}
+          {can ? <div className="rhead rfold" role="button" tabIndex={0} aria-expanded={open} onClick={() => setFold(tap(k))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(tap(k)); } }}>
+            {head}<span className="rchev">{ic(14, IC.down)}</span></div> : <div className="rhead">{head}</div>}
           {f.show.map(card)}
           {f.hid.length > 0 && <div className="rpeek" data-rail-peek={k} {...peekKey(() => (open ? more(f.hid.length) : setFold(k)))}>
             {peekText(f.hid)}</div>}</div>;
       }) : shown.map((k) => { const f = cutTail({ show: by[k], hid: [] }, cutN0); return <div key={k} className="rgrp" data-rail-group={k} data-compact={lv >= 1 || undefined}>
-        {!down && <div className="rhead"><span>{RAIL_HEAD[k]}</span>{' '}<b>{by[k].length - (k === 'idle' ? cutN : 0)}</b>{k === 'idle' && cutN > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cutN}</b></>}</div>}
+        <div className="rhead"><span>{RAIL_HEAD[k]}</span>{' '}<b>{by[k].length - (k === 'idle' ? cutN : 0)}</b>{k === 'idle' && cutN > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cutN}</b></>}</div>
         {by[k].length ? f.show.map(card) : <p className="rnone">이 상태인 로봇이 없습니다</p>}
         {f.hid.length > 0 && <div className="rpeek" data-rail-peek={k} {...peekKey(() => more(f.hid.length))}>{peekText(f.hid)}</div>}</div>; })}
     </div></div>;

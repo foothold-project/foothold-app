@@ -2035,7 +2035,7 @@ describe('W157 서버 끊김 중 로봇 탭 같은 뜻 한 곳(run10 「같은 �
     expect(text($('[data-drive-line="link"]'))).toContain('서버 연결 끊김 · 다시 연결 중');
     const r7 = rows().find(([id]) => id === 'r7')![1];
     expect(r7).not.toMatch(/다시 연결 중|연결 끊김/);
-    expect(r7).toBe('실제');   // 마지막 상태를 모르니 종류만(상태 글 없음)
+    expect(r7).toBe('실제 · 연결 중');   // 마지막 상태를 모르니 종류 · 「연결 중」 만(12-07 00:50)
     expect(heads().filter((h) => h.includes('연결 끊김'))).toEqual([]);
     // 로봇 탭 전체에서 「다시 연결 중」 · 「연결 끊김」 이 보이는 글은 섬 한 줄뿐
     const seen = box.cloneNode(true) as HTMLElement; seen.querySelectorAll('[hidden]').forEach((x) => x.remove());   // 숨긴 덧말(섬 줄과 같은 뜻 · hidden)은 보이지 않음
@@ -2044,6 +2044,20 @@ describe('W157 서버 끊김 중 로봇 탭 같은 뜻 한 곳(run10 「같은 �
     tick(1500); serve('r7');
     act(() => { push('r7', ON7); });
     expect(rows().find(([id]) => id === 'r7')![1]).toBe('실제 · 대기');
+  });
+
+  it('[0050] 서버 끊김 중에도 목록 틀은 정상과 같음: 조 머리 · 근무조 펼침 · 대기조 접힘, 줄 상태만 「연결 중」', () => {
+    const shifted = ON.map((r, i) => ({ ...r, shiftGroup: i % 2 ? 'STANDBY' as const : 'ON_DUTY' as const }));
+    mount('u-kim', shifted); serve(...shifted.map((r) => r.id));
+    for (const r of shifted) act(() => { push(r.id, ON7); });
+    const frame = () => $$('.rail .rgrp').map((g) => [g.getAttribute('data-rail-shift'), g.hasAttribute('data-open'), text(g.querySelector('.rhead')).replace(/ · 연결 끊김 \d+$/, ''), [...g.querySelectorAll('.rcard')].map((r) => r.getAttribute('data-r'))]);
+    const ok = frame();
+    expect(ok.map(([k, o]) => [k, o])).toEqual([['duty', true], ['rest', false]]);
+    act(() => { w.drop(1006); });
+    expect(rt.link().at).toBe('lost');
+    expect(frame()).toEqual(ok);   // 머리 없이 모두 펼친 옛 모양(머리 없음 · 대기조도 밖)이 아님
+    expect(heads().filter((h) => h.includes('연결 끊김'))).toEqual([]);
+    expect(new Set(rows().map(([, t]) => t))).toEqual(new Set(['실제 · 연결 중']));
   });
 
   it('로봇 자체 끊김(서버 정상)은 그대로: 묶음 「대기 · 연결 끊김」 · 줄 「실제 · 다시 연결 중」', () => {
