@@ -412,3 +412,61 @@ def test_checked_is_the_one_judge():
                 lambda *a: raise_(subprocess.TimeoutExpired('x', 60)), lambda *a: raise_(OSError('no bus'))):
         with pytest.raises(I.SystemctlFailed):
             I.checked(bad, 'daemon-reload')
+
+
+# ---- 12/06 Codex VERIFY-HIPAN-E5750-CODEX-E 6 차: 거절 · 복원이 남의 링크 · 모드 · 바이트를 건드리지 않게 ----
+MIXED = '[Service]\nEnvironment="FH_HIPAN_MODEL=/m" "FOOTHOLD_VOICE_NICE=5"\n'
+
+
+def voice_link(tmp_path, drop, symlink):
+    target = (tmp_path/'voice-source.conf') if symlink else drop/'voice-linked.conf'
+    target.write_text('[Service]\nEnvironment="FOOTHOLD_VOICE_NICE=10"\n')
+    target.chmod(0o644)
+    if symlink:
+        (drop/'voice-linked.conf').symlink_to(target)
+    return target
+
+
+@pytest.mark.parametrize('symlink', [False, True], ids=['regular', 'symlink'])
+def test_mixed_rejection_writes_nothing_and_keeps_links(tmp_path, monkeypatch, symlink):
+    root = tmp_path/'foothold-robot'
+    root.mkdir()
+    (root/'code.txt').write_text('old')
+    unit, drop = service(tmp_path, **{'a-hipan': ROLLBACK, 'zz-hipan-mixed': MIXED})
+    target = voice_link(tmp_path, drop, symlink)
+    before = I.service_snapshot(tmp_path)
+    writes, real = [], Path.write_bytes
+    monkeypatch.setattr(Path, 'write_bytes', lambda self, d: writes.append(self) or real(self, d))
+    real_chmod = Path.chmod
+    monkeypatch.setattr(Path, 'chmod', lambda self, *a, **k: writes.append(self) or real_chmod(self, *a, **k))
+    calls = []
+    with pytest.raises(ValueError, match='mixes'):
+        I.install_or_update(root, V2, fake_install('v2'), ctl=lambda *a: calls.append(a) or Done(0),
+                            enabled=lambda: False, clock=CLOCK, turn_on=lambda r: None)
+    monkeypatch.undo()
+    service_writes = [p for p in writes if p == unit or drop in p.parents or p == target]
+    assert service_writes == [] and I.service_snapshot(tmp_path) == before
+    assert (drop/'voice-linked.conf').is_symlink() == symlink and target.stat().st_mode & 0o777 == 0o644
+    assert (root/'code.txt').read_text() == 'old' and not any(c[0] in ('start', 'enable') for c in calls)
+
+
+def test_restore_after_later_failure_keeps_voice_symlink_and_target_mode(tmp_path):
+    root, _ = fault_home(tmp_path)
+    _, drop = I.autostart_unit.unit_paths(tmp_path)
+    target = voice_link(tmp_path, drop, True)
+    before = I.service_snapshot(tmp_path)
+    assert before['drop']['voice-linked.conf'][0] == 'symlink'
+    def turn_on(_):
+        raise OSError('autostart')
+    with pytest.raises(OSError, match='autostart'):
+        I.install_or_update(root, V2, fake_install('v2'), ctl=Ctl(), enabled=lambda: True, clock=CLOCK, turn_on=turn_on)
+    assert I.service_snapshot(tmp_path) == before and (drop/'voice-linked.conf').is_symlink()
+    assert target.stat().st_mode & 0o777 == 0o644 and (root/'code.txt').read_text() == 'old'
+
+
+def test_restore_snapshot_leaves_unchanged_entries_untouched(tmp_path, monkeypatch):
+    root, before = fault_home(tmp_path)
+    touched, real = [], Path.chmod
+    monkeypatch.setattr(Path, 'chmod', lambda self, *a, **k: touched.append(self) or real(self, *a, **k))
+    I.restore_snapshot(tmp_path, before)
+    assert touched == []

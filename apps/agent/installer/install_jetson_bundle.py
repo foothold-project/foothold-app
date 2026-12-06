@@ -158,29 +158,53 @@ def stop_before_update(ctl):
             raise
 
 
+def service_entry(path):
+    """덧붙임 폴더 한 칸: 보통 파일은 (바이트, 모드), 심볼릭 링크는 ('symlink', 대상) (따라가지 않음), 그 밖 (폴더 등) 은
+    ('other',), 없으면 None. 12/06 Codex E 6 차: 링크를 없음으로 보면 복원이 남의 링크를 지우고 대상 모드를 바꾼다."""
+    if path.is_symlink():
+        return ('symlink', os.readlink(path))
+    if path.is_file():
+        return (path.read_bytes(), path.stat().st_mode & 0o7777)
+    return ('other',) if path.exists() else None
+
+
 def service_snapshot(home):
-    """유닛 파일과 덧붙임 폴더 전체 (파일 · 모드 · 바이트). 없으면 None."""
+    """유닛 파일과 덧붙임 폴더 전체 (파일 · 링크 · 모드 · 바이트). 없으면 None."""
     unit, drop = autostart_unit.unit_paths(home)
-    def one(path):
-        return (path.read_bytes(), path.stat().st_mode & 0o7777) if path.is_file() and not path.is_symlink() else None
-    files = {p.name: one(p) for p in sorted(drop.iterdir())} if drop.is_dir() else None
-    return dict(unit=one(unit), drop=files, drop_mode=drop.stat().st_mode & 0o7777 if drop.is_dir() else None)
+    files = {p.name: service_entry(p) for p in sorted(drop.iterdir())} if drop.is_dir() else None
+    return dict(unit=service_entry(unit), drop=files, drop_mode=drop.stat().st_mode & 0o7777 if drop.is_dir() else None)
 
 
 def restore_snapshot(home, snap):
-    """snapshot 그대로 통째로 되돌리고 바이트 · 모드 대조. 실패하면 ServiceRestoreFailed (크게 알림)."""
+    """snapshot 그대로 되돌리고 바이트 · 모드 · 링크 대조. 이미 같은 칸은 건드리지 않는다 (링크를 따라가 chmod 하지 않음).
+    실패하면 ServiceRestoreFailed (크게 알림)."""
     unit, drop = autostart_unit.unit_paths(home)
     try:
-        def put(path, value):
-            if value is None:
-                if path.exists() or path.is_symlink():
-                    path.chmod(0o600)
-                    path.unlink()
-                return
-            if path.exists():
+        if service_snapshot(home) == snap:
+            return
+        def remove(path):
+            if path.is_symlink():
+                path.unlink()
+            elif path.exists():
                 path.chmod(0o600)
-            path.write_bytes(value[0])
-            path.chmod(value[1])
+                path.unlink()
+        def put(path, value):
+            if service_entry(path) == value:
+                return
+            if value is None:
+                remove(path)
+            elif value[0] == 'symlink':
+                remove(path)
+                os.symlink(value[1], path)
+            elif value[0] == 'other':
+                return     # 다시 만들 수 없음 · 아래 대조가 실패로 알린다
+            else:
+                if path.is_symlink():
+                    path.unlink()
+                elif path.exists():
+                    path.chmod(0o600)
+                path.write_bytes(value[0])
+                path.chmod(value[1])
         put(unit, snap['unit'])
         if snap['drop'] is None:
             if drop.is_dir():
@@ -190,13 +214,15 @@ def restore_snapshot(home, snap):
                 drop.rmdir()
         else:
             drop.mkdir(parents=True, exist_ok=True)
-            drop.chmod(0o700)
+            if drop.stat().st_mode & 0o7777 != 0o700:
+                drop.chmod(0o700)
             for p in drop.iterdir():
                 if p.name not in snap['drop']:
                     put(p, None)
             for name, value in snap['drop'].items():
                 put(drop/name, value)
-            drop.chmod(snap['drop_mode'])
+            if drop.stat().st_mode & 0o7777 != snap['drop_mode']:
+                drop.chmod(snap['drop_mode'])
         if service_snapshot(home) != snap:
             raise ServiceRestoreFailed('restored service files differ from snapshot')
     except ServiceRestoreFailed:
@@ -214,30 +240,31 @@ def refresh_service(root, keep):
     home = root.parent
     unit, drop = autostart_unit.unit_paths(home)
     snap = service_snapshot(home)
+    # 사전 검사는 읽기만: 섞인 덧붙임 · 읽기 오류로 거절하면 서비스 설정을 한 바이트도 건드리지 않는다 (12/06 Codex E 6 차)
+    moves = []
+    for path in autostart_unit.hipan_drop_ins(home):
+        data = path.read_bytes()
+        lines = [l for l in data.decode(errors='replace').splitlines() if l.strip() and not l.strip().startswith('#')]
+        if any(l.strip() != '[Service]' and not (l.startswith('Environment=') and l.count('=') == 2
+                                                  and autostart_unit.HIPAN_KEY+'=' in l) for l in lines):
+            raise ValueError('drop-in mixes FH_HIPAN_MODEL with other settings: '+str(path))
+        moves.append((path, data))
+    text = autostart_unit.unit_text(root).encode() if snap['unit'] is not None else None
+    if not moves and (text is None or text == snap['unit'][0]):
+        return None
     try:
-        moves = []
-        for path in autostart_unit.hipan_drop_ins(home):
-            data = path.read_bytes()
-            lines = [l for l in data.decode(errors='replace').splitlines() if l.strip() and not l.strip().startswith('#')]
-            if any(l.strip() != '[Service]' and not (l.startswith('Environment=') and l.count('=') == 2
-                                                      and autostart_unit.HIPAN_KEY+'=' in l) for l in lines):
-                raise ValueError('drop-in mixes FH_HIPAN_MODEL with other settings: '+str(path))
-            moves.append(path)
-        text = autostart_unit.unit_text(root).encode() if snap['unit'] is not None else None
-        if not moves and (text is None or text == snap['unit'][0]):
-            return None
         backup = keep/'snapshot'      # 손 되돌리기용 사본 (유닛 · 덧붙임 폴더 전체)
         backup.mkdir(parents=True, exist_ok=True)
-        if snap['unit'] is not None:
+        if snap['unit'] is not None and isinstance(snap['unit'][0], bytes):
             (backup/unit.name).write_bytes(snap['unit'][0])
             (keep/unit.name).write_bytes(snap['unit'][0])
         if snap['drop'] is not None:
             (backup/drop.name).mkdir(exist_ok=True)
             for name, value in snap['drop'].items():
-                if value is not None:
+                if value is not None and isinstance(value[0], bytes):
                     (backup/drop.name/name).write_bytes(value[0])
-        for path in moves:
-            (keep/path.name).write_bytes(snap['drop'][path.name][0])
+        for path, data in moves:
+            (keep/path.name).write_bytes(data)
             path.unlink()
         if text is not None and text != snap['unit'][0]:
             temporary = unit.with_name(unit.name+'.hipan.tmp')
