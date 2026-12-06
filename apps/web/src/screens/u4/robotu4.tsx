@@ -1317,6 +1317,10 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
     </div>
     <div className="sgrp" data-u4-group="ops">운용</div>
     <div className="mrow">
+      {/* 운용 조: 운용 묶음 첫 줄 · 다른 줄과 같은 틀(이름표 왼쪽 · 값 오른쪽 · 팀장 12/07 01:52 「옮긴다」). 바꾸기는 총괄만(서버 담당 403) ·
+          담당이 아닌 운영자도 읽기로 보임(Codex VERIFY-B2 막음 1) · 옛 서버(칸 없음)는 줄 없음 */}
+      {r.shiftGroup !== undefined && row('운용 조', admin ? <Pick label="운용 조" disabled={busy} value={r.shiftGroup} onChange={(v) => setShift(v as ShiftGroup)} attrs={{ 'data-u4-shift': '' }} items={SHIFT_PICK.map(([value, label]) => ({ value, label }))} />
+        : <div className="fld" data-u4-shift>{SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</div>)}
       {row('기본 걷기 모드', r.defaultGait === undefined ? <div className="fld mu2" data-u4-gait>기본값</div>
         : <div className="seg2 gait4" role="radiogroup" aria-label="기본 걷기 모드" aria-disabled={!may || busy || undefined} title={may ? undefined : not} data-u4-gait>
           {/* 값 없음(null) = 기본 운행 모드 START 로 보임(팀장 14:52 「기본 운행 모드는 START」 · 조정 17:33). 고른 칸을 다시 눌러도 그대로 */}
@@ -1361,12 +1365,6 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
     {/* r.sim 하나로 데모도 든다: 서버 Robot 은 CHECK(simulation OR NOT demo) · 실기에 demo 를 줄 수 없음(models.py · api.py PATCH) = 데모는 늘 simulation=true */}
     {r.sim && r.disconnectedAt && <div className="fld" style={{ marginTop: '10px', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined}
       onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>다시 연결</div>}</>}
-    {/* 운용 조: B2 시안에 없는 줄이라 운용 묶음에서 뺌(팀장 12/06 23:57). 조를 바꾸는 곳이 웹에 여기뿐이라(관제 · 로봇 목록은 읽기만) 관리 묶음 맨 끝 회색 한 줄로 남김. 바꾸기는 총괄만(서버 담당 403).
-        보기는 담당이 아닌 운영자도(관리 묶음 may 밖 · 기준판처럼 읽기 · Codex VERIFY-B2 막음 1) */}
-    {r.shiftGroup !== undefined && <div className="sshift" data-u4-shift-row>
-      <span className="mu2">운용 조</span>
-      {admin ? <Pick label="운용 조" disabled={busy} value={r.shiftGroup} onChange={(v) => setShift(v as ShiftGroup)} attrs={{ 'data-u4-shift': '' }} items={SHIFT_PICK.map(([value, label]) => ({ value, label }))} />
-        : <span className="mu2" data-u4-shift>{SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</span>}</div>}
     {ask && askOk && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }} data-u4-ask={ask}>{ask === 'cut'
         ? `${r.name} 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 로봇 추가에서 다시 연결합니다.`
