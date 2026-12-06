@@ -1307,13 +1307,14 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
       {/* 기체번호: 값이 있으면 네 자씩 · 없으면 회색 할 일 「연결 때 받음」(빈 칸 없음 · mai 12/03 B2.3) */}
       {row('기체번호', <b className={simLook || r.serial ? 'sval' : 'sval mu2'} translate={simLook || r.serial ? 'no' : undefined} data-u4-serial>{simLook ? <>시뮬 로봇<small>시뮬 서버</small></> : r.serial ? serialGroups(r.serial) : '연결 때 받음'}</b>)}
       {/* 다듬기 16 (R132 · 팀장 11/29 18:31 「로봇 관리 누르면 담당 바꾸기」): 총괄의 담당 바꾸기 · 지정은 관리 묶음으로. 총괄이 아니면 정보 묶음에 읽기 줄 */}
-      {!admin && row('담당', <div className={r.owner ? 'fld' : 'fld mu2'} data-u4-owner>{own ? '나' : r.owner ? ownerName(r) : '총괄이 지정합니다'}</div>)}
+      {/* 담당 = 정보 묶음 기체번호 아래(B2 시안 3 절 아래 줄 · 팀장 12/06 23:57 「B2 대로」). 총괄은 「담당자 바꾸기」 · 넘기기 · 지정 목록이 그 줄 값 칸 아래(한 자리 · mai 12/03 「담당」 두 번 금지) */}
+      {admin ? row('담당', <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} aria-expanded={assignable ? assign : undefined} data-u4-owner>{!r.owner ? '담당 지정' : <>{own ? '나' : ownerName(r)}{' · 담당자 바꾸기'}</>}{CHEV}</div>,
+      r.sim || !!r.owner ? <div className="smore" data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>
+        : assignable && assign && <div className="smore" data-u4-assign-row><AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>)
+        : row('담당', <div className={r.owner ? 'fld' : 'fld mu2'} data-u4-owner>{own ? '나' : r.owner ? ownerName(r) : '총괄이 지정합니다'}</div>)}
     </div>
     <div className="sgrp" data-u4-group="ops">운용</div>
     <div className="mrow">
-      {row('운용 조', admin && r.shiftGroup !== undefined ? <Pick label="운용 조" disabled={busy} value={r.shiftGroup} onChange={(v) => setShift(v as ShiftGroup)} attrs={{ 'data-u4-shift': '' }}
-        items={SHIFT_PICK.map(([value, label]) => ({ value, label }))} />
-        : <div className="fld" style={{ fontWeight: 800 }} data-u4-shift>{r.shiftGroup === undefined ? '기본값' : SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</div>)}
       {row('기본 걷기 모드', r.defaultGait === undefined ? <div className="fld mu2" data-u4-gait>기본값</div>
         : <div className="seg2 gait4" role="radiogroup" aria-label="기본 걷기 모드" aria-disabled={!may || busy || undefined} title={may ? undefined : not} data-u4-gait>
           {/* 값 없음(null) = 기본 운행 모드 START 로 보임(팀장 14:52 「기본 운행 모드는 START」 · 조정 17:33). 고른 칸을 다시 눌러도 그대로 */}
@@ -1349,11 +1350,6 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
 {may && <>    <div className="sgrp" data-u4-group="manage">관리</div>
     {/* 관리 단추 둘 · 각 단추 바로 아래 그 단추 설명(mai 12/03 B2.3: 단추 묶음 아래 떠 있던 「지우면 …」 이 어느 단추 글인지 모호) */}
     {/* 담당 = 관리 묶음 첫 줄(다듬기 16 · R132). 넘기기 · 지정 목록은 그 줄 값 칸 아래(한 자리 · mai 12/03 「담당」 두 번 금지) */}
-    {admin && <div className="mrow">
-      {row('담당', <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} aria-expanded={assignable ? assign : undefined} data-u4-owner>{!r.owner ? '담당 지정' : <>{own ? '나' : ownerName(r)}{' · 담당자 바꾸기'}</>}{CHEV}</div>,
-      r.sim || !!r.owner ? <div className="smore" data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>
-        : assignable && assign && <div className="smore" data-u4-assign-row><AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>)}
-    </div>}
     <div className="smanage" data-u4-manage>
       <div className="smcol"><div className="fld" role="button" tabIndex={0} aria-disabled={!link || busy || undefined} onClick={() => press('cut')} data-u4-cut>연결 끊기</div>
         <p className="mu" data-u4-cut-note>{CUT_NOTE}</p></div>
@@ -1362,7 +1358,12 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
     </div>
     {/* r.sim 하나로 데모도 든다: 서버 Robot 은 CHECK(simulation OR NOT demo) · 실기에 demo 를 줄 수 없음(models.py · api.py PATCH) = 데모는 늘 simulation=true */}
     {r.sim && r.disconnectedAt && <div className="fld" style={{ marginTop: '10px', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined}
-      onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>다시 연결</div>}</>}
+      onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>다시 연결</div>}
+    {/* 운용 조: B2 시안에 없는 줄이라 운용 묶음에서 뺌(팀장 12/06 23:57). 조를 바꾸는 곳이 웹에 여기뿐이라(관제 · 로봇 목록은 읽기만) 관리 묶음 맨 끝 회색 한 줄로 남김. 바꾸기는 총괄만(서버 담당 403) */}
+    {r.shiftGroup !== undefined && <div className="sshift" data-u4-shift-row>
+      <span className="mu2">운용 조</span>
+      {admin ? <Pick label="운용 조" disabled={busy} value={r.shiftGroup} onChange={(v) => setShift(v as ShiftGroup)} attrs={{ 'data-u4-shift': '' }} items={SHIFT_PICK.map(([value, label]) => ({ value, label }))} />
+        : <span className="mu2" data-u4-shift>{SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</span>}</div>}</>}
     {ask && askOk && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }} data-u4-ask={ask}>{ask === 'cut'
         ? `${r.name} 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 로봇 추가에서 다시 연결합니다.`

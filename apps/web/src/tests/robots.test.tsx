@@ -517,11 +517,11 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(s.textContent).toContain('이운영 · 담당자 바꾸기');
     expect(s.textContent).toContain('B42D 4000 0P61');   // W98 시안 u4_5 네 자씩
     // 점검표 B2.3 · S05: 한 줄 = 이름 | 값(.srow · 시안 m5 .kv 꼴 · 줄마다 아래 선) · 이름은 흐린 글(.slab)
-    expect([...s.querySelectorAll('.srow')].map((x) => x.getAttribute('data-u4-row'))).toEqual(['이름', '기체번호', '운용 조', '기본 걷기 모드', '속도 한도', '충전 자리', '현장 Wi-Fi', '로봇 프로그램', '담당']);
-    // 다듬기 16 (R132): 총괄의 담당 바꾸기는 관리 묶음 첫 줄(연결 끊기 · 삭제 위)
-    const mg = s.querySelector('[data-u4-group="manage"]')!, ow = s.querySelector('[data-u4-row="담당"]')!;
-    expect(mg.compareDocumentPosition(ow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(ow.compareDocumentPosition(s.querySelector('[data-u4-manage]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([...s.querySelectorAll('.srow')].map((x) => x.getAttribute('data-u4-row'))).toEqual(['이름', '기체번호', '담당', '기본 걷기 모드', '속도 한도', '충전 자리', '현장 Wi-Fi', '로봇 프로그램']);   // B2 시안: 담당은 정보 묶음 · 운용 조는 관리 맨 끝 회색 한 줄(.srow 아님 · 팀장 12/06 23:57)
+    // B2 시안(팀장 12/06 23:57 · 다듬기 16 R132 를 대신함): 총괄의 담당 바꾸기 줄은 정보 묶음 기체번호 바로 아래 · 운용 묶음 위
+    const ow = s.querySelector('[data-u4-row="담당"]')!;
+    expect(s.querySelector('[data-u4-row="기체번호"]')!.nextElementSibling).toBe(ow);
+    expect(ow.compareDocumentPosition(s.querySelector('[data-u4-group="ops"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect([...s.querySelectorAll('.srow')].every((x) => x.firstElementChild?.className === 'slab')).toBe(true);
   });
 
@@ -635,7 +635,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(s.querySelector('[data-u4-gait]')!.textContent).toBe('기본값');
   });
 
-  it('운용 조(12/02 shift_group): 총괄은 근무조 · 대기조를 골라 PATCH · 담당 운영자는 보기만 · 옛 서버(칸 없음)는 「서버에 값 없음」', async () => {
+  it('운용 조(12/02 shift_group · B2 맞춤 뒤 관리 맨 끝 회색 한 줄): 총괄은 근무조 · 대기조를 골라 PATCH · 담당 운영자는 보기만 · 옛 서버(칸 없음)는 줄 없음', async () => {
     const on = { ...RA, shift_group: 'ON_DUTY' } as RobotSummary;
     serve(signedIn(KIM, [on], { 'PATCH /robots/r-a': { status: 200, body: { ...on, shift_group: 'STANDBY' } } }));
     await open('#/fleet');
@@ -657,7 +657,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     serve(signedIn(KIM, [RA]));
     await open('#/fleet');
     s = await settings();
-    expect(s.querySelector('[data-u4-shift]')!.textContent).toBe('기본값');
+    expect(s.querySelector('[data-u4-shift-row]')).toBeNull();
     expect(sent('PATCH', '/robots/r-a')).toHaveLength(0);
   });
 
