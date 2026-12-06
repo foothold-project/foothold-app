@@ -80,6 +80,7 @@ export const EN_MSG: Record<string, string> = {
   GIVE_TIMEOUT: '{other} did not take the {robot} lease within 7 seconds.',
   GIVE_CANCELED: 'The {robot} lease handover by {person} was canceled.',
   RUN_HANDBACK_AUTO: 'The connection dropped, so the {robot} lease went back to the run.',
+  APPROVAL_LEASE_AUTO: 'The {robot} lease went to {other} without approval.',
   RUN_HANDBACK_PERIOD_END: 'The requested period ended, so the {robot} lease went back to the run.',
   RUN_STOPPED: 'Rejected the {robot} mission start request: STOP was pressed while checking the assignment.',
   RUN_ACTIVE: 'Rejected the {robot} mission start request: an unfinished mission is still open.',

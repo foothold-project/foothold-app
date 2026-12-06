@@ -32,6 +32,7 @@ from sqlalchemy.exc import DBAPIError, DataError, IntegrityError, StatementError
 
 from apps.contracts import models as C
 from .leases import Actor, Arbiter, Effect, LeaseError, Transfer, period_seconds
+from . import leases as leases_mod
 from .inventory import InventoryWriter
 from .robots import agent_goal_frame, battery_blocks_run, field_gate_reason, latch_reason, live_state, phone_relay, presented_location, screen_metrics
 from .ui1_factory import FIELD, field_world, registered_yards
@@ -1310,9 +1311,11 @@ class Realtime:
             self.check_remote_control(rid)
             self.apply(self.arbiter.tick())
             approvers, route = self.lease_approvers(rid, actor, duration=msg.duration)
+            # X1 (팀장 12/06 18:47): 조종권 요청은 결재 없이 바로 넘김. 담당 바꾸기 (아예 · PERMANENT) 만 지금처럼 총괄 결재
             self.apply(self.arbiter.request(rid, actor, settings.lease_request_timeout_s, approvers=approvers,
                                             route=route, assignee=assignee, robot_name=name, duration=msg.duration,
-                                            hold_s=period_seconds(msg.duration, now())))
+                                            hold_s=period_seconds(msg.duration, now()),
+                                            immediate=leases_mod.REQUEST_DIRECT and msg.duration != 'PERMANENT'))
             self.put(peer, C.ScreenReply(id=msg.id, ok=True).model_dump(mode='json'))
         except (self.api_error, LeaseError) as exc:
             self.put(peer, {'t': 'reply', 'id': msg.id, 'ok': False,

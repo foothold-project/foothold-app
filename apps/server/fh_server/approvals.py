@@ -152,7 +152,8 @@ def record_lease_decision(db, org_id, robot_id, body, clock=None):
         user_id=decider, approval_id=row.id, robot_id=robot_id, data={
             'approval_id': str(row.id), 'kind': KINDS['LEASE_REQUEST'], 'approval_kind': 'LEASE_REQUEST',
             'requester_id': str(requester), 'status': row.status, 'robot_id': str(robot_id),
-            'assignee_id': data.get('assignee_id'), 'request_id': data.get('request_id'), 'approved': approved})
+            'assignee_id': data.get('assignee_id'), 'request_id': data.get('request_id'), 'approved': approved,
+            **({'auto': True} if data.get('auto') is True else {})})
     db.add(render(db, event, other_user_id=requester))
     append_for_event(db, event)
     return event

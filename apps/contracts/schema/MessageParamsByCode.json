@@ -603,6 +603,45 @@
       "title": "MessageParamsApprovalDecided",
       "type": "object"
     },
+    "MessageParamsApprovalLeaseAuto": {
+      "additionalProperties": false,
+      "properties": {
+        "other": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Other"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "other",
+        "robot"
+      ],
+      "title": "MessageParamsApprovalLeaseAuto",
+      "type": "object"
+    },
     "MessageParamsApprovalRequested": {
       "additionalProperties": false,
       "properties": {
@@ -9355,6 +9394,9 @@
     "APPROVAL_DECIDED": {
       "$ref": "#/$defs/MessageParamsApprovalDecided"
     },
+    "APPROVAL_LEASE_AUTO": {
+      "$ref": "#/$defs/MessageParamsApprovalLeaseAuto"
+    },
     "APPROVAL_REQUESTED": {
       "$ref": "#/$defs/MessageParamsApprovalRequested"
     },
@@ -10344,6 +10386,7 @@
     "ROBOT_DISCONNECTED_SIM",
     "RUN_HANDBACK_AUTO",
     "RUN_HANDBACK_PERIOD_END",
+    "APPROVAL_LEASE_AUTO",
     "SIM_PAIR_REPAIRED",
     "SIM_MAP_REGISTERED",
     "SIM_MODEL_REJECTED",
