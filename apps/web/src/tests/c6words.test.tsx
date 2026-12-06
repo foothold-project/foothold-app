@@ -5,6 +5,7 @@ import type { Event as RobotEvent } from '../../../contracts/ts';
 import { api } from '../api';
 import { App } from '../App';
 import { POSE_WAIT_MS } from '../serverdrive';
+import { REST_KEY } from '../robotact';
 import { evText } from '../screens/history';
 import { Settings } from '../screens/settings';
 import chipCss from '../screens/u1.app.css?raw';
@@ -55,6 +56,9 @@ it('PC와 폰의 앉기 동작 결과가 오지 않으면 같은 안내가 나�
   vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (ok: (o: object) => void) => ok(org) }) as never);
   const timeout = async (phone: boolean) => {
     vi.spyOn(window, 'matchMedia').mockImplementation((media) => ({ matches: phone && !/prefers-color-scheme|portrait/.test(media), media, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
+    // 앞 시험 · PC 차례가 남긴 쉬는 자세 기억 (앉음) 을 지워 둘 다 선 자세에서 앉기를 누른다.
+    // 남아 있으면 f5f331ff0 (앉은 채 앉기 = RiseSit, 팀장 12/06 05:46) 에 따라 「일어서기」 로 바뀌어 PC · 폰 비교가 순서에 따라 갈린다.
+    sessionStorage.removeItem(REST_KEY('r7'));
     location.hash = phone ? '#/drive/r7' : '#/fleet';
     mount(<App user={operator} robots={robots} />);
     await act(async () => {});

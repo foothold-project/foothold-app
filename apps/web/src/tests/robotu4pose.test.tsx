@@ -116,7 +116,8 @@ describe('서버 SITTING · 로봇 탭', () => {
       expect(b.getAttribute('aria-disabled')).toBeNull(); expect(b.title).toBe(''); expect(b.tabIndex).toBe(0);
       click(b);
     }
-    expect(sentActs()).toEqual(['Sit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet']);
+    // 팀장 12/06 05:46: 앉은 채 앉기를 다시 누르면 일어섬 (RiseSit, f5f331ff0). 나머지는 그대로
+    expect(sentActs()).toEqual(['RiseSit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet']);
     expect(btn('StandUp').getAttribute('aria-disabled')).toBeNull();
     expect(btn('StandUp').querySelector('em')!.textContent).toBe('R1+B');
     expect($('[data-u4-walk]')!.textContent).toBe('앉아 있음');
@@ -152,7 +153,7 @@ describe('W116 동작은 모드 · 제어 · 자세로 막지 않음 · 로봇 �
     expect(sentActs()).toEqual(want);
     expect(box.textContent).not.toMatch(/순정 확인 전|저수준 제어 중에는 쓸 수 없음|START 중 안 됨/);
   };
-  it('앉은 자세(SITTING): 일곱 모두 열림 · 일어서기 = RiseSit', () => every({ posture: { state: 'SITTING', mode: null } as never }, ['Sit', 'RiseSit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet']));
+  it('앉은 자세(SITTING): 일곱 모두 열림 · 일어서기 = RiseSit', () => every({ posture: { state: 'SITTING', mode: null } as never }, ['RiseSit', 'RiseSit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet'])); // 앉은 채 앉기 = RiseSit (팀장 12/06 05:46)
   it('Classic 걷기: 일곱 모두 열림 · 그대로 보냄', () => every({ gait: { gait: 'classic', available: ['classic', 'sport'] }, posture: { state: 'STANDING' } as never } as never, ALL));
   it('순정 제어(FACTORY): 인사(Greet) 도 열림 · 일곱 모두 보냄', () => every({ control: 'FACTORY', posture: { state: 'STANDING' } as never } as never, ALL));
   it('저수준 제어(LOWLEVEL · START): 일어서기도 열림 · 일곱 모두 보냄', () => every({ control: 'LOWLEVEL', gait: { gait: 'start', available: ['classic', 'start'] }, posture: { state: 'STANDING' } as never } as never, ALL));
