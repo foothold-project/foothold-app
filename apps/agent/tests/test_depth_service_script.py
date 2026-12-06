@@ -230,7 +230,7 @@ def test_service_stop_during_camera_start_runs_graceful_shutdown_once(tmp_path):
 
 
 def color_run(tmp, *, speed=5000, color_works=True, depth_dies_with_color=False, node_dies_on_color=False,
-              scan=True, end_scan_after=None, run_s=7, failed_marker=False):
+              scan=True, end_scan_after=None, run_s=7, failed_marker=False, off='ok'):
     """Codex 19:17 3 · 조정 19:38: 컬러는 앱 스캔 중에만 · 실패하면 깊이 단독. 가짜 ros2 가 launch · param · topic 을 나눠 받는다.
     상태 파일: color_state (param 으로 바뀜) · 컬러는 color_works 일 때만 들림 · 깊이는 depth_dies_with_color 면 컬러 켠 동안 끊김."""
     b = tmp / 'bin'
@@ -244,13 +244,19 @@ def color_run(tmp, *, speed=5000, color_works=True, depth_dies_with_color=False,
         on = os.path.exists(state) and open(state).read() == 'true'
         if sys.argv[1] == 'launch':
             log.write('launch ' + ' '.join(sys.argv[2:]) + '\\n')
+            open(state, 'w').write('false')
             open({str(tmp / 'node.pid')!r}, 'w').write(str(os.getpid()))
             signal.signal(signal.SIGINT, lambda *_: (log.write('int\\n'), sys.exit(0)))
             signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
             while True:
                 time.sleep(.1)
+        if sys.argv[1:3] == ['param', 'get']:
+            print('Boolean value is: ' + ('True' if on else 'False'))
+            sys.exit(0)
         if sys.argv[1] == 'param':
             log.write('param ' + sys.argv[-1] + '\\n')
+            if sys.argv[-1] == 'false' and {off!r} != 'ok':   # 끄기 거부: refused = Humble 처럼 종료값 0 · fail = 1
+                sys.exit(0 if {off!r} == 'refused' else 1)
             open(state, 'w').write(sys.argv[-1])
             if sys.argv[-1] == 'true' and {node_dies_on_color!r}:
                 os.kill(int(open({str(tmp / 'node.pid')!r}).read()), signal.SIGKILL)
@@ -337,3 +343,20 @@ def test_node_crash_while_enabling_colour_restarts_depth_only(tmp_path):
     (tmp_path / 'again').mkdir()
     code2, out2, ros2, _ = color_run(tmp_path / 'again', failed_marker=True, run_s=4)
     assert 'param' not in ros2 and 'enable_color:=false' in ros2, (out2, ros2)
+
+
+@pytest.mark.parametrize('off', ['refused', 'fail'])
+def test_scan_end_colour_off_failure_restarts_the_camera_depth_only(tmp_path, off):
+    """Codex 3 차: 스캔 끝 끄기가 거부 (종료값 0) 되거나 실패 (1) 하면 컬러가 켜진 채 남았다.
+    이제 값이 False 로 안 바뀌면 스크립트를 끝내 (깨끗이 INT) systemd 가 깊이 단독으로 다시 띄운다."""
+    code, out, ros, _ = color_run(tmp_path, end_scan_after=4, run_s=12, off=off)
+    assert code == 1 and '컬러 끄기 뒤 깊이가 안 돌아옴 → 카메라 다시 켬' in out, (code, out, ros)
+    assert '스캔 끝 → 컬러 끔' not in out, out
+    assert ros.splitlines()[-1] == 'int' and ros.count('launch ') == 1, ros
+
+
+def test_depth_loss_with_failed_colour_off_restarts_the_camera_depth_only(tmp_path):
+    """스캔 중 컬러 켜자 깊이 0 장 · 끄기도 실패 (1): 깊이가 돌아오지 않으면 카메라를 다시 켠다 · 이 스캔 동안 표시 유지."""
+    code, out, ros, failed = color_run(tmp_path, depth_dies_with_color=True, run_s=12, off='fail')
+    assert code == 1 and '카메라 다시 켬' in out and failed, (code, out, ros)
+    assert '깊이 끊김 → 컬러 끔' not in out, out

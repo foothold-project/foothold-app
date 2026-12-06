@@ -82,7 +82,20 @@ if [ "${SPEED%%.*}" -ge 5000 ] 2>/dev/null; then COLOR=${FH_D435I_COLOR_PROFILE-
 PROFILE_ARGS=; [ -n "$COLOR" ] && PROFILE_ARGS="rgb_camera.color_profile:=$COLOR"
 heard() { timeout "${FH_ROS_ECHO_S:-4}" ros2 topic echo --once "$1" >/dev/null 2>&1; }
 color_set() { timeout 15 ros2 param set "$NODE" enable_color "$1" >/dev/null 2>&1; }
-color_off() { color_set false; color_on=0; touch "$COLOR_FAILED"; echo "depth: $1 → 컬러 끔 · 이 스캔 동안 깊이 단독"; }
+# 끄기는 종료값을 믿지 않는다 (Humble ros2 param set 은 거부돼도 0 · Codex 3 차). 값이 False 이고 깊이가 다시 들리는지 보고,
+# 아니면 스크립트를 끝내 systemd 가 카메라를 깊이 단독 (enable_color:=false) 으로 다시 띄우게 한다.
+color_is_off() { timeout 10 ros2 param get "$NODE" enable_color 2>/dev/null | grep -qi false; }
+color_check_off() {
+  local i
+  color_set false
+  for i in 1 2 3; do
+    color_is_off && heard "$NODE/depth/camera_info" && return 0
+    sleep 1
+  done
+  echo "depth: 컬러 끄기 뒤 깊이가 안 돌아옴 → 카메라 다시 켬 (깊이 단독)"
+  exit 1
+}
+color_off() { touch "$COLOR_FAILED"; color_check_off; color_on=0; echo "depth: $1 → 컬러 끔 · 이 스캔 동안 깊이 단독"; }
 color_on=0; color_t=0; color_seen=0
 taskset -c 5 ros2 launch realsense2_camera rs_launch.py enable_color:=false $PROFILE_ARGS enable_infra1:=false enable_infra2:=false \
   depth_module.depth_profile:=640x480x30 initial_reset:=false > "$TRACE/depth-camera-$(date +%Y%m%d-%H%M%S).log" 2>&1 &
@@ -115,7 +128,7 @@ while kill -0 $HEALTH 2>/dev/null && kill -0 $CAM 2>/dev/null; do
     zero=0; badn=0; t=0; continue
   fi
   rm -f "$COLOR_FAILED"
-  if [ $color_on = 1 ]; then color_set false; color_on=0; echo "depth: 스캔 끝 → 컬러 끔 (깊이 단독)"; fi
+  if [ $color_on = 1 ]; then color_check_off; color_on=0; echo "depth: 스캔 끝 → 컬러 끔 (깊이 단독)"; fi
   if [ "$n" -gt 0 ]; then seen=1; zero=0; else zero=$((zero + 1)); fi
   # 11/24 팀장: 시계가 카메라보다 늦게 맞춰져 지연이 터무니없으면 (음수 · 0.5 초 넘음) 5 초 이어질 때 카메라를 다시 켬.
   # START (우리 모드) 중에는 다시 켜지 않음 (걷는 중 깊이가 몇 초 끊기지 않게 · 기록만 남음).
