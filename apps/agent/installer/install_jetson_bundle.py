@@ -122,50 +122,101 @@ def enable_autostart(root):
 SERVICE_BACKUP = 'service-backup'   # 앞 판 백업 폴더 안: 설치 전 유닛 파일 · HiPAN 덧붙임 (손 되돌리기 · 실패 되돌리기)
 
 
-def refresh_service(root, keep):
-    """12/06 Codex VERIFY-HIPAN-E5750 막음 1 · 2: 사용자 유닛이 있으면 새 판 본문으로 다시 쓰고 (옛 판 유닛의
-    FH_HIPAN_MODEL 이 새 런처 기본값을 이기지 않게), FH_HIPAN_MODEL 을 주는 덧붙임은 keep 폴더로 옮긴다. 다른 덧붙임 (음성 등)
-    은 그대로. 되돌릴 (경로, 바이트) 목록을 돌려준다.
-    VERIFY-HIPAN-E5750B 막음: 덧붙임을 하나라도 바꾸기 전에 전부 검사한다. FH_HIPAN_MODEL 과 다른 값이 섞인 덧붙임이 하나라도
-    있으면 아무것도 옮기지 않고 멈춘다. 바꾸는 도중 오류가 나면 이미 바꾼 파일을 모두 되돌리고 다시 올린다."""
-    unit, _ = autostart_unit.unit_paths(root.parent)
-    moves = []
-    for path in autostart_unit.hipan_drop_ins(root.parent):
-        lines = [l for l in path.read_text().splitlines() if l.strip() and not l.strip().startswith('#')]
-        if any(l.strip() != '[Service]' and not (l.startswith('Environment=') and l.count('=') == 2
-                                                  and autostart_unit.HIPAN_KEY+'=' in l) for l in lines):
-            raise ValueError('drop-in mixes FH_HIPAN_MODEL with other settings: '+str(path))
-        moves.append((path, path.read_bytes()))
-    old_unit = unit.read_bytes() if unit.is_file() and not unit.is_symlink() else None
-    undo = []
+class ServiceRestoreFailed(RuntimeError):
+    """유닛 · 덧붙임을 설치 전으로 되돌리지 못함. 손으로 service-backup/snapshot 에서 되돌려야 한다."""
+
+
+def service_snapshot(home):
+    """유닛 파일과 덧붙임 폴더 전체 (파일 · 모드 · 바이트). 없으면 None."""
+    unit, drop = autostart_unit.unit_paths(home)
+    def one(path):
+        return (path.read_bytes(), path.stat().st_mode & 0o7777) if path.is_file() and not path.is_symlink() else None
+    files = {p.name: one(p) for p in sorted(drop.iterdir())} if drop.is_dir() else None
+    return dict(unit=one(unit), drop=files, drop_mode=drop.stat().st_mode & 0o7777 if drop.is_dir() else None)
+
+
+def restore_snapshot(home, snap):
+    """snapshot 그대로 통째로 되돌리고 바이트 · 모드 대조. 실패하면 ServiceRestoreFailed (크게 알림)."""
+    unit, drop = autostart_unit.unit_paths(home)
     try:
-        for path, data in moves:
-            keep.mkdir(parents=True, exist_ok=True)
-            (keep/path.name).write_bytes(data)
-            undo.append((path, data))
-            path.unlink()
-        if old_unit is not None:
-            keep.mkdir(parents=True, exist_ok=True)
-            (keep/unit.name).write_bytes(old_unit)
-            text = autostart_unit.unit_text(root).encode()
-            if text != old_unit:
-                undo.append((unit, old_unit))
-                temporary = unit.with_name(unit.name+'.hipan.tmp')
-                temporary.write_bytes(text)
-                temporary.chmod(0o600)
-                temporary.replace(unit)
-    except BaseException:
-        restore_service(undo)
+        def put(path, value):
+            if value is None:
+                if path.exists() or path.is_symlink():
+                    path.chmod(0o600)
+                    path.unlink()
+                return
+            if path.exists():
+                path.chmod(0o600)
+            path.write_bytes(value[0])
+            path.chmod(value[1])
+        put(unit, snap['unit'])
+        if snap['drop'] is None:
+            if drop.is_dir():
+                drop.chmod(0o700)
+                for p in drop.iterdir():
+                    put(p, None)
+                drop.rmdir()
+        else:
+            drop.mkdir(parents=True, exist_ok=True)
+            drop.chmod(0o700)
+            for p in drop.iterdir():
+                if p.name not in snap['drop']:
+                    put(p, None)
+            for name, value in snap['drop'].items():
+                put(drop/name, value)
+            drop.chmod(snap['drop_mode'])
+        if service_snapshot(home) != snap:
+            raise ServiceRestoreFailed('restored service files differ from snapshot')
+    except ServiceRestoreFailed:
         raise
-    return undo
+    except BaseException as error:
+        raise ServiceRestoreFailed(repr(error)) from error
 
 
-def restore_service(undo):
-    """refresh_service 가 바꾼 유닛 · 덧붙임을 설치 전 바이트로 (0600)."""
-    for path, data in reversed(undo):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        path.chmod(0o600)
+def refresh_service(root, keep):
+    """12/06 Codex VERIFY-HIPAN-E5750 막음 1 · 2 · B · C: 사용자 유닛이 있으면 새 판 본문으로 다시 쓰고 (옛 판 유닛의
+    FH_HIPAN_MODEL 이 새 런처 기본값을 이기지 않게), FH_HIPAN_MODEL 만 주는 덧붙임은 keep 폴더로 옮긴다. 다른 덧붙임 (음성 등)
+    은 그대로. 거래처럼: 바꾸기 전에 유닛 · 덧붙임 폴더 전체를 메모리와 keep/snapshot 에 떠 두고, 검사 · 옮기기 · 쓰기 어느
+    단계에서 오류가 나도 통째로 되돌린 뒤 바이트 대조한다. 섞인 덧붙임이 하나라도 있으면 아무것도 바꾸지 않고 멈춘다.
+    바뀐 것이 있으면 snapshot 을, 없으면 None 을 돌려준다 (호출자가 뒤 단계 실패 때 restore_snapshot 에 넘김)."""
+    home = root.parent
+    unit, drop = autostart_unit.unit_paths(home)
+    snap = service_snapshot(home)
+    try:
+        moves = []
+        for path in autostart_unit.hipan_drop_ins(home):
+            data = path.read_bytes()
+            lines = [l for l in data.decode(errors='replace').splitlines() if l.strip() and not l.strip().startswith('#')]
+            if any(l.strip() != '[Service]' and not (l.startswith('Environment=') and l.count('=') == 2
+                                                      and autostart_unit.HIPAN_KEY+'=' in l) for l in lines):
+                raise ValueError('drop-in mixes FH_HIPAN_MODEL with other settings: '+str(path))
+            moves.append(path)
+        text = autostart_unit.unit_text(root).encode() if snap['unit'] is not None else None
+        if not moves and (text is None or text == snap['unit'][0]):
+            return None
+        backup = keep/'snapshot'      # 손 되돌리기용 사본 (유닛 · 덧붙임 폴더 전체)
+        backup.mkdir(parents=True, exist_ok=True)
+        if snap['unit'] is not None:
+            (backup/unit.name).write_bytes(snap['unit'][0])
+            (keep/unit.name).write_bytes(snap['unit'][0])
+        if snap['drop'] is not None:
+            (backup/drop.name).mkdir(exist_ok=True)
+            for name, value in snap['drop'].items():
+                if value is not None:
+                    (backup/drop.name/name).write_bytes(value[0])
+        for path in moves:
+            (keep/path.name).write_bytes(snap['drop'][path.name][0])
+            path.unlink()
+        if text is not None and text != snap['unit'][0]:
+            temporary = unit.with_name(unit.name+'.hipan.tmp')
+            temporary.write_bytes(text)
+            temporary.chmod(0o600)
+            temporary.replace(unit)
+    except BaseException:
+        if service_snapshot(home) != snap:
+            restore_snapshot(home, snap)
+        raise
+    return snap
 
 
 def hipan_selected(root):
@@ -190,7 +241,7 @@ def install_or_update(root, version, do_install, *, ctl=systemctl, enabled=autos
         if autostart and not enabled():
             turn_on(root)
         return 'same'
-    backup, was_on, undo = None, False, []
+    backup, was_on, snap = None, False, None
     if root.exists():
         was_on = enabled()
         ctl('stop', UNIT)
@@ -203,21 +254,29 @@ def install_or_update(root, version, do_install, *, ctl=systemctl, enabled=autos
         if backup is not None and (backup/'private').is_dir():
             shutil.copytree(backup/'private', root/'private', symlinks=True, dirs_exist_ok=True)
         (root/'VERSION').write_text(json.dumps(version, indent=2)+'\n')
-        undo = refresh_service(root, (backup or root.with_name('foothold-robot.service-pre'))/SERVICE_BACKUP)
-        if undo:
+        snap = refresh_service(root, (backup or root.with_name('foothold-robot.service-pre'))/SERVICE_BACKUP)
+        if snap is not None:
             ctl('daemon-reload')
         if was_on or autostart:
             turn_on(root)
     except BaseException:
-        restore_service(undo)   # 유닛 · 덧붙임을 설치 전 바이트로
-        if undo:
-            ctl('daemon-reload')
+        restore_failed = None
+        if snap is not None:   # 유닛 · 덧붙임을 설치 전 바이트로 통째로 (대조 실패면 ServiceRestoreFailed 로 크게 멈춤)
+            try:
+                restore_snapshot(root.parent, snap)
+                ctl('daemon-reload')
+            except ServiceRestoreFailed as failed:
+                restore_failed = failed
+                print('SERVICE_RESTORE_FAILED '+str(failed)+'; 손으로 앞 판 백업 '+SERVICE_BACKUP+'/snapshot 에서 되돌리세요',
+                      file=sys.stderr)
         if backup is not None:
             if root.exists():
                 root.rename(root.with_name(backup.name.replace('.bak-', '.failed-', 1)))
             backup.rename(root)
-            if was_on:
+            if was_on and restore_failed is None:
                 ctl('start', UNIT)
+        if restore_failed is not None:   # 유닛 · 덧붙임이 설치 전과 다름: 서비스를 올리지 않고 크게 멈춘다
+            raise restore_failed
         raise
     return 'installed' if backup is None else 'updated'
 
@@ -447,6 +506,10 @@ def main(argv=None):
             print('설치·빌드·자동 점검 완료. '+('자동 시작은 꺼 두었습니다 (--no-autostart).' if args.no_autostart else
                   '자동 시작을 켰습니다: 지금 연결하고, 등록 전이면 앞 카메라로 등록 QR 을 기다립니다. 기록 ~/foothold-robot-run.log'))
         return 0
+    except ServiceRestoreFailed as error:
+        print('!!! 설치 중단 · 사용자 서비스 유닛 · 덧붙임 되돌리기 실패: '+str(error)+'. 서비스를 켜지 말고 앞 판 백업의 '
+              +SERVICE_BACKUP+'/snapshot 으로 ~/.config/systemd/user 를 손으로 되돌린 뒤 daemon-reload 하세요 !!!', file=sys.stderr)
+        return 3
     except (ValueError, OSError, KeyError, subprocess.SubprocessError) as error:
         print('설치 중단: '+str(error)+'; 앞 판이 있었으면 제자리로 되돌렸습니다 (새 부분 설치는 foothold-robot.failed-* 로 보존). 새 설치였다면 실행하지 마세요.', file=sys.stderr)
         return 2

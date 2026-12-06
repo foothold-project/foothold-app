@@ -195,3 +195,68 @@ def test_error_while_moving_puts_moved_drop_ins_back(tmp_path, monkeypatch):
         I.refresh_service(root, tmp_path/'keep')
     assert (drop/'a-hipan.conf').read_text() == ROLLBACK and (drop/'b-hipan.conf').read_text() == ROLLBACK
     assert unit.read_text() == OLD_UNIT
+
+
+# ---- 12/06 Codex VERIFY-HIPAN-E5750C: 거래처럼. 어느 단계 오류든 유닛 · 덧붙임 폴더를 통째로 원래 바이트 · 모드로 ----
+def fault_home(tmp_path):
+    root = tmp_path/'foothold-robot'
+    root.mkdir()
+    (root/'code.txt').write_text('old')
+    unit, drop = service(tmp_path, **{'a-hipan': ROLLBACK, 'b-hipan': ROLLBACK, 'zz-voice-a25': VOICE})
+    (drop/'b-hipan.conf').chmod(0o400)   # Codex 재현: 읽기 전용 두 번째 덧붙임
+    return root, I.service_snapshot(tmp_path)
+
+
+STAGES = {
+    'check': ('read_bytes', lambda p: p.name == 'b-hipan.conf'),
+    'move': ('unlink', lambda p: p.name == 'b-hipan.conf'),
+    'keep-write': ('write_bytes', lambda p: p.parent.name == I.SERVICE_BACKUP and p.name == 'b-hipan.conf'),
+    'unit-write': ('replace', lambda p: p.name.endswith('.hipan.tmp')),
+}
+
+
+@pytest.mark.parametrize('stage', sorted(STAGES) + ['daemon-reload', 'autostart'])
+def test_any_stage_error_restores_service_files_byte_for_byte(tmp_path, monkeypatch, stage):
+    root, before = fault_home(tmp_path)
+    if stage in STAGES:
+        name, hit = STAGES[stage]
+        real = getattr(Path, name)
+        def broken(self, *a, **k):
+            if hit(self):
+                raise OSError('injected '+stage)
+            return real(self, *a, **k)
+        monkeypatch.setattr(Path, name, broken)
+    calls = []
+    def ctl(*args):
+        calls.append(args)
+        if stage == 'daemon-reload' and args == ('daemon-reload',) and calls.count(args) == 1:
+            raise OSError('injected daemon-reload')
+    def turn_on(_):
+        if stage == 'autostart':
+            raise OSError('injected autostart')
+    with pytest.raises(OSError, match='injected'):
+        I.install_or_update(root, V2, fake_install('v2'), ctl=ctl, enabled=lambda: True, clock=CLOCK, turn_on=turn_on)
+    monkeypatch.undo()
+    assert I.service_snapshot(tmp_path) == before          # 유닛 · 덧붙임 폴더 전체 바이트 · 모드
+    assert (root/'code.txt').read_text() == 'old' and ('start', I.UNIT) in calls
+
+
+def test_restore_failure_stops_loudly_and_does_not_start(tmp_path, monkeypatch):
+    root, before = fault_home(tmp_path)
+    monkeypatch.setattr(I, 'restore_snapshot', lambda home, snap: (_ for _ in ()).throw(I.ServiceRestoreFailed('injected')))
+    calls = []
+    def turn_on(_):
+        raise OSError('autostart')
+    with pytest.raises(I.ServiceRestoreFailed):
+        I.install_or_update(root, V2, fake_install('v2'), ctl=lambda *a: calls.append(a), enabled=lambda: True,
+                            clock=CLOCK, turn_on=turn_on)
+    assert ('start', I.UNIT) not in calls and (root/'code.txt').read_text() == 'old'
+    keep = root/I.SERVICE_BACKUP/'snapshot'
+    assert (keep/I.UNIT).read_text() == OLD_UNIT and (keep/(I.UNIT+'.d')/'b-hipan.conf').read_text() == ROLLBACK
+
+
+def test_restore_snapshot_detects_mismatch(tmp_path, monkeypatch):
+    root, before = fault_home(tmp_path)
+    monkeypatch.setattr(I, 'service_snapshot', lambda home: {'unit': None, 'drop': None, 'drop_mode': None})
+    with pytest.raises(I.ServiceRestoreFailed):
+        I.restore_snapshot(tmp_path, before)
