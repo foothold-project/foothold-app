@@ -415,8 +415,8 @@ def test_real_uvicorn_current_agent_causal_take_transfer_stop(seeded, tmp_path, 
                 await reply(one, await send(one, 'cmd', robot=rid, lease_id=lease, seq=1, axes=[1, 0, 0]))
                 await until(lambda: any(c.velocity[0] > 0 for c in bridge.commands))
                 await reply(two, await send(two, 'lease.request', robot=rid))
-                requested = await read(boss, lambda m: m.get('t') == 'lease.requested')
-                await reply(boss, await send(boss, 'lease.respond', robot=rid, request_id=requested['request_id'], accept=True))
+                # X1 (팀장 12/06 18:47): 요청은 총괄 결재 없이 바로 안전 넘김. 별도 uvicorn 프로세스라 conftest 의 옛 결재 흐름
+                # monkeypatch 가 닿지 않으므로 운영 값 그대로 잰다 (Codex VERIFY-ROBOTTAB2: lease.requested 기다리다 시간 초과)
                 newer = (await read(two, lambda m: m.get('t') == 'lease' and m.get('lease_id')))['lease_id']
                 await until(lambda: session.lease_id == newer)
                 assert newer != lease and session.stop_ref > first_ref

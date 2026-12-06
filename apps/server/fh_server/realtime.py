@@ -4676,7 +4676,9 @@ class Realtime:
                 return None
             if op == 'TIMEOUT':
                 close_lease_request(db, self.settings.org_id, rid, 'STALE', body['at'])
-            if op == 'REQUEST' and (body.get('data') or {}).get('request_id'):
+            # X1 결재 없이 넘김 (route AUTO) 은 대기 행을 열지 않는다: 결재함에는 넘김이 끝난 grant 의 APPROVED 한 줄만
+            # (팀장 12/06 18:47 「결재 칸에는 넘어간 기록만」 · Codex VERIFY-ROBOTTAB2 넘김 중 PENDING 노출)
+            if op == 'REQUEST' and (body.get('data') or {}).get('request_id') and body['data'].get('route') != 'AUTO':
                 open_lease_request(db, self.settings.org_id, rid, user, body['data'], body['at'])
             if op == 'APPROVAL_DECIDED':
                 # 조종권 요청 결재 (11/29 18:04): approvals 행 · APPROVAL 이력 · 요청자 알림이 한 트랜잭션.

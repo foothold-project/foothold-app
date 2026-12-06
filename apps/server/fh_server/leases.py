@@ -103,7 +103,7 @@ class Request:
     robot_name: str | None = None
     duration: str | None = None  # LEASE_DURATIONS chosen by the requester (A4 기간), or None
     hold_s: float | None = None  # period length from the grant; None: no timer
-    auto: bool = False  # X1 결재 없이 바로 넘김: 결재 기록은 넘김이 끝난 grant() 에서만 (취소되면 REQUEST_CLOSED)
+    auto: bool = False  # X1 결재 없이 바로 넘김: 대기 행 없음 · 결재 기록은 넘김이 끝난 grant() 에서만 (취소되면 아무 행도 없음)
 
 
 @dataclass
@@ -232,8 +232,6 @@ class Arbiter:
             body['route'] = req.route
         targets = dict.fromkeys([req.actor.connection, *req.approvers])
         effects = [self.effect(c, robot, **body) for c in targets]
-        if req.auto and result == 'CANCELED':
-            effects.append(self.audit(robot, 'REQUEST_CLOSED', req.actor))  # 결재 없이 넘김이 끝나지 못함: 대기 행 CANCELED
         if result != 'ACCEPTED':
             effects += [self.notify(robot, req.actor)]  # the requester's button goes back (lease_actions)
         return effects
@@ -498,8 +496,9 @@ class Arbiter:
             req.auto = True
             data = {'request_id': req.id, 'assignee_id': assignee['id'] if assignee else None,
                     'route': 'AUTO', 'duration': duration}
-            # 결재 기록 (넘어갔습니다) 은 안전 넘김이 실제로 끝난 grant() 에서만 남긴다 (Codex VERIFY-ROBOTTAB-1931:
-            # STOP · 리모컨 · 0 확인 시간 넘김으로 취소되면 대기 행을 CANCELED 로 닫음 · result())
+            # 결재 기록 (넘어갔습니다) 은 안전 넘김이 실제로 끝난 grant() 에서만 남긴다 (Codex VERIFY-ROBOTTAB-1931).
+            # REQUEST 의 route AUTO 는 대기 행을 열지 않는다 (realtime.record · VERIFY-ROBOTTAB2): STOP · 리모컨 · 0 확인
+            # 시간 넘김으로 취소되면 결재 칸에 아무것도 남지 않음
             return [self.audit(robot, 'REQUEST', actor, holder, data=data),
                     *self.begin(robot, actor, req, cause='lease_transfer')]
         if not approvers:

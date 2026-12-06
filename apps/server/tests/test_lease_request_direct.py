@@ -28,8 +28,8 @@ def test_wire_request_grants_without_approval(client, seeded, rt):  # noqa: F811
 
 @pytest.mark.parametrize('end', ['CONFIRM', 'APP_STOP', 'REQUESTER_CANCEL'])
 def test_auto_record_only_when_handover_completes(client, seeded, rt, end):  # noqa: F811
-    """Codex VERIFY-ROBOTTAB-1931: 넘김이 grant 전에 취소되면 (STOP · 요청자 거둠 · 0 확인 시간 넘김) 결재 칸에 「승인」 이
-    남으면 안 된다. 요청 때 연 대기 행은 CANCELED 로 닫히고, 넘김이 끝났을 때만 APPROVED (결재 없이) 한 줄."""
+    """Codex VERIFY-ROBOTTAB-1931 · ROBOTTAB2: 결재 없이 넘김은 대기 행을 열지 않는다. 넘김 중 결재함은 비어 있고, grant 전에
+    취소되면 (STOP · 요청자 거둠 · 0 확인 시간 넘김) 아무 행도 없으며, 넘김이 끝났을 때만 APPROVED (결재 없이) 한 줄."""
     from .test_a4_lease_followup import rows
     from .test_realtime import drain_audit
     rid = seeded['robots']['mine']
@@ -39,6 +39,12 @@ def test_auto_record_only_when_handover_completes(client, seeded, rt, end):  # n
         assert reply(two, send(two, 'lease.request', rid))['ok']
         assert receive(ag, 'lease')['lease_id'] is None
         stop = receive(ag, 'stop')
+        # 넘김 중 (STOP 확인 전): 결재함에 대기 행이 없다 (Codex VERIFY-ROBOTTAB2 · 결재 칸에는 넘어간 기록만)
+        drain_audit(client, rt)
+        assert rows(client) == []
+        pending = client.get('/api/v1/approvals?status=PENDING', headers=app_token(client, 'admin'))
+        assert pending.status_code == 200
+        assert [x for x in pending.json()['items'] if x['kind'] == 'LEASE_REQUEST'] == []
         if end == 'CONFIRM':
             ag.send_json(state(4, stop_ref=stop['stop_ref']))
             assert receive(ag, 'lease')['lease_id'] is not None
@@ -51,14 +57,16 @@ def test_auto_record_only_when_handover_completes(client, seeded, rt, end):  # n
                 assert reply(two, send(two, 'lease.cancel', rid))['ok']
             assert rt.arbiter.robot(str(rid)).holder is None
     drain_audit(client, rt)
+    if end != 'CONFIRM':  # 넘어가지 않았으니 결재 칸에 남는 것이 없다
+        assert rows(client) == []
+        return
     (row,) = rows(client)
     assert row.requester_id == seeded['users']['two']
-    assert row.status == ('APPROVED' if end == 'CONFIRM' else 'CANCELED'), end
-    assert row.decided_at is not None
+    assert row.status == 'APPROVED' and row.decided_at is not None
 
 
 def test_auto_stop_confirm_timeout_closes_pending():
-    """0 확인 시간 넘김 (STOP_REF_EXHAUSTED 가 아닌 평소 마감) 도 같은 닫힘: 결재 없이 넘김의 결재 기록은 grant 에서만."""
+    """0 확인 시간 넘김 (STOP_REF_EXHAUSTED 가 아닌 평소 마감): 결재 없이 넘김의 결재 기록은 grant 에서만이라 남지 않음."""
     from .test_leases import Clock
     from apps.server.fh_server import leases
     clock = Clock()
@@ -70,4 +78,4 @@ def test_auto_stop_confirm_timeout_closes_pending():
     arb.robot(rid).latched = False  # 잠긴 로봇은 확인 없이도 준다 (12/03 22:43) · 잠기지 않은 넘김만 취소
     clock.at += 3  # 0 확인 2 초 넘김
     ops = [e.body.get('op') for e in arb.tick() if e.target == 'audit']
-    assert 'REQUEST_CLOSED' in ops and 'APPROVAL_DECIDED' not in ops
+    assert 'STOP_CONFIRM_FAILED' in ops and 'APPROVAL_DECIDED' not in ops
