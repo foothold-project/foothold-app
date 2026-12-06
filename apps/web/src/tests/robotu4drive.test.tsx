@@ -524,6 +524,20 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     view('rgb'); expect(open()).toBe(1);
   });
 
+  // 8830 16:03: rgb 소켓이 라이다 · 깊이 뒤 8.8 s 에 열렸음(Chrome 은 한 호스트에 연결 중 소켓을 하나씩) → 카메라 소켓을 맨 먼저, 신호 소켓은 그림 뒤 또는 3 s 뒤
+  it('실기 조종 뷰: drive-media 소켓은 카메라(rgb)가 맨 먼저 · camera-signal 은 첫 그림 전에는 열지 않음', () => {
+    vi.stubGlobal('RTCPeerConnection', class {});
+    try {
+      mount('u-park'); serve('r7');
+      const media = FakeWS.all.filter((x) => x.url.includes('/robots/r7/drive-media/')).map((x) => x.url.split('/').pop());
+      expect(media[0]).toBe('rgb'); expect(media).toContain('lidar');
+      expect(FakeWS.all.some((x) => x.url.endsWith('/camera-signal'))).toBe(false);
+      const rgb = FakeWS.all.filter((x) => x.url.endsWith('/drive-media/rgb') && x.readyState !== 3).pop()!;
+      act(() => { rgb.open(); rgb.recv({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA' }); });
+      expect(FakeWS.all.filter((x) => x.url.endsWith('/robots/r7/camera-signal')).length).toBe(1);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('카메라가 멈춰 마지막 그림이면 그림 위 글 없이 흐리게 · 카메라 단추 옆 노란 점 + 마우스 올림 한 줄(팀장 11/30 13:02 · 옛: 배지 「앞 카메라 · 멈춤」 + 큰 칸 위 가운데 경고 · Codex b5b87a70 P2)', () => {
     mount('u-park'); serve('r7');
     const rgb = FakeWS.all.filter((x) => x.url.endsWith('/drive-media/rgb') && x.readyState !== 3).pop()!;

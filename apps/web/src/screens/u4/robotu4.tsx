@@ -511,8 +511,9 @@ export function jobLine(run: Run | null, route: Route | null, b: Board) {
 //  팀장 12/03 17:50: 라이다 · 깊이는 고른 칸(큰 칸 · 작은 칸 보기)과 상관없이 로봇 탭이 열린 동안 늘 둘 다 받는다. 센서 흐름 칸 · 로봇 뷰 라이다 누적 ·
 //  작은 칸이 서로를 끊지 않게(옛 07:27 f09e58b89 규칙: 고른 칸 하나만 열어 깊이 칸이면 라이다 「안 받음」, 라이다 칸이면 깊이 「-」)
 function useFeeds(id: string, can: boolean, sim: boolean, demo = false) {
-  const lidar = useDriveFeed(id, 'lidar', can, sim, demo), depth = useDepthFeed(id, can, sim, demo);
+  // 카메라를 먼저(팀장 12/06 15:27 · 8830 16:03 rgb 소켓이 라이다 · 깊이 뒤 8.8 s): Chrome 은 한 호스트에 연결 중 소켓을 하나씩 두므로 연 차례 = 붙는 차례
   const rgb = useDriveFeed(id, 'rgb', can, sim, demo);
+  const lidar = useDriveFeed(id, 'lidar', can, sim, demo), depth = useDepthFeed(id, can, sim, demo);
   return { rgb: useQuiet(rgb), depth, lidar: useQuiet(lidar), fault: rgb.why === BODY_FAULT || lidar.why === BODY_FAULT };   // fault = 칸 글에서 지운 까닭 중 사람이 할 일(W133 결정 가 · 섬 한 줄)
 }
 /** 로봇 탭 카메라 · 라이다 칸(W124 · mai 01:39): 로봇 상태 확인 중(BODY_CHECK) 까닭은 덧줄로 쓰지 않고 「카메라 신호 없음」 · 「라이다 신호 없음」 만.
@@ -552,6 +553,8 @@ export const SrcTag = ({ v }: { v: 'lidar' | 'depth' | 'rgb' }) => <span classNa
  *  누적은 robotu4 useLidarAccum(로봇 단위 · lidaracc) 하나를 두 칸이 같이 쓴다 */
 /** 작은 칸 크기(u4.css .views .small 248 × 150) — 큰 칸이 이 칸과 같은 그림이 되게(lidar3d likeView) */
 export const SMALL_PANE = [248, 150] as const;
+/** JPEG 카메라 첫 판이 이만큼 안 오면 WebRTC 신호를 그냥 연다 */
+export const RTC_WAIT_MS = 3000;
 /** goal = 우클릭 · 길게 누름 목표점(팀장 12/03 18:56 · 19:13 「앱 안 3D 공간 조작은 모두 같게」 · 큰 칸 · 작은 칸 둘 다). 시점은 뒤 2 m 하나(앞 / 뒤 단추 없음) */
 function Lidar({ feed, compact = false, sim = false, go2 = null, same = false, goal, splat = null, wire = null }: { feed: DriveFeed; compact?: boolean; sim?: boolean; /** 배경 카메라 3DGS(지도 없는 실기 지도 칸 · livesplat.ts) */ splat?: ArrayBuffer | null; /** 그 위 실시간 메시 선틀(useLiveMesh) */ wire?: ArrayBuffer | null; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose; same?: boolean; goal?: (p: { fwd: number; left: number } | null) => void }) {
   // 앞 / 뒤 단추 뺌(팀장 12/03 21:04 · 12/05 15:39 · 12/06 15:27 「뒤보기 필요 없음」): 라이다 큰 칸 · 작은 칸 · 지도 칸 모두 기본 뒤 2 m 하나. 끌기 · 휠 · 우클릭 목표는 그대로
@@ -1820,9 +1823,13 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 켜진 탭 = 카메라 아닌 쪽 보기(큰 칸이 라이다 · 깊이 · 지도면 그것, 큰 칸이 카메라면 작은 칸) · 맞바꾼 뒤 「카메라」 가 켜져 있던 것(팀장 12/03 18:52)
   const tabOn: View = vw !== 'rgb' ? vw : subV;
   useSimCamRate(simBody ? b.v : null, at, simBody && !mainCamera && !insetCamera, r.id);
+  // WebRTC 신호는 JPEG 카메라 첫 판 뒤(또는 RTC_WAIT_MS 뒤)에 연다 · 한 번 열면 이 로봇 동안 그대로(WebRtcCamera ready)
+  const [rtcGo, setRtcGo] = useState(false), picNow = hasPicture(fs.rgb);
+  useEffect(() => { setRtcGo(false); const t = setTimeout(() => setRtcGo(true), RTC_WAIT_MS); return () => clearTimeout(t); }, [r.id]);
+  useEffect(() => { if (picNow) setRtcGo(true); }, [picNow]);
   const camera = <Cam fs={fs} big={mainCamera} can={can} see={see} b={b} demo={demo} sim={!!r.sim} robot={r.id} />;
   const canStream = (can || see) && !r.sim && !demo && driveMediaGate(r.id, s) === 'ok';
-  const front = canStream ? <WebRtcCamera key={r.id} robot={r.id} fallback={camera} onLive={setCameraLive} /> : camera;
+  const front = canStream ? <WebRtcCamera key={r.id} robot={r.id} fallback={camera} onLive={setCameraLive} ready={rtcGo} /> : camera;
   // STOP 상태 줄 · 잠금 안내(보통 = 3D 칸 왼쪽 위 줄 칸 · 큰 보기 = 키 줄 아래 위 가운데 알림 한 칸 ztoast · 팀장 11/30 02:43 29.png: 임무 카드 · 실시간 정보 위에 겹쳤음)
   const notes = offTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-offline><IsleText t={offTag} one /></div>
           : <>{stopRow && isGateStopText(stopRow.text) && !gapTail ? <StopCard className="g dk" tone={stopRow.tone === 'bad' ? 'bad' : 'warn'} title={GATE_STOP_TITLE} parts={gatePartsOf(stopRow.text)!} data-a23="stop-line" data-sd-stop-phase />
