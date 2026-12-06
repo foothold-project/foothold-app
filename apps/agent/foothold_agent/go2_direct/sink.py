@@ -50,6 +50,9 @@ SERVER_ALLOWED = frozenset({ZERO, (1.5, 0., 0.), (-1.5, 0., 0.), (0., 1., 0.), (
 SERVER_MEASURE = frozenset((0., sign * vy, 0.) for vy in (.10, .15) for sign in (1., -1.))
 
 
+_HAND_YIELDED = object()   # _call: SDK 직전 손 확인에 양보함 (보내지 않음)
+
+
 def _slew_axis(current, target, elapsed, acceleration, braking):
     if current * target < 0:
         # Brake to zero first. Only the time left in this tick can accelerate.
@@ -1309,7 +1312,10 @@ class Go2Sink:
             sdk = getattr(client, method)
             if guard is not None and not guard():
                 return None
-            code = sdk(*args)
+            # 손 확인을 SDK 진입과 같은 문장에서 한 번 더: 위 확인 뒤 LowState 에 반영된 손 입력도 이긴다 (Codex ROBOT3J 2).
+            code = sdk(*args) if guard is None or guard() else _HAND_YIELDED
+            if code is _HAND_YIELDED:
+                return None
         except BaseException as error:
             # SDK exception text (and arbitrary class names) can contain private
             # values. Keep the diagnostic vocabulary fixed and never print args.
@@ -1646,7 +1652,11 @@ class Go2Sink:
         if gate_zero:
             if self._start_route():
                 if runner_zero:
-                    self.runner.velocity(ZERO)   # 실행기에는 stop=1 이 아니라 속도 0 묶음 (UDP 한 묶음 · 막히지 않음)
+                    # START 표시 파일 조회 (_start_route) 동안 손 입력이 반영됐을 수 있다: 보내기 직전에 잠금 안에서 손을 다시
+                    # 보고, 송신도 같은 잠금 안에서 한다 (UDP 한 묶음 · 막히지 않음 · Codex ROBOT3J 1). 손 리모컨이 늘 이긴다.
+                    with self._lock:
+                        if not self._remote_active() and not self._hand_yield():
+                            self.runner.velocity(ZERO)   # 실행기에는 stop=1 이 아니라 속도 0 묶음
                 return
             # 순정 (START 실행기가 돌지 않음): 관문 닫힘은 SDK Move(0) 하나만, 실행기 송신 0 (Codex ROBOT3I 막음 2).
             return self._quiet_zero(client)

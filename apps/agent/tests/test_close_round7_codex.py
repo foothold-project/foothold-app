@@ -1,4 +1,4 @@
-"""Codex ROBOT3G (VERIFY-ROBOT3G-CODEX.md) 독립 재현 probe_round7.py 를 옮김. 바꾼 곳은 표식 한 줄과 after-retry-check 기대 (아래 주석).
+"""Codex ROBOT3G (VERIFY-ROBOT3G-CODEX.md) 독립 재현 probe_round7.py 를 옮김. 바꾼 곳은 표식 한 줄 (after-retry-check 도 재시도 0 건, ROBOT3J).
 
 Round 7 mock probes. Uses real Gate, Session, and LowState parser with fake SDK."""
 
@@ -162,11 +162,8 @@ def test_handset_beats_retry(monkeypatch, source, hand, phase):
     assert hits == [(name, line)] and samples == [(hand == 'stick', True)] and not callback.is_alive()
     print(f'closure={source} phase={phase} hand={hand} point={hits} '
           f'published={samples} calls={[call[:-1] for call in calls]}')
-    if phase == 'after-retry-check':
-        # 마지막 손 확인 (SDK 직전) 이 끝난 뒤 · SDK 진입 전에 들어온 손 입력은 호스트가 거둘 수 없다 (작성자 판단 ·
-        # 팀장 「확인과 SDK 사이 창은 크기를 적음」). 이미 확인을 지난 Move(0) 1 건까지만, StopMove 는 0.
-        assert len(calls) == 2 and calls[1][1:3] == ('Move', ZERO)
-        return
+    # after-retry-check 도 같은 기대 (Codex ROBOT3J 2): _call 이 SDK 호출과 같은 문장에서 손을 한 번 더 보므로, 마지막 확인
+    # 뒤 · SDK 진입 전에 반영된 손 입력에도 재시도 Move(0) 를 내지 않는다. 손 리모컨이 늘 이긴다.
     assert len(calls) == 1, 'retry must yield to the observed handset input'
 
 
