@@ -335,6 +335,9 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, 
             & (Robot.id == ScheduleSlot.robot_id)).where(ScheduleSlot.org_id == org_id, ScheduleSlot.kind == 'BATTERY_SWAP',
             ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at, Robot.simulation.is_(True), Robot.shift_crew.is_not(None),
             Robot.archived_at.is_(None))))
+        # 정비 (점검 · 쉬는 칸) 안인 로봇은 스케줄러가 충전을 끈다 (in_maintenance): 충전 행이 겹쳐도 충전 자리가 아니다 (Codex 재검수 2)
+        charging_now -= set(db.scalars(select(ScheduleSlot.robot_id).where(ScheduleSlot.org_id == org_id,
+            ScheduleSlot.kind == 'MAINTENANCE', ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at)))
         if connected is not None:
             charging_now = {r for r in charging_now if str(r) in connected}
         photo = photo_ok is not None and needs_photo(db, version)

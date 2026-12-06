@@ -82,6 +82,23 @@ def test_a_lone_connected_charger_is_not_called_out_even_with_a_disconnected_swa
         shift_mod.needs_photo = real
 
 
+def test_a_charge_row_of_a_robot_in_maintenance_is_not_a_charging_seat(shifts):
+    """Codex 재검수 2: 연결된 점검 로봇 (third) 의 충전 행과 정비 칸이 함께 활성이면 스케줄러는 그 충전을 끈다. 그 행을 충전
+    자리로 세면 실제 유일한 충전 target 을 불러 잘랐다. 정비 중 로봇은 세지 않아 target 을 부르지 않는다."""
+    factory, org, target, slot_id, good, owner, at = shifts
+    swap_id = uuid4()
+    with factory.begin() as db:
+        third = db.scalar(select(Robot.id).where(Robot.name == 'third'))
+        db.add(ScheduleSlot(id=swap_id, org_id=org, robot_id=target, kind='BATTERY_SWAP', created_by=owner,
+                            start_at=at - timedelta(minutes=10), end_at=at + timedelta(minutes=40), memo='charge'))
+        db.add(ScheduleSlot(org_id=org, robot_id=third, kind='MAINTENANCE', created_by=owner,
+                            start_at=at - timedelta(minutes=5), end_at=at + timedelta(minutes=55), memo='점검'))
+    ready = {str(target): (80, good['floor_id'], good['map_version_id'])}
+    assert shift.claim(factory, org, slot_id, 'OVERHEAT', 0, ready, at, 30, connected=live(factory, target)) is None
+    with factory() as db:
+        assert db.get(ScheduleSlot, swap_id).end_at == at + timedelta(minutes=40)
+
+
 def charge_on(worker):
     return [f for f in worker.seen if f.get('t') == 'sim.charge' and f.get('on')]
 
