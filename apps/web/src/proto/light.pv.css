@@ -11,7 +11,9 @@
 .proto.light .seg2 span.on{background:#1F2421;color:#FFFFFF}
 /* 2D · 3D 보기 전환(data-dim-seg · 임무 탭 지도 · 새 임무 · 지도 탭 · 지도 편집 · 지형 · 지도 파일 미리 보기 한 규칙): 고르지 않은 쪽도 검정 글(흐린 회색은 고장처럼 보임 · 팀장 12/07 07:19), 고른 쪽은 바탕으로 구분.
    새 임무 지도 위 단추는 인라인 어두운 유리라 밝은 판에서 검정 글이 묻힘 → 밝은 판은 다른 seg2 와 같은 밝은 바탕 */
-.proto.light [data-dim-seg] button:not(.on):not([aria-pressed="true"]){color:#1F2421}
+.proto.light [data-dim-seg] button:not(.on):not([aria-pressed="true"]):not([data-big="sim"]){color:#1F2421}
+/* 시뮬 주소 지도 머리줄(옛 칸 .fh.ap-in.old 의 mx-seg · html .fh .btn 이 고른 쪽 표시를 덮어 두 단추가 같은 흰 단추 · Codex 12/07 막음 1): 다른 자리와 같게 고른 쪽 검정 바탕 흰 글. 안 고른 쪽은 그대로 흰 바탕 검정 글 */
+.proto.light .mx-seg[data-dim-seg]>.btn[aria-pressed="true"]{background:#1F2421;border-color:#1F2421;color:#FFFFFF}
 .proto.light [data-dim-seg][data-big-seg]{background:#F6F7F6!important;border-color:#DCE0DE}
 .proto.light .rcard.on{background:rgba(24,160,126,.10);border-color:#18A07E}
 .proto.light .rcard .av{background:#F6F7F6}

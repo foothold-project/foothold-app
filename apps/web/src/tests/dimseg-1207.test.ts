@@ -10,8 +10,12 @@ import cloud from '../screens/u7/cloud-preview.tsx?raw';
 
 describe('2D · 3D 전환 단추 글색', () => {
   it('밝은 판: 고르지 않은 쪽 = 검정(#1F2421), 새 임무 지도 위 단추는 밝은 바탕', () => {
-    expect(lightCss).toContain('.proto.light [data-dim-seg] button:not(.on):not([aria-pressed="true"]){color:#1F2421}');
+    // 「시뮬」(data-big="sim")은 2D · 3D 가 아니라 원래 색 그대로(Codex 12/07 막음 2)
+    expect(lightCss).toContain('.proto.light [data-dim-seg] button:not(.on):not([aria-pressed="true"]):not([data-big="sim"]){color:#1F2421}');
     expect(lightCss).toMatch(/\.proto\.light \[data-dim-seg\]\[data-big-seg\]\{background:#F6F7F6!important/);
+  });
+  it('시뮬 주소 머리줄(옛 칸 mx-seg): 고른 쪽 검정 바탕 흰 글 · 안 고른 쪽 흰 바탕 검정 글', () => {
+    expect(lightCss).toContain('.proto.light .mx-seg[data-dim-seg]>.btn[aria-pressed="true"]{background:#1F2421;border-color:#1F2421;color:#FFFFFF}');
   });
   it('2D · 3D 전환이 있는 화면 여섯 파일 일곱 곳이 모두 data-dim-seg', () => {
     const n = (s: string) => (s.match(/role="group" aria-label="[^"]*" data-dim-seg/g) ?? []).length;
