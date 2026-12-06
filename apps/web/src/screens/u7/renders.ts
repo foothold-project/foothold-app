@@ -5,6 +5,7 @@
 // 목록이 없거나 그 판이 없으면 지금 자산(3D 모형 · 판 썸네일) 그대로.
 import { useEffect, useState } from 'react';
 import type { MapVersion } from '../../../../contracts/ts';
+import { api } from '../../api';
 
 export type Render = { persp?: string; top?: string; pick?: string; /** 층 목록 썸네일 전용 자른 탑뷰(판 사각과 같은 가로세로비 · 지형 범위로 확대). 시작점 · 금지 구역을 얹는 칸은 top 을 씀(좌표 그대로 · 00:15 조정) */ thumb?: string; /** 컬러 3D 모형(서버 판이 점토인 층 · 지도 탭 · 임무 탭 3D 와 층 썸네일이 씀) */ glb?: string };
 const DIR = `${import.meta.env.BASE_URL ?? '/'}map-renders/`;
@@ -25,6 +26,37 @@ export const renderNow = () => now;
 export const resetRenders = () => { list = null; now = null; };
 // 로그인 전에 미리 받아 둠: 서버 모형 없는 시뮬 월드 판도 목록의 glb 로 3D 를 연다(modelOf · 팀장 12/06 05:59 「시뮬레이션은 3D 로 구성」). 시험은 직접 부름
 if (import.meta.env.MODE !== 'test' && typeof fetch === 'function') void renderList();
+
+type Lineage = { id: string; copied_from_id?: string | null; base_version_id?: string | null };
+const roots = new Map<string, Promise<string | undefined>>();
+/** 렌더가 묶인 판 id: 편집 저장 · 되돌리기로 생긴 새 판은 목록에 없으니 앞 판(copied_from_id · base_version_id)을 거슬러 올라가 목록에 있는 판을 찾는다
+ *  (팀장 12/06 23:56 「편집 저장 뒤 큰 칸 컬러 그림이 점토로」). 목록이 비었거나 끝까지 없으면 undefined */
+export function renderRoot(v: Lineage): Promise<string | undefined> {
+  let p = roots.get(v.id);
+  if (!p) {
+    p = renderList().then(async (m) => {
+      if (!Object.keys(m).length) return undefined;
+      let cur: Lineage | null = v;
+      for (let i = 0; i < 8 && cur; i++) {
+        if (m[cur.id]) return cur.id;
+        const up: string | null | undefined = cur.copied_from_id ?? cur.base_version_id;
+        if (!up) return undefined;
+        if (m[up]) return up;
+        cur = await api.version(up).catch(() => null);
+      }
+      return undefined;
+    });
+    roots.set(v.id, p);
+  }
+  return p;
+}
+/** renderRoot 를 화면에서: null = 찾는 중 · undefined = 렌더 없는 판 */
+export function useRenderRoot(v?: Lineage | null): string | null | undefined {
+  const [got, setGot] = useState<{ id?: string; root?: string } | null>(null);
+  useEffect(() => { let live = true; if (!v) { setGot({ id: undefined, root: undefined }); return; }
+    void renderRoot(v).then((root) => { if (live) setGot({ id: v.id, root }); }); return () => { live = false; }; }, [v?.id]);
+  return !v ? undefined : got && got.id === v.id ? got.root : null;
+}
 
 /** 목록의 파일 이름 → 주소(절대 주소는 그대로) */
 export const renderUrl = (f: string) => (/^(https?:)?\//.test(f) ? f : DIR + f);

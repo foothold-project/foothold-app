@@ -14,14 +14,30 @@ export function parseObjects(raw) {
     if (!Object.values(v).every((n) => typeof n === 'number' && Number.isFinite(n)) || !(v.sx > 0 && v.sx <= 20 && v.sy > 0 && v.sy <= 20 && v.h > 0 && v.h <= 5)) {
       throw new Error(`FH_SIM_OBJECTS ${i} 번 물체 값`);
     }
-    return v;
+    return o?.kind === 'stairs' || o?.kind === 'ramp' ? { ...v, kind: o.kind } : v;
   });
 }
+/** 계단 한 단 높이(웹 지형 편집기 KIND.stairs 처음 값 rise 0.12 m) */
+export const STAIR_RISE = 0.12;
 
 /** 물체 → scene.xml 끝 worldbody (상자 반 크기 · 바닥 위 · yaw 돌림). 없으면 '' */
 export function objectsXml(objects) {
   if (!objects.length) return '';
   const f = (n) => Number(n.toFixed(4));
-  return '<worldbody>' + objects.map((o, i) => `<body name="${objectName(i)}" pos="${f(o.x)} ${f(o.y)} ${f(o.z + o.h / 2)}" euler="0 0 ${f(o.yaw)}">`
-    + `<geom name="${objectName(i)}_box" type="box" size="${f(o.sx / 2)} ${f(o.sy / 2)} ${f(o.h / 2)}" rgba="0.55 0.6 0.66 1"/></body>`).join('') + '</worldbody>';
+  const rgba = 'rgba="0.55 0.6 0.66 1"';
+  return '<worldbody>' + objects.map((o, i) => {
+    // 지형 추가의 계단 · 경사(팀장 12/06 23:56 「시뮬에서도 그 모양」): 긴 쪽(sx, 몸 x 축) 으로 + 쪽이 높다. 몸 자리 = 바닥 가운데
+    if (o.kind === 'stairs') {
+      const n = Math.max(1, Math.round(o.h / STAIR_RISE)), run = o.sx / n;
+      return `<body name="${objectName(i)}" pos="${f(o.x)} ${f(o.y)} ${f(o.z)}" euler="0 0 ${f(o.yaw)}">` + Array.from({ length: n }, (_, k) => { const hk = (o.h * (k + 1)) / n;
+        return `<geom name="${objectName(i)}_step${k}" type="box" pos="${f(-o.sx / 2 + run * (k + 0.5))} 0 ${f(hk / 2)}" size="${f(run / 2)} ${f(o.sy / 2)} ${f(hk / 2)}" ${rgba}/>`; }).join('') + '</body>';
+    }
+    if (o.kind === 'ramp') {
+      const a = Math.atan2(o.h, o.sx), t = 0.04, L = Math.hypot(o.sx, o.h);
+      return `<body name="${objectName(i)}" pos="${f(o.x)} ${f(o.y)} ${f(o.z)}" euler="0 0 ${f(o.yaw)}">`
+        + `<geom name="${objectName(i)}_ramp" type="box" pos="0 0 ${f(o.h / 2 - t / 2 / Math.cos(a))}" euler="0 ${f(-a)} 0" size="${f(L / 2)} ${f(o.sy / 2)} ${f(t / 2)}" ${rgba}/></body>`;
+    }
+    return `<body name="${objectName(i)}" pos="${f(o.x)} ${f(o.y)} ${f(o.z + o.h / 2)}" euler="0 0 ${f(o.yaw)}">`
+      + `<geom name="${objectName(i)}_box" type="box" size="${f(o.sx / 2)} ${f(o.sy / 2)} ${f(o.h / 2)}" ${rgba}/></body>`;
+  }).join('') + '</worldbody>';
 }

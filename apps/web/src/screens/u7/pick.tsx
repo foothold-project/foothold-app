@@ -17,7 +17,7 @@ import { CloudPreview, CloudTop, readCloud, useVoxelCloud, type CloudFile } from
 import { mapName, mapText } from './map-names';
 import { EmptyArt as Art } from '../../emptyart';
 import { AddFloor, FloorFlow } from './floorflow';
-import { PERSP_CAM, fieldScan, useDarkBg, useRender } from './renders';
+import { PERSP_CAM, fieldScan, useDarkBg, useRender, useRenderRoot } from './renders';
 import type { Robot, User } from '../../fake';
 
 import '../../proto/ui.pv.css';
@@ -102,9 +102,11 @@ const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; 
 /** 층 줄 썸네일: 컬러 렌더 위 그림이 있으면 그것(renders.ts), 없으면 판 썸네일 */
 // 층 줄 썸네일 = 위에서 내려다본 컬러 탑(top.mini · 팀장 12/03 22:30 owner-2230/257 · 258 「모든 현장 · 층 컬러 탑뷰」). 탑이 없을 때만 퍼스펙 → 판 썸네일.
 export function RenderThumb({ id, v }: { id: string; v?: MapVersion }) {
-  const persp = useRender(id, 'persp', v?.copied_from_id), full = useRender(id, 'top', v?.copied_from_id);   // 되돌린 판 = 되돌린 대상 판 렌더
+  const root = useRenderRoot(v), key = root ?? (v ? undefined : id);   // 되돌린 판 · 편집 저장한 판 = 렌더가 있는 앞 판의 렌더(renderRoot)
+  const persp0 = useRender(key, 'persp', v?.copied_from_id), full0 = useRender(key, 'top', v?.copied_from_id);
+  const persp = root === null ? null : persp0, full = root === null ? null : full0;
   // 층 줄은 위에 얹는 표시가 없어 목록 전용 자른 그림(thumb · 지형 범위로 칸 꽉)을 먼저. 없으면 판 사각 그대로인 top(00:15 조정)
-  const cut = useRender(full ? id : undefined, 'thumb', v?.copied_from_id), topRaw = full && cut !== null ? cut ?? full : full === undefined ? undefined : null;
+  const cut = useRender(full ? key : undefined, 'thumb', v?.copied_from_id), topRaw = full && cut !== null ? cut ?? full : full === undefined ? undefined : null;
   const topDark = useDarkBg(topRaw, !!v && fieldScan(v)), top = topRaw && topDark === null ? null : topDark;   // 실측 판 Top 둘레 흰 바탕 = 카드 톤(새 임무 카드와 같은 useDarkBg · thumb 이 이미 어두우면 그대로)
   // 렌더가 없는 3D 지도 파일 판(voxel_map) = 서버 칸으로 위에서 본 높이색 점(지도 다듬기 29 · 평면 점유 그림 대신) · 받는 동안 · 실패면 판 썸네일
   const cells = useVoxelCloud(persp === undefined && top === undefined && v && voxelOf(v) ? v.id : undefined);
@@ -463,8 +465,10 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
   // 되돌린 판(copied_from_id)은 되돌린 대상 판 렌더를 이어 씀(map-version 35cf588fe)
   // 12/06 팀장 05:15 「지도 구도 이렇게 하라고 했잖아」: 큰 칸 첫 모습 = persp 그림(밝은 컬러 · 남쪽에서 비스듬히 본 판 전체) 그대로, 끌거나 휠을 쓰면 같은 카메라의 3D 로 넘어감
   // 05:25 고침: 공동구 · 경기장 · 해외 플랜트는 지금 첫 그림(pick) 구도 · 톤 그대로 두고 3D 만 되게. 표에 없는 판은 옛 길(pick ?? persp 그림)
-  const shot = v ? PERSP_CAM[v.id] ?? (v.copied_from_id ? PERSP_CAM[v.copied_from_id] : undefined) : undefined;
-  const pick = useRender(v?.id, 'pick', v?.copied_from_id), pers = useRender(v?.id, 'persp', v?.copied_from_id);
+  const root = useRenderRoot(v);   // 편집 저장으로 생긴 판도 앞 판의 렌더 · 카메라를 이어 씀(팀장 12/06 23:56)
+  const shot = v ? PERSP_CAM[v.id] ?? (v.copied_from_id ? PERSP_CAM[v.copied_from_id] : undefined) ?? (root ? PERSP_CAM[root] : undefined) : undefined;
+  const pick0 = useRender(root ?? undefined, 'pick', v?.copied_from_id), pers0 = useRender(root ?? undefined, 'persp', v?.copied_from_id);
+  const pick = root === null ? null : pick0, pers = root === null ? null : pers0;
   const persp = pick === null || pers === null ? null : shot ? (shot.pane === 'pick' ? pick : pers) ?? pick ?? pers : pick ?? pers;
   const cells = useVoxelCloud(v && voxelOf(v) && persp === undefined ? v.id : undefined);   // 렌더 없는 3D 지도 파일 판 = 서버 칸 점(지도 다듬기 28)
   const none = !!t.tree && !blds.length;

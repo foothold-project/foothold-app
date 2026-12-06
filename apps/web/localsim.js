@@ -102,7 +102,7 @@ export function localAssets(dir) {
 /** 지도 컬러 렌더 그림 폴더(webp · index.json · 컬러 모형 glb, 저장소 밖 · 지도 그림은 커밋하지 않음). FH_MAP_RENDERS 이 상대 경로면 apps/web 기준.
  *  12/04 renders-1204r/web = renders/web 위에 2 층 · 지붕 컬러 다시 렌더 + glb (팀장 18:2x 「둘 다 넣음」)
  *  12/05 renders-1205s/web = 1204r 위에 고르기 큰 칸(pick)을 팀장 12/04 05:06 각도(지도 열기 3D 보기 · 정북 42°)로 · scripts/map-pick.sha256 */
-export const MAP_RENDERS_DEFAULT = '/home/jay/data/foothold/owner-0124/renders-2330/web';   // 12/06 23:40 renders-1205s + 테스트 층 셋 미로 보정 탑 (maptex-2043/app-2333 · MAPTAB-LEFT-2330)
+export const MAP_RENDERS_DEFAULT = '/home/jay/data/foothold/owner-0124/deliver-1205/maptex-2043/app-2333/web';   // 12/06 23:56 조정: 테스트 층 렌더는 미로 작업자 산출물 하나로 (renders-1205s + 미로 보정 탑 · glb)
 export function mapRendersDir(env) {
   const value = env.FH_MAP_RENDERS?.trim() || MAP_RENDERS_DEFAULT;
   return isAbsolute(value) ? value : join(WEB, value);
