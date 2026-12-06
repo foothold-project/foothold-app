@@ -173,7 +173,10 @@ class Gait:
             lowlevel = start_active()
             running = self.policy if lowlevel else None
             output_latch = s.latched and not (scan and not lowlevel and not s._operator_stop)
-            code = ('GAIT_LATCHED' if latched or output_latch else
+            # START · AME-2 에서 순정 Classic · Sports 로 나가는 넘김은 정지 잠김 중에도 실행기에 맡긴다 (팀장 12/06 19:33).
+            # 실행기가 앱 STOP 중 넘김을 받아 (runner.cpp gait_under_stop_) 멈춤 1 초를 다시 본 뒤 앉혀 순정으로 넘긴다. 잠금은 그대로.
+            exit_lowlevel = lowlevel and gait in RUNNER_KEYS and s.runner is not None
+            code = ('GAIT_LATCHED' if (latched or output_latch) and not exit_lowlevel else
                     'GAIT_NOT_READY' if gait == 'ame2' and running != 'ame2'
                     and (not self.ame2_enabled or s.runner is None) else
                     'GAIT_LEASE_LOST' if not s.posture_authorized(lease) else
@@ -210,7 +213,10 @@ class Gait:
                 elif s.actions.busy or s._posture is not None:
                     code = 'GAIT_BUSY'
                 else:
-                    return self._send_runner(request_id, gait, RUNNER_KEYS[gait], 'runner')
+                    sent = self._send_runner(request_id, gait, RUNNER_KEYS[gait], 'runner')
+                    if self.pending is not None and s._operator_stop:
+                        self.pending['under_stop'] = s.generation
+                    return sent
             self._report(request_id, gait, 'REJECTED', code)
             return False
 
@@ -319,7 +325,8 @@ class Gait:
             elif self.sink.now() >= p['deadline']:
                 self.pending = None
                 self._report(p['request_id'], p['gait'], 'FAILED', 'GAIT_TIMEOUT')
-        elif self.sink._operator_stop:
+        elif self.sink._operator_stop and p.get('under_stop') != self.sink.generation:
+            # 잠금 중에 보낸 순정 넘김 (실행기 gait_under_stop_) 은 그 잠금으로는 끊지 않는다. 그 뒤 새 STOP (세대 바뀜) 은 끊는다.
             self.cancel()
         elif not start_active() and p.get('code') == 'RUNNER_STARTED' and self._confirmed(p['gait']):
             self.pending = None

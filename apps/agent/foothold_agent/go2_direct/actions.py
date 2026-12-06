@@ -21,6 +21,8 @@ LOWLEVEL = {'Sit': 'R1+B', 'RiseSit': 'R1+B', 'StandDown': 'L2+A', 'Stretch': 'R
             'Hello': 'R2+B', 'Heart': 'R2+Y', 'Damp': 'L2+B', 'Greet': 'L1+A'}
 # START 중에도 순정 SDK 로 보내는 읽기 전용 조회 (apps/contracts LowlevelQuery · 팀장 11/26 10:19 · #498)
 LOWLEVEL_QUERY = frozenset({'CheckMode', 'AutoRecoveryGet'})
+# START 에서 정지 잠금 중에도 실행기로 보내는 제자리 낮추기 키 (엎드리기 · 앉기). 일어서기 · 동작 · 걷기는 풀기 뒤.
+LOWER_IN_PLACE = frozenset({'StandDown', 'Sit'})
 TIMEOUT_S = 2.
 # Firmware does not report action completion. Bound the accepted-motion wait
 # generously, then resume ordinary STOP retries. StandUp/StandDown retain their
@@ -104,8 +106,11 @@ class Actions:
                   'BUSY' if self.job is not None or self.inflight or self.executing is not None or s._posture is not None else
                   'DUPLICATE' if (lease, request_id) in self.seen else
                   'NOT_AUTHORIZED' if not s.posture_authorized(lease) else
-                  # 잠금 중 (연결 종료 · 출력 고장 · 「조종 시작」 전) 에는 키를 보내지 않는다: 일어서기 관문 (sink C1) 과 같은 규칙
-                  'LATCHED' if s.latched else
+                  # 잠금 중 (연결 종료 · 출력 고장 · 「조종 시작」 전) 에는 키를 보내지 않는다: 일어서기 관문 (sink C1) 과 같은 규칙.
+                  # 제자리에서 낮추는 키 (엎드리기 L2+A · 앉기 R1+B 정책 중) 는 잠금 중에도 보낸다 (팀장 12/06 19:33 · 19:34 「앱에
+                  # 엎드리기 있잖아. 왜 못 앉아.」): 실행기는 앱 STOP 중에도 이 키를 받고 (app_input.cpp: START 키만 stopped) 리모컨이
+                  # 쓰는 중이면 remote 로 버린다. 순정 엎드리기도 잠금 중 그대로 받는다 (sink.posture_blocked).
+                  'LATCHED' if s.latched and action not in LOWER_IN_PLACE else
                   'CONFIRM_REQUIRED' if action in DANGEROUS and confirmed is not True else None)
         if reason:
             return 'REJECTED', reason
