@@ -102,8 +102,15 @@ export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, 
     if (!goAfter) return;
     if (g.can) { setGoAfter(false); pressed.current.clear(); g.go(); return; }
     if (g.say || g.ownOn) { setGoAfter(false); pressed.current.clear(); return; }
-    if (g.act && !g.act.busy && !pressed.current.has(g.act.label)) { pressed.current.add(g.act.label); g.act.run(); }
-  });   // eslint-disable-line react-hooks/exhaustive-deps
+    if (g.act && !g.act.busy && !pressed.current.has(g.act.label)) { stuck.current = 0; pressed.current.add(g.act.label); g.act.run(); return; }
+    // 이미 누른 관문이 끝났는데(거절 · 배정 PENDING · 잠금 해제 거절) 그대로면 기다림을 풂: 단추가 다시 켜지고 그 관문 글이 보임(Codex 20:25 img13 막음 · 「보내는 중…」 에 멈춤)
+    if (g.act && !g.act.busy && pressed.current.has(g.act.label)) {
+      if (!stuck.current) { stuck.current = Date.now(); setTimeout(() => setTick((k) => k + 1), 1600); }
+      else if (Date.now() - stuck.current > 1500) { stuck.current = 0; setGoAfter(false); pressed.current.clear(); }
+    } else stuck.current = 0;
+  });
+  const stuck = useRef(0), [, setTick] = useState(0);
+  useEffect(() => { if (!goAfter) return; const t = setTimeout(() => { setGoAfter(false); pressed.current.clear(); }, 20_000); return () => clearTimeout(t); }, [goAfter]);   // eslint-disable-line react-hooks/exhaustive-deps
   const rehearsing = !!chosen && !pick, shownName = rehearsing ? `${chosen.name} 예행` : sim?.name ?? '', finished = !!g.own && DONE.includes(g.own.status), checks = useChecks(finished ? g.own : null, cancel);
   useEffect(() => { if (!rehearsing || !sim) return; NAME_AS.set(sim.name, shownName); return () => { NAME_AS.delete(sim.name); }; }, [sim?.name, shownName]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (g.own?.run_id && shownName) { RUN_AS.set(g.own.run_id, shownName); if (rehearsing) REH_RUNS.add(g.own.run_id); } }, [g.own?.run_id, shownName]);   // eslint-disable-line react-hooks/exhaustive-deps
