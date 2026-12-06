@@ -1,0 +1,46 @@
+"""12/06 19:49 ~ 19:58 실기 순정 행동 명령 결함 재현 (GO2X-INPLACE-1922 8 절 · 8-2). 가짜 표본 · 가짜 시계만, 로봇 없음."""
+from test_voice_gait_cues import rig as cue_rig, said
+from foothold_agent.go2_direct.actions import finished, settled
+from foothold_agent.voice.runner import POSE_NO_WAIT_S
+
+STANDING = dict(state='STANDING', still=False, settled=True, sequence=10, motion_state=100)
+
+
+def test_standing_body_still_is_enough_to_start():
+    # 결함 1 · 3: Sports 로 서 있는 몸은 관절 떨림으로 still 이 늘 거짓 → 앉기 · 엎드리기 MOVING, 일어서기 확인 시간 초과
+    assert settled(STANDING)
+    assert not settled(dict(STANDING, settled=False))
+    assert settled(dict(state='LYING', still=True))
+
+
+def test_gesture_is_done_when_factory_returns_to_walking_state():
+    # 결함 2 · 1: 기지개 · 악수 · 하트 뒤 60 초 BUSY (act-sit-no · act-greet-no). 걸음 상태 (100 · 2010) 로 돌아와 멈추면 끝
+    assert finished(STANDING, 5)
+    assert finished(dict(STANDING, motion_state=2010), 5)
+    assert not finished(dict(STANDING, motion_state=1013), 5)          # 동작 뒤 다시 서는 중
+    assert not finished(STANDING, 10)                                  # 접수 뒤 새 표본이 아님
+    assert not finished(dict(STANDING, settled=False), 5)              # 아직 움직임
+    assert finished(dict(state='SITTING', still=True, sequence=11, motion_state=1007), 5)
+
+
+def test_pose_failure_is_not_spoken_when_body_reached_the_pose(tmp_path):
+    # 결함 3: 엎드리기 성공 (height 0.07) 인데 act-lie-no · 일어서기 성공인데 act-stand-no
+    r, played, run = cue_rig(tmp_path)
+    run(1, 'sport', stand='up')
+    run(0.3, 'sport', posture=('p1', 'stand_down', 'RUNNING', 'STARTED'), stand='up')
+    run(0.3, 'sport', posture=('p1', 'stand_down', 'FAILED', 'TIMEOUT'), stand='up')
+    run(1.0, 'sport', posture=('p1', 'stand_down', 'FAILED', 'TIMEOUT'), stand='down')
+    run(POSE_NO_WAIT_S + 1, 'sport', posture=('p1', 'stand_down', 'FAILED', 'TIMEOUT'), stand='down')
+    assert 'act-no' not in said(played)
+    # 이미 서 있는데 일어서기 (WRONG_POSTURE): 못 함 말 없음
+    run(0.3, 'sport', posture=('p2', 'stand_up', 'REJECTED', 'WRONG_POSTURE'), stand='up')
+    run(POSE_NO_WAIT_S + 1, 'sport', posture=('p2', 'stand_up', 'REJECTED', 'WRONG_POSTURE'), stand='up')
+    assert 'act-no' not in said(played)
+
+
+def test_pose_failure_is_spoken_when_body_did_not_move(tmp_path):
+    r, played, run = cue_rig(tmp_path)
+    run(1, 'sport', stand='up')
+    run(0.3, 'sport', posture=('p1', 'stand_down', 'REJECTED', 'MOVING'), stand='up')
+    run(POSE_NO_WAIT_S + 1, 'sport', posture=('p1', 'stand_down', 'REJECTED', 'MOVING'), stand='up')
+    assert said(played) == ['act-no']
