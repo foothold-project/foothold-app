@@ -9,7 +9,7 @@ import '../App';
 import { clearPlans, keptPlan } from '../screens/missions';
 import { kept } from '../screens/mapedit';
 import { DEMO_DONE, NOT_CLASSIC, POST_WAIT } from '../screens/u7/scan';
-import { NOT_STARTED, plainReason, postStop } from '../screens/mapmake';
+import { NOT_STARTED, POST_GAVE_UP, plainReason, postStop } from '../screens/mapmake';
 import { SCAN_GAIT_LOCK, gaitWhy } from '../gait';
 import { NO_SIGNAL } from '../drivemedia';
 import { DEMO, demoReset } from '../screens/demoscan';
@@ -694,3 +694,27 @@ for (const [st, code, S] of [[404, 'NOT_FOUND', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaa
     expect($('[data-floor-post]')).toBeNull();               // 원본 대기 글 없음 = 저장 끝(위 저장 글이 안내)
   }, 20000);
 }
+
+it('PC 저장 뒤 지도 탭: 후처리 조회 500 을 다시 묻는 동안 원본 대기 글 없음 · 세 번 뒤 멈춤 글(Codex 12/06 VERIFY-GO2X-SCAN8)', async () => {
+  gait = { gait: 'classic', available: ['classic'] };
+  const S = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  let now: MappingProgress | null = prog('RUNNING', { session_id: S }), saved = false;
+  serve(() => now, {
+    'POST /robots/r-a/slam/save': () => { now = prog('SAVING', { session_id: S }); return { status: 202, body: now }; },
+    [`GET /robots/r-a/slam/${S}/post`]: () => err(500, 'INTERNAL', '서버 오류'),
+    'GET /sites': () => ({ status: 200, body: tree(saved ? 'v3' : 'v2') }),
+    'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [V3, { ...V2, status: 'SUPERSEDED' }] : [V2], next_cursor: null } }),
+  });
+  await open();
+  await click(btn('스캔 끝내기', dlg()));
+  saved = true; now = prog('SAVED', { map_version_id: 'v3', session_id: S });
+  await wait(1100); await flush(); await flush(); await flush();
+  expect(location.hash).toBe('#/map');
+  for (const ms of [300, 1500, 2500]) {                       // 1 · 2 · 4 s 뒤 다시 묻는 사이
+    await wait(ms); await flush(); await flush();
+    expect(box.textContent).not.toContain(POST_WAIT);         // 5c323f7d9: 「로봇 원본을 기다리는 중」
+  }
+  await wait(4500); await flush(); await flush();
+  expect($('[data-post-stop]')?.textContent).toBe(POST_GAVE_UP);
+  expect(box.textContent).not.toContain(POST_WAIT);
+}, 25000);

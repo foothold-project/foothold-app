@@ -689,6 +689,7 @@ export function FloorPost({ floor, user, robots, demo = false }: { floor: string
   const got = useFloorScan(floor, user, robots, demo, false, n, true);
   const k = got ? kindOf(got.p, got.j) : 'none', j = got?.j;
   const post = got && (got.p.status === 'SAVED' || got.p.status === 'RECEIVED_ONLY');
+  if (got && got.j === undefined && !got.e) return null;   // 5xx · 끊김 다시 묻는 중 = 아직 모름 · 원본 대기로 보이지 않음(final9 mapmake 와 같음 · Codex 12/06 VERIFY-GO2X-SCAN8)
   if (!got || got.none || !post || (k !== 'processing' && k !== 'failed' && j !== null && !got.e)) return null;   // post 없음(null) = 후처리를 기다리는 중으로 보임
   const retry = async () => {
     if (busy) return; setBusy(true); setMsg('');
