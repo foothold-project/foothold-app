@@ -180,3 +180,16 @@ def test_screen_writer_sends_state_on_a_short_cached_read_without_waiting_for_db
         got = receive(ws, 'state')
         while got.get('stop_gen') != 98:
             got = receive(ws, 'state')
+
+
+def test_latched_speed_jitter_at_threshold_makes_one_transition(rt):
+    """잠긴 채 (STOP 적용 · 출력 0) 속도만 0.05 를 오가면 전이는 처음 확인 한 번뿐 (히스테리시스). 풀리면 다시 전이."""
+    rid = '00000000-0000-4000-8000-000000000001'
+
+    def key(speed, latched=True, gen=5):
+        return rt.state_transition_key(rid, {'t': 'state', 'robot': rid, 'latched': latched, 'stop_applied': latched or None,
+                                             'applied': [0, 0, 0], 'speed': speed, 'stop_gen': gen})
+    keys = [key(s) for s in (0.2, 0.04, 0.051, 0.049, 0.06, 0.03, 0.051)]
+    assert keys[0] != keys[1] and len(set(keys[1:])) == 1
+    assert key(0.051, latched=False) != keys[-1]
+    assert key(0.06, gen=6) != key(0.04, gen=6)  # 새 STOP 세대는 다시 확인부터

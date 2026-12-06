@@ -2854,8 +2854,17 @@ class Realtime:
         speed, applied = body.get('speed'), body.get('applied')
         # 정지 확인 (웹 stopLine 과 같은 조건): 잠겨 있고 이 STOP 을 적용했다고 보고하고 출력 0 · 수평 속도 0.05 미만.
         # 잠기지 않은 로봇은 늘 거짓이라 속도가 문턱을 오가도 전이가 생기지 않는다 (Codex 12:19 · 0.049 ↔ 0.051).
-        stop_confirmed = (body.get('latched') is True and body.get('stop_applied') is True and bool(applied)
-                          and all(v == 0 for v in applied) and speed is not None and speed < STOP_SPEED_ZERO)
+        stopped = body.get('latched') is True and body.get('stop_applied') is True and bool(applied) and all(v == 0 for v in applied)
+        stop_confirmed = stopped and speed is not None and speed < STOP_SPEED_ZERO
+        # 히스테리시스: 같은 STOP 세대에서 한 번 확인되면 잠김 · 적용 · 출력 0 이 이어지는 동안 확인으로 둔다
+        # (잠긴 채 속도만 0.049 ↔ 0.051 을 오가도 전이가 생기지 않음). 세대가 바뀌거나 풀리면 처음부터.
+        seen = self.__dict__.setdefault('stop_confirmed_gen', {})
+        if stop_confirmed:
+            seen[rid] = body.get('stop_gen')
+        elif stopped and seen.get(rid) == body.get('stop_gen'):
+            stop_confirmed = True
+        elif not stopped:
+            seen.pop(rid, None)
         key = json.dumps([body.get(name) for name in STATE_TRANSITION_FIELDS] + [
             {name: run.get(name) for name in ('run_id', 'status', 'step', 'wait_reason', 'fail_code', 'returning')},
             stop_confirmed,
