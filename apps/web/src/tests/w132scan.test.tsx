@@ -565,3 +565,31 @@ describe('W158 지도 탭 목록 오른쪽 칸 · 스캔 중인 층 = 층 화면
     expect(btn('스캔 화면 열기', pane)).toBeUndefined();
   });
 });
+
+// Codex 12/06 18:21 VERIFY-GO2X-SCAN4 막음 1 재현: PC 지도 탭 스캔(u7_6)에서 「스캔 끝내기」 → 서버 저장 확인(SAVED · 판 번호 · 이미 승인) 뒤에도
+// 후처리를 기다리며 「새 지도 처리 중」(#/map/scan/<층>) 에 머물렀다. 팀장 「스캔 한 번이면 만든 지도는 앱 지도 탭에 바로」: 이 화면이 지켜본 세션은
+// 저장 확인 즉시 지도 탭의 그 층 · 저장한 판으로(후처리는 서버가 이어 하고 층 칸의 처리 단계 줄이 보임)
+describe('PC 스캔 저장 뒤 지도 탭 자동 (Codex VERIFY-GO2X-SCAN4 막음 1)', () => {
+  for (const done of ['SAVED', 'RECEIVED_ONLY'] as const) {
+    it(`스캔 끝내기 → ${done} + 판 번호 = 후처리 중이어도 처리 화면에 머물지 않고 #/map 의 저장한 판`, async () => {
+      gait = { gait: 'classic', available: ['classic'] };
+      const S = done === 'SAVED' ? '55555555-5555-4555-8555-555555555555' : '66666666-6666-4666-8666-666666666666';   // 앞 시험이 알린 세션(told)과 겹치지 않게
+      let now: MappingProgress | null = prog('RUNNING', { session_id: S }), saved = false;
+      serve(() => now, {
+        'POST /robots/r-a/slam/save': () => { now = prog('SAVING', { session_id: S }); return { status: 202, body: now }; },
+        [`GET /robots/r-a/slam/${S}/post`]: () => ({ status: 200, body: job({ session_id: S }) }),   // 후처리는 아직 도는 중
+        'GET /sites': () => ({ status: 200, body: tree(saved ? 'v3' : 'v2') }),
+        'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [V3, { ...V2, status: 'SUPERSEDED' }] : [V2], next_cursor: null } }),
+      });
+      await open();
+      await click(btn('스캔 끝내기', dlg()));
+      expect($('[data-u7="u7_8_process"]')).toBeTruthy();
+      saved = true; now = prog(done, { map_version_id: 'v3', session_id: S });
+      await wait(1100); await flush(); await flush(); await flush();
+      expect($('[data-u7="u7_8_process"]')).toBeNull();          // 옛 판: 후처리 DONE 까지 처리 화면
+      expect($('[data-u7="u7_6_scan"]')).toBeNull();
+      expect(location.hash).toBe('#/map');
+      expect(document.body.textContent).toContain(done === 'SAVED' ? '로봇으로 만든 지도를 저장했습니다' : '받은 범위만 지도로 저장했습니다');
+    });
+  }
+});

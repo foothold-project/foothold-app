@@ -111,3 +111,23 @@ def test_scan_gait_switch_and_restore_send_no_stop_or_latch():
     assert session.core.stop_gen == before and not session.core.latch   # 옛 판: 세대 +2
     rpc = [name for name, _ in normal.calls + emergency.calls]
     assert 'StopMove' not in rpc, rpc                                # 옛 판: 시작 · 복귀마다 StopMove
+
+
+def test_scan_from_lying_stands_up_without_stop_or_latch():
+    """Codex 12/06 18:21 VERIFY-GO2X-SCAN4 막음 2: 엎드린 몸에서 스캔을 시작하면 일어서기 단계가 StopMove 3 번 · 정지 세대 · 잠금을 냈다.
+    일어서기 (StandUp → BalanceStand) → ClassicWalk 도 잠금 · StopMove 없이 (사람 STOP · 리모컨 0)."""
+    from test_go2_chain import record, stand_up_measured
+    (clock, sink, normal, emergency, session, _, measured, frame), calls = scan_rig()
+    record(normal, 'StandUp', 'BalanceStand')
+    measured(5, body_height=.1)
+    normal.calls.clear(); emergency.calls.clear()
+    before = session.core.stop_gen, sink.generation
+    slam(frame, 'start', gait='classic')
+    assert not sink.latched                                      # 옛 판: 요청하자마자 sink 잠김 · 세대 +1
+    stand_up_measured(measured, sink)
+    sink.drain(); sink.drain(); frame('ping')
+    measured(0, error_code=2010); frame('ping')
+    assert calls == [True] and session.scanning()
+    rpc = [name for name, _ in normal.calls + emergency.calls]
+    assert 'StandUp' in rpc and 'BalanceStand' in rpc and 'StopMove' not in rpc, rpc   # 옛 판: StopMove 3 번
+    assert (session.core.stop_gen, sink.generation) == before and not session.core.latch and not sink.latched

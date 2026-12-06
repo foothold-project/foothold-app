@@ -493,8 +493,10 @@ class Go2Sink:
         self._flush_posture_log()
         return started
 
-    def _chain_request(self, kind, request_id, name, lease, steps, *, params=None, confirmed=False):
+    def _chain_request(self, kind, request_id, name, lease, steps, *, params=None, confirmed=False, hold=True):
         """Caller owns the lock. 앞 단계가 필요한 앱 요청 (chain.py). 참이면 부르는 쪽이 Core 를 정지로 묶는다 (순정).
+        hold=False: 스캔 걷기 바꾸기의 일어서기 (엎드림 · 앉음 → ClassicWalk). 출력 잠금 (_hold: 세대 +1 · StopMove) 없이
+        속도만 0, 단계마다 같은 규칙 (Codex 12/06 18:21 VERIFY-GO2X-SCAN4 막음 2 · 에이전트 스스로 거는 STOP · 잠금 없음).
         앱 STOP 잠금 중이면 시작하지 않는다 (「조종 시작」 먼저 · 단계 중에 걸리면 chain.refresh 가 멈춘다)."""
         start = start_active()
         a = self.actions
@@ -506,11 +508,14 @@ class Go2Sink:
                   # 잠그는 길이라 여기서 보지 않는다.
                   'LATCHED' if start and self.latched else None)
         if reason is None and steps != 'noop':
-            self.chain.start(kind, request_id, name, lease, steps, params=params, confirmed=confirmed)
+            self.chain.start(kind, request_id, name, lease, steps, params=params, confirmed=confirmed, hold=hold)
             if start:
                 return False
-            self._hold()
-            self._posture_stop_only = True
+            if hold:
+                self._hold()
+                self._posture_stop_only = True
+            else:
+                self.pending = self._ramp_velocity = ZERO
             return True
         status, code = ('REJECTED', reason) if reason else ('SUCCEEDED', 'ALREADY_LYING')
         if kind == 'posture':
@@ -519,7 +524,7 @@ class Go2Sink:
             a.report(request_id, name, status, code)
         return False
 
-    def _posture_request(self, request_id, action, lease, plan=True):
+    def _posture_request(self, request_id, action, lease, plan=True, hold=True):
         # Caller owns the memory lock. plan=False: chain.py 의 한 단계 (다시 계획하지 않음).
         sample = self._posture_sample()
         reason = ('BUSY' if self._posture is not None or self.actions.busy else
@@ -534,8 +539,11 @@ class Go2Sink:
             self.posture_result = dict(request_id=request_id, action=action,
                 status='REJECTED', code=reason, sdk_code=None)
             return False
-        self._hold()
-        self._posture_stop_only = True
+        if hold:
+            self._hold()
+            self._posture_stop_only = True
+        else:   # 스캔 일어서기 단계: 잠금 · StopMove 없이 속도만 0 (자세 일감 동안 drain 은 Move 를 내지 않는다)
+            self.pending = self._ramp_velocity = ZERO
         self._posture = dict(request_id=request_id, action=action, lease=lease,
             stage='start', deadline=self.now()+15.)
         self.posture_result = dict(request_id=request_id, action=action,
