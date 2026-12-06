@@ -60,6 +60,10 @@ def arguments(action, params):
     return tuple(p[k] for k in keys)
 
 
+class _ActionSkipped(Exception):
+    """순정 동작 송신 바로 앞 확인이 송신을 막았다."""
+
+
 class Actions:
     def __init__(self, sink):
         self.sink = sink
@@ -281,7 +285,19 @@ class Actions:
         code, mode, enabled, failure = None, None, None, None
         motion = False
         try:
-            rpc = getattr(s.client, FACTORY_SDK.get(job['action'], job['action']))
+            send = getattr(s.client, FACTORY_SDK.get(job['action'], job['action']))
+
+            def rpc(*args):
+                # 송신 바로 앞 다시 확인 (Codex 12/06 8 차 막음 1 · 2): 마지막 관문 뒤 SDK 호출 전에 들어온 앱 · 음성 STOP (cancel) 과
+                # 손 리모컨 (움직이는 동작만) 은 이 동작을 내보내지 않는다. LowState · 앱 STOP 길은 이 확인을 기다리지 않는다.
+                with s._lock:
+                    if self.job is not job:
+                        raise _ActionSkipped()
+                    if motion and s._remote_holding():
+                        self.job = None
+                        self.report(job['request_id'], job['action'], 'REJECTED', 'REMOTE_HELD')
+                        raise _ActionSkipped()
+                return send(*args)
             # Lookup may initialize an SDK wrapper; STOP during it cancels the call.
             with s._lock:
                 if self.job is not job:
@@ -303,6 +319,8 @@ class Actions:
                     enabled = data
             else:
                 code = value
+        except _ActionSkipped:
+            return   # SDK 호출 없음 · 일감은 이미 끝남 (finally 가 inflight 를 푼다)
         except (AttributeError, NotImplementedError):
             failure = 'UNSUPPORTED'
         except TimeoutError:

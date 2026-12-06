@@ -611,3 +611,139 @@ def test_short_press_release_sends_no_balance_stand(when):
     measured(0); sink.drain(); measured(0); sink.drain()
     assert 'BalanceStand' not in _calls(normal, emergency), normal.calls
     assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'REMOTE_HELD')
+
+
+# ---- Codex 12/06 20:25 8 차 막음 (VERIFY-GO2X-LIVE8-CODEX · probe_before_sdk.py) ----
+
+@pytest.mark.parametrize('event', ['held', 'app-stop'])
+@pytest.mark.parametrize('method', ['StandUp', 'StopMove', 'StandDown'])
+def test_handset_or_app_stop_just_before_posture_sdk_call_sends_nothing(method, event):
+    """8 차 막음 1 · 2: 자세 워커를 SDK 호출 줄 바로 앞에서 멈추고, 다른 스레드에서 실제 LowState 콜백 (막대 0.50) 또는
+    앱 STOP + 비상 워커를 끝낸 뒤 재개한다. 그 자세 송신 (StandUp · 엎드리기 준비 StopMove · StandDown) 은 0 회."""
+    import inspect, sys, threading
+    from test_go2_feedback import low
+    from test_go2_remote_priority import packet
+    clock, sink, normal, emergency, session, client, measured, frame = rig(5 if method == 'StandUp' else 1)
+    feedback, remote = session.feedback, session.feedback.remote
+    measured(); measured(); sink.drain()
+    neutral = low(999); neutral.wireless_remote = packet(ry=0.)
+    feedback.lowstate(neutral)
+    normal.calls.clear(); emergency.calls.clear()
+    posture_sent = []
+
+    def from_posture(name, real):
+        def call(*a):
+            if any(f.function == 'guarded' for f in inspect.stack()):
+                posture_sent.append(name)   # 자세 워커의 감싼 송신에서 나간 SDK 호출만 센다
+            return real(*a)
+        return call
+    for name in ('StandUp', 'StandDown', 'StopMove'):
+        setattr(normal, name, from_posture(name, getattr(normal, name)))
+    request(frame, 'stand_up' if method == 'StandUp' else 'stand_down')
+    assert sink.posture_result['status'] == 'RUNNING'
+    marker = 'code = stop_move()' if method == 'StopMove' else 'code = rpc()'
+    lines, start = inspect.getsourcelines(sink._posture_step)
+    line, = [start + i for i, text in enumerate(lines) if text.strip() == marker]
+    code, paused, failures = sink._posture_step.__code__, [], []
+
+    def publish():
+        try:
+            if event == 'held':
+                clock.value += .01
+                sample = low(1000); sample.wireless_remote = packet(ry=.5)
+                feedback.lowstate(sample)
+            else:
+                frame('stop', cause='user_stop', stop_ref=11)
+                sink.check_watchdog()
+        except BaseException as error:
+            failures.append(repr(error))
+
+    def trace(f, kind, arg):
+        if f.f_code is not code:
+            return None
+        if kind == 'line' and f.f_lineno == line and not paused:
+            t = threading.Thread(target=publish, daemon=True); t.start(); t.join(1)
+            paused.append(len(posture_sent))
+        return trace
+    sys.settrace(trace)
+    try:
+        sink.drain()
+    finally:
+        sys.settrace(None)
+    assert paused and not failures, (paused, failures)
+    assert posture_sent[paused[0]:] == [], (method, event, posture_sent)
+    if event == 'held':
+        assert sink.posture_result['code'] == 'REMOTE_HELD'
+    else:
+        assert session.core.human_latch and sink.posture_result['code'] == 'STOPPED'
+        assert 'StopMove' in [n for n, _ in emergency.calls]   # 앱 STOP 은 먹음
+    measured(0 if method == 'StandUp' else 1); sink.drain()
+    assert not any(n in ('StandUp', 'StandDown', 'BalanceStand') for n in posture_sent[paused[0]:])
+
+
+@pytest.mark.parametrize('runner_sport', ['none', 'stale_still'])
+def test_start_low_moving_uses_lowstate_when_sport_is_absent(tmp_path, monkeypatch, runner_sport):
+    """8 차 합침 막음: START 중에는 순정 SportModeState 가 오지 않는다. 신선한 LowState 정지 · 정지 유지면 멈춤 (False).
+    순정 (START 아님) 은 몸 속도 자료가 없으면 지금처럼 None. 1 초 안의 낡은 움직임 몸 속도는 START 에서도 None (sport_stale 시험)."""
+    from foothold_agent.go2_direct.feedback import Feedback
+    from foothold_agent.policy import trace
+    from test_go2_direct import Clock
+    from test_go2_feedback import low, sport
+    flag = tmp_path / 'foothold-start-active'
+    monkeypatch.setattr(trace, 'START_FLAG', flag)
+    now = Clock()
+    feedback = Feedback('1234-5678', now=now)
+    if runner_sport == 'stale_still':
+        feedback.sportmodestate(sport(1)); now.value += .5
+    feedback.lowstate(low(2)); now.value += .05; feedback.lowstate(low(3))
+    assert feedback.low_moving() is None          # 순정
+    flag.touch()
+    assert feedback.low_moving() is False         # START: LowState 기준
+    feedback.sportmodestate(sport(4, velocity=(.35, 0., 0.))); now.value += .3
+    feedback.lowstate(low(5))
+    assert feedback.low_moving() is None          # 낡은 지 1 초 안 · 움직임 몸 속도
+    now.value += 1.; feedback.lowstate(low(6)); now.value += .05; feedback.lowstate(low(7))
+    assert feedback.low_moving() is False
+
+
+@pytest.mark.parametrize('event', ['held', 'app-stop'])
+def test_handset_or_app_stop_just_before_factory_action_sdk_call_sends_nothing(event):
+    """8 차 막음 1 · 2 (순정 동작 단추 길): 동작 워커를 SDK 호출 줄 (value = rpc(...)) 바로 앞에서 멈추고 LowState 막대 0.50 또는
+    앱 STOP 을 끝낸 뒤 재개한다. Hello 는 0 회, 결과는 REMOTE_HELD · STOPPED."""
+    import inspect, sys, threading
+    from test_go2_actions import send
+    from test_go2_feedback import low
+    from test_go2_remote_priority import packet
+    clock, sink, normal, emergency, session, client, measured, frame = rig(0)
+    feedback = session.feedback
+    hello = []
+    normal.Hello = lambda *a: hello.append(a) or 0
+    send(frame, 'Hello')
+    marker = "value = rpc(*job['args'])"
+    lines, start = inspect.getsourcelines(sink.actions.step)
+    line, = [start + i for i, text in enumerate(lines) if text.strip() == marker]
+    code, paused = sink.actions.step.__code__, []
+
+    def publish():
+        if event == 'held':
+            clock.value += .01
+            sample = low(1000); sample.wireless_remote = packet(ry=.5)
+            feedback.lowstate(sample)
+        else:
+            frame('stop', cause='user_stop', stop_ref=12)
+            sink.check_watchdog()
+
+    def trace(f, kind, arg):
+        if f.f_code is not code:
+            return None
+        if kind == 'line' and f.f_lineno == line and not paused:
+            t = threading.Thread(target=publish, daemon=True); t.start(); t.join(1)
+            paused.append(True)
+        return trace
+    sys.settrace(trace)
+    try:
+        sink.drain()
+    finally:
+        sys.settrace(None)
+    assert paused and hello == [], hello
+    assert sink.actions.result['code'] == ('REMOTE_HELD' if event == 'held' else 'STOPPED'), sink.actions.result

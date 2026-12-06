@@ -104,6 +104,10 @@ def start_active():
     return START_FLAG.exists()
 
 
+class _PostureSkipped(Exception):
+    """자세 송신 바로 앞 확인이 송신을 막았다 (일감은 이미 끝냄)."""
+
+
 class OutputError(RuntimeError):
     pass
 
@@ -431,6 +435,24 @@ class Go2Sink:
     def _posture_remote(self, job):
         # Caller owns the memory lock. 자세 일감은 리모컨을 쥐고 있거나 접수 뒤 한 번이라도 만졌으면 양보한다.
         return self._remote_holding() or self._remote_since(job['since'])
+
+    def _posture_guard(self, job, send):
+        """자세 워커의 SDK 송신을 감싼다: 송신 바로 앞 (같은 함수 안, 잠금을 놓은 직후 그 줄) 에서 일감 · 권한 · 리모컨을 다시 본다.
+        마지막 관문 뒤 SDK 호출 전에 들어온 손 리모컨 · 앱 STOP 이 자세 송신을 한 번 내보내던 경합 (Codex 12/06 8 차 막음 1 · 2).
+        LowState · 앱 STOP 길은 이 확인을 기다리지 않는다 (5 차 교착). 남는 틈은 이 확인과 SDK 라이브러리 송신 사이뿐이며,
+        손 리모컨 입력은 몸에 먼저 닿고 LowState 로 늦게 돌아오므로 에이전트 쪽에서 0 으로 만들 수 없다 (그 뒤는 호출 뒤 양보)."""
+        def guarded():
+            with self._lock:
+                if self._posture is not job:
+                    raise _PostureSkipped()   # 앱 · 음성 STOP 등이 일감을 끝냄
+                if not self.posture_authorized(job['lease']) or self._closed.is_set():
+                    self._posture_finish('FAILED', 'AUTHORITY_LOST', None)
+                    raise _PostureSkipped()
+                if self._posture_remote(job):
+                    self._posture_finish('REJECTED', 'REMOTE_HELD', None)
+                    raise _PostureSkipped()
+            return send()
+        return guarded
 
     def _body_stop_needed(self):
         # Caller owns the memory lock. 스스로 _operator_stop 을 올린 잠금 (실행기 잠김 · 출력 닫힘, Go2 X 12/03 18:11 · 18:13)
@@ -810,7 +832,8 @@ class Go2Sink:
                         if self._posture is job:
                             self._posture_finish('REJECTED', 'REMOTE_HELD', None)
                         return
-                code = self._call(self.client, 'StopMove')
+                stop_move = self._posture_guard(job, lambda: self._call(self.client, 'StopMove'))
+                code = stop_move()
                 with self._lock:
                     if self._posture is job and self._posture_remote(job):
                         # 앞 StopMove 와 겹쳐 만진 리모컨 (확인 뒤 호출 전 입력 포함, 7 차): 이미 나간 RPC 는 거둘 수 없으니 StandDown 없이 양보
@@ -821,13 +844,15 @@ class Go2Sink:
                         if self._posture is job:
                             self._posture_finish('REJECTED', 'ROBOT_SLOW', 3104)
                     return
+            except _PostureSkipped:
+                return
             except Exception as error:
                 with self._lock:
                     if self._posture is job:
                         self._posture_finish('FAILED', 'SDK_REJECTED', getattr(error, 'sdk_code', None))
                 raise  # standing stop rejection remains a fatal output fault
         try:
-            rpc = getattr(self.client, method)
+            rpc = self._posture_guard(job, getattr(self.client, method))
             with self._lock:
                 if self._posture is not job or not self.posture_authorized(job['lease']):
                     return
@@ -844,11 +869,17 @@ class Go2Sink:
                 self._motion_inflight = True
             started = time.monotonic()
             code = None
+            skipped = False
             try:
                 code = rpc()
+            except _PostureSkipped:
+                skipped = True   # 송신 바로 앞 확인이 막음: SDK 호출 없음 · 일감은 이미 끝남
             finally:
                 self._motion_returned()
-                self._rpc_diagnostic(method, time.monotonic()-started, code)
+                if not skipped:
+                    self._rpc_diagnostic(method, time.monotonic()-started, code)
+            if skipped:
+                return
         except Exception:
             code = None
         with self._lock:

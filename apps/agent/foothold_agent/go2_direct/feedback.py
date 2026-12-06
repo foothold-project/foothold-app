@@ -73,6 +73,10 @@ def lowstate_version(message):
         return None
     return f'lowstate {v[0]}.{v[1]}'
 
+# START 에서 낡은 순정 몸 속도가 움직임이었을 때 멈춤 판정을 미루는 시간 (그 뒤는 START 의 LowState 기준)
+START_SPORT_MOVING_S = 1.
+
+
 class Feedback:
     def __init__(self, serial, *, now=time.monotonic, wall=time.time, accept_error_codes=()):
         self.serial, self.now = serial, now
@@ -445,6 +449,8 @@ class Feedback:
     def low_moving(self):
         """신선한 LowState (자이로 · 관절 속도) 가 몸 움직임을 보이면 참, 멈춤이면 거짓, 표본 없음 · 낡음이면 None.
         START 에서 앱 자세 키를 실행기로 넘기기 전의 에이전트 관문 (Codex 12/06 16:39 막음 2)."""
+        from .sink import start_active
+        start = start_active()
         with self._lock:
             low = self._low
             if self._fault or low is None or not 0 <= self.now()-low['received'] <= FEEDBACK_MAX_AGE_S:
@@ -452,11 +458,19 @@ class Feedback:
             if not low['still'] or not low.get('still_held', True):
                 return True   # 정지 유지가 비어도 움직임 (Codex 12/06 17:3x 막음 2)
             # 몸 속도 추정 (신선한 SportModeState 몸 속도) 이 남으면 움직임. 순정 정지 기준 0.02 m/s · 회전 0.03 rad/s.
-            # 선속도 확인 자료가 없거나 낡으면 None (START 관문에서 MOVING 과 같게)
+            # 순정에서 선속도 확인 자료가 없거나 낡으면 None (관문에서 MOVING 과 같게). START 중에는 순정 SportModeState 가
+            # 오지 않으니 (Go2 X 12/06 19:27 ~ sport 0) 신선한 LowState 정지 · 정지 유지만으로 멈춤이다 (START 잠금 가지와
+            # 같은 기준 · Codex 12/06 8 차 합침 막음: 잠금 중 엎드리기 · 앉기 RUNNER_SENT · 속도 0 표시). 신선한 몸 속도가 오면 그 값도 본다.
+            # 다만 1 초 안의 마지막 몸 속도가 움직임이었으면 낡았어도 멈춤 증거가 아니다 (Codex 12/06 17:3x 막음 2 · sport_stale).
             sport = self._sport
-            if sport is None or not 0 <= self.now()-sport.get('received', float('-inf')) <= FEEDBACK_MAX_AGE_S:
+            age = self.now()-sport.get('received', float('-inf')) if sport is not None else float('inf')
+            moving = sport is not None and bool(
+                any(abs(x) > .02 for x in sport['velocity'][:2]) or abs(sport.get('yaw') or 0.) > .03)
+            if 0 <= age <= FEEDBACK_MAX_AGE_S:
+                return moving
+            if not start or (moving and 0 <= age <= START_SPORT_MOVING_S):
                 return None
-            return bool(any(abs(x) > .02 for x in sport['velocity'][:2]) or abs(sport.get('yaw') or 0.) > .03)
+            return False
 
     def _start_mode(self):
         from .sink import start_active
