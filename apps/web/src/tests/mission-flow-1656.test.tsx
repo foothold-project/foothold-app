@@ -7,6 +7,7 @@ import type { MapVersion, Mission, Scenario } from '../../../contracts/ts';
 import { App } from '../App';
 import { clearPlans } from '../screens/missions';
 import { keptMission } from '../screens/missiontab';
+import { candPer } from '../screens/missionsu6edit';
 import { USERS, type Robot } from './fixtures';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -128,5 +129,16 @@ describe('N1 할 일 후보는 칸 안(Codex 12/06 18:21 기존 경로 후보 y=
     expect(cands.style.maxHeight).toBe('');   // 옛 calc(100% - 200px) 는 위 목록 높이를 빼지 않아 1080 밖으로 밀렸다
     expect(cands.style.flex).toBe('1 1 0px');
     expect(cands.style.minHeight).toMatch(/^0(px)?$/);
+  });
+});
+
+describe('N1 후보 한 쪽 줄 수는 축소 화면에서도 같은 좌표 단위(Codex 12/06 2 차 · 1600×900 · 1366×768 빈 초안 쪽 넘김 가려짐)', () => {
+  // 빈 새 임무 실측(설계 좌표): 후보 상자 높이 671 · 후보 목록 위치 380 → 3 줄 + 쪽 넘김이 들어감. 4 줄이면 쪽 넘김이 상자 밖
+  it.each([['1920×1080', 1], ['1600×900', 900 / 1080], ['1366×768', 768 / 1080]])('%s 에서 3 줄', (_, k) => {
+    expect(candPer(671, 671, 671 * k, 380 * k)).toBe(3);
+  });
+  it('기존 경로(목록 접힘 · 위치 380, 상자 733)는 4 줄 · 아주 낮은 칸은 1 줄', () => {
+    expect(candPer(733, 733, 733 * 0.75, 380 * 0.75)).toBe(4);
+    expect(candPer(300, 300, 300 * 0.7, 250 * 0.7)).toBe(1);
   });
 });

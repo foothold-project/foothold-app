@@ -253,6 +253,11 @@ export function EditMap({ e, x, route, sel, setSel, pending, setPending, robot, 
 
 /** u6_3 왼쪽 «할 일 순서»: 지점마다 이동 · 할 일 두 줄 + 끝 동작 · 끌어서 순서 · 고른 줄 자세히.
  *  할 일 추가 = 종류 단추 다섯(u6_4 · v3k) → 지도 우클릭한 자리에 넣음, 또는 이 지도 점검 자리(찾기) */
+// 후보 한 쪽 줄 수(1 ~ 4 · 줄 72 + 쪽 넘김 52). top 은 화면 좌표(축소 반영), clientH · offsetH 는 칸 좌표라 배율 rectH/offsetH 로 나눠 같은 단위로 맞춘다
+export const candPer = (clientH: number, offsetH: number, rectH: number, topOnScreen: number) => {
+  const k = offsetH > 0 && rectH > 0 ? rectH / offsetH : 1;
+  return Math.max(1, Math.min(4, Math.floor((clientH - topOnScreen / k - 52) / 72)));
+};
 export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, cands, putCand, pending = null, setPending = () => {} }: { e: Edit; route: Route; sel: number | 'end' | null; setSel: (i: number | 'end' | null) => void; adding: boolean;
   /** 새 할 일 고르기 켜고 끄기(k = 끼울 자리 · 없으면 끝) */ setAdding: (b: boolean, k?: number) => void; at: number | null;
   /** 이 지도 할 일 후보(W131) · 고르면 끼울 자리(at 또는 끝)에 */ cands: Cand[]; putCand: (c: Cand, k: number) => void;
@@ -285,7 +290,7 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, ca
   // 점검 자리 후보 한 쪽 줄 수 = 칸에 남는 높이에 맞춤(1 ~ 4 줄 · 줄 72 + 쪽 넘김 52). 칸 밖으로 잘리던 마지막 줄 · 숨은 스크롤 대신 쪽 넘김(장부 N1 · 22:30 스크롤바 금지)
   const addBox = useRef<HTMLDivElement>(null), [per, setPer] = useState(4);
   useLayoutEffect(() => { const c = addBox.current, l = c?.querySelector<HTMLElement>('[data-cands]'); if (!c || !l) return;
-    const n = Math.max(1, Math.min(4, Math.floor((c.clientHeight - (l.getBoundingClientRect().top - c.getBoundingClientRect().top) - 52) / 72))); if (n !== per) setPer(n); });
+    const cb = c.getBoundingClientRect(), n = candPer(c.clientHeight, c.offsetHeight, cb.height, l.getBoundingClientRect().top - cb.top); if (n !== per) setPer(n); });
   const ql = q.trim().toLowerCase(), found = !ql ? cands : cands.filter((c) => `${jobTitle(c.m)} ${c.at} ${kindLabel(missionKind(c.m))}`.toLowerCase().includes(ql));
   // 칸은 세로 흐름: 후보 상자가 위 할 일 목록 · 단추 뒤 남은 높이만 쓴다(기존 경로 8 지점에서 후보가 1080 밖으로 밀리던 것 · Codex 12/06 18:21)
   return <div className="pane u6-plan-pane" style={{ left: '24px', top: '156px', width: '500px', bottom: '24px', padding: '22px', display: 'flex', flexDirection: 'column' }} aria-label="할 일 순서">
