@@ -210,3 +210,41 @@ def test_server_restart_waits_for_old_started_slot_without_agent_report(seeded, 
                   if f.get('t') in {'stop', 'run.start'}]
         print(f'STARTED restart, overdue={overdue_seconds}s, timeline={history}, frames={frames}, gen={agent.gen}, latched={agent.latched}')
         assert all(state == 'STARTED' and not opened for _, state, _, opened in history)
+
+
+@pytest.mark.parametrize('soc', [95., 10.])
+def test_canceled_after_link_drop_reopens_walk_or_charge_after_rest(seeded, soc):
+    """가상 운용 보고 (12/06 12:17): 끊김 (1013) 뒤 실행이 CANCELED 로 남은 고정 시뮬. 5 분 쉼 뒤 걷기 (배터리 낮으면 충전) 칸이
+    다시 열려야 한다."""
+    configure_fixed(seeded, 'mine')
+    good = synthetic_assignment(seeded)
+    first = add_slot(seeded, good, start=T0, minutes=80)
+    clock = [T0 + timedelta(seconds=1)]
+    with server(seeded, clock) as (client, sched):
+        with ExitStack() as stack:
+            agent = attach(stack, client, seeded, 'mine', good)
+            for _ in range(25):
+                tick(client, sched, agent)
+                if slot_row(seeded, first)['state'] == 'STARTED':
+                    break
+            assert slot_row(seeded, first)['state'] == 'STARTED'
+            run = dict(agent.run)
+        cut = T0 + timedelta(minutes=10)
+        clock[0] = cut
+        with ExitStack() as stack:  # 끊긴 뒤 다시 붙어 실행을 CANCELED 로 보고
+            agent = attach(stack, client, seeded, 'mine', good)
+            agent.soc = soc
+            agent.run = {**run, 'status': 'CANCELED'}  # fail_code 를 계약 밖 값 (예 'LINK_LOST') 으로 주면 상태 프레임째 버려져 칸이 STARTED 로 남음
+            tick(client, sched, agent)
+            assert slot_row(seeded, first)['state'] == 'FAILED'
+            ended = clock[0]
+            opened = []
+            for seconds in (60, 299, 300, 330):
+                clock[0] = ended + timedelta(seconds=seconds)
+                tick(client, sched, agent)
+                with sched.factory() as db:
+                    opened.append((seconds, db.execute(select(ScheduleSlot.kind).where(
+                        ScheduleSlot.memo.like(shift.FIXED_MEMO + '%'), ScheduleSlot.id != first)).scalars().all()))
+            print(f'CANCELED after link drop soc={soc} opened={opened}')
+            assert opened[0][1] == [] and opened[1][1] == []
+            assert opened[3][1] == ['BATTERY_SWAP' if soc < 20 else 'CONFIRMED']
