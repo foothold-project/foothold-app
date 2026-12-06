@@ -164,7 +164,9 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
     grids = {}
     # Rubble world: arrival heading is best effort (route.LocalNav yaw_soft_maps).
     soft = frozenset(b['sha256'] for b in cfg['bindings'] if str(b['world_id']).startswith('collapsed_house'))
-    local = LocalNav(nav, pose, grids=grids, now=now, yaw_soft_maps=soft)
+    # Terrain course (obstacle_arena): a goal the body cannot get to ends as STUCK and the run skips it (route.LocalNav).
+    stuck = frozenset(b['sha256'] for b in cfg['bindings'] if str(b['world_id']).startswith('obstacle_arena'))
+    local = LocalNav(nav, pose, grids=grids, now=now, yaw_soft_maps=soft, stuck_maps=stuck)
     # No phone listener here: the verifier holds a random key nobody has, so no phone can connect.
     verifier = Verifier(cfg['robot'], {'mujoco-no-phone': os.urandom(32)}, org=cfg['org'],
                         replay_path=':memory:', clock_trusted=True)
@@ -241,20 +243,78 @@ def terrain_bays(folder):
         return []
 
 
-def open_grid_bays(grid, folder):
+STEP_MAX_M = .12    # 길이 넘는 높이 차. 12/06 격리: START 정책은 경기장 계단 (단 약 0.17 m) 중간에서 서고 돌지도 못했다.
+                    # 그래서 단 · 계단 · 벽 · 깊은 틈 가장자리는 막고, 경사 · 자갈 · 낮은 상자 격자는 연다
+STEP_WINDOW_M = .25  # 칸 가운데에서 ± 이 거리 안 높이장 표본의 최고 − 최저. 0.5 m 에 0.12 m = 경사 약 13° 까지
+                     # (격리 13:5x: 급경사 내림 oa-37 구덩이 오르막 24° 에서 섰다)
+
+
+def terrain_heights(folder):
+    """지도 폴더 <지도>.xml 의 높이장 판 (hfield · geom pos) 과 .bin (MuJoCo 이진: nrow · ncol int32, float32 0~1).
+    [(x 최소, y 최소, x 간격, y 간격, ncol, nrow, 바닥 z, 높이 z 배율, 값 목록)]. 읽을 수 없으면 []."""
+    import re
+    from array import array
+    try:
+        xml = next(folder.glob('*.xml')).read_text()
+        fields = {m['name']: (m['file'], [float(v) for v in m['size'].split()]) for m in
+                  re.finditer(r'<hfield name="(?P<name>[^"]+)" file="(?P<file>[^"/]+)" size="(?P<size>[^"]+)"', xml)}
+        tiles = []
+        for m in re.finditer(r'<geom [^>]*type="hfield" hfield="(?P<name>[^"]+)" pos="(?P<pos>[^"]+)"', xml):
+            name, (px, py, pz) = m['name'], (float(v) for v in m['pos'].split())
+            file, (rx, ry, sz, _) = fields[name]
+            raw = (folder / file).read_bytes()
+            nrow, ncol = array('i', raw[:8])
+            data = array('f', raw[8:8 + 4 * nrow * ncol])
+            if len(data) != nrow * ncol:
+                return []
+            tiles.append((px - rx, py - ry, 2 * rx / (ncol - 1), 2 * ry / (nrow - 1), ncol, nrow, pz, sz, data))
+        return tiles
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        return []
+
+
+def step_too_high(tiles, x, y):
+    """(x, y) 둘레 ± STEP_WINDOW_M 높이 차가 STEP_MAX_M 넘으면 True (벽 · 단 · 깊은 틈 가장자리). 높이장 밖이면 False."""
+    for x0, y0, dx, dy, ncol, nrow, z0, zs, data in tiles:
+        if not (x0 <= x <= x0 + dx * (ncol - 1) and y0 <= y <= y0 + dy * (nrow - 1)):
+            continue
+        c0, c1 = max(0, int((x - STEP_WINDOW_M - x0) / dx)), min(ncol - 1, int((x + STEP_WINDOW_M - x0) / dx) + 1)
+        r0, r1 = max(0, int((y - STEP_WINDOW_M - y0) / dy)), min(nrow - 1, int((y + STEP_WINDOW_M - y0) / dy) + 1)
+        low = high = None
+        for r in range(r0, r1 + 1):
+            row = data[r * ncol + c0:r * ncol + c1 + 1]
+            low, high = min(row) if low is None else min(low, min(row)), max(row) if high is None else max(high, max(row))
+        return (high - low) * zs > STEP_MAX_M
+    return False
+
+
+def open_grid_bays(grid, folder, inflate_m=.3):
     """시나리오 길 (route.Grid · 서버 승인 판 그림) 에도 open_terrain_bays 와 같은 판 열기. 12/06 07:15 격리: 판 안 경유점
     (oa-28 · oa-21) 이 막힌 판 그림 위 A* 로 격자 전체를 훑느라 발행 스레드를 9 초 굶기고 NAV_TIMEOUT. 판 북서 모서리 =
-    격자 왼쪽 위 (경기장 판 그림 전체가 격자일 때만)."""
+    격자 왼쪽 위 (경기장 판 그림 전체가 격자일 때만).
+    12/06 13:3x K-10: 판을 통째로 열면 길이 상자 단 oa-28 의 1 m 벽으로 곧장 나 몸이 앞을 든 채 13 분 끼었다 (관절 150 °C).
+    그래서 판 안이라도 높이장 (지도 폴더 .xml · .bin, 시뮬 자식이 걷는 그 바닥) 의 높이 차가 STEP_MAX_M 넘는 칸은 막아
+    두고 몸 반지름 (inflate_m) 만큼 부풀린다. 높이장이 없는 지도는 예전처럼 판 전체를 연다."""
     bays = terrain_bays(folder) if folder is not None else []
     if not bays:
         return grid
+    tiles = terrain_heights(folder)
     res, (ox, oy) = grid.resolution, grid.origin
     top = oy + grid.height * res
+    walls = []
     for x0, y0, w, h in bays:
         for row in range(max(0, int((top - y0 - h - oy) / res)), min(grid.height, int((top - y0 - oy) / res))):
             line = grid.blocked[row]
             for col in range(max(0, int(x0 / res)), min(grid.width, int((x0 + w) / res))):
                 line[col] = False
+                if tiles and step_too_high(tiles, ox + (col + .5) * res, oy + (row + .5) * res):
+                    walls.append((row, col))
+    r = int(math.ceil(inflate_m / res))
+    disc = [(dy, dx) for dy in range(-r, r + 1) for dx in range(-r, r + 1) if dx * dx + dy * dy <= r * r]
+    for row, col in walls:
+        for dy, dx in disc:
+            if 0 <= row + dy < grid.height and 0 <= col + dx < grid.width:
+                grid.blocked[row + dy][col + dx] = True
     return grid
 
 

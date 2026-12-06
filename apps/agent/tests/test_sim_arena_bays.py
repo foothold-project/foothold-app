@@ -1,5 +1,6 @@
 """장애물 경기장 판 안은 시뮬 길 찾기 격자에서 빈칸 (팀장 12/06 06:53). 판 정보가 없는 지도는 그대로."""
 import json
+import math
 
 from foothold_agent.mujoco_bridge.__main__ import open_terrain_bays
 from foothold_agent.mujoco_bridge.route import OccupancyMap
@@ -44,3 +45,31 @@ def test_scenario_grid_bay_opens_and_plans(tmp_path):
     blocked = Grid.from_image(rows, 0.1, (0.0, -4.0), inflate_m=0.0)
     assert not blocked.free(*blocked.cell(2.0, -2.0))
     assert open_grid_bays(blocked, None) is blocked and not blocked.free(*blocked.cell(2.0, -2.0))
+
+
+def test_bay_cells_over_a_wall_in_the_height_field_stay_blocked(tmp_path):
+    """12/06 K-10: 상자 단 oa-28 의 1 m 벽. 판을 열어도 높이장 높이 차가 STEP_MAX_M 넘는 칸 (과 몸 반지름) 은 막혀 있고,
+    낮은 단 (0.08 m) 은 열린다. 벽 위 섬 가운데 목표는 near_m 길로 발치까지만 간다."""
+    from array import array
+    from foothold_agent.mujoco_bridge.__main__ import open_grid_bays
+    from foothold_agent.mujoco_bridge.route import Grid
+    grid(tmp_path, [{'kind': 'box', 'rect_m': [0.0, 0.0, 4.0, 4.0]}])
+    n = 81  # 4 m 판, 0.05 m 표본. 가운데 1.2 m 사각 탑 (1 m), 왼쪽 아래 띠는 0.08 m 단
+    data = array('f', [0.] * (n * n))
+    for r in range(n):
+        for c in range(n):
+            if 28 <= r <= 52 and 28 <= c <= 52:
+                data[r * n + c] = 1.
+            elif c < 20 and r >= 60:
+                data[r * n + c] = .08
+    (tmp_path / 'oa.bin').write_bytes(array('i', [n, n]).tobytes() + data.tobytes())
+    (tmp_path / 'arena.xml').write_text('<mujoco><asset><hfield name="oa" file="oa.bin" size="2.0 2.0 1.0 0.5"/></asset>'
+                                        '<worldbody><geom name="oa" type="hfield" hfield="oa" pos="2.0 -2.0 0.0"/></worldbody></mujoco>')
+    rows = [[255] * 40 for _ in range(40)]
+    g = open_grid_bays(Grid.from_image(rows, 0.1, (0.0, -4.0), inflate_m=0.0), tmp_path)
+    assert not g.free(*g.cell(1.45, -2.0)) and not g.free(*g.cell(1.25, -2.0))   # 벽 · 몸 반지름 안
+    assert g.free(*g.cell(0.5, -2.0)) and g.free(*g.cell(0.5, -0.5))              # 바닥 · 0.08 m 단 쪽
+    assert g.plan((0.5, -3.5), (2.0, -2.0)) is None                                # 탑 위는 섬
+    short = g.plan((0.5, -3.5), (2.0, -2.0), near_m=2.)
+    assert short and short[-1] != (2.0, -2.0) and 0.6 < math.hypot(short[-1][0] - 2., short[-1][1] + 2.) <= 1.5
+    assert g.plan((0.5, -3.5), (3.5, -0.5), near_m=2.)[-1] == (3.5, -0.5)          # 닿는 목표는 그대로 끝점
