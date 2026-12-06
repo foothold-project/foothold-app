@@ -40,6 +40,7 @@ from sqlalchemy import event as orm_event, func, select
 from sqlalchemy.orm import Session
 
 from apps.contracts import models as C
+from apps.contracts.messages import DEMO_INCIDENT_CODES
 from .models import Event, Floor, Notification, Robot, now
 from .record_files import FALL_CODES, motionless, retain_joints, retain_video, retained_dir
 
@@ -94,8 +95,22 @@ class Pending:
     handle: object = field(default=None, repr=False)
 
 
+# 팀장 12/07 02:03 (조정 할 일 4): 영상 · 관절 클립은 안전 사건에만. 임무 · 연결 · 일정 같은 시스템 줄 (8830 의 운영자 확인 없음 ·
+# 서버 닫힘 · 재시도 등, 몸이 가만히 선 15 초) 은 기록 목록에 글로만 남긴다. 안전 사건 = 기록 묶음 「안전」 (category SAFETY:
+# 넘어짐 · 관절 온도 · 과열 보호 엎드림 · 비상 정지 · 배터리 낮음 …), 현실 사건 모의 주입 (밀림 · 과열 · 넘어짐 · 방전 · 끊김,
+# 묶음은 임무), 데모 사건, 보낸 쪽이 클립을 고른 줄 (넘어짐 clip true · 지금 장면 저장). 이미 쌓인 클립은 그대로 둔다.
+CLIP_CODES = frozenset({'SIM_EVENT_INJECTED', 'RECORD_MARKED', *FALL_CODES, *DEMO_INCIDENT_CODES})
+
+
+def safety_clip(row):
+    """Is this row a safety incident (the only rows that get a clip)?"""
+    return (row['data'].get('clip') is True or row.get('category') == 'SAFETY' or row.get('code') in CLIP_CODES)
+
+
 def wanted(row):
     """The clip rule (clip_wanted) applied to a stored row; a sender's explicit choice is honoured."""
+    if not safety_clip(row):
+        return False
     chosen = row['data'].get('clip')
     try:
         return C.clip_wanted(row['severity'], chosen if isinstance(chosen, bool) else None)
@@ -540,7 +555,7 @@ def _collect(session, _context):
     if not RECORDERS:
         return
     rows = [dict(id=obj.id, org_id=obj.org_id, robot_id=obj.robot_id, at=obj.at or now(), code=obj.code,
-                 severity=obj.severity or 'INFO', data=dict(obj.data or {}))
+                 severity=obj.severity or 'INFO', category=obj.category, data=dict(obj.data or {}))
             for obj in session.new if isinstance(obj, Event) and obj.robot_id is not None and obj.id is not None]
     if rows:
         session.info.setdefault(_KEY, []).extend(rows)

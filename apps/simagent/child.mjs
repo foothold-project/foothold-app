@@ -107,6 +107,10 @@ const PUSH_MPS = Number(process.env.FH_SIM_PUSH_MPS) || 3.0;
 //   OVERHEAT (12/07 mai · 팀장 「실제처럼」): 한 번에 value °C 로 놓지 않고 가장 뜨거운 관절이 HEAT_RAMP_CPS °C/s 로 몇십 초에 걸쳐
 //   오른다 (경고 60 → 빨간 관절 → sitC 80 에서 Go2 X 와 같은 보호 엎드림). 닿거나 힘이 빠지면 (heatDown) 오름을 멈추고 식는 것은 열 모형.
 const HEAT_RAMP_CPS = Number(process.env.FH_SIM_HEAT_RAMP_CPS) || 0.8;
+//   OVERHEAT 값이 지금 가장 뜨거운 관절보다 낮으면 그 값까지 HEAT_COOL_CPS °C/s 로 식는다 (12/07 조정 02:00). 서버 sim_events 가 60 °C
+//   대신 맡기가 시작된 로봇 (원래 실행을 넘겨줌) 에 보낸다: 임무 짐이 빠져 더 오르지 않고 식으며 충전 자리로 걸어가 길 위에 엎드리지
+//   않는다. 대신 맡을 로봇이 없으면 보내지 않아 그대로 올라 80 °C 보호 엎드림. 그 아래는 열 모형 (tauS) 대로 천천히 식는다.
+const HEAT_COOL_CPS = Number(process.env.FH_SIM_HEAT_COOL_CPS) || 0.1;
 let heatRamp = null;
 function simEvent(m) {
   if (m.kind === 'BATTERY_DRAIN' && Number.isFinite(m.value) && m.value >= 0 && m.value <= 100) vitals.drainTo(m.value);
@@ -269,8 +273,12 @@ const loop = setInterval(async () => {
       if (vitals.charging() && now() >= chargeUntil) vitals.setCharging(false);
       if (heatRamp !== null) {
         const h = vitals.hottestC();
-        if (heatDown || h >= heatRamp - 0.01) heatRamp = null;
-        else vitals.heatTo(Math.min(heatRamp, h + HEAT_RAMP_CPS * POLICY_DT));
+        if (heatDown || Math.abs(h - heatRamp) <= 0.01) heatRamp = null;
+        else if (h < heatRamp) vitals.heatTo(Math.min(heatRamp, h + HEAT_RAMP_CPS * POLICY_DT));
+        else {
+          vitals.coolTo(Math.max(heatRamp, h - HEAT_COOL_CPS * POLICY_DT));
+          if (vitals.hottestC() >= h) heatRamp = null;  // 주변 온도 아래로는 식지 않는다
+        }
       }
       const hot = vitals.hottestC();
       if (!heatDown && hot >= HEAT_GUARD.sitC) heatDown = true;

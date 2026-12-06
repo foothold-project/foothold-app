@@ -122,3 +122,20 @@ test('과열은 기본 0.8 °C/s 로 서서히 오른다', { skip, timeout: 6000
     void stand;
   } finally { c.p.kill(); }
 });
+
+// 대신 맡기 뒤 식힘 (12/07 조정 02:00): 지금보다 낮은 OVERHEAT 값이 오면 오름을 멈추고 그 값 쪽으로 식는다 (엎드리지 않음)
+test('과열 오르는 중 낮은 값이 오면 식고 서 있다', { skip, timeout: 60000 }, async () => {
+  const c = startChild([], { FH_SIM_HEAT_RAMP_CPS: '8', FH_SIM_HEAT_COOL_CPS: '2' });
+  try {
+    await c.until(() => true);
+    c.send({ t: 'resume' });
+    await c.until((s) => !s.stop_requested && s.sim_t > 2 && s.posture === 'STANDING', 20000);
+    c.send({ t: 'event', kind: 'OVERHEAT', value: 84 });
+    const warm = await c.until((s) => Math.max(...s.joint_temp_c) >= 62, 15000);
+    c.send({ t: 'event', kind: 'OVERHEAT', value: 55 });
+    const cool = await c.until((s) => s.sim_t >= warm.sim_t + 8, 20000);
+    const top = Math.max(...cool.joint_temp_c);
+    assert.ok(top <= 56 && top < Math.max(...warm.joint_temp_c), `8 초 뒤 ${top.toFixed(1)} °C`);
+    assert.equal(cool.posture, 'STANDING');
+  } finally { c.p.kill(); }
+});
