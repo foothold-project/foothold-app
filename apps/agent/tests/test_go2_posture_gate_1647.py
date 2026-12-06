@@ -296,3 +296,138 @@ def test_human_stop_still_sends_sdk_stop():
     frame('stop', stop_ref=31, cause='user_stop')
     sink.drain(); sink.check_watchdog()
     assert 'StopMove' in _calls(normal, emergency)
+
+
+# ---- Codex 12/06 18:24 4 차 막음 (VERIFY-GO2X-LIVE4-CODEX) ----
+
+def _press_packet():
+    import struct
+    return bytes(4) + struct.pack('<fff4xf', .5, 0., 0., 0.) + bytes(40 - 4 - 16 - 4)
+
+
+def _inject_after_check(sink, clock, nth):
+    """sink 의 nth 번째 리모컨 확인이 거짓을 돌려준 직후, 다른 스레드가 LowState 파서로 막대 0.50 을 넣는다
+    (Codex 4 차 재현: 마지막 관문 뒤 SDK 진입 전 입력). 그 스레드를 0.05 s 기다린 뒤 호출로 넘어간다."""
+    import threading
+    from foothold_agent.go2_direct.remote import RemoteActivity
+    remote = RemoteActivity(clock, deadband=.15, hold_s=.5)
+    sink.remote = remote
+    real, count, threads = sink._remote_holding, [0], []
+
+    def holding():
+        value = real()
+        count[0] += 1
+        if count[0] == nth and not value:
+            t = threading.Thread(target=remote.observe, args=(_press_packet(), clock()))
+            t.start(); t.join(.05); threads.append(t)
+        return value
+    sink._remote_holding = holding
+    return remote, threads
+
+
+def test_remote_input_after_last_check_waits_behind_stand_up_call():
+    """4 차 막음 1: 확인과 StandUp 호출을 리모컨 관문 한 잠금 안에서. 확인 뒤 들어온 입력은 호출 앞에 적히지 않고,
+    호출 바로 뒤 REMOTE_HELD 로 끝나 BalanceStand 는 없다."""
+    clock, sink, normal, emergency, session, client, measured, frame = rig()
+    request(frame, 'stand_up')
+    remote, threads = _inject_after_check(sink, clock, 2)
+    at_call = []
+
+    def stand_up():
+        at_call.append(remote.inputs()[0])
+        normal.calls.append(('StandUp', ()))
+        return 0
+    normal.StandUp = stand_up
+    sink.drain()
+    for t in threads:
+        t.join(1)
+    assert at_call in ([], [False]), at_call   # 입력이 이미 적힌 뒤의 호출은 없다
+    measured(0); sink.drain()   # 호출 뒤에 적힌 입력: 다음 단계 관문에서 양보
+    assert 'BalanceStand' not in _calls(normal, emergency)
+    assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'REMOTE_HELD')
+
+
+def test_remote_input_after_check_sends_no_pre_stand_down_stop():
+    """4 차 막음 1: 엎드리기 앞 StopMove 도 호출 직전 · 관문 안에서 리모컨을 다시 본다."""
+    clock, sink, normal, emergency, session, client, measured, frame = rig(1)
+    measured(1); measured(1); sink.drain()
+    normal.calls.clear(); emergency.calls.clear()
+    request(frame, 'stand_down')
+    remote, threads = _inject_after_check(sink, clock, 1)
+    at_stop = []
+    real = normal.StopMove
+
+    def stop_move(*a):
+        at_stop.append(remote.inputs()[0])
+        return real(*a)
+    normal.StopMove = stop_move
+    sink.drain()
+    for t in threads:
+        t.join(1)
+    assert True not in at_stop, at_stop
+    assert 'StandDown' not in _calls(normal, emergency)
+    assert sink.posture_result['code'] == 'REMOTE_HELD'
+
+
+@pytest.mark.parametrize('cause', ['agent_connected', 'field_approval_revoked', 'screen_auth_revoked',
+                                   'access_revoked', 'robot_changed'])
+def test_revoke_worker_between_frames_sends_no_stop_and_no_generation(cause):
+    """4 차 막음 2: 회수 첫 프레임 (lease/null) 뒤 출력 워커가 먼저 돌아도 StopMove 없음 · Core 정지 세대 그대로."""
+    clock, sink, normal, emergency, session, client, measured, frame = rig(1)
+    measured(1); measured(1); sink.drain()
+    normal.calls.clear(); emergency.calls.clear()
+    gen = session.core.stop_gen
+    frame('lease', lease_id=None, holder_type=None, cause=cause)
+    for _ in range(3):
+        clock.value += .1
+        measured(1); sink.drain(); sink.check_watchdog()
+    frame('stop', stop_ref=40, cause=cause)
+    for _ in range(3):
+        clock.value += .1
+        measured(1); sink.drain(); sink.check_watchdog()
+    assert 'StopMove' not in _calls(normal, emergency), (cause, normal.calls, emergency.calls)
+    assert session.core.stop_gen == gen and not session.core.human_latch
+
+
+def test_revoke_during_app_motion_zeroes_velocity_without_stop_move():
+    """4 차 막음 2: 앱 속도가 남았으면 회수 뒤 Move(0) 만 (StopMove 없음)."""
+    clock, sink, normal, emergency, session, client, measured, frame = rig(1)
+    sink.latched = False
+    frame('cmd', lease_id='fake-lease', seq=1, axes=[1.,0,0])
+    for _ in range(3):
+        clock.value += .05
+        measured(1, velocity=(.3, 0., 0.)); frame('cmd', lease_id='fake-lease', seq=2+_, axes=[1.,0,0]); sink.drain()
+    normal.calls.clear(); emergency.calls.clear()
+    frame('lease', lease_id=None, holder_type=None, cause='access_revoked')
+    frame('stop', stop_ref=41, cause='access_revoked')
+    for _ in range(3):
+        clock.value += .1
+        measured(1); sink.drain(); sink.check_watchdog()
+    calls = _calls(normal, emergency)
+    assert 'StopMove' not in calls, calls
+
+
+@pytest.mark.parametrize('how', ['feedback_lost', 'disconnect', 'transport_closed'])
+def test_no_stop_move_after_accepted_sit_on_automatic_stop(how):
+    """4 차 막음 2: 앉기가 접수된 뒤의 피드백 끊김 · 링크 끊김도 StopMove 를 내지 않는다 (사람 STOP 만 StopMove)."""
+    clock, sink, normal, emergency, session, client, measured, frame = rig(1)
+    for lane in (normal, emergency):
+        lane.Sit = (lambda lane: lambda: lane.calls.append(('Sit', ())) or 0)(lane)
+    measured(1); measured(1); sink.drain()
+    frame('action', request_id='s1', action='Sit', params={}, lease_id='fake-lease', confirmed=True)
+    sink.drain()
+    assert ('Sit', ()) in normal.calls, (normal.calls, sink.actions.result)
+    normal.calls.clear(); emergency.calls.clear()
+    gen = session.core.stop_gen
+    if how == 'feedback_lost':
+        client._emit(session.feedback_lost())
+    elif how == 'disconnect':
+        client._emit(session.disconnect())
+    else:
+        client._emit(session.transport_closed(1006, retry=True))
+    for _ in range(3):
+        clock.value += .1
+        measured(1); sink.drain(); sink.check_watchdog()
+    assert 'StopMove' not in _calls(normal, emergency), (how, normal.calls, emergency.calls)
+    if how != 'feedback_lost':
+        assert session.core.stop_gen == gen

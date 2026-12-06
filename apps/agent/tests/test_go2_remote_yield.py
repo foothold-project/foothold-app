@@ -332,21 +332,23 @@ def test_approval_and_identity_revocation_yield_to_remote(reason):
     elif reason == 'serial': inputs.lowstate(low(3, sn=(9876, 5432)))
     else: session.link_lost = True
     gate.apply(MotionCommand(velocity=(1.5, 0, 0)))
-    # 12/06 08:10 링크 끊김은 잠그지 않음 (0 · 조종권 회수만). 승인 · 신원 쪽 닫힘은 그대로 잠금
-    assert gate.active is None and session.core.latch is (reason != 'link-lost') and session.core.out == (0., 0., 0.)
+    # 12/06 08:10 링크 끊김은 잠그지 않음 (0 · 조종권 회수만). 승인 거둠 (revoke) 도 잠그지 않음 (Codex 12/06 4 차 막음 2).
+    # 승인 만료 · NIC · 신원 쪽 닫힘은 다시 승인할 때까지 잠금
+    assert gate.active is None and session.core.latch is (reason not in ('link-lost', 'revoke')) and session.core.out == (0., 0., 0.)
     new = [x.calls[n:] for x, n in zip(made[0], before)]
     assert all(('StopMove', ()) not in c and ('Move', (0, 0, 0)) not in c for c in new), new
 
 
 @pytest.mark.parametrize('reason', ['expiry', 'serial'])
 def test_revocation_without_remote_keeps_current_stop(reason):
-    """리모컨이 안 쓰이면 지금 규칙 그대로 (승인 만료 · 신원 바뀜은 Move(0) + StopMove)."""
+    """리모컨이 안 쓰이면 관문 닫힘은 Move(0) 만 (승인 만료 · 신원 바뀜도 사람 STOP 이 아니다 · Codex 12/06 4 차 막음 2)."""
     from foothold_agent.link.session import MotionCommand
     gate, session, client, inputs, wall, clock, nic_ok, made = _setup_rig_with_remote()
     if reason == 'expiry': wall.value = 1100
     else: inputs.lowstate(low(3, sn=(9876, 5432)))
     gate.apply(MotionCommand(velocity=(1.5, 0, 0)))
-    assert made[0][1].calls[-2:] == [('Move', (0, 0, 0)), ('StopMove', ())]
+    assert made[0][1].calls[-1:] == [('Move', (0, 0, 0))]
+    assert ('StopMove', ()) not in made[0][0].calls + made[0][1].calls
 
 
 def test_runner_lock_then_factory_l2a_presses_reach_body_without_agent_stop():

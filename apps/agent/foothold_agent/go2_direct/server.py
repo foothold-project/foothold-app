@@ -5,8 +5,8 @@ import time
 import logging
 
 from foothold_agent.link.client import Client
-from foothold_agent.link.session import Session, MotionCommand, Effects, LINK_TIMEOUT, LOCAL_RECONNECT
-from foothold_agent.safety.core import DEAD, Z, _log_source
+from foothold_agent.link.session import Session, MotionCommand, Effects, LINK_TIMEOUT, LOCAL_RECONNECT, NO_LATCH_CAUSES
+from foothold_agent.safety.core import DEAD, Z, _log_source, QUIET_STOP_CAUSES
 from foothold_agent.phone.tickets import json_object
 from . import sdk
 from .feedback import Feedback
@@ -354,6 +354,8 @@ class DriveSession(Session):
         # Keep the transport reporting the lock; recovery still needs a fresh
         # physical stop, explicit unlock and new neutral on the retained lease.
         self.core.st = None
+        if self.posture_sink is not None:
+            self.posture_sink.quiet_release(True)   # 피드백 끊김은 사람 STOP 이 아니다: StopMove 없음 (Codex 12/06 4 차 막음 2)
         self.core.stop('local feedback unavailable', cause=cause)
         return self._finish((MotionCommand('stop'),), state=True)
 
@@ -422,12 +424,12 @@ class DriveSession(Session):
                         return self.tick()
                     self.follow_capture = (*scope, fence, self.now())
                 return self.tick()
-            if frame.get('t') in ('stop', 'lease') and self.posture_sink is not None:
-                from foothold_agent.safety.core import QUIET_STOP_CAUSES
-                if frame.get('t') == 'stop':
-                    self.posture_sink.quiet_release(frame.get('cause') in QUIET_STOP_CAUSES)
-                elif frame.get('lease_id'):
-                    self.posture_sink.quiet_release(False)   # 새 조종권: 지금 규칙으로
+            if self.posture_sink is not None and (
+                    (frame.get('t') == 'stop' and frame.get('cause') in NO_LATCH_CAUSES | QUIET_STOP_CAUSES)
+                    or (frame.get('t') == 'lease' and frame.get('lease_id') is None and self.lease_id is not None
+                        and frame.get('cause') != 'user_stop')):
+                # 사람 입력 없는 회수 · 조종권 하강: 출력 워커가 이 프레임 뒤에 돌기 전에 조용한 정지로 (Codex 12/06 4 차 막음 2)
+                self.posture_sink.quiet_release(True)
             if frame.get('t') == 'action' and self.posture_sink is not None:
                 super().receive({'t': 'ping'})
                 from .actions import EXECUTION_MAX_S

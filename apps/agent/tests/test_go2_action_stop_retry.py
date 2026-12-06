@@ -74,10 +74,12 @@ def test_safety_interrupt_ends_deferral_and_stops_immediately_then_retries(event
     elif event == 'other_source':
         sink.apply(MotionCommand('stop', stop_generation=session.core.stop_gen), source='phone')
     sink.check_watchdog()
-    assert stops(emergency) == [('StopMove', ())]
+    # 조종권 하강 · 링크 끊김은 사람 STOP 이 아니다: 접수된 동작 중이어도 StopMove 없음 (Codex 12/06 4 차 막음 2)
+    expected = [] if event in ('lease', 'disconnect', 'transport') else [('StopMove', ())]
+    assert stops(emergency) == expected
     assert sink.generation > generation and sink.actions.executing is None
     sink.drain()
-    assert stops(normal) == [('StopMove', ())]
+    assert stops(normal) == expected
     # Keep output/input and moving feedback live without restoring authority.
     sink.stop_feedback = lambda: dict(generation=sink.generation,
         stationary=False, received_at=clock())
@@ -86,6 +88,8 @@ def test_safety_interrupt_ends_deferral_and_stops_immediately_then_retries(event
         sink.apply(MotionCommand(), source='server')
         sink.drain()
         sink.check_watchdog()
+        if event in ('lease', 'disconnect', 'transport'):
+            expected = 0   # 사람 STOP 이 아닌 정지는 재시도에도 StopMove 없음 (Codex 12/06 4 차 막음 2)
         assert len(stops(normal)) == len(stops(emergency)) == expected
     assert not any(name == 'Damp' for name, _ in normal.calls+emergency.calls)
 

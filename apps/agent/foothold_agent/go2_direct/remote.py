@@ -27,6 +27,9 @@ class RemoteActivity:
             raise ValueError('invalid Go2 remote deadband or hold duration')
         self.now, self.deadband, self.hold_s = now, deadband, hold_s
         self._lock = threading.Lock()
+        # 자세 RPC 관문 (Codex 12/06 4 차 막음 1): 자세 워커가 「리모컨 확인 → SDK 호출」 을 이 잠금 안에서 하는 동안 새 표본은
+        # 기다린다. 확인과 호출 사이에 들어온 입력이 호출 앞으로 끼지 못한다. 정지 길 (snapshot · inputs) 은 이 잠금을 쓰지 않는다.
+        self.gate = threading.Lock()
         self._last_sample = self._last_activity = self._last_key = float('-inf')
         self._pressed = False   # 마지막 표본에 막대 · 키 입력이 있다
 
@@ -47,7 +50,7 @@ class RemoteActivity:
         axes = struct.unpack_from('<fff4xf', packet, 4)
         if not all(math.isfinite(axis) and abs(axis) <= 1 for axis in axes):
             return
-        with self._lock:
+        with self.gate, self._lock:
             self._last_sample = received
             mask = packet[2] | packet[3] << 8
             self._pressed = bool(mask) or any(abs(axis) > self.deadband for axis in axes)

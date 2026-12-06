@@ -4,6 +4,7 @@ Not a deployed motion service. SDK return=0 means request submission/response,
 never physical stopping. No fabricated Core feedback is emitted by this module.
 """
 
+import contextlib
 import math
 import logging
 import sys
@@ -203,7 +204,11 @@ class Go2Sink:
         # 사람 STOP (앱 · 서버 user_stop · 음성) 으로 건 잠금. 스스로 건 잠금 (켜짐 · 연결 · 출력 끊김 · 닫힘 · 실행기 잠김)
         # 은 앱 쪽 출력만 막고, 순정 몸에는 앱에서 온 움직임을 멈출 때만 정지 RPC 를 낸다 (팀장 12/03 18:28).
         self._human_stop = False
-        self._release_quiet = False   # 서버가 QUIET_STOP_CAUSES 원인으로 조종권을 거둠 (다음 조종권 · 풀기까지)
+        # 사람 입력 없는 정지 (조종권 회수 · 하강 · 승인 관문 닫힘 · 링크 끊김 · 피드백 끊김): 몸에는 앱 속도 0 (Move(0)) 만,
+        # StopMove 없음 (팀장 「STOP 은 음성 · 앱 둘뿐」 · Codex 12/06 4 차 막음 2). quiet_release 한 함수로 켜고, 새 조종권 ·
+        # 사람 STOP 에서 끈다.
+        self._quiet_output = False
+        self._quiet_sent = {}   # 길 (normal · emergency) → Move(0) 을 낸 앱 움직임 수
         self._quiet_stop = False   # 지금 정지 세대가 조종권 회수 · 피드백 끊김 (QUIET_STOP_CAUSES) 이다
         # 사람 STOP (앱 · 음성) 이 새 정지 세대로 들어온 때. 이보다 뒤의 리모컨 입력만 기존 잠금 정지를 양보받는다.
         self._human_stop_at, self._human_stop_generation = float('-inf'), None
@@ -274,6 +279,10 @@ class Go2Sink:
             self._app_control = active
             if active != previous:
                 self._release_until = None
+                if active:
+                    self._quiet_output = False   # 새 조종권: 지금 규칙
+                elif previous is True and not session.operator_stop and not self._human_stop:
+                    self._quiet_output = True    # 조종권 하강은 사람 STOP 이 아니다 (풀어 주기 워커가 돌기 전에 켬)
                 if active and previous is False and self._handover_hold and not self._operator_stop:
                     # 넘김 정지 뒤 새 조종권자: 잠금 풀기 없이 연다. 다음 움직임은 새 손 뗌 (0) 뒤에만.
                     self.latched = False
@@ -338,6 +347,8 @@ class Go2Sink:
         with self._lock:
             self._gait_hold = bool(hold and not self._operator_stop and not self._special_busy())
             self._link_closing = bool(hold)
+            # 관문 닫힘 (링크 끊김 · 승인 회수 · 신원 등) 은 사람 STOP 이 아니다: StopMove 없이 앱 속도만 0 (Codex 12/06 4 차 막음 2)
+            self._quiet_output = not self._human_stop
 
     def _zero_only(self):
         # Caller owns the memory lock.
@@ -410,6 +421,11 @@ class Go2Sink:
         inputs = getattr(self.remote, 'inputs', None)
         return bool((inputs is not None and inputs()[0]) or self.remote.snapshot()[0] is True)
 
+    def _remote_gate(self):
+        # 자세 RPC 를 리모컨 표본과 한 줄로 세우는 관문 (RemoteActivity.gate). 모의 리모컨에는 없다.
+        gate = getattr(self.remote, 'gate', None)
+        return gate if gate is not None else contextlib.nullcontext()
+
     def _body_stop_needed(self):
         # Caller owns the memory lock. 스스로 _operator_stop 을 올린 잠금 (실행기 잠김 · 출력 닫힘, Go2 X 12/03 18:11 · 18:13)
         # 은 끝나지 않은 앱 움직임 (받은 목표 · 보낸 Move · 특수 동작) 이 있을 때만 순정 몸에 정지 RPC 를 낸다. 앱 움직임은
@@ -470,10 +486,36 @@ class Go2Sink:
             return sample.get('sequence', -1) >= 0 and not sample['still']
 
     def quiet_release(self, on=True):
-        """서버 STOP 원인이 사람 입력 없는 조종권 회수 (agent_connected · field_approval_revoked · screen_auth_revoked) 면
-        풀어 주기 정지를 StopMove 없이 앱 속도 0 으로만 (Codex 3 차 막음 4). 새 조종권 확인 · 잠금 풀기에서 끈다."""
+        """사람 입력 없는 정지의 한 입구 (Codex 12/06 4 차 막음 2): 조종권 회수 · 하강, 승인 관문 닫힘, 링크 끊김, 피드백 끊김.
+        켜지면 정지 길 · 풀어 주기 · 닫힘 어느 워커도 StopMove 를 내지 않고, 끝나지 않은 앱 속도가 있을 때만 길마다 Move(0) 한 번.
+        사람 STOP (앱 · 음성) 이 이미 걸렸으면 켜지 않는다. 워커가 돌기 전에 (첫 프레임 · 관문 닫힘 앞) 부른다."""
         with self._lock:
-            self._release_quiet = bool(on)
+            self._quiet_output = bool(on) and not self._human_stop
+
+    def _quiet_now(self):
+        # Caller owns the memory lock.
+        return (self._quiet_output or self._quiet_stop) and not self._human_stop and self.error is None
+
+    def _quiet_zero(self, client):
+        """사람 입력 없는 정지의 몸 출력: 정지 세대마다 길에 Move(0) (앱 속도 0) 한 번. StopMove 는 내지 않는다.
+        리모컨을 쥐었거나, 순정 동작 · 자세가 접수된 뒤 (그 동작은 앱 속도가 아님) · 쉬는 자세면 아무것도 내지 않는다."""
+        lane = 'normal' if client is self.client else 'emergency'
+        with self._lock:
+            if self._remote_active() or self._hand_yield():
+                return
+            if self._special_busy():
+                self._special_recent = True
+            if self._special_recent or self._posture_stop_only or self._resting_for_stop(self._posture_sample()):
+                return
+            key = (self.generation, self._app_motion_count)
+            if self._quiet_sent.get(lane) == key:
+                return
+            self._quiet_sent[lane] = key
+            self.pending = self._ramp_velocity = ZERO
+        try:
+            self._call(client, 'Move', *ZERO)
+        except (OSError, RuntimeError) as error:
+            logging.getLogger(__name__).warning('GO2_QUIET_ZERO_FAILED code=%s', getattr(error, 'sdk_code', None))
 
     def button_neutral(self):
         """앱 동작 · 자세 단추 = 막대를 놓고 누른 것. 사람 STOP 이 아니고 리모컨을 쓰지 않으며 몸이 멈췄으면, 안쪽 잠금
@@ -740,7 +782,14 @@ class Go2Sink:
         # Recheck after every RPC. A concurrent STOP prevents later stages.
         if method == 'StandDown':
             try:
-                code = self._call(self.client, 'StopMove')
+                with self._remote_gate():
+                    with self._lock:
+                        # 호출 직전 · 리모컨 관문 안에서 한 번 더 (Codex 12/06 4 차 막음 1): 이 확인 뒤 들어온 표본은 호출 뒤에 적힌다
+                        if self._posture is not job or self._remote_holding():
+                            if self._posture is job:
+                                self._posture_finish('REJECTED', 'REMOTE_HELD', None)
+                            return
+                    code = self._call(self.client, 'StopMove')
                 with self._lock:
                     if self._posture is job and self._remote_holding():
                         # 앞 StopMove 와 겹쳐 잡은 리모컨: 이미 나간 RPC 는 거둘 수 없으니 StandDown 을 내지 않고 바로 양보
@@ -758,27 +807,28 @@ class Go2Sink:
                 raise  # standing stop rejection remains a fatal output fault
         try:
             rpc = getattr(self.client, method)
-            with self._lock:
-                if self._posture is not job or not self.posture_authorized(job['lease']):
-                    return
-                if self._remote_holding():   # StandDown 앞 StopMove 와 자세 RPC 사이에 잡은 리모컨도 이긴다
-                    self._posture_finish('REJECTED', 'REMOTE_HELD', None)
-                    return
-                if method == 'StandDown':
-                    current = self._posture_sample()
-                    if current['state'] == 'UNKNOWN' and not current.get('standing_locked', False):
-                        return  # wait, then recheck StopMove before any StandDown
-                    if not self._standing(current) or not current['still']:
-                        self._posture_finish('FAILED', 'POSTURE_CHANGED', None)
+            with self._remote_gate():   # 확인과 호출을 리모컨 표본과 한 줄로 (Codex 12/06 4 차 막음 1)
+                with self._lock:
+                    if self._posture is not job or not self.posture_authorized(job['lease']):
                         return
-                self._motion_inflight = True
-            started = time.monotonic()
-            code = None
-            try:
-                code = rpc()
-            finally:
-                self._motion_returned()
-                self._rpc_diagnostic(method, time.monotonic()-started, code)
+                    if self._remote_holding():   # StandDown 앞 StopMove 와 자세 RPC 사이에 잡은 리모컨도 이긴다
+                        self._posture_finish('REJECTED', 'REMOTE_HELD', None)
+                        return
+                    if method == 'StandDown':
+                        current = self._posture_sample()
+                        if current['state'] == 'UNKNOWN' and not current.get('standing_locked', False):
+                            return  # wait, then recheck StopMove before any StandDown
+                        if not self._standing(current) or not current['still']:
+                            self._posture_finish('FAILED', 'POSTURE_CHANGED', None)
+                            return
+                    self._motion_inflight = True
+                started = time.monotonic()
+                code = None
+                try:
+                    code = rpc()
+                finally:
+                    self._motion_returned()
+                    self._rpc_diagnostic(method, time.monotonic()-started, code)
         except Exception:
             code = None
         with self._lock:
@@ -941,6 +991,7 @@ class Go2Sink:
                     # 새 사람 STOP 세대만 적는다 (틱마다 되풀이 · 연결 · 승인 · 입력 끊김 같은 자동 세대는 아님)
                     self._human_stop_at, self._human_stop_generation = self.now(), stop_generation
                 if operator_stop:
+                    self._quiet_output = False   # 사람 STOP (앱 · 음성) 은 StopMove 두 길
                     self._operator_stop = self._human_stop = True
                     self._wait_operator_neutral = True
                     self._gait_hold = False   # 사람 STOP 은 StopMove
@@ -1325,6 +1376,10 @@ class Go2Sink:
             # 답하지 않아 3104 만 쌓인다. 조종권 없는 자동 정지는 실행기에도 내지 않는 _stop_output 과 같이 아무것도 내지 않는다.
             return
         with self._lock:
+            quiet = self._quiet_now()
+        if quiet:
+            return self._quiet_zero(client)
+        with self._lock:
             if self._release_until is None or lane in self._release_inflight:
                 return
             generation = self.generation
@@ -1361,7 +1416,7 @@ class Go2Sink:
                 # 사람 입력 없는 조종권 회수 (QUIET_STOP_CAUSES) 의 풀어 주기: StopMove 없이 앱에서 오던 속도만 0
                 # (팀장 12/06 17:44 「조종권이 사라지면 앱 속도만 끊고 SDK StopMove 는 내지 않게」 · Codex 3 차 막음 4).
                 # 보통 넘김 · 링크 끊김 · 그 밖 회수 원인은 지금 규칙 (풀어 주기 StopMove).
-                quiet = (self._release_quiet or self._quiet_stop) and not self._human_stop and self.error is None
+                quiet = (self._quiet_output or self._quiet_stop) and not self._human_stop and self.error is None
                 open_motion = self._app_motion_open()
             if zero_only:
                 methods = [] if stop_only else [('Move', ZERO)]
@@ -1481,6 +1536,10 @@ class Go2Sink:
             # Codex r4 P1: 순정 중에도 두 길 (정상 · 비상) 모두 SDK 호출 전에 실행기 정지 묶음을 보낸다.
             # 정상 길이 SDK 호출에 막혀도 비상 길이 실행기의 앱 START 넘겨받기 · 서기를 끊는다.
             self._runner_stop_now()
+        with self._lock:
+            quiet = self._quiet_now()
+        if quiet:
+            return self._quiet_zero(client)
         if releasing:
             return self._release_output(client)
         first = None

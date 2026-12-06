@@ -4529,6 +4529,18 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     click(actBtn('StandDown'));   // W44: 엎드림의 일어서기 = L2+A 칸(StandUp 칸은 숨김)
     expect(says()).toContain('지금 자세에서는 할 수 없습니다');
   });
+  it('앉기가 에이전트에서 거절(MOVING)로 끝나면 자세 UNKNOWN 이어도 다시 누른 「앉기」 = Sit (PC 로봇 탭과 같음 · Codex 12/06 4 차 막음 3)', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    ready();
+    act(() => push('r7', { control: 'LOWLEVEL', posture: { state: 'UNKNOWN' } as never } as Partial<ScreenState>));
+    click(actBtn('Sit'));
+    expect(sent()).toEqual(['Sit']);
+    const request_id = w.of('action')[0].id as string;
+    act(() => push('r7', { action_result: { request_id, action: 'Sit', status: 'REJECTED', code: 'MOVING', sdk_code: null } } as never));
+    click(actBtn('Sit'));
+    expect(sent()).toEqual(['Sit', 'Sit']);
+  });
 });
 
 describe('시안 u1_2 조종 중 글 · 꼴 (21:48 결정 2)', () => {

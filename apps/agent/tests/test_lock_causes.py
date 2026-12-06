@@ -8,7 +8,7 @@ import pytest
 from foothold_agent.safety.core import Core, SCHEMA, Z
 from foothold_agent.safety.lock_log import (HOLD_CAUSES, LockLog, SCREEN_END_CAUSES, SERVER_CAUSES, SERVER_LINK_CAUSES,
                                             STALE_CAUSES)
-from foothold_agent.link.session import Session, MotionCommand
+from foothold_agent.link.session import NO_LATCH_CAUSES, Session, MotionCommand
 from foothold_agent.setup.runtime import Gate, GatedSession
 from foothold_agent.go2_direct.feedback import Feedback
 from foothold_agent.go2_direct.sink import Go2Sink
@@ -24,7 +24,8 @@ def records(caplog, *, kind=None):
 # 서버 권한 확인 늦음 (STALE_CAUSES) · 화면 로그인 만료 · 과부하 닫기 (SCREEN_END_CAUSES) 도 서기만 (mai 12/01):
 # test_policy_stale_hold.py.
 # 12/06 NOLATCH3: 서버 연결 원인 (SERVER_LINK_CAUSES) 은 잠그지 않고 서기만: 아래 test_server_link_stop_stands_without_latch.
-@pytest.mark.parametrize('cause', sorted(SERVER_CAUSES - HOLD_CAUSES - STALE_CAUSES - SCREEN_END_CAUSES - SERVER_LINK_CAUSES))
+# 12/06 Codex 4 차 막음 2: 빼앗김 (TAKEN_CAUSES) · 현장 승인 회수도 잠그지 않고 서기만 (NO_LATCH_CAUSES): 아래 시험.
+@pytest.mark.parametrize('cause', sorted(SERVER_CAUSES - NO_LATCH_CAUSES))
 def test_server_stop_code_is_preserved_and_behavior_matches_legacy(cause, caplog):
     sessions = [Session(lambda: 100.), Session(lambda: 100.)]
     for session in sessions:
@@ -60,7 +61,7 @@ def test_server_stop_code_is_preserved_and_behavior_matches_legacy(cause, caplog
     assert any(f'kind=stop cause={cause} source=server ' in line for line in records(caplog))
 
 
-@pytest.mark.parametrize('cause', sorted(SERVER_LINK_CAUSES))
+@pytest.mark.parametrize('cause', sorted(SERVER_LINK_CAUSES | {'access_revoked', 'robot_changed', 'field_approval_revoked'}))
 def test_server_link_stop_stands_without_latch(cause):
     # 12/06 NOLATCH3 (Codex 2): 새 서버 연결 · 끊김 · 조용함으로 서버가 보낸 STOP 은 사람 STOP 이 아니다. 잠금 · 세대 없이 0
     session = Session(lambda: 100.)

@@ -149,7 +149,8 @@ def test_runtime_timeout_keeps_transport_and_requires_approval_unlock_and_neutra
             assert status.snapshot()['mode'] == '로봇 확인 잠시 안 됨 · 이동 잠김'
             assert any(d['label'] == '로봇 확인 잠시 안 됨 · 이동 잠김'
                        for d in session.identity['devices'])
-            assert old_sink.latched and old_sink.emergency_client.calls[-1] == ('StopMove', ())
+            # 관문 닫힘은 사람 STOP 이 아니다: Move(0) 만 (Codex 12/06 4 차 막음 2)
+            assert old_sink.latched and old_sink.emergency_client.calls[-1] == ('Move', (0., 0., 0.))
             before = len(queries)
             fail[0] = False
             await until(identity.valid)
@@ -209,7 +210,7 @@ def test_recovery_between_gate_ticks_cannot_keep_old_approval():
     assert identity.valid()  # failure and recovery both occurred before gate.allowed()
     assert not gate.allowed() and gate.active is None
     assert session.connected and session.core.latch and session.lease_id is None
-    assert sink.latched and sink.emergency_client.calls[-1] == ('StopMove', ())
+    assert sink.latched and sink.emergency_client.calls[-1] == ('Move', (0., 0., 0.))   # StopMove 없음 (Codex 12/06 4 차 막음 2)
 
 
 def test_refresh_counts_executor_queue_time_as_transient(monkeypatch):

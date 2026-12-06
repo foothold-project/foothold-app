@@ -98,7 +98,11 @@ def test_inflight_rpc_does_not_block_stop_or_accept_late_success(transition, cod
         elif transition == 'timeout': clock.value += 3
         sink.check_watchdog()
         assert time.monotonic()-before < .1
-        assert ('StopMove', ()) in emergency.calls
+        if transition in ('lease', 'close'):
+            # 조종권 하강 · 연결 닫힘은 사람 STOP 이 아니다: StopMove 없음 (Codex 12/06 4 차 막음 2)
+            assert ('StopMove', ()) not in emergency.calls
+        else:
+            assert ('StopMove', ()) in emergency.calls
         assert sink.actions.result['code'] == code
         assert sink.posture_busy  # in-flight call cannot be replaced even after cancellation
     finally:
