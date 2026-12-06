@@ -167,7 +167,8 @@ def record(factory, org_id, slot_id, at, code, **data):
 
 
 async def cool_handed_over(sched, at, seed):
-    """과열 주입을 받은 로봇의 실행이 대신 맡기로 넘어가면 (받은 로봇이 STARTED, shift.settled 의 handed_over_runs) 그 로봇에
+    """과열 주입을 받은 로봇의 실행이 대신 맡기로 넘어가면 (받은 로봇이 STARTED: handed_over_runs 에 있고 shift.substitutes 에
+    기다리는 대체가 없음) 그 로봇에
     OVERHEAT 식힘 값 (경고 - COOL_BELOW_WARNING_C) 을 한 번 보낸다 (12/07 조정 02:00). 임무 짐이 빠져 더 오르지 않고 식으며 충전
     자리로 걸어가고, 길 위에서 80 °C 보호 엎드림을 하지 않는다. 받을 로봇이 없으면 실행이 넘어가지 않아 보내지 않는다 (그대로 올라
     보호 엎드림). 교대 · 대신 맡기 (shift.py) 는 읽기만 한다. 사건 줄은 남기지 않는다 (몸 상태는 관절 온도 그대로 보임)."""
@@ -181,7 +182,10 @@ async def cool_handed_over(sched, at, seed):
         if at - since > HEAT_WATCH or peer is None or peer.closing:
             heat.pop(rid)
             continue
-        if str(run_id) not in handed:
+        if str(run_id) not in handed or any(str(s.get('run_id')) == str(run_id)
+                                            for s in (getattr(sched, 'substitutes', None) or {}).values()):
+            # 받은 로봇이 아직 출발 확정 (STARTED) 전이다: shift.tick 은 STARTING 때 이미 handed_over_runs 에 넣고,
+            # 시작이 실패하면 shift.settled 가 지운다 (Codex 12/07 02:30 막음 1: START_TIMEOUT 인데 원본이 식었다)
             continue
         temp = float(max(1, sched.settings.joint_temp_warning_c - COOL_BELOW_WARNING_C))
         frame = C.AgentSimEvent(event_id=uuid5(NAMESPACE, f'{seed}:{slot_id}:cool'), kind='OVERHEAT', soc_pct=None,
