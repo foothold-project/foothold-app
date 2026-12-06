@@ -491,6 +491,9 @@ STATE_TRANSITION_FIELDS = ('connection', 'status', 'latched', 'stop_gen', 'stop_
 STOP_SPEED_ZERO = 0.05  # apps/web stopLine 의 수평 속도 0 기준 (m/s 미만)
 SCREEN_STATE_SHARE_S = .09  # 화면 state 공유 주기: 화면 보내기 주기 0.1 초보다 조금 짧게 (같은 차례의 화면들만 나눔)
 
+# 관절 과열 보호 엎드림 사건 (watch_heat_guard): Go2 X 79 °C · 시뮬 80 °C 에서 엎드림, 시뮬은 50 °C 아래에서 다시 선다
+HEAT_GUARD_C, HEAT_GUARD_RESET_C = 79.0, 50.0
+
 class Realtime:
     def __init__(self, settings, factory, authorize, api_error, clock=time.monotonic):
         self.settings = settings
@@ -4446,6 +4449,7 @@ class Realtime:
         peer.state['qr_wait'] = data.get('qr_wait')
         peer.state['posture'] = data.get('posture')
         peer.state['posture_result'] = data.get('posture_result')
+        Realtime.watch_heat_guard(self, rid, peer, data)
         peer.state['run_result'] = data.get('run_result')
         Realtime.accept_resume_result(peer, data.get('run_result'))
         peer.state['gait'] = data.get('gait')
@@ -4562,6 +4566,30 @@ class Realtime:
                 return  # this robot's history is full: no alert may block its source
             self.queue_audit(Effect('audit', rid, {'op': code, 'code': code, 'severity': 'WARN',
                                                    'data': data, 'at': now()}))
+
+    def watch_heat_guard(self, rid, peer, data):
+        """관절 과열 보호 엎드림 (JOINT_HEAT_GUARD_DOWN, 12/07 조정 02:00): 서 있던 (또는 자세를 바꾸던) 몸이 가장 뜨거운 관절
+        HEAT_GUARD_C 이상에서 엎드리면 사건 줄 하나 (WARN · 안전). 사건 클립이 그 장면 (10 초 전 · 5 초 뒤) 을 남긴다.
+        Go2 X 는 79 °C, 시뮬 몸은 80 °C 에서 스스로 엎드린다 (apps/simagent/vitals.mjs HEAT_GUARD · 팀장 12/06 15:52).
+        한 번 남기면 HEAT_GUARD_RESET_C 아래로 식을 때까지 다시 남기지 않는다. 새로 붙은 연결의 첫 상태에서는 남기지 않는다."""
+        state = (data.get('posture') or {}).get('state')
+        joints = ((((data.get('robot_info') or {}).get('temperature')) or {}).get('joints')) or []
+        hot = max((t for t in joints if isinstance(t, (int, float))), default=None)
+        before, peer.heat_guard_posture = getattr(peer, 'heat_guard_posture', None), state
+        if hot is None:
+            return
+        if hot < HEAT_GUARD_RESET_C:
+            peer.heat_guard_down = False
+            return
+        if (hot < HEAT_GUARD_C or getattr(peer, 'heat_guard_down', False) or state not in ('LYING', 'TRANSITIONING')
+                or before not in ('STANDING', 'TRANSITIONING')):
+            return
+        if isinstance(self.audit, FairAuditQueue) and not self.audit.admission_open(rid):
+            return
+        if self.queue_audit(Effect('audit', rid, {'op': 'JOINT_HEAT_GUARD_DOWN', 'code': 'JOINT_HEAT_GUARD_DOWN',
+                                                  'severity': 'WARN', 'data': {'temperature_c': round(hot, 1)},
+                                                  'at': now()})):
+            peer.heat_guard_down = True
 
     def watch_fall(self, rid, peer, msg):
         info = msg.robot_info

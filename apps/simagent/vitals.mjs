@@ -156,6 +156,11 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale =
       const i = temp.indexOf(Math.max(...temp));
       temp[i] = Math.max(temp[i], Math.min(HEAT_GUARD.maxC, c));
     },
+    /** 현실 사건 모의 OVERHEAT 식힘 (대신 맡긴 뒤 짐이 줄어듦, child.mjs): c °C 보다 뜨거운 관절을 c °C 로 (주변 온도 아래로는 안 감) */
+    coolTo(c) {
+      if (!(Number.isFinite(c) && c >= TEMP_MIN_C && c <= TEMP_MAX_C)) throw new Error('coolTo 1~150');
+      for (let i = 0; i < temp.length; i++) temp[i] = Math.min(temp[i], Math.max(c, ambientC));
+    },
     /** 남은 에너지 0: 움직일 수 없다 (child.mjs 가 명령 0 · 엎드림) */
     empty() { return energyWh <= 0; },
     /** 남은 충전량 % (0~100) */
