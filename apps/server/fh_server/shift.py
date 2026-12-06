@@ -1152,6 +1152,14 @@ async def seat_keeper(sched, at, started_items):
 FIXED_WALK = timedelta(minutes=80)
 FIXED_MEMO = '상시 시뮬 · 걷기'
 FIXED_COOLDOWN = SEAT_COOLDOWN  # 실패한 걷기 칸 뒤 새 칸까지
+# 쉼을 거는 끝: 실패만이 아니라 건너뜀 · 놓침도. 8830 12/06 09:15 무너진 집 칸이 SKIPPED · SAFETY_STOP (에이전트
+# safety_reason sim_stale) 로 닫히자 쉼 없이 30 초 뒤 새 칸이 열려 약 1 분마다 쌓였다.
+FIXED_REST = frozenset({'FAILED', 'SKIPPED', 'MISSED', 'ABORTED'})
+
+
+def fixed_resting(state, run_at, at):
+    """이 칸 끝 뒤 고정 시뮬이 쉬는 중인가 (새 걷기 칸을 열지 않음)."""
+    return state in FIXED_REST and run_at is not None and run_at > at - FIXED_COOLDOWN
 
 
 def fixed_sim(robot):
@@ -1171,7 +1179,7 @@ def fixed_rows(factory, org_id, at):
                     ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_([r.id for r in robots]),
                     ScheduleSlot.start_at <= at + RETRY * 6, ScheduleSlot.end_at > at - FIXED_COOLDOWN)):
                 # 실패 (시작 실패 · 경로 실패 NO_PATH 등) 뒤 쉼: 격리 12/06 06:41 K-10 경로 실패 칸이 30 초마다 새로 열렸다
-                if state == 'FAILED' and run_at is not None and run_at > at - FIXED_COOLDOWN:
+                if fixed_resting(state, run_at, at):
                     kinds.setdefault(str(rid), set()).add('cooldown')
                 elif end_at > at and (state is None or state in ('STARTING', 'STARTED')):
                     kinds.setdefault(str(rid), set()).add(kind)
@@ -1223,7 +1231,9 @@ async def fixed_walk(sched, at):
         state = peer.state if peer is not None and not peer.closing else None
         soc = ((state or {}).get('battery') or {}).get('soc')
         run = ((state or {}).get('reported_run') or {}).get('status')
+        # safety_reason (시뮬 멈칫 sim_stale 등) 이 있으면 scheduler.unready 가 SKIPPED · SAFETY_STOP 으로 닫을 칸이라 열지 않는다
         if (state is None or soc is None or sched.user_holds(rid) or state.get('latched')
+                or state.get('safety_reason') is not None
                 or ((state.get('robot_info') or {}).get('fallen')) is True
                 or (run is not None and run not in ACTIVE_DONE) or rid in getattr(rt, 'scheduled_runs', {})
                 or any(str(p.get('robot_id')) == rid for p in sched.pending.values())):
