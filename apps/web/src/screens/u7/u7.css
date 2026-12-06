@@ -353,7 +353,11 @@
 .proto.light .u7 .step:not(.done):not(.now) i{border-color:rgba(31,36,33,.28)}
 
 /* u7_6: 실시간 지도, 오른쪽 3D·영상, 조작 줄. 복귀 안내는 지도 오른쪽 위. */
-.u7 .view.nr.u7-live-map{right:584px}
+.u7 .view.nr.u7-live-map{right:512px}
+/* 스캔 단추 = 머리줄 오른쪽 (팀장 12/06 23:40 · 옛 오른쪽 .rcol 120 px 열 없앰) · 같은 높이 46 px 가로 단추 */
+.u7 .head .u7-scan-acts{margin-left:auto;display:flex;align-items:center;gap:10px}
+.u7 .head .u7-scan-acts .btn{position:relative;height:46px;padding:0 18px;border-radius:14px;display:flex;flex-direction:row;align-items:center;gap:8px;font-size:14px;font-weight:700;white-space:nowrap}
+.u7 .head .u7-scan-acts .btn .ic{width:18px;height:18px}
 .u7 .u7-live-map [data-slam-pane]>[role="group"]{top:auto!important;right:20px!important;bottom:44px}
 .u7 .u7-live-map [data-mapbox-rows]{max-width:calc(100% - 220px)!important}
 .u7 .u7-scan-guide{

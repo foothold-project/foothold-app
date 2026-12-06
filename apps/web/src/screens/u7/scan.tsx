@@ -493,7 +493,31 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {mock ? chip('lidar', I.box, '시뮬 라이다', 'Mid-360 모의')
         : chip('lio', I.pin, lio === 'ok' ? '위치 잡힘' : lio === 'bad' ? '위치 잃음' : '위치 대기', '실시간 지도', lio === 'bad')}
       {mock ? (simBat == null ? chip('bat', I.bat, '배터리 -', '', false, true) : chip('bat', I.bat, `${batPct(simBat)} %`, '배터리'))
-        : cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>
+        : cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}
+      <div className="u7-scan-acts" data-scan-acts>
+      {/* 팀장 12/06 23:40 「이 공간을 낭비하지 말자고 스캔 버튼을 위로 올리라고 했지?」: 오른쪽 세로 열을 없애고 머리줄 오른쪽(칩 오른쪽 빈자리)으로. 비운 폭은 지도 · 3D · 카메라 칸이 나눠 씀 */}
+      {/* 「조종 시작」 단추는 뺌(팀장 12/05 18:11 「조종 시작은 필요 없잖아」): 스캔 시작이 조종권을 함께 잡는다(withDrive). 오른쪽 열 맨 위 = 스캔 시작 · 스캔 중에는 그 자리에 잠시 멈춤(시안 u7_6 .rcol · 12/03 13:30 · 22:30) */}
+      {/* 진행 상황을 한 번도 못 받음 = 취소는 살아 있음(누르면 한 번 더 읽고 열린 세션을 취소 · app-lx 04:41) */}
+      {mock ? (mp === 'idle' ? rbtn('start', I.ok, '스캔 시작', withDrive(d, mk.start), { pri: true, off: !!mk.why || locked || moving })
+        : mp === 'done' ? <>{rbtn('mock-list', I.ok, '지도 목록으로', toList, { pri: true })}{rbtn('mock-ply', I.box, '점구름 받기', mk.download)}{rbtn('mock-again', I.play, '다시 스캔', mk.reset)}</>
+        : <>{mp === 'paused' ? rbtn('resume', I.play, '이어 하기', mk.resume, { pri: true }) : rbtn('pause', I.pause, '잠시 멈춤', mk.pause)}
+          {rbtn('finish', I.ok, '스캔 끝내기', () => { setMockAsk(false); mk.finish(); }, { pri: true, off: !mk.stat.pts })}
+          {mockAsk ? rbtn('cancel-yes', I.x, CANCEL_YES, () => { setMockAsk(false); mk.reset(); }) : rbtn('cancel', I.x, CANCEL_LABEL, () => setMockAsk(true))}</>) : <>
+      {m.prog === undefined && !!m.poll && (m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true }))}
+      {m.open && !m.here ? null : !st
+        ? rbtn('start', I.ok, '스캔 시작', withDrive(d, () => act('start')), { pri: true, off: !place || !robot || scanOff(robot) || m.prog === undefined || locked })
+        : <>{/* A1 잠시 멈춤 · 이어 하기(POST slam/pause · resume · 진행 paused) · 스캔 중(STARTING · RUNNING · UNKNOWN)만 */}
+          {/* 시작 안 된 스캔은 멈출 것이 없음: 「잠시 멈춤」 없이 스캔 시작 하나 + 취소 (팀장 12/06 16:11 「스캔 시작 버튼은?」) */}
+          {nost ? null : p?.paused ? rbtn('resume', I.play, '이어 하기', () => act('resume'), { pri: true, off: !PAUSABLE.has(st ?? '') })
+            : rbtn('pause', I.pause, '잠시 멈춤', () => act('pause'), { off: !PAUSABLE.has(st ?? '') })}
+          {/* 시작 안 된 스캔: 끝낼 것이 없음 → 맨 위 = 「스캔 시작」 (새 slam/start · 새 session_id · mai 03:45) */}
+          {nost ? rbtn('restart', I.ok, '스캔 시작', withDrive(d, () => act('restart')), { pri: true, off: !place || !robot || scanOff(robot) })
+            : !m.isStale && rbtn('finish', I.ok, m.stuck ? (m.asked || st === 'FAILED' ? '다시 저장' : '스캔 끝내기') : '스캔 끝내기', () => act('save'), { pri: true, off: settle || !(st === 'RUNNING' || m.stuck) })}
+          {m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true })}</>}</>}
+      {lease(d)}
+      {/* 이 화면의 큰 「정지」 는 뺌(팀장 12/03 22:30 그림 252 1 · 정지는 머리줄 「모두 정지」 · 키보드 Space 는 useServerDrive 그대로) */}
+      </div>
+    </div>
     <div className="view nr u7-live-map" data-scan-view>
       {/* 스캔 시작 뒤 = 받은 점만(팀장 12/04 17:29 · 17:54) · 스캔 전 = 시안 스캔 그림 바탕(팀장 12/05 18:11) */}
       {mock ? <SlamGrid pic={mk.pic} /> : p && !nost ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill cells3d={false} quiet /> : <SlamView pic={pic} empty="" />}
@@ -534,7 +558,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
 </div>
       </div>}
     </div>
-    <div className="pane u7-scan3d" style={{ right: '168px', top: '160px', width: '400px', height: '380px', overflow: 'hidden', padding: '0' }} aria-label="실시간 3D">
+    <div className="pane u7-scan3d" style={{ right: '24px', top: '160px', width: '472px', height: '380px', overflow: 'hidden', padding: '0' }} aria-label="실시간 3D">
       {backdrop && <div className="u7-scan-backdrop vox" aria-hidden="true" data-scan-backdrop="3d" />}
       {mock ? <>{/* 모의 스캔 점구름 = 로봇 탭 라이다 보기와 같은 점 · 높이 색(LidarMap). 기본 = 위에서 본 층 전체(벽 윤곽) · 보기 고르기는 칸 머리 줄(점과 겹치지 않게) */}
         <div className="row" style={{ position: 'absolute', left: '18px', right: '10px', top: '8px', height: '36px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}>
@@ -545,35 +569,13 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       : <>{pic.n > 0 && <div className="row" style={{ position: 'absolute', left: '18px', top: '16px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}><Ic d={I.box} s={16} />받은 3D 칸 {pic.n.toLocaleString('ko-KR')}</div>}
       <div style={{ position: 'absolute', left: '0', right: '0', top: '44px', bottom: '0' }}><SlamView pic={pic} empty="" first3d /></div></>}</div>
     {/* 시안 카메라 칸 = 로봇 영상(카메라 · 라이다, 로봇 탭과 같은 DriveView) + 조종할 수 있으면 조이스틱 둘(로봇 탭 Stick · 같은 useServerDrive) */}
-    <div className="pane u7-scancam" style={{ right: '168px', top: '556px', width: '400px', bottom: '24px', overflow: 'hidden', padding: '0' }} data-scan-cam={ch}
+    <div className="pane u7-scancam" style={{ right: '24px', top: '556px', width: '472px', bottom: '24px', overflow: 'hidden', padding: '0' }} data-scan-cam={ch}
       data-mine={d.mine || undefined} {...(d.can ? { 'data-make-drive': '' } : {})}>
       {cur ? <div style={{ position: 'absolute', inset: '0' }}>{mock ? <MockCam key={`${cur.id}:${ch}`} r={cur} ch={ch} v={mk.v} /> : <Cam key={`${cur.id}:${ch}`} r={cur} ch={ch} />}</div>
         : ch === 'lidar' ? <LidarMap feed={NO_POINTS} empty="" bare compact rear={false} /> : <FeedNone ch="rgb" label="로봇을 고르면 영상이 보입니다" />}{/* 고르기 전 = 흐린 카메라 꼴만(W172 · 빈 상태 글 금지 · 할 일은 왼쪽 고르기 칸) */}
       <div className="g dk tl" style={{ left: '14px', top: '14px', height: '36px', padding: '0 4px', borderRadius: '11px', display: 'flex', alignItems: 'center', gap: '2px' }} role="group" aria-label="영상">
         {(['rgb', 'lidar'] as const).map((k) => <button key={k} type="button" className="u7-seg" aria-pressed={ch === k} data-scan-ch={k} onClick={() => setCh(k)}>{k === 'rgb' ? '카메라' : '라이다'}</button>)}</div>
       {d.can && <><Stick side="L" put={d.stick} sim={d.sim} /><Stick side="R" put={d.stick} sim={d.sim} /></>}
-    </div>
-    <div className="rcol">
-      {/* 「조종 시작」 단추는 뺌(팀장 12/05 18:11 「조종 시작은 필요 없잖아」): 스캔 시작이 조종권을 함께 잡는다(withDrive). 오른쪽 열 맨 위 = 스캔 시작 · 스캔 중에는 그 자리에 잠시 멈춤(시안 u7_6 .rcol · 12/03 13:30 · 22:30) */}
-      {/* 진행 상황을 한 번도 못 받음 = 취소는 살아 있음(누르면 한 번 더 읽고 열린 세션을 취소 · app-lx 04:41) */}
-      {mock ? (mp === 'idle' ? rbtn('start', I.ok, '스캔 시작', withDrive(d, mk.start), { pri: true, off: !!mk.why || locked || moving })
-        : mp === 'done' ? <>{rbtn('mock-list', I.ok, '지도 목록으로', toList, { pri: true })}{rbtn('mock-ply', I.box, '점구름 받기', mk.download)}{rbtn('mock-again', I.play, '다시 스캔', mk.reset)}</>
-        : <>{mp === 'paused' ? rbtn('resume', I.play, '이어 하기', mk.resume, { pri: true }) : rbtn('pause', I.pause, '잠시 멈춤', mk.pause)}
-          {rbtn('finish', I.ok, '스캔 끝내기', () => { setMockAsk(false); mk.finish(); }, { pri: true, off: !mk.stat.pts })}
-          {mockAsk ? rbtn('cancel-yes', I.x, CANCEL_YES, () => { setMockAsk(false); mk.reset(); }) : rbtn('cancel', I.x, CANCEL_LABEL, () => setMockAsk(true))}</>) : <>
-      {m.prog === undefined && !!m.poll && (m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true }))}
-      {m.open && !m.here ? null : !st
-        ? rbtn('start', I.ok, '스캔 시작', withDrive(d, () => act('start')), { pri: true, off: !place || !robot || scanOff(robot) || m.prog === undefined || locked })
-        : <>{/* A1 잠시 멈춤 · 이어 하기(POST slam/pause · resume · 진행 paused) · 스캔 중(STARTING · RUNNING · UNKNOWN)만 */}
-          {/* 시작 안 된 스캔은 멈출 것이 없음: 「잠시 멈춤」 없이 스캔 시작 하나 + 취소 (팀장 12/06 16:11 「스캔 시작 버튼은?」) */}
-          {nost ? null : p?.paused ? rbtn('resume', I.play, '이어 하기', () => act('resume'), { pri: true, off: !PAUSABLE.has(st ?? '') })
-            : rbtn('pause', I.pause, '잠시 멈춤', () => act('pause'), { off: !PAUSABLE.has(st ?? '') })}
-          {/* 시작 안 된 스캔: 끝낼 것이 없음 → 맨 위 = 「스캔 시작」 (새 slam/start · 새 session_id · mai 03:45) */}
-          {nost ? rbtn('restart', I.ok, '스캔 시작', withDrive(d, () => act('restart')), { pri: true, off: !place || !robot || scanOff(robot) })
-            : !m.isStale && rbtn('finish', I.ok, m.stuck ? (m.asked || st === 'FAILED' ? '다시 저장' : '스캔 끝내기') : '스캔 끝내기', () => act('save'), { pri: true, off: settle || !(st === 'RUNNING' || m.stuck) })}
-          {m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true })}</>}</>}
-      {lease(d)}
-      {/* 이 화면의 큰 「정지」 는 뺌(팀장 12/03 22:30 그림 252 1 · 정지는 머리줄 「모두 정지」 · 키보드 Space 는 useServerDrive 그대로) */}
     </div>
       {leaveAsk && <><div className="veil" style={{ inset: 0 }} onClick={() => setLeaveAsk(null)} />
         <div className="g dk modal" style={{ width: '440px', background: 'rgba(23,27,32,.96)', border: '1px solid rgba(255,255,255,.1)', boxShadow: '0 20px 50px rgba(0,0,0,.5)' }} role="alertdialog" aria-modal="true" aria-label={LEAVE_TITLE} data-scan-leave-ask onKeyDown={(e) => { if (e.key === 'Escape') setLeaveAsk(null); }}>
