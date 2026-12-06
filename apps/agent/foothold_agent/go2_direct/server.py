@@ -5,8 +5,8 @@ import time
 import logging
 
 from foothold_agent.link.client import Client
-from foothold_agent.link.session import Session, MotionCommand, Effects, LINK_TIMEOUT, LOCAL_RECONNECT
-from foothold_agent.safety.core import DEAD, Z, _log_source
+from foothold_agent.link.session import Session, MotionCommand, Effects, LINK_TIMEOUT, LOCAL_RECONNECT, NO_LATCH_CAUSES
+from foothold_agent.safety.core import DEAD, Z, _log_source, QUIET_STOP_CAUSES
 from foothold_agent.phone.tickets import json_object
 from . import sdk
 from .feedback import Feedback
@@ -354,6 +354,8 @@ class DriveSession(Session):
         # Keep the transport reporting the lock; recovery still needs a fresh
         # physical stop, explicit unlock and new neutral on the retained lease.
         self.core.st = None
+        if self.posture_sink is not None:
+            self.posture_sink.quiet_release(True)   # 피드백 끊김은 사람 STOP 이 아니다: StopMove 없음 (Codex 12/06 4 차 막음 2)
         self.core.stop('local feedback unavailable', cause=cause)
         return self._finish((MotionCommand('stop'),), state=True)
 
@@ -392,8 +394,13 @@ class DriveSession(Session):
         조종권 · 앱 입력 0 · 잠금 아님일 때만. 리모컨이 쓰이는 중이면 movement_reason 이 먼저 거절해 그대로 리모컨이 이긴다."""
         if (self.movement_gate is not None and self.lease_confirmed and self.holder_type == 'USER'
                 and frame.get('lease_id') == self.lease_id and self.core.intent == (0., 0., 0.)
-                and self.core.out == (0., 0., 0.) and not self.core.latch and not self.core.sim_block()):
-            self.movement_gate(neutral=True)
+                and self.core.out == (0., 0., 0.)):
+            # 시뮬 정책 관문 (sim_block) 은 보지 않는다: 순정 단추에는 상관없고, 실기 rig 에서 손 뗌을 영영 막았다 (12/06 17:4x)
+            if not self.core.latch:
+                self.movement_gate(neutral=True)
+            elif not (self.operator_stop or self.core.human_latch) and self.posture_sink is not None:
+                # 안쪽 잠금 (동작 요청 · 리모컨 STOPPED 뒤) 만 남은 멈춘 몸: sink 가 몸 정지 · 리모컨을 보고 손 뗌을 받는다
+                self.posture_sink.button_neutral()
 
     def receive(self, raw):
         try:
@@ -417,6 +424,12 @@ class DriveSession(Session):
                         return self.tick()
                     self.follow_capture = (*scope, fence, self.now())
                 return self.tick()
+            if self.posture_sink is not None and (
+                    (frame.get('t') == 'stop' and frame.get('cause') in NO_LATCH_CAUSES | QUIET_STOP_CAUSES)
+                    or (frame.get('t') == 'lease' and frame.get('lease_id') is None and self.lease_id is not None
+                        and frame.get('cause') != 'user_stop')):
+                # 사람 입력 없는 회수 · 조종권 하강: 출력 워커가 이 프레임 뒤에 돌기 전에 조용한 정지로 (Codex 12/06 4 차 막음 2)
+                self.posture_sink.quiet_release(True)
             if frame.get('t') == 'action' and self.posture_sink is not None:
                 super().receive({'t': 'ping'})
                 from .actions import EXECUTION_MAX_S

@@ -64,14 +64,12 @@ def test_session_persons_stop_still_latches():
 
 @pytest.mark.parametrize('cause', ['access_revoked', 'robot_changed'])
 def test_session_lease_taken_away_still_latches(cause):
+    # 팀장 규칙 (Codex 12/06 4 차 막음 2): STOP 은 음성 · 앱 둘뿐. 빼앗김 · 회수도 잠그지 않고 (정지 세대 없음) 서기만
     h = Harness()
+    gen = h.s.core.stop_gen
     h.s.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': cause})
     h.s.receive({'t': 'stop', 'by_user_id': None, 'stop_ref': 1, 'cause': cause})
-    assert h.s.core.latch
-    h.lease('lease-a')
-    h.cmd(N)
-    h.cmd(F)
-    assert zero(h.s.tick())
+    assert not h.s.core.latch and h.s.core.stop_gen == gen
 
 
 # 화면이 닫힌 회수 (mai 12/01 02:20): 로그인 만료 (4401) · 과부하 닫기 (1013) 는 서버가 screen_auth_revoked 로
@@ -134,7 +132,9 @@ def test_go2_lease_taken_away_still_latches():
     frame('lease', lease_id=None, holder_type=None, cause='access_revoked')
     frame('stop', by_user_id=None, stop_ref=1, cause='access_revoked')
     sink.drain()
-    assert sink.latched and session.core.latch
+    # 팀장 규칙 (Codex 12/06 4 차 막음 2): STOP 은 음성 · 앱 둘뿐. 빼앗김 · 회수도 잠그지 않고 (정지 세대 없음) 서기만
+    assert not session.core.latch
+    assert 'StopMove' not in [m for m, _ in normal.calls + emergency.calls]
 
 
 # 장면 (팀장 규칙 · app-lx 12/01 02:25): 실기 Go2 직접 조종 길도 lease null · stop 의 이름으로 가른다.
@@ -171,7 +171,7 @@ def test_go2_lease_null_handover_stands_and_new_lease_drives_without_unlock(caus
     assert not sink.latched and not session.core.latch
 
 
-@pytest.mark.parametrize('cause', ['robot_changed', 'access_revoked', 'user_stop'])
+@pytest.mark.parametrize('cause', ['user_stop'])   # 빼앗김 (robot_changed · access_revoked) 은 잠그지 않음 (Codex 12/06 4 차 막음 2)
 def test_go2_lease_null_taken_or_persons_stop_latches(cause):
     now, sink, normal, emergency, session, client, measured, frame = go2_moving()
     frame('lease', lease_id=None, holder_type=None, cause=cause)

@@ -177,8 +177,8 @@ def test_scene_approval_withdrawn_while_driving_still_latches(monkeypatch):
     rig = GatedRig(monkeypatch)
     rig.frame('field_approval', expires_at=None)
     rig.run(5)
-    assert rig.gate.active is None and rig.session.core.latch
-    assert rig.session.core.latch_cause == 'approval_revoked'
+    # 팀장 규칙 (Codex 12/06 4 차 막음 2): 승인 거둠도 잠그지 않고 (정지 세대 없음) 출력만 거둔다
+    assert rig.gate.active is None and not rig.session.core.latch
 
 
 def test_scene_drive_link_timeout_quiet_stop_stands_without_latch():

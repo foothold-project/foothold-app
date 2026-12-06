@@ -309,7 +309,7 @@ def test_a_real_robot_still_latches_on_a_screen_access_denied(real):
     assert real.take(peer)['ok']
     real.unlock(peer)
     server_stop(real, 'access_revoked', 1)   # 거부 (4403)
-    assert real.hub.session.core.latch
+    assert not real.hub.session.core.latch   # 팀장 규칙 (Codex 12/06 4 차 막음 2): STOP 은 음성 · 앱 둘뿐. 빼앗김 · 회수도 잠그지 않고 (정지 세대 없음) 서기만
 
 
 

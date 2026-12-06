@@ -559,6 +559,8 @@ function Screen(c: Ctx) {
   const online = l.state?.connection === 'ONLINE';
   // 자세 단추 규칙은 PC 로봇 탭과 한 벌(robotact usePoseActs · 0f4c81c8): 엎드리기 ↔ 일어서기 · 앉은 뒤 RiseSit. 걷기 모드 · 제어 · 자세로 막지 않음(팀장 12/01 00:09)
   const pose = usePoseActs(l.state?.posture?.state, r.id);
+  // 앉기 · 엎드리기가 거절 · 실패 · 멈춤으로 끝나면 쉬는 자세 기억을 지움: MOVING · UNKNOWN 뒤 다시 누른 「앉기」 = Sit (PC 로봇 탭과 같음 · Codex 12/06 4 차 막음 3)
+  useEffect(() => { pose.failed(l.state?.action_result?.action, l.state?.action_result?.status); }, [l.state?.action_result?.request_id, l.state?.action_result?.status]);   // eslint-disable-line react-hooks/exhaustive-deps
   const doAct = (name: (typeof ACTS)[number][0]) => {
     if (!mine) return say(ACT_NEED_LEASE);
     if (!online) return say(ACT_OFFLINE);

@@ -98,7 +98,11 @@ def test_inflight_rpc_does_not_block_stop_or_accept_late_success(transition, cod
         elif transition == 'timeout': clock.value += 3
         sink.check_watchdog()
         assert time.monotonic()-before < .1
-        assert ('StopMove', ()) in emergency.calls
+        if transition in ('lease', 'close'):
+            # 조종권 하강 · 연결 닫힘은 사람 STOP 이 아니다: StopMove 없음 (Codex 12/06 4 차 막음 2)
+            assert ('StopMove', ()) not in emergency.calls
+        else:
+            assert ('StopMove', ()) in emergency.calls
         assert sink.actions.result['code'] == code
         assert sink.posture_busy  # in-flight call cannot be replaced even after cancellation
     finally:
@@ -276,7 +280,8 @@ def test_start_active_blocks_sport_actions_and_drive(tmp_path, monkeypatch):
     # 팀장 11/26 08:01: 그중 실행기 동작 (LOWLEVEL) 만 실행기로 넘기고, 나머지는 LOWLEVEL_UNSUPPORTED.
     # 팀장 11/26 10:19: 읽기 전용 조회 (LOWLEVEL_QUERY) 는 #498 처럼 순정 SDK 로.
     flag, (_, sink, normal, _, session, _, measured, frame) = start_rig(tmp_path, monkeypatch)
-    for i, action in enumerate(sorted(ACTIONS - set(LOWLEVEL) - LOWLEVEL_QUERY)):
+    # 12/06 17:44: START 「일어서기」 (StandUp) 는 실행기 START+UP 길로 간다 (test_go2_posture_gate_1647)
+    for i, action in enumerate(sorted(ACTIONS - set(LOWLEVEL) - LOWLEVEL_QUERY - {'StandUp'})):
         send(frame, action, request_id=f'r{i}')
         sink.drain(); sink.drain()
         assert sink.actions.result['status'] == 'REJECTED' and sink.actions.result['code'] == 'LOWLEVEL_UNSUPPORTED', action

@@ -68,7 +68,8 @@ def test_t5_non_link_causes_still_revoke_with_stop_move(monkeypatch, failure):
     rig.run(3)
     rig.gate.allowed()
     assert rig.gate.active is None and rig.session.core.latch
-    assert stop_moves(rig)
+    # 관문 닫힘은 사람 STOP 이 아니다: 몸에는 StopMove 없이 앱 속도 0 만 (Codex 12/06 4 차 막음 2). Core 잠금 (다시 승인) 은 그대로
+    assert not stop_moves(rig)
 
 
 def test_t8_old_server_generation_frame_on_new_connection_is_refused(monkeypatch):
@@ -193,7 +194,8 @@ def test_lease_null_while_waiting_reconnect_does_not_resume_anyone(monkeypatch, 
     rig.frame('stop', by_user_id=None, stop_ref=7, cause=cause)
     rig.frame('field_approval', expires_at=None)   # 실기 서버는 승인도 비운다 (다시 승인)
     rig.run(5)
-    assert rig.session._reconnect_resume is None and rig.session.core.latch
+    # 승인 거둠 · 회수는 잠그지 않는다 (Codex 12/06 4 차 막음 2). 이어 가기 후보는 지움
+    assert rig.session._reconnect_resume is None
     assert rig.gate.active is None
     # 다른 사람이 새 승인 · 새 조종권을 받아도 잠금 풀기 없이 이어 가지 않는다 (옛 C1 「null 뒤 누구든」 없음)
     rig.up(lease='lease-b')

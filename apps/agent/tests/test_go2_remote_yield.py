@@ -332,21 +332,23 @@ def test_approval_and_identity_revocation_yield_to_remote(reason):
     elif reason == 'serial': inputs.lowstate(low(3, sn=(9876, 5432)))
     else: session.link_lost = True
     gate.apply(MotionCommand(velocity=(1.5, 0, 0)))
-    # 12/06 08:10 링크 끊김은 잠그지 않음 (0 · 조종권 회수만). 승인 · 신원 쪽 닫힘은 그대로 잠금
-    assert gate.active is None and session.core.latch is (reason != 'link-lost') and session.core.out == (0., 0., 0.)
+    # 12/06 08:10 링크 끊김은 잠그지 않음 (0 · 조종권 회수만). 승인 거둠 (revoke) 도 잠그지 않음 (Codex 12/06 4 차 막음 2).
+    # 승인 만료 · NIC · 신원 쪽 닫힘은 다시 승인할 때까지 잠금
+    assert gate.active is None and session.core.latch is (reason not in ('link-lost', 'revoke')) and session.core.out == (0., 0., 0.)
     new = [x.calls[n:] for x, n in zip(made[0], before)]
     assert all(('StopMove', ()) not in c and ('Move', (0, 0, 0)) not in c for c in new), new
 
 
 @pytest.mark.parametrize('reason', ['expiry', 'serial'])
 def test_revocation_without_remote_keeps_current_stop(reason):
-    """리모컨이 안 쓰이면 지금 규칙 그대로 (승인 만료 · 신원 바뀜은 Move(0) + StopMove)."""
+    """리모컨이 안 쓰이면 관문 닫힘은 Move(0) 만 (승인 만료 · 신원 바뀜도 사람 STOP 이 아니다 · Codex 12/06 4 차 막음 2)."""
     from foothold_agent.link.session import MotionCommand
     gate, session, client, inputs, wall, clock, nic_ok, made = _setup_rig_with_remote()
     if reason == 'expiry': wall.value = 1100
     else: inputs.lowstate(low(3, sn=(9876, 5432)))
     gate.apply(MotionCommand(velocity=(1.5, 0, 0)))
-    assert made[0][1].calls[-2:] == [('Move', (0, 0, 0)), ('StopMove', ())]
+    assert made[0][1].calls[-1:] == [('Move', (0, 0, 0))]
+    assert ('StopMove', ()) not in made[0][0].calls + made[0][1].calls
 
 
 def test_runner_lock_then_factory_l2a_presses_reach_body_without_agent_stop():
@@ -537,3 +539,41 @@ def test_automatic_stop_generation_is_not_a_new_human_stop():
                    source='server', operator_stop=True)
     _latched_then_l2a(now, session, client, sink, 100, at=8, call=auto)
     assert stops(normal, emergency) == 0
+
+
+@pytest.mark.parametrize('voice', [False, True])
+def test_combo_key_before_new_stop_is_not_revived_by_later_stick(voice):
+    """Codex 12/06 17:17 막음 3: L2+A 뒤 0.10 s 에 새 사람 STOP, 0.15 s 에 막대 0.16 한 표본, 0.70 s 에 몸이 움직이면
+    STOP 이전 조합키의 3 s 양보를 되살리지 않고 정지가 나간다 (옛 후보: 0 회 · 3.05 s 에야 2 회)."""
+    from foothold_agent.link.session import MotionCommand
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    drive_then_stop(now, sink, normal, emergency, frame)
+    seq = 100
+
+    def tick(data, moving, dt):
+        nonlocal seq
+        now.value += dt
+        msg = low(seq); msg.wireless_remote = data
+        session.feedback.lowstate(msg)
+        session.feedback.sportmodestate(sport(seq, velocity=(.3 if moving else 0., 0., 0.), error_code=1002))
+        session.feedback.consume(client); seq += 1
+        sink.drain(); sink.check_watchdog()
+    for _ in range(3):
+        tick(packet(keys=L2A), True, .1)
+    tick(packet(), True, .05)          # 손 뗌 표본
+    if voice:
+        session.operator_stop = True
+        session.core.stop('voice STOP', cause='user_stop')
+        for command in session._finish((MotionCommand('stop'),), state=True).motion:
+            if command.kind == 'stop':
+                sink.apply(command, source='server', operator_stop=True)
+    else:
+        frame('stop', cause='user_stop')
+    now.value += .05
+    sink.drain(); sink.check_watchdog()
+    assert stops(normal) >= 1 and stops(emergency) >= 1   # 새 STOP 은 같은 틱
+    tick(packet(ly=.16), True, .05)    # 조합키 없이 막대 한 표본
+    normal.calls.clear(); emergency.calls.clear()
+    for _ in range(14):                # 막대 뒤 1.45 s 까지 (옛 후보는 조합키 뒤 3 s 까지 0 회)
+        tick(packet(), True, .1)
+    assert stops(normal) >= 1 and stops(emergency) >= 1
