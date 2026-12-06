@@ -1284,6 +1284,24 @@ def test_still_for_restarts_the_count_after_a_sample_gap(tmp_path):
         rt.close()
 
 
+@pytest.mark.parametrize('hz', [290, 500])
+def test_still_for_counts_a_full_second_of_fast_sport_samples(tmp_path, hz):
+    # 실기 Go2 X 12/06 16:10 · 16:12: 순정 SportModeState (약 290 Hz) 를 64 칸에만 담아 0.22 초 넘게 셀 수 없었다. 서서 멈춘
+    # 몸인데도 1 초 정지를 못 채워 스캔 시작이 20 초 뒤 실패 (Point-LIO init timeout · still not confirmed).
+    rt = runtime(tmp_path, real_health=True)
+    try:
+        q0 = (1., 0., 0., 0.)
+        now = rt.now()
+        n = int(hz * 1.5)
+        for i in range(n):
+            at = now - 1.5 + (i + 1) / hz
+            rt.poses.sports.append((at, i + 1, (0., 0., 0.), q0))
+        assert rt.still_for(now - 1.6) >= 1.
+        assert rt.body_still() is True
+    finally:
+        rt.close()
+
+
 @pytest.mark.parametrize('last_sample_s, starts', [(.78, False), (.9, False), (1.3, True)])
 def test_scan_start_needs_a_full_second_of_real_still_samples(tmp_path, monkeypatch, last_sample_s, starts):
     # Codex 00:42 재검증: 다시 켠 뒤 정지 표본이 0.78 초에서 끊겼는데 벽시계가 1.05 초에 이르자 GLIM 을 켰다. 실제 스캔
