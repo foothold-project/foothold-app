@@ -127,8 +127,9 @@ export function ShowPane({ ssid, status, detail, live, claim, head }: { ssid?: s
     {ssid !== undefined && <><div className="p5-stp"><i>1</i>현장 Wi-Fi</div>
       <div className="p5-field"><Ic s={17}>{WIFI}</Ic><span translate="no">{ssid ?? NO_WIFI}</span></div></>}
     <div className={`p5-stp${ssid !== undefined ? ' p5-stp2' : ''}`}><i>{ssid !== undefined ? 2 : 1}</i>폰 화면을 로봇 얼굴 카메라에 비추기</div>
+    {/* 승인 시안 sian-1202 show: 「인식 기다리는 중」 은 한 줄 · 앞에 도는 표시 없음(기다림은 그림의 훑는 빛이 보임 · 도는 표시가 글 칸을 줄여 「중」 이 다음 줄로 꺾이던 것) */}
     <div className={`p5-cam${live ? '' : ' idle'}`} data-p5-code-art><ConnectArt still={!live} />
-      <div className="p5-camt" role="status">{live && <i className="p4-spin" aria-hidden="true" />}<span><b>{status}</b>{detail && <small>{detail}</small>}</span></div></div>
+      <div className="p5-camt" role="status" data-live={live ? '' : undefined}><span><b>{status}</b>{detail && <small>{detail}</small>}</span></div></div>
     {claim && <div className="p5-code"><Digits claim={claim} /></div>}
   </div>;
 }

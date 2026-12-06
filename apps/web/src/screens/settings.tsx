@@ -172,7 +172,7 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
   </div>;
   if (!c.v4) return page;
   return <section className={`p4 p4-set${c.v4.light ? ' L' : ' D'}`} aria-label="설정" data-p4="settings">
-    <P4Head back={c.v4.home} label="홈으로" title={<h1>설정</h1>} right={<span className="p4-me"><i>{c.user.name.slice(0, 1)}</i>{c.user.name}</span>} />
+    <P4Head back={c.v4.home} label="홈으로" title={<h1>설정</h1>} right={<span className="p4-me"><i>나</i>{c.user.name}</span>} />
     <div className="p4-body">{page}</div>
   </section>;
 }

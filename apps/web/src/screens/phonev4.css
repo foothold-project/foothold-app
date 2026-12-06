@@ -549,3 +549,12 @@
 :is(.p4-bell,.u1-bell) details[data-bell]>.card.light .ap-bell-all{color:#0E7F63}
 /* MB21 「앞 카메라」 표지(팀장 11/29 05:24 · 점검 1946): 큰 칸이 카메라일 때 작은 칸 고르개 아래 · 누름 없음 */
 .u1d.p4d .u1-vtag{position:absolute;left:12px;top:220px;height:26px;padding:0 11px;border-radius:999px;display:flex;align-items:center;font-size:11.5px;font-weight:800;white-space:nowrap;pointer-events:none;z-index:2}
+
+/* N5 (팀장 「폰 설정이 PC 설정 틀 그대로」 · 폰 시안 v4 set1 · set2): 설정 › 로봇 · 현장 연결은 PC 설정 판(u9 바탕 + 흰 카드 · 큰 제목)을 그대로 넣어
+   한 면 안에 카드가 또 떠 있었다. 계정 · 알림 · 밝기와 같은 한 면으로: 바탕 · 카드 테두리 · 그림자 없이 묶음 사이 선 하나 · 칸 제목은 왼쪽 목록이 이미 말하므로 뺌 */
+.p4-set .st-org{background:none!important}
+.p4-set .st-org>.hd:not(:has(button)){display:none}
+.p4-set .st-body .pane{background:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;padding:0!important}
+.p4-set .st-body .pane+.pane{border-top:1px solid var(--line)!important;padding-top:16px!important;margin-top:16px}
+/* 같은 자리 어둠 판: u9 판의 짙은 글자색이 입력값 · 쪽 넘김 화살표에 남아 어두운 바탕에서 안 보이던 것(고치기 전부터) · 폰 판 글자색으로 */
+.p4-set.D .st-org :is(input,select,.btns){color:#F2F4F5}   /* .proto 가 --ink 를 짙은 색으로 다시 정해 변수 대신 .p4 어둠 값 그대로 */
