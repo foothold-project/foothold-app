@@ -238,3 +238,66 @@ def test_route_never_written_to_closed_or_replaced_peer():
     realtime = SimpleNamespace(agents={rid: peer}, read=read, run_factory=None, settings=SimpleNamespace(org_id=None))
     asyncio.run(Realtime.load_route(realtime, rid, peer, RUN))
     assert peer.route == ROUTE   # 같은 시험 틀에서 열린 peer 에는 쓴다
+
+
+def test_pose_sample_storage_timeout_keeps_the_link(scenario, monkeypatch):  # noqa: F811
+    """8830 12/07: 자취 점 DB 쓰기가 2 초 기한을 넘으면 run_report_writer 가 로그 없이 1013 으로 닫았다
+    (뒤따른 보내기 실패가 send_failed 로 이름 붙음). 점 하나만 버리고 링크와 다음 보고는 그대로여야 한다."""
+    import asyncio
+    s = scenario
+    rid = str(s['seeded']['robots']['mine'])
+    calls = []
+
+    def slow(*args):
+        calls.append(args)
+        raise asyncio.TimeoutError()   # Realtime.read 의 2 초 기한 초과와 같은 예외
+    monkeypatch.setattr(R, 'sample_path', slow)
+    realtime = s['client'].app.state.realtime
+    with agent(s['client'], s['seeded']) as ws:
+        peer = realtime.agents[rid]
+
+        async def drop_two():
+            from datetime import datetime, timezone
+            for _ in range(2):
+                peer.run_reports.put_nowait(('pose', dict(at(1.0, 2.0), soc=50.0), datetime.now(timezone.utc)))
+            await asyncio.wait_for(peer.run_reports.join(), 2)
+        s['client'].portal.call(drop_two)
+        assert len(calls) == 2
+        assert realtime.agents[rid] is peer and not peer.closing and peer.close_reason is None
+        assert peer.pose_drops == 2
+        ws.send_json(event(s).model_dump(mode='json', exclude_unset=True))
+        assert receive(ws, 'run.recorded')['report_seq'] == 1
+
+
+def test_pose_sample_skips_while_the_timed_out_write_still_runs(scenario, monkeypatch):  # noqa: F811
+    """기한을 넘긴 자취 점 쓰기가 스레드에서 아직 돌면 다음 점은 쓰지 않고 건너뛴다 (쓰기가 쌓이지 않음)."""
+    import asyncio
+    import threading
+    from apps.server.fh_server import realtime as RT
+    s = scenario
+    rid = str(s['seeded']['robots']['mine'])
+    release, calls = threading.Event(), []
+
+    def stuck(*args):
+        calls.append(args)
+        release.wait(5)
+    monkeypatch.setattr(R, 'sample_path', stuck)
+    monkeypatch.setattr(RT, 'DB_READ_TIMEOUT', .2)
+    realtime = s['client'].app.state.realtime
+    try:
+        with agent(s['client'], s['seeded']) as ws:
+            peer = realtime.agents[rid]
+
+            async def three():
+                from datetime import datetime, timezone
+                for _ in range(3):
+                    peer.run_reports.put_nowait(('pose', at(1.0, 2.0), datetime.now(timezone.utc)))
+                await asyncio.wait_for(peer.run_reports.join(), 2)
+            s['client'].portal.call(three)
+            assert len(calls) == 1 and peer.pose_drops == 3   # 기한 넘김 1 + 건너뜀 2
+            assert realtime.agents[rid] is peer and not peer.closing
+            release.set()
+            ws.send_json(event(s).model_dump(mode='json', exclude_unset=True))
+            assert receive(ws, 'run.recorded')['report_seq'] == 1
+    finally:
+        release.set()

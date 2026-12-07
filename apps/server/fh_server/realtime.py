@@ -730,6 +730,15 @@ class Realtime:
                 log.warning('Realtime send gap %.2f s (peer max): %s queue=%d', gap, self.peer_label(peer),
                             peer.queue.qsize())
 
+    def note_pose_drop(self, peer, exc):
+        """버린 자취 점: 피어마다 처음 한 번과 그 뒤 60 초마다 한 줄 (DB 가 늦을 때 1 초마다 줄이 쌓이지 않게)."""
+        peer.pose_drops = peer.__dict__.get('pose_drops', 0) + 1
+        at = self.clock()
+        if at - peer.__dict__.get('pose_drop_log_at', float('-inf')) >= 60:
+            peer.pose_drop_log_at = at
+            log.warning('Run path sample dropped (%s), link kept: %s · %d dropped on this link',
+                        exc if isinstance(exc, str) else type(exc).__name__, self.peer_label(peer), peer.pose_drops)
+
     async def close_retry(self, peer, reason):
         """The server's own 1013 close (retry later): record why and leave one log line."""
         self.mark_retry(peer, reason)
@@ -830,6 +839,8 @@ class Realtime:
                 self.failed = True
                 self.emergency_free()
                 for peer in [*self.agents.values(), *self.screens.values()]:
+                    # 까닭만 남긴다 (closing 은 세우지 않음: 위 FREE 알림이 닫기 전에 나가야 한다)
+                    peer.close_reason = peer.close_reason or 'realtime_owner_lost'
                     asyncio.create_task(peer.socket.close(code=1013))
                 connection, self.owner_connection = self.owner_connection, None
                 if self.owner_task is not None:
@@ -3925,7 +3936,16 @@ class Realtime:
             kind, payload, at = await peer.run_reports.get()
             try:
                 if kind == 'pose':
-                    await self.read(sample_path, self.run_factory, self.settings.org_id, rid, payload, at)
+                    # 기한을 넘긴 쓰기는 스레드에서 계속 돈다. 그것이 끝나기 전의 새 점은 건너뛴다: 1 초마다 쌓인 쓰기가
+                    # 공용 스레드와 같은 실행 행 잠금을 차지해 다른 읽기 · 보고까지 늦추지 않게.
+                    busy = peer.__dict__.get('pose_write')
+                    if busy is not None and not busy.done():
+                        self.note_pose_drop(peer, 'busy')
+                        continue
+                    peer.pose_write = asyncio.ensure_future(asyncio.to_thread(
+                        sample_path, self.run_factory, self.settings.org_id, rid, payload, at))
+                    peer.pose_write.add_done_callback(lambda task: task.cancelled() or task.exception())
+                    await self.pending_read(peer.pose_write)
                 else:
                     store, proof = record, None
                     record_abandoned = None
@@ -3991,13 +4011,20 @@ class Realtime:
                                             wait_reason=payload.wait_reason, fail_code=payload.fail_code)
                         self.run_lease_end(rid)
                         await self.load_route(rid, peer, identifier)
-            except Exception:
+            except Exception as exc:
+                if kind == 'pose':
+                    # 자취 점 하나 (1 초 1 번 · 실행 중이 아니어도 자리를 보고하면 씀) 의 DB 쓰기가 2 초 읽기 기한을
+                    # 넘거나 실패한 것뿐이다. 그 점만 버리고 링크는 둔다. 예전에는 여기서 로그 없이 1013 으로 닫아,
+                    # 뒤따른 보내기 실패가 「send_failed」 로 이름 붙었다 (8830 12/07 AGENT_DISCONNECTED 1,479 번 · 격리 재현).
+                    self.note_pose_drop(peer, exc)
+                    continue
                 raw = payload if isinstance(payload, dict) else payload.model_dump(mode='json', exclude_unset=True)
                 retry = rejection(raw, 'RUN_REPORT_STORAGE') if kind == 'report' else None
                 if retry is not None and self.agents.get(rid) is peer and not peer.closing:
                     self.put(peer, retry)  # no ACK and no uncommitted permanent decision
                     continue
                 if self.agents.get(rid) is peer:
+                    self.mark_retry(peer, 'run_report_storage')
                     self.retire_agent(rid, peer)
                     with suppress(Exception):
                         await peer.socket.close(code=1013, reason='RUN_REPORT_STORAGE')
@@ -4035,6 +4062,7 @@ class Realtime:
                 while True:
                     raw = await self.receive(ws, agent=True)
                     if not self.ingress_allowed(peer):
+                        self.mark_retry(peer, 'ingress_budget')
                         self.retire_agent(rid, peer)
                         await ws.close(code=1013)
                         return
@@ -4209,6 +4237,7 @@ class Realtime:
                 archive = isinstance(raw, dict) and raw.get('t') == 'event'
                 admitted = True if archive else self.ingress_allowed(peer)
                 if not admitted and not archive:
+                    self.mark_retry(peer, 'ingress_budget')
                     self.retire_agent(rid, peer)
                     await ws.close(code=1013)
                     return
@@ -4229,6 +4258,7 @@ class Realtime:
                     from .runs import report_identity
                     if raw.get('t') in ('event', 'run.update') and report_identity(raw) is not None:
                         if peer.run_reports.full():
+                            self.mark_retry(peer, 'run_reports_full')
                             self.retire_agent(rid, peer)
                             await ws.close(code=1013, reason='RUN_REPORT_STORAGE')
                             return
@@ -4238,6 +4268,7 @@ class Realtime:
                         admitted = self.ingress_allowed(peer)
                     self.note_audit(rid, {'op': 'AGENT_INVALID_FRAME'})
                     if not admitted:
+                        self.mark_retry(peer, 'ingress_budget')
                         self.retire_agent(rid, peer)
                         await ws.close(code=1013)
                         return
@@ -4290,6 +4321,7 @@ class Realtime:
                         or 'agent_instance_id' in msg.model_fields_set or 'run_id' in msg.data
                         or msg.code.startswith('RUN_')):
                     if peer.run_reports.full():
+                        self.mark_retry(peer, 'run_reports_full')
                         self.retire_agent(rid, peer)
                         await ws.close(code=1013, reason='RUN_RECORDING_UNAVAILABLE')
                         return
