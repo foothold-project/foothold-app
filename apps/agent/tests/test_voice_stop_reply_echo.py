@@ -3,9 +3,11 @@
 로그: 앱 「조종 시작」 으로 풀린 뒤 해제 안내음을 46.52 에 꺼냈고 Go2 가 50.33 에야 다 냈다 (play ok). 메아리 창은 꺼낸 때 + 길이 +
 1.5 s 라 실제 소리 끝보다 먼저 닫혀 49.98 에 그 메아리 「정지 잠금을 …」 로 다시 잠김 (stop_only=speaking). 그 뒤로는 정지 대답
 「정지하였습니다」 (say 길) 가 메아리 목록에 없어 2 ~ 3 초마다 그것을 다시 들어 잠김 (stop_gen 3 → 57, 사이에 알림 말 줄 없음).
-고침: 창 끝은 스피커가 다 낸 때 + 꼬리 (Flow.robot_done) · say 대답도 글을 알린다 (runner.SAID).
+고침: 정지 낱말이 든 로봇 문구는 늦게 닿아도 문구 전체가 비슷하면 메아리 (Flow._phrase_echo) · say 대답도 글을 알린다 (runner.SAID) ·
+이미 잠긴 채 들어온 음성 STOP 은 정지 대답을 다시 내지 않는다 (Codex 0dd5 막음 1 · mai 14:33).
 여기서는 실제 안내음 wav 를 Go2 처럼 늦게 (LAG) 마이크로 되먹이고, 사람 「정지」 는 그래도 먹는지 본다.
 """
+import asyncio
 from pathlib import Path
 import queue
 import threading
@@ -22,26 +24,19 @@ from test_voice_wake import LoopThread
 LAG = 1.6  # Go2 스피커가 받아서 실제로 소리를 내기까지 (로그: 꺼냄 → play ok 3.6 ~ 3.8 s, 안내음 길이 약 2 s)
 
 
-def test_echo_window_stays_open_while_playing_and_ends_after_the_speaker_finishes():
+def test_stop_word_phrase_is_echo_even_when_it_arrives_late_but_a_human_stop_is_not():
     clock = [0.0]
     flow = W.Flow(lambda pcm: '', ['풋홀드'], now=lambda: clock[0])
     entry = flow.robot_said('정지 잠금을 해제했습니다.', 1.74, queued=True)
     flow.robot_playing(entry)
-    clock[0] = 3.7  # 꺼낸 때 + 길이 + 꼬리 (3.24) 를 지나도 아직 내는 중 (Go2)
-    assert flow.own_echo('정지 잠금을 해제했습니다.')
-    clock[0] = 3.8
-    flow.robot_done(entry)
-    clock[0] = 3.8 + W.ECHO_TAIL_S - 0.01
-    assert flow.own_echo('정지 잠금을 해제했습니다.')
-    clock[0] += 0.02
-    assert not flow.own_echo('정지 잠금을 해제했습니다.')
-    quick = flow.robot_said('정지 잠금을 해제했습니다.', 1.74, queued=True)
-    flow.robot_playing(quick)
-    flow.robot_done(quick)  # 곧바로 끝났다고 해도 꺼낸 때 + 길이 + 꼬리보다 앞당기지 않는다
-    assert quick[2] == pytest.approx(clock[0] + 1.74 + W.ECHO_TAIL_S)
-    lost = flow.robot_said('정지 잠금을 해제했습니다.', 1.74, queued=True)
-    flow.robot_playing(lost)  # 다 냈다는 알림이 끝내 없으면 상한에서 닫힌다
-    assert lost[2] == pytest.approx(clock[0] + 1.74 + W.ECHO_TAIL_S + W.PLAY_MAX_S)
+    clock[0] = 60.0  # 창은 오래전에 닫힘 (늦게 닿은 소리 · 실기 play ok 뒤 1.8 ~ 2.4 s)
+    pcm = bytes(int(32000 * 1.7))
+    assert flow.own_echo('정지 참금 해제했습니다.', pcm)
+    assert flow.own_echo('정지 잠금을 해제', partial=True)
+    for human in ('정지', '정지.', '멈춰', '멈춰!'):
+        assert not flow.own_echo(human, bytes(int(32000 * 0.5))), human
+        assert not flow.own_echo(human, partial=True), human
+    assert not flow.own_echo('정지 잠금을 해제했습니다 멈춰 멈춰', bytes(int(32000 * 3.0))), '문구보다 긴 말 = 사람 말이 붙음'
 
 
 def _run(local, start, mic=None):
@@ -113,3 +108,54 @@ def test_human_stop_over_the_stop_reply_still_stops(local, word):
         pytest.skip(f'녹음 없음: {path}')
     gen0, gen, latched = _run(local, lambda r: r._stop_now('정지'), mic=_read(path)[WAKE_LEN * 2:])
     assert latched and gen > gen0, word
+
+
+def test_speaker_drop_worker_keeps_cues_and_reports_dropped():
+    """끄기 직전 줄에 들어간 알아들음 말 (worker) 은 버리고 (done False) 안내음은 남긴다 (Codex 0dd5 막음 3 queued-ack)."""
+    gate, played = threading.Event(), []
+
+    def play(pcm):
+        played.append(pcm)
+        gate.wait(5)
+
+    sp = R.Speaker(play, lambda *a: None)
+    try:
+        sp.put(b'busy', worker=False, done=None)
+        while not played:
+            threading.Event().wait(0.01)
+        dropped = []
+        sp.put(b'ack', worker=True, done=dropped.append)
+        sp.put(b'cue', worker=False, done=None)
+        sp.drop_worker()
+        assert dropped == [False]
+        gate.set()
+        for _ in range(200):
+            if len(played) == 2 and not sp.busy():
+                break
+            threading.Event().wait(0.01)
+        assert played == [b'busy', b'cue']
+    finally:
+        gate.set()
+        sp.close()
+
+
+def test_voice_stop_while_already_latched_says_nothing():
+    """이미 잠긴 채 들어온 음성 STOP: 정지는 하되 정지 대답을 다시 내지 않는다 (되먹임 고리 끊기 · mai 14:33)."""
+    said = []
+    latch = [False]
+
+    async def execute(result, **kw):
+        latch[0] = True
+        return 'stopped'
+
+    r = R.Runner.__new__(R.Runner)
+    r.actor = SimpleNamespace(execute=execute, cues=lambda: {'latch': latch[0]})
+    r.log, r.speaker = [], None
+    r._on_loop = asyncio.run
+    r._watch = lambda **kw: None
+    r.say = lambda outcome, key: said.append(outcome)
+    r._stop_now('정지')
+    assert said == ['stopped'], '처음 잠글 때는 대답한다'
+    r._stop_now('정지')
+    assert said == ['stopped'], '이미 잠긴 뒤 STOP 은 대답 없이 잠금만'
+    assert [x for x in r.log if x == ('command', 'stopped')] == [('command', 'stopped')] * 2

@@ -32,15 +32,15 @@ def test_queued_cue_echo_window_opens_when_playback_starts():
     clock[0] = 30.0  # 줄에서 오래 기다려도 창은 닫히지 않는다
     assert flow.own_echo('정지 참금 해제했습니다.')
     flow.robot_playing(entry)
-    flow.robot_done(entry)  # 바로 다 냄: 창 끝 = 꺼낸 때 + 길이 + 꼬리 (내는 동안은 다 낼 때까지 열림 · test_voice_stop_reply_echo)
     clock[0] = 30.0 + 1.74 + W.ECHO_TAIL_S - 0.01
     assert flow.own_echo('정지 참금 해제했습니다.')
     clock[0] += 0.02
-    assert not flow.own_echo('정지 참금 해제했습니다.'), '낸 뒤 길이 + 꼬리가 지나면 닫힘'
+    assert entry[2] <= clock[0], '낸 뒤 길이 + 꼬리가 지나면 창은 닫힘'
+    assert flow.own_echo('정지 참금 해제했습니다.'), '정지 낱말 문구는 창 뒤에 늦게 닿아도 메아리 (Codex 0dd5 막음 1)'
     dropped = flow.robot_said('정지 잠금을 해제했습니다.', 1.74, queued=True)
     flow.robot_dropped(dropped)
     clock[0] += 0.01
-    assert not flow.own_echo('정지 잠금을 해제했습니다.'), '내지 못하고 버려진 말은 창을 닫는다'
+    assert dropped[2] <= clock[0], '내지 못하고 버려진 말은 창을 닫는다'
 
 
 def test_runner_cue_window_follows_the_speaker_not_the_queue():
@@ -65,12 +65,11 @@ def test_runner_cue_window_follows_the_speaker_not_the_queue():
             clock[0] = 2.5
             gate.set()
             assert started.wait(5)
-            want = 2.5 + flow.said[-1][1] + W.ECHO_TAIL_S  # 다 낸 뒤 (robot_done): max(다 낸 때, 꺼낸 때 + 길이) + 꼬리
             for _ in range(100):
-                if flow.said[-1][2] == pytest.approx(want):
+                if flow.said[-1][2] != math.inf:
                     break
                 Event().wait(0.01)
-            assert flow.said[-1][2] == pytest.approx(want)
+            assert flow.said[-1][2] == pytest.approx(2.5 + flow.said[-1][1] + W.ECHO_TAIL_S)
         finally:
             r.speaker.close()
 

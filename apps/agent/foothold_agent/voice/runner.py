@@ -569,6 +569,24 @@ class Speaker:
         if closed:
             self.q.put(None)
 
+    def drop_worker(self):
+        """아직 내지 않은 명령 스레드 소리 (알아들음 · 대답, worker) 만 버린다. 버린 것은 done(False)."""
+        kept = []
+        while True:
+            try:
+                item = self.q.get_nowait()
+            except queue.Empty:
+                break
+            if item is not None and item[1]:
+                with self.lock:
+                    self.pending -= 1
+                if item[2] is not None:
+                    item[2](False)
+                continue
+            kept.append(item)
+        for item in kept:
+            self.q.put(item)
+
     def close(self):
         self.q.put(None)
 
@@ -708,7 +726,7 @@ class Runner:
 
     def _echo(self, text, pcm, done):
         """낼 말의 글을 Flow 에 알린다 (그 메아리는 글이 같거나 · 정지 낱말 말이면 비슷할 때 버림 · Flow.own_echo).
-        스피커 실이면 창은 꺼내 낼 때 열고 (robot_playing) 다 낸 때 + 꼬리까지 (robot_done). (start, done) 을 돌려준다."""
+        스피커 실이면 창은 꺼내 낼 때부터 (robot_playing). 정지 낱말 문구는 늦게 닿아도 메아리 (Flow._phrase_echo). (start, done) 을 돌려준다."""
         said = getattr(self.flow, 'robot_said', None)
         if not (pcm and text and said is not None):
             return None, done
@@ -718,9 +736,7 @@ class Runner:
         after = done
 
         def finished(ok):
-            if ok:
-                getattr(self.flow, 'robot_done', lambda e: None)(entry)
-            else:
+            if not ok:
                 self.flow.robot_dropped(entry)
             if after is not None:
                 after(ok)
@@ -773,7 +789,7 @@ class Runner:
         self.cue_at[name] = self.now()
         self.cue_log.append(name)
         # 이 말의 메아리는 글이 똑같을 때만 버린다 (Flow.own_echo · Codex 12/07 10:06). 창은 스피커가 실제로 꺼내 낼 때부터
-        # (줄에서 기다리는 동안은 닫지 않음 · Codex 12/07 b02e) 다 낸 때 + 꼬리까지 (Go2 X 12/07 13:58)
+        # (줄에서 기다리는 동안은 닫지 않음 · Codex 12/07 b02e). 정지 낱말 문구는 늦게 닿아도 메아리 (Go2 X 12/07 13:58)
         start, done = self._echo(text, pcm, done)
         log.warning('voice cue %s queued', name)  # 낸 말도 한 줄 (결과는 go2_dds 「voice play ok · failed · busy」 줄, 조정 12/03 18:28)
         if not self._play(pcm, done=done, urgent=urgent, keep=name == 'stop', start=start):
@@ -1228,6 +1244,8 @@ class Runner:
             return await self.actor.execute(result, mark=mark, server_ms=server_ms)
         outcome = self._on_loop(execute())
         if outcome is None:
+            if acked and self.speaker is not None:
+                self.speaker.drop_worker()  # 끄기 직전 줄에 넣은 알아들음 말도 내지 않는다 (Codex 12/07 0dd5 막음 3)
             return self._wake_dropped()
         if command != 'stop' and self._wake_moved(wake_key):  # 실행 뒤에 끔: 끝 대답은 내지 않는다
             self.log.append(('command', outcome))
@@ -1478,9 +1496,24 @@ class Runner:
         log.warning('voice utterance kind=%s stt_ms=%d backlog_s=%s stop_only=%s window=%s',
                     kind, round((self.now() - t0) * 1000), lag, ','.join(why) or '-', self._window())
 
+    def _latched(self):
+        try:
+            return bool(self.actor.cues().get('latch'))
+        except Exception:
+            return False
+
     def _stop_now(self, heard):
+        # 이미 정지 잠금이면 잠금만 지키고 정지 대답을 다시 내지 않는다: 대답의 메아리가 또 정지를 부르는 고리를 끊는다
+        # (Go2 X 12/07 13:58 ~ 14:02 stop_gen 3 → 57 · mai 14:33). 사람 STOP 은 그대로 정지 (execute) 를 한다.
+        again = self._latched()
         outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))  # 정지가 먼저, 소리는 그 뒤
         self.log.append(('command', outcome))
+        if again and outcome == 'stopped':
+            log.warning('voice stop while already latched: no reply')
+            if self.speaker is not None:
+                self.speaker.clear()
+            self._watch(speak=False)
+            return
         if self.speaker is not None:
             self.speaker.clear()  # 정지 전에 줄 선 말 (동작 말 · 알아들음 등) 은 정지 뒤에 내지 않는다
         self.say(outcome, REPLY.get(outcome, 'error'))

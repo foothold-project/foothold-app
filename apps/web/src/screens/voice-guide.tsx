@@ -96,12 +96,14 @@ export function RobotWakeSwitch({ robot, sim, why }: { robot: string; sim: boole
 
 /** 음성 명령 보기 창: 앱의 다른 창(혼잡 시간 추가 · 걷기 모드 바꾸기)과 같은 꼴(가림막 + 밝은 유리 .g.modal · 아래 .mbtn).
  *  설정 > 조작(가림막 .scrim)과 로봇 탭 말하기 옆(가림막 .veil · FIX-LIST 9 · R101)이 같은 창을 쓴다. 닫기 = 단추 · Esc · 가림막 */
-export function VoiceModal({ close, veil = 'scrim' }: { close: () => void; veil?: 'scrim' | 'veil' }) {
+export function VoiceModal({ close, veil = 'scrim', robot }: { close: () => void; veil?: 'scrim' | 'veil'; robot?: { id: string; sim: boolean } }) {
   return <>
     <div className={`${veil} u9-voice-scrim`} onClick={close} />
     <div className="g modal u9-voice-modal" style={{ width: '1840px' }} role="dialog" aria-modal="true" aria-label="음성 명령"
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }} data-u9-voice-modal>
-      <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">음성 명령</span></div>
+      {/* 창이 조종 화면 스위치를 가리므로 창 머리 줄에도 같은 스위치 (Codex 0dd5 막음 4) */}
+      <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">음성 명령</span>
+        {robot && <RobotWakeSwitch robot={robot.id} sim={robot.sim} />}</div>
       <div style={{ marginTop: '10px' }}><VoiceGuide /></div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '12px' }}>
         <button type="button" className="mbtn sec" style={{ width: 'calc(50% - 5px)' }} autoFocus data-close-voice-guide onClick={close}>닫기</button></div>

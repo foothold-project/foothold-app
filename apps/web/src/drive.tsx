@@ -18,6 +18,7 @@ import { NoRobot } from './screens/norobot';
 import { TakeoverAsk } from './screens/takeover';
 import { PhoneCheck } from './screens/phonepair';
 import { useTheme } from './theme';
+import { RobotWakeSwitch } from './screens/voice-guide';
 import { useLang } from './lang';
 import { simTune, useSim, useTuneSettings } from './phone';
 import { LATCH_LINE, UNLOCK_WAIT_LINE, latchLine, unsureStopLine } from './stopcopy';
@@ -803,6 +804,8 @@ function Screen(c: Ctx) {
     {lyingStop && <button type="button" className="go u1-rise" style={{ right: '12px', bottom: '88px', width: '92px', height: '68px', zIndex: 5 }} onClick={restart.open} data-u1-rise>
       <Ic s={20}>{PLAY}</Ic>조종 시작<small>일어섭니다</small></button>}
     {/* 말하기(시안 u1_2 · 정지 위 68 × 44 · 높이는 u1.app.css 아래 기준). PC 로봇 탭 말하기와 같은 길(voice.tsx · 누르는 동안 듣기 → 서버 → 결과 한 줄). 「다시 시작」 이 그 자리를 쓰는 동안은 숨김(시안 u1_3) */}
+    {/* 로봇 마이크 「헤이 풋홀드」 켜고 끄기: 조종 화면에 늘 보임(팀장 12/07 13:51 · Codex 0dd5 막음 4 모바일 가로 조종). 말하기 위 · 시뮬 · 끊김은 밝은 회색 */}
+    <RobotWakeSwitch robot={r.id} sim={!!r.sim} />
     {voiceOn && !(mine && l.state?.latched !== false) && !down && !waitStop && <button type="button" className="g dk btn u1-talk" style={{ right: '24px', width: '68px', height: '44px', borderRadius: '22px', zIndex: 5 }} onClick={talk.toggle}
       aria-pressed={talk.phase === 'listen'} data-voice={talk.phase} data-u1-talk data-a23="talk">
       {/* 시안 u1_13: 듣는 동안 초록 채움 · 소리 막대 */}

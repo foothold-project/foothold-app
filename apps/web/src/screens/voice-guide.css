@@ -31,3 +31,14 @@
   .voice-grid dl{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:10px;row-gap:3px}
   .voice-grid dt{position:static;width:auto;height:auto;clip-path:none;color:var(--muted)}
 }
+
+/* 로봇 마이크 「헤이 풋홀드」 스위치(voice-guide RobotWakeSwitch): 폰 조종 화면 말하기 위 · 음성 명령 창 머리 줄. 켬 · 끔 = 손잡이 · 트랙 색, 누를 수 없음 = 두 판 같은 밝은 회색(u4.css 와 같은 값) */
+.micsw{display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;white-space:nowrap}
+.u1d .micsw{position:absolute;right:24px;bottom:146px;height:36px;padding:0 12px;border-radius:18px;font-size:12px;z-index:5}
+.u9-voice-modal .micsw{position:static;height:40px;padding:0 14px;border-radius:14px;font-size:13px}
+.micsw .sw{position:relative;flex:none;width:34px;height:20px;border-radius:10px;background:rgba(255,255,255,.18)}
+.micsw .sw::after{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#FFFFFF;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.micsw .sw.on{background:#00c389}.micsw .sw.on::after{left:17px}
+.proto.light .micsw .sw{background:#DCE0DE}.proto.light .micsw .sw.on{background:#18A07E}
+.btn.micsw[aria-disabled="true"]{background:#DCE0DE!important;border-color:#C3C9C6!important;color:#5E6662!important;opacity:1!important;box-shadow:none!important;backdrop-filter:none!important;cursor:default}
+.btn.micsw[aria-disabled="true"] .sw{background:#C3C9C6}.btn.micsw[aria-disabled="true"] .sw::after{background:#F6F7F6;box-shadow:none}
