@@ -36,6 +36,26 @@ describe('RobotWakeSwitch', () => {
     expect(sw().getAttribute('aria-checked')).toBe('true');
     expect(sw().querySelector('.sw.on')).not.toBeNull();
   });
+  it('조종 화면 · 음성 명령 창 두 스위치가 같은 상태 하나 (창에서 켜고 닫으면 바깥도 곧바로 켬 · Codex 68b9 막음 2)', async () => {
+    let resolveRead: ((v: { enabled: boolean; available: boolean }) => void) | null = null;
+    const outer = <div id="outer"><RobotWakeSwitch robot="r2" sim={false} /></div>;
+    act(() => root.render(outer));
+    await flush();
+    const at = (id: string) => host.querySelector<HTMLElement>(`#${id} [data-robot-wake]`)!;
+    expect(at('outer').dataset.robotWake).toBe('off');
+    // 창을 열 때 시작된 조회가 켠 뒤에 옛 값 (꺼짐) 으로 돌아와도 덮지 않는다
+    vi.mocked(api.robotWake).mockImplementationOnce(() => new Promise((r) => { resolveRead = r; }));
+    act(() => root.render(<>{outer}<div id="modal"><RobotWakeSwitch robot="r2" sim={false} /></div></>));
+    expect(at('modal').dataset.robotWake).toBe('off');
+    await act(async () => { at('modal').click(); });
+    await flush();
+    expect(sets).toEqual([true]);
+    expect(at('modal').dataset.robotWake).toBe('on');
+    expect(at('outer').dataset.robotWake).toBe('on');
+    await act(async () => { resolveRead?.({ enabled: false, available: true }); });
+    act(() => root.render(outer));
+    expect(at('outer').dataset.robotWake).toBe('on');
+  });
   it('연결 안 됨: 보이되 회색 · 누르면 까닭만 (서버에 보내지 않음)', async () => {
     state = { enabled: false, available: false };
     const why: string[] = [];

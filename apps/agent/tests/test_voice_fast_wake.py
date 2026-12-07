@@ -314,8 +314,10 @@ def test_robot_stop_words_stop_unless_the_robot_just_said_exactly_that(text):
     assert flow.stop_heard(b'x' * 32000) == (False, text)
     assert flow.stop_heard(b'x' * 32000 * 3)[0], '낸 말보다 길면 사람 말이 붙은 것: 정지'
     clock.t += 4.0
-    # Codex 12/07 0dd5 막음 1: 로봇 자기 문구는 꼬리 뒤 늦게 닿아도 메아리 (어떤 지연에서도 다시 잠그지 않음)
+    # Codex 12/07 0dd5 막음 1: 로봇 자기 문구는 꼬리 뒤 늦게 닿아도 메아리 (낸 뒤 PHRASE_LATE_S 까지)
     assert flow.stop_heard(b'x' * 32000) == (False, text), '정지 낱말 로봇 문구는 늦게 닿아도 메아리'
+    clock.t += 1.0  # 68b9 막음 1: 그 뒤 같은 글은 사람 말
+    assert flow.stop_heard(b'x' * 32000) == (True, text)
     human = Flow(lambda pcm: '정지', NAMES, now=clock)
     human.robot_said(text, 2.0)
     assert human.stop_heard(b'x' * 16000)[0], '사람 「정지」 는 언제나 정지'

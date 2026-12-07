@@ -29,7 +29,10 @@ def test_stop_word_phrase_is_echo_even_when_it_arrives_late_but_a_human_stop_is_
     flow = W.Flow(lambda pcm: '', ['풋홀드'], now=lambda: clock[0])
     entry = flow.robot_said('정지 잠금을 해제했습니다.', 1.74, queued=True)
     flow.robot_playing(entry)
-    clock[0] = 60.0  # 창은 오래전에 닫힘 (늦게 닿은 소리 · 실기 play ok 뒤 1.8 ~ 2.4 s)
+    clock[0] = 1.74
+    flow.robot_done(entry)  # play ok
+    clock[0] += W.PHRASE_LATE_S - 0.05  # 창 (길이 + 꼬리) 은 닫힘 · 늦게 닿은 소리 (실기 play ok 뒤 1.8 ~ 2.4 s)
+    assert entry[2] <= clock[0]
     pcm = bytes(int(32000 * 1.7))
     assert flow.own_echo('정지 참금 해제했습니다.', pcm)
     assert flow.own_echo('정지 잠금을 해제', partial=True)
@@ -37,6 +40,31 @@ def test_stop_word_phrase_is_echo_even_when_it_arrives_late_but_a_human_stop_is_
         assert not flow.own_echo(human, bytes(int(32000 * 0.5))), human
         assert not flow.own_echo(human, partial=True), human
     assert not flow.own_echo('정지 잠금을 해제했습니다 멈춰 멈춰', bytes(int(32000 * 3.0))), '문구보다 긴 말 = 사람 말이 붙음'
+
+
+def test_stop_reply_phrase_is_human_speech_once_the_late_window_passes():
+    """Codex 12/07 68b9 막음 1: 정지 대답을 다 내고 7 ~ 8 s 뒤 사람 「정지하라」 · 「정지하자」 를 문구 메아리로 버렸다.
+    문구 메아리는 다 낸 뒤 PHRASE_LATE_S 안에서만."""
+    clock = [0.0]
+    flow = W.Flow(lambda pcm: '', ['풋홀드'], now=lambda: clock[0])
+    entry = flow.robot_said('정지하였습니다.', 1.439, queued=True)
+    flow.robot_playing(entry)
+    pcm = bytes(int(32000 * 1.0))
+    clock[0] = 3.6  # Go2 가 늦게 내는 동안 (play ok 전) 닿은 자기 소리: 메아리 (audio-target echo 2.5 s 지연)
+    assert flow.own_echo('정지하 였습니다.', pcm)
+    clock[0] = 3.94
+    flow.robot_done(entry)
+    clock[0] += 1.8
+    assert flow.own_echo('정지하였습니다.', pcm), '완료 + 1.8 s: 늦게 닿은 자기 소리'
+    clock[0] += W.PHRASE_LATE_S
+    for human in ('정지하였습니다.', '정지하라.', '정지하자.', '정지합시다.', '정지 하하시오.'):
+        assert not flow.own_echo(human, pcm), human
+    stopped = W.Flow(lambda pcm: '정지하라.', ['풋홀드'], now=lambda: clock[0])
+    e = stopped.robot_said('정지하였습니다.', 1.439, queued=True)
+    stopped.robot_playing(e)
+    stopped.robot_done(e)
+    clock[0] += 7.5
+    assert stopped.stop_heard(pcm)[0], '완료 7.5 s 뒤 사람 「정지하라」 는 정지'
 
 
 def _run(local, start, mic=None):

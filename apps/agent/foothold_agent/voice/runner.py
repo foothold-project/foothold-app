@@ -726,7 +726,7 @@ class Runner:
 
     def _echo(self, text, pcm, done):
         """낼 말의 글을 Flow 에 알린다 (그 메아리는 글이 같거나 · 정지 낱말 말이면 비슷할 때 버림 · Flow.own_echo).
-        스피커 실이면 창은 꺼내 낼 때부터 (robot_playing). 정지 낱말 문구는 늦게 닿아도 메아리 (Flow._phrase_echo). (start, done) 을 돌려준다."""
+        스피커 실이면 창은 꺼내 낼 때부터 (robot_playing). 정지 낱말 문구는 다 낸 뒤 PHRASE_LATE_S 까지 메아리 (Flow._phrase_echo). (start, done) 을 돌려준다."""
         said = getattr(self.flow, 'robot_said', None)
         if not (pcm and text and said is not None):
             return None, done
@@ -736,7 +736,9 @@ class Runner:
         after = done
 
         def finished(ok):
-            if not ok:
+            if ok:
+                getattr(self.flow, 'robot_done', lambda e: None)(entry)  # 정지 낱말 문구 메아리는 다 낸 뒤 PHRASE_LATE_S 까지
+            else:
                 self.flow.robot_dropped(entry)
             if after is not None:
                 after(ok)
@@ -789,7 +791,7 @@ class Runner:
         self.cue_at[name] = self.now()
         self.cue_log.append(name)
         # 이 말의 메아리는 글이 똑같을 때만 버린다 (Flow.own_echo · Codex 12/07 10:06). 창은 스피커가 실제로 꺼내 낼 때부터
-        # (줄에서 기다리는 동안은 닫지 않음 · Codex 12/07 b02e). 정지 낱말 문구는 늦게 닿아도 메아리 (Go2 X 12/07 13:58)
+        # (줄에서 기다리는 동안은 닫지 않음 · Codex 12/07 b02e). 정지 낱말 문구는 다 낸 뒤 PHRASE_LATE_S 까지 메아리 (Go2 X 12/07 13:58)
         start, done = self._echo(text, pcm, done)
         log.warning('voice cue %s queued', name)  # 낸 말도 한 줄 (결과는 go2_dds 「voice play ok · failed · busy」 줄, 조정 12/03 18:28)
         if not self._play(pcm, done=done, urgent=urgent, keep=name == 'stop', start=start):

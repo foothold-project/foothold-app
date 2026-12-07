@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useReducer, useState } from 'react';
 import { api } from '../api';
 import { useLang } from '../lang';
 import guide from './voice-guide.json';
@@ -70,23 +70,35 @@ export function VoiceGuide() {
  *  조종 화면 말하기 단추 위에 늘 보인다 (팀장 12/07 13:51). 시뮬 · 연결 안 된 로봇은 숨기지 않고 밝은 회색 (누를 수 없음 ·
  *  2D · 3D 단추 비활성과 같은 #DCE0DE 바탕 · #5E6662 글, u4.css .micsw). 누르면 까닭 한 줄 (why). 3 초마다 다시 읽어 연결 바뀜을 따라간다 */
 export const WAKE_SIM = '시뮬 로봇에는 로봇 마이크가 없습니다', WAKE_OFFLINE = '실기 로봇이 연결돼 있을 때만 바꿀 수 있습니다';
+type Wake = { enabled: boolean; available?: boolean };
+/** 로봇별 깨움 상태 하나. 조종 화면 · 음성 명령 창의 스위치가 같은 값을 본다 (Codex 12/07 68b9: 창에서 켜고 닫으면 바깥 스위치가
+ *  다음 조회까지 꺼짐으로 남음). 켬 · 끔을 보낸 뒤 시작된 조회의 옛 값은 버린다 (wrote). */
+const wakes = new Map<string, Wake | null>(), wrote = new Map<string, number>(), wakeSubs = new Set<() => void>();
+function setWake(robot: string, v: Wake | null) { wakes.set(robot, v); wakeSubs.forEach((f) => f()); }
+
 export function RobotWakeSwitch({ robot, sim, why }: { robot: string; sim: boolean; why?: (text: string) => void }) {
-  const [w, setW] = useState<{ enabled: boolean; available?: boolean } | null>(null), [busy, setBusy] = useState(false);
+  const [, bump] = useReducer((x: number) => x + 1, 0), [busy, setBusy] = useState(false);
+  useEffect(() => { wakeSubs.add(bump); return () => { wakeSubs.delete(bump); }; }, []);
   useEffect(() => {
-    setW(null);
     if (sim) return undefined;
     const ctl = new AbortController();
-    const read = () => { api.robotWake(robot, ctl.signal).then(setW, () => { if (!ctl.signal.aborted) setW(null); }); };
+    const read = () => {
+      const at = wrote.get(robot) ?? 0;
+      api.robotWake(robot, ctl.signal).then((v) => { if ((wrote.get(robot) ?? 0) === at) setWake(robot, v); },
+        () => { if (!ctl.signal.aborted && (wrote.get(robot) ?? 0) === at) setWake(robot, null); });
+    };
     read();
     const t = window.setInterval(read, 3000);
     return () => { ctl.abort(); clearInterval(t); };
   }, [robot, sim]);
+  const w = sim ? null : wakes.get(robot) ?? null;
   const can = !sim && !!w?.available, on = !sim && !!w?.enabled, reason = sim ? WAKE_SIM : can ? undefined : WAKE_OFFLINE;
   const flip = () => {
     if (!can) { if (reason) why?.(reason); return; }
     if (busy) return;
     setBusy(true);
-    api.setRobotWake(robot, !on).then(setW, () => undefined).finally(() => setBusy(false));
+    wrote.set(robot, (wrote.get(robot) ?? 0) + 1);
+    api.setRobotWake(robot, !on).then((v) => { wrote.set(robot, (wrote.get(robot) ?? 0) + 1); setWake(robot, v); }, () => undefined).finally(() => setBusy(false));
   };
   return <div className="g dk btn micsw" role="switch" tabIndex={0} aria-checked={on} aria-disabled={!can || undefined} aria-busy={busy || undefined}
     aria-label="로봇 마이크 「헤이 풋홀드」 듣기" data-robot-wake={on ? 'on' : 'off'} title={reason}

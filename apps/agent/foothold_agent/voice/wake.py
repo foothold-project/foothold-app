@@ -36,6 +36,10 @@ STOP_ANY = ('멈춰', '멈춤', '멈추', '정지', '스톱', '스탑', 'stop')
 ECHO_TAIL_S = 1.5   # 낸 말 길이 뒤로 이만큼까지 메아리로 본다 (줄 기다림 · 잔향)
 ECHO_SIM = 0.6  # 정지 낱말이 든 안내음의 메아리 비슷함 문턱 (echo_score)
 ECHO_EXTRA_S = 0.3  # 들린 말이 낸 말 (voiced_s) 보다 이보다 길면 사람 말이 붙은 것: 메아리 아님
+# 정지 낱말이 든 로봇 문구는 스피커가 다 냈다고 알린 뒤 (play ok) 이만큼까지 비슷하면 메아리 (Flow._phrase_echo).
+# 근거: 실기 9-live 반복 STOP 은 play ok 뒤 1.8 ~ 2.4 s · Codex late-audio (마이크 끝이 완료 + 2.1 s) 의 첫 오인 STOP 은 완료 + 1.7 ~ 1.8 s.
+# 그 뒤 들린 「정지하라」 같은 말은 사람 말 (Codex 12/07 68b9 막음: 완료 7 ~ 8 s 뒤 사람 STOP 6/8 을 메아리로 버림).
+PHRASE_LATE_S = 2.5
 STOP_FULL_MAX_S = 1.2  # 정지만 듣는 동안 Whisper 는 이보다 짧은 말에만 (긴 말은 Runner._roll_stop 이 말 도중에 본다)
 
 
@@ -259,7 +263,7 @@ class Flow:
         self.until = None
         self.last = None  # 마지막 판정 (기록용, 글은 깨운 경우에만)
         self.said = []  # 로봇이 낸 말 (글, 길이 s, 메아리로 볼 끝 시각)
-        self.phrases = {}  # 정지 낱말이 든 로봇 문구 → 길이 s. 시각과 상관없이 문구 전체가 비슷하면 메아리 (_phrase_echo)
+        self.phrases = []  # 정지 낱말이 든 로봇 문구 [글, 길이 s, 문구 메아리 끝 시각] (_phrase_echo · PHRASE_LATE_S)
         self.utterance = None  # 지금 판정하는 말 (메아리 길이 비교용)
 
     def robot_said(self, text, seconds, queued=False):
@@ -268,20 +272,31 @@ class Flow:
         (Codex 12/07 b02e: 앞 소리 때문에 1.5 s 넘게 밀린 해제 안내음 메아리가 큐 입장 기준 창 뒤에 들어와 다시 잠김).
         돌려준 항목을 robot_playing · robot_dropped 에 넘긴다."""
         now = self.now()
-        entry = [flat(text), seconds, math.inf if queued else now + seconds + ECHO_TAIL_S]
+        entry = [flat(text), seconds, math.inf if queued else now + seconds + ECHO_TAIL_S, None]
         if any(w in entry[0] for w in STOP_ANY):
-            self.phrases[entry[0]] = seconds
+            entry[3] = [entry[0], seconds, math.inf if queued else now + seconds + PHRASE_LATE_S]
+            self.phrases = [p for p in self.phrases if p[2] > now] + [entry[3]]
         self.said = [s for s in self.said if s[2] > now] + [entry]
         return entry
 
     def robot_playing(self, entry):
         """줄에 있던 말을 스피커가 꺼내 내기 시작함: 지금부터 길이 + ECHO_TAIL_S."""
         entry[2] = self.now() + entry[1] + ECHO_TAIL_S
+        # 정지 낱말 문구 창은 다 냈다는 알림 (robot_done · robot_dropped) 까지 열어 둔다: Go2 는 받은 뒤 1 ~ 4 s 늦게 소리를 낸다
+
+    def robot_done(self, entry):
+        """스피커가 이 말을 다 냈다고 알림 (play ok): 정지 낱말 문구의 메아리는 지금부터 PHRASE_LATE_S 까지만."""
+        if entry[3] is not None:
+            entry[3][2] = self.now() + PHRASE_LATE_S
 
     def robot_dropped(self, entry):
-        """내지 못하고 버려진 말 (줄 비우기 · 닫힘): 열어 둔 창을 닫는다."""
-        if entry[2] == math.inf:
+        """내지 못하고 버려진 말 (줄 비우기 · 닫힘 · 내다 끊김): 열어 둔 창을 닫는다. 내기 시작했던 문구는 그 뒤 소리가 늦게
+        닿을 수 있어 지금부터 PHRASE_LATE_S 까지."""
+        started = entry[2] != math.inf
+        if not started:
             entry[2] = self.now()
+        if entry[3] is not None and entry[3][2] == math.inf:
+            entry[3][2] = self.now() + (PHRASE_LATE_S if started else 0)
 
     def own_echo(self, heard, utterance=None, partial=False):
         """들린 글이 로봇이 지금 낸 말과 똑같으면 True (partial: 말 도중 조각이면 그 말 안에 든 글이면 True).
@@ -290,7 +305,7 @@ class Flow:
         if not f:
             return False
         length = None if utterance is None else len(utterance) / 2 / RATE
-        for text, seconds, until in self.said:
+        for text, seconds, until, _ in self.said:
             if until <= now or (length is not None and not partial and length > seconds + ECHO_EXTRA_S):
                 continue
             if f == text or (partial and f in text):
@@ -302,8 +317,9 @@ class Flow:
         return self._phrase_echo(f, length, partial)
 
     def _phrase_echo(self, f, length, partial):
-        """정지 낱말이 든 로봇 문구 (「정지 잠금을 해제했습니다」 · 「정지하였습니다」 …) 는 창이 닫힌 뒤 늦게 닿아도 메아리
-        (Codex 12/07 0dd5 막음 1: 마이크 소리가 재생 완료보다 2.1 s 늦게 닿아 4/4 다시 잠김 · 실기 9-live 반복이 play ok 뒤 1.8 ~ 2.4 s).
+        """정지 낱말이 든 로봇 문구 (「정지 잠금을 해제했습니다」 · 「정지하였습니다」 …) 는 창이 닫힌 뒤 늦게 닿아도 다 낸 뒤
+        PHRASE_LATE_S 까지는 메아리 (Codex 12/07 0dd5 막음 1: 마이크 소리가 재생 완료보다 2.1 s 늦게 닿아 4/4 다시 잠김 ·
+        실기 9-live 반복이 play ok 뒤 1.8 ~ 2.4 s). 그 뒤는 사람 말 (68b9 막음 1).
         사람 「정지」 · 「멈춰」 는 그대로 정지: 문구보다 ECHO_EXTRA_S 넘게 긴 말 (사람 말이 붙음) 은 아니고, 말 도중 조각은
         정지 낱말 말고도 문구의 글이 두 자 넘게 들릴 때만 (조각이 「정지」 뿐이면 사람 STOP 을 늦추지 않게 · 막음 2)."""
         rest = f
@@ -311,7 +327,10 @@ class Flow:
             rest = rest.replace(w, '')
         if partial and len(rest) < 2:
             return False
-        for text, seconds in self.phrases.items():
+        now = self.now()
+        for text, seconds, until in self.phrases:
+            if until <= now:
+                continue
             if not partial and length is not None and length > seconds + ECHO_EXTRA_S:
                 continue
             if echo_score(f, text, partial) >= ECHO_SIM:
