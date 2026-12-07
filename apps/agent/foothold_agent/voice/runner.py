@@ -286,43 +286,29 @@ ROLL_MIN_S, ROLL_S, ROLL_WINDOW_S = 1.0, 0.5, 2.0
 FRAME_S = FRAME / WAKE_RATE
 # 메아리 STOP 거르기 (팀장 실기 12/07 21:07:57 「정 지배하기.」 · 21:11:17 「정지근, 시행하겠습니다.」: 로봇 자기 안내 말을
 # 마이크가 정지로 받아써 잠금. 팀장 규칙 「에이전트가 스스로 거는 STOP 없음」 · 조정 21:30). 로봇이 말하는 동안 또는 말이 끝난 뒤
-# ECHO_GUARD_S 안에 **녹음된** 소리 (판정 시각이 아니라 녹음 시각: 받아쓰기가 10 초 밀려도 맞게) 는 받아쓴 글이 짧은 정지 말
-# (SHORT_STOP 앞뒤 SHORT_STOP_EXTRA 음절 이하) 일 때만 정지. 그 밖의 때는 지금처럼 (r3 · 사람 정지를 놓치지 않음).
+# ECHO_GUARD_S 안에 **녹음된** 소리 (판정 시각이 아니라 녹음 시각: 받아쓰기가 10 초 밀려도 맞게) 는 받아쓴 글이 정지 낱말로
+# **끝날** 때만 정지 (뒤에는 해 · 요 · 주세요 · 다시 정지 낱말 · 문장 부호만, stop_ends). 「…완료했습니다 멈춰」 · 「제발 지금 즉시 멈춰」
+# 는 정지, 「정 지배하기」 · 「정지근, 시행하겠습니다」 는 아님 (Codex VERIFY-2101). 창 밖은 지금처럼 (r3).
+# 재생 구간은 Speaker 실이 재생 시작 · 끝에 직접 적는다 (마이크 실이 앞 받아쓰기에 막혀도 구간이 남게 · Codex VERIFY-2101).
 ECHO_GUARD_S = 3.0
-SHORT_STOP = ('정지', '멈춰', '스톱', '스탑')  # 스탑 = 스톱의 받아쓰기 표기
-SHORT_STOP_EXTRA = 2
+STOP_TAIL = ('주세요', '해', '요')  # 정지 낱말 뒤에 붙어도 되는 부탁 끝말
 SPOKE_KEEP = 32  # 기억하는 재생 구간 수
 
 
-# 사람이 붙이는 앞뒤 말: 「(헤이) <이름>」 부름과 정지 뒤 부탁 끝말 (「정지해 주세요」). 로봇 안내 말 (「정 지배하기」 ·
-# 「정지근, 시행하겠습니다」) 의 꼬리는 여기에 들지 않는다.
-STOP_POLITE = ('해주세요', '해줘', '하세요', '해요', '주세요', '해라', '해')
-
-
-def short_stop(text, names=()):
-    """글이 짧은 정지 말인가: 앞의 「(헤이) <이름>」 과 뒤의 부탁 끝말을 뗀 뒤 정지 낱말 하나 앞뒤로 글자 (음절) 가
-    SHORT_STOP_EXTRA 개 이하. 문장 부호 · 띄어쓰기는 빼고 센다."""
-    f = re.sub(r'[^0-9A-Za-z가-힣]', '', text or '')
-    for lead in ('헤이', '해이', 'hey', 'Hey'):
-        if f.startswith(lead):
-            f = f[len(lead):]
-            break
-    for name in sorted((re.sub(r'[^0-9A-Za-z가-힣]', '', n) for n in names), key=len, reverse=True):
-        if name and f.startswith(name):
-            f = f[len(name):]
-            break
-    for word in SHORT_STOP:
-        at = f.find(word)
-        if at < 0 or at > SHORT_STOP_EXTRA:
-            continue
-        tail = f[at + len(word):]
-        for end in STOP_POLITE:
-            if tail.endswith(end) and len(tail) - len(end) <= SHORT_STOP_EXTRA:
-                tail = tail[:len(tail) - len(end)]
-                break
-        if len(tail) <= SHORT_STOP_EXTRA:
+def stop_ends(text):
+    """받아쓴 글이 정지 낱말 (wake.STOP_ANY) 로 끝나는가. 문장 부호 · 띄어쓰기는 빼고, 끝의 해 · 요 · 주세요 는 떼고 본다."""
+    from .wake import STOP_ANY
+    f = re.sub(r'[^0-9a-z가-힣]', '', (text or '').lower())
+    while f:
+        if any(f.endswith(word) for word in STOP_ANY):
             return True
+        tail = next((t for t in STOP_TAIL if f.endswith(t)), None)
+        if tail is None:
+            return False
+        f = f[:-len(tail)]
     return False
+
+
 STT_NICE = '0'   # 받아쓰기 실 기본 nice (FOOTHOLD_VOICE_STT_NICE). +5 는 앱 STOP 이득이 흔들림 크기뿐이고 깨움을 1~2 s 늦춰 0 (go2x-sense-1203 REPORT-FIX 6 · 7 절)
 
 
@@ -578,13 +564,20 @@ class Speaker:
     put 은 줄에 넣고 곧 돌아온다: 마이크 · 정지 · 명령 실은 소리가 끝나기를 기다리지 않는다 (Hub.play 는 소리 길이 + 0.8 s 막음).
     한 번에 한 소리, 넣은 차례대로. 끝나면 end(worker) 와 done(ok) 를 부른다 (이 실에서)."""
 
-    def __init__(self, play, end, interrupt=None):
-        self.play, self.end, self.interrupt = play, end, interrupt
+    def __init__(self, play, end, interrupt=None, now=time.monotonic):
+        self.play, self.end, self.interrupt, self.now = play, end, interrupt, now
         self.q = queue.Queue()
         self.lock = threading.Lock()
+        self.spans = []  # 끝난 재생 구간 (시작, 끝) · 이 실이 직접 적는다 (메아리 STOP 거르기 · Codex VERIFY-2101)
+        self.started = None  # 지금 내는 소리의 시작 (쉬면 None)
         self.pending = 0  # 줄에 있거나 내는 중인 소리 수 (꺼내고 내기 시작하기 전 틈에도 바쁨으로 보이게)
         self.playing = None  # 지금 내는 소리: None (쉼) · True (사람 STOP, urgent 말이 끊지 않음) · False (그 밖)
         threading.Thread(target=self._run, name='fh-voice-say', daemon=True).start()
+
+    def played_spans(self):
+        """끝난 재생 구간과 지금 내는 소리 (끝 = inf)."""
+        with self.lock:
+            return list(self.spans) + ([(self.started, float('inf'))] if self.started is not None else [])
 
     def put(self, pcm, worker, done, urgent=False, keep=False, start=None):
         """urgent (동작 시작 말 · 앱 STOP): 줄에 선 말을 버리고, 지금 내는 소리의 끝 기다림을 끊어 곧바로 낸다.
@@ -662,6 +655,8 @@ class Speaker:
             try:
                 if start is not None:  # 꺼내 내기 시작하는 순간 (메아리 창은 여기서 잰다)
                     start()
+                with self.lock:
+                    self.started = self.now()
                 self.play(pcm)
             except Exception as error:  # 스피커가 안 돼도 명령 흐름은 이어 간다
                 ok = False
@@ -669,6 +664,9 @@ class Speaker:
             finally:
                 with self.lock:
                     self.playing = None  # 다 낸 소리에는 더 끊기를 걸지 않는다
+                    if self.started is not None:
+                        self.spans = (self.spans + [(self.started, self.now())])[-SPOKE_KEEP:]
+                        self.started = None
                 self.end(worker, ok)
             if done is not None:
                 try:
@@ -736,7 +734,8 @@ class Runner:
         self.speak_from = None  # 지금 재생이 시작된 때 (재생 중이 아니면 None)
         self.heard_end = None  # 방금 끝난 말 조각의 녹음 끝 시각 (now - 마이크 줄에 쌓인 소리)
         self.act_timeout = False  # act_next 가 몸 동작의 시간 초과 못 함 (몸을 보고 낸다)
-        self.acting_at = float('-inf')  # 마지막으로 순정 동작 코드를 본 때
+        self.acting_at = float('-inf')  # 순정 동작 코드로 **바뀐** 것을 마지막으로 본 때
+        self.motion_last = None  # 마지막으로 본 순정 motion_state (바뀜만 셈)
         self.ready_inflight = self.registered_inflight = self.periodic_inflight = False  # 줄에 넣고 아직 끝나지 않음
         self.stop_retry_at = None  # 사람 STOP 말을 스피커가 거절함: 이때부터 잠긴 동안 다시 (Codex 15:28 반려 1)
         self.server_lost_said = False
@@ -746,7 +745,7 @@ class Runner:
         self.scan_started_at = None  # 마지막 스캔 시작 말 때 (그 Classic 걸음 말은 내지 않음)
         self.scan_prep_at = None  # 스캔 준비 (wait · prep) 가 시작된 때 · 시작 말을 내면 지움
         # 실기 (attach): 소리는 따로 실. 시험의 기본은 같은 실 (소리 차례를 바로 본다).
-        self.speaker = Speaker(io.play, self._played, getattr(io, 'interrupt', None)) if speaker_thread else None
+        self.speaker = Speaker(io.play, self._played, getattr(io, 'interrupt', None), now=lambda: self.now()) if speaker_thread else None
         # 알림 말은 받아쓰기를 기다리지 않는다 (Go2 X 12/03 14:45: 로봇 안 받아쓰기 13.4 s 동안 마이크 실이 막혀 Sport 말이
         # 나오지 않다가 다음 Classic 때 밀려 나옴). feed 와 tick 은 이 잠금으로 번갈아 돌고, 받아쓰기 동안만 잠금을 푼다.
         self.lock = threading.RLock()  # _wake_done 이 정지 (잠금 쥔 마이크 실) 의 줄 비움에서 다시 잠근다
@@ -858,12 +857,14 @@ class Runner:
         return self.now() - max(0.0, lag)
 
     def _echo_stop(self, heard, seconds):
-        """이 정지 글을 메아리로 버릴까: 녹음 구간 [끝 - seconds, 끝] 이 재생 구간 (+ ECHO_GUARD_S) 과 겹치고 짧은 정지 말이 아니면."""
+        """이 정지 글을 메아리로 버릴까: 녹음 구간 [끝 - seconds, 끝] 이 재생 구간 (+ ECHO_GUARD_S) 과 겹치고 정지 낱말로 끝나지 않으면."""
         end = self.heard_end if self.heard_end is not None else self._recorded_end()
         start = end - max(0.0, seconds)
         spans = list(self.spoke) + ([(self.speak_from, float('inf'))] if self.speak_from is not None else [])
+        if self.speaker is not None:
+            spans += self.speaker.played_spans()
         guarded = any(start <= b + ECHO_GUARD_S and end >= a for a, b in spans)
-        if guarded and not short_stop(heard, getattr(self.flow, 'names', ()) or ()):
+        if guarded and not stop_ends(heard):
             log.warning('voice stop echo ignored (recorded during / %.0f s after robot speech)', ECHO_GUARD_S)
             return True
         return False
@@ -1004,7 +1005,7 @@ class Runner:
             if target is not None and self.now() - self.act_no_at < POSE_NO_WAIT_S:
                 return  # 자세 못 함 말은 몸이 따라오는지 잠깐 본 뒤 (12/06 19:50:43 실기: 못 함 말 뒤 바로 일어섬)
             if self.act_timeout:
-                if self.acting_at >= self.act_no_at - POSE_NO_WAIT_S:
+                if self.acting_at >= self.act_no_at:   # 이 요청 결과를 본 뒤 새로 동작 코드로 바뀜 (Codex 2101: 앞 요청의 동작은 아님)
                     self.act_next, self.act_timeout = None, False  # 몸이 동작했다: 회신만 늦음 · 못 함 말 없음
                     return
                 if self.now() - self.act_no_at < POSE_NO_WAIT_S:
@@ -1151,8 +1152,10 @@ class Runner:
 
     def _act_track(self, now):
         """앱 동작 단추 일곱의 결과를 따라간다. 사용자 요청 번호만 (이어 하기 앞 단계 <번호>~<n> 은 말하지 않음)."""
-        if now.get('motion') in ACTING_CODES:
+        motion = now.get('motion')
+        if motion in ACTING_CODES and motion != self.motion_last:
             self.acting_at = self.now()
+        self.motion_last = motion
         for slot in ('action_result', 'posture_result'):
             res, seen = now.get(slot), self.act_seen[slot]
             if res == seen:

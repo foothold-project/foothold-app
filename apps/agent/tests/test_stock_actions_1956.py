@@ -70,3 +70,18 @@ def test_gesture_timeout_is_not_spoken_when_body_acted(tmp_path):
     assert 'act-no' not in said(played)   # 아직 기다리는 중
     run(POSE_NO_WAIT_S + 1, 'sport', action=('a2', 'Heart', 'FAILED', 'TIMEOUT'), stand='up', motion=100)
     assert said(played) == ['act-no']
+
+
+def test_gesture_timeout_after_previous_gesture_motion_is_still_spoken(tmp_path):
+    # Codex VERIFY-2101: 앞 악수의 동작 (1006 → 1013) 이 끝난 뒤 인사가 TIMEOUT 이고 몸은 100 그대로면 못 함 1 번 (r3 와 같음).
+    # 이 요청 결과를 본 뒤 동작 코드로 **바뀐** 것만 몸이 한 것으로 본다.
+    from test_voice_gait_cues import rig, said
+    from foothold_agent.voice.runner import POSE_NO_WAIT_S
+    r, played, run = rig(tmp_path)
+    run(1.0, 'sport', stand='up', motion=100)
+    run(0.3, 'sport', action=('prev', 'Hello', 'RUNNING', 'STARTED'), stand='up', motion=1006)
+    run(0.2, 'sport', action=('prev', 'Hello', 'SUCCEEDED', 'DONE'), stand='up', motion=1013)
+    run(0.3, 'sport', action=('target', 'Greet', 'FAILED', 'TIMEOUT'), stand='up', motion=100)
+    run(POSE_NO_WAIT_S + 0.5, 'sport', action=('target', 'Greet', 'FAILED', 'TIMEOUT'), stand='up', motion=100)
+    assert said(played).count('act-no') == 1
+    r.close()

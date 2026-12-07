@@ -1,16 +1,17 @@
 """팀장 실기 12/07 21:07:57 · 21:11:17 (owner-test-2101 CAUSE 3): 로봇 자기 안내 말을 「정 지배하기.」 · 「정지근, 시행하겠습니다.」 로
-받아써 음성 STOP 잠금. 재생 중 · 재생 뒤 3 초 안에 **녹음된** 소리는 짧은 정지 말만 정지 (조정 21:30)."""
+받아써 음성 STOP 잠금. 재생 중 · 재생 뒤 3 초 안에 **녹음된** 소리는 정지 낱말로 끝나는 글만 정지 (Codex VERIFY-2101)."""
 from test_voice_speaker_thread import rig, wait_for
 from foothold_agent.voice import sound
-from foothold_agent.voice.runner import ECHO_GUARD_S, short_stop
+from foothold_agent.voice.runner import ECHO_GUARD_S, stop_ends
 
 ECHO = ('정 지배하기.', '정지근, 시행하겠습니다.')
-HUMAN = ('정지', '멈춰.', '풋홀드 멈춰', '헤이 풋홀드, 정지해 주세요', '스톱!')
+HUMAN = ('정지', '멈춰.', '풋홀드 멈춰', '헤이 풋홀드, 정지해 주세요', '스톱!', '정지해', '멈춰 멈춰 멈춰', '제발 지금 즉시 멈춰',
+         'stop', '스포츠 모드, 준비 완료했습니다 멈춰.', '조종을 종료하겠습니다멈춰.')
 
 
-def test_short_stop_words():
-    assert not any(short_stop(t, ['풋홀드']) for t in ECHO)
-    assert all(short_stop(t, ['풋홀드']) for t in HUMAN)
+def test_stop_ends_words():
+    assert not any(stop_ends(t) for t in ECHO + ('정지 잠금을 해제했습니다.',))
+    assert all(stop_ends(t) for t in HUMAN)
 
 
 class Lag:
@@ -65,3 +66,21 @@ def test_long_stop_text_after_guard_stops_as_before(tmp_path):
     r.feed(b'\0\0')
     wait_for(lambda: len(actor.stops) == 1)
     r.close()
+
+
+def test_speaker_thread_records_its_own_play_span():
+    # Codex VERIFY-2101: 마이크 실이 앞 받아쓰기에 막혀 재생 내내 _feed 를 못 불러도, 스피커 실이 구간을 직접 적는다
+    import threading
+    from foothold_agent.voice.runner import Speaker
+    t = [100.0]
+    gate, done = threading.Event(), threading.Event()
+    def play(pcm):
+        t[0] = 101.0
+        gate.wait(2)
+        t[0] = 102.0
+    s = Speaker(play, lambda worker, ok: None, now=lambda: t[0])
+    s.put(b'x', False, lambda ok: done.set())
+    wait_for(lambda: s.started is not None)
+    assert s.played_spans()[-1][1] == float('inf')
+    gate.set(); done.wait(2)
+    assert s.played_spans() == [(100.0, 102.0)]   # 시작은 내기 직전 시각
