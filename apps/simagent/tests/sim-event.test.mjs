@@ -275,3 +275,20 @@ test('고정 시뮬 충전 칸은 배터리 교체: 칸 끝에 100 % · 근무�
     } finally { c.p.kill(); }
   }
 });
+
+// 고정 시뮬 미리 쉬기 (조정 12/07 09:05): 관절이 72 °C 에 닿으면 80 °C 과열 보호 전에 스스로 엎드려 식힌다. 근무조 시뮬은 80 °C 그대로.
+test('고정 시뮬은 72 °C 에서 미리 엎드려 쉰다 · 근무조 시뮬은 73 °C 에서도 서 있다', { skip, timeout: 90000 }, async () => {
+  for (const [env, rests] of [[{ FH_SIM_FIXED: '1' }, true], [{}, false]]) {
+    const c = startChild(['--map', 'sim-empty'], { ...env, FH_SIM_HEAT_RAMP_CPS: '20' });
+    try {
+      await c.until(() => true);
+      c.send({ t: 'resume' });
+      await c.until((s) => !s.stop_requested && s.sim_t > 2 && s.posture === 'STANDING', 20000);
+      c.send({ t: 'event', kind: 'OVERHEAT', value: 73 });
+      const hot = await c.until((s) => Math.max(...s.joint_temp_c) >= 71.9, 20000);
+      const later = await c.until((s) => s.sim_t > hot.sim_t + 4, 15000);
+      assert.equal(later.posture === 'LYING', rests, `${JSON.stringify(env)} ${later.posture} ${Math.max(...later.joint_temp_c)}`);
+      assert.ok(Math.max(...later.joint_temp_c) < 80);
+    } finally { c.p.kill(); }
+  }
+});

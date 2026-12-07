@@ -125,6 +125,11 @@ const FALL_RETURN = process.env.FH_SIM_FIXED === '1';
 // 고정 시뮬 배터리 교체 (조정 12/07 07:56, 실기 Go2 X 는 켠 채 충전되지 않고 배터리를 빼서 바꾼다): 서버 충전 칸 (shift.FIXED_SWAP
 // 5 분) 동안은 전원 없음으로 엎드려 있고, 칸이 끝나면 (for_s 다 됨 · 끝 무렵 off 줄) 다 찬 배터리로 바뀐다. 근무조 시뮬은 충전 그대로.
 const SWAP = FALL_RETURN, SWAP_EARLY_S = 30;
+// 고정 시뮬 미리 쉬기 (조정 12/07 09:05): 30 분 재생에서 경기장 계단 · 판 위를 이어 걸으면 관절이 80 °C 과열 보호에 닿아 엎드렸고
+// 그 엎드림 중 계단 위에서 뒤집혔다. 고정 시뮬만 그 앞 REST_SIT_C 에서 같은 길 (힘 빼고 엎드려 식힘 · STOP 아니면 스스로 일어섬) 로
+// 쉬고 REST_STAND_C 아래로 식으면 이어 걷는다. 열 모형 tauS 약 3000 s 로 72 → 60 °C 약 15 분 (55 °C 면 약 23 분). 실기 · 근무조
+// 시뮬의 80 / 50 °C (HEAT_GUARD) 는 그대로.
+const REST_SIT_C = FALL_RETURN ? 72 : HEAT_GUARD.sitC, REST_STAND_C = FALL_RETURN ? 60 : HEAT_GUARD.standC;
 const SAFE_UPRIGHT = 0.9, SAFE_HOLD_S = 2, SAFE_EVERY_S = 1, SAFE_BACK_S = 3, SAFE_KEEP = 30, FALL_RETURN_S = 3;
 // safeSpots: [{ t, x, y, heading, ground }] · safeFrom: 곧추 선 채 걷기 시작한 시뮬 초 · unsafeAt: 마지막으로 곧추섬이 깨진 시뮬 초
 // returned: 방금 안전 자리로 옮겼음 (그 뒤 엎드림은 그 자리 일어서기로, 되풀이 옮기지 않음) · lowS: 걷기 밖 넘어짐 이어진 초
@@ -318,8 +323,8 @@ const loop = setInterval(async () => {
         }
       }
       const hot = vitals.hottestC();
-      if (!heatDown && hot >= HEAT_GUARD.sitC) heatDown = true;
-      else if (heatDown && hot < HEAT_GUARD.standC) heatDown = false;
+      if (!heatDown && hot >= REST_SIT_C) heatDown = true;
+      else if (heatDown && hot < REST_STAND_C) heatDown = false;
       const off = powerless();
       if (off && !resetting) {
         const interrupted = posture.actionBusy;
@@ -327,6 +332,10 @@ const loop = setInterval(async () => {
         if ((interrupted || posture.state === 'STANDING') && posture.request('stand_down')) poweredDown = true;
       }
       // 엎드림 · 붙잡힘 (STOP 으로 멈춘 일어서기) 둘 다 posture.request 가 받는다. 옮기는 중이면 거절이라 다음 걸음에 다시 본다.
+      // 고정 시뮬: 전원 없음 (과열 · 교체) 동안 뒤집힌 몸은 그 자리 일어서기 대신 넘어짐 길 (안전 자리로 되돌려 세우기, 조정 09:05)
+      if (FALL_RETURN && !off && poweredDown && !stopRequested && !resetting && posture.state === 'LYING' && world.upright() < FALL_UPRIGHT) {
+        poweredDown = false; posture.fallen(); process.stderr.write(JSON.stringify({ event: 'fall_powered' }) + '\n');
+      }
       if (!off && poweredDown && !stopRequested && !resetting && posture.request('stand_up')) { poweredDown = false; autoRising = true; }
       // 넘어짐 일으키기 (posture.mjs FALL_*, 실기 lowlevel.py 의 RecoveryStand 자리): 넘어져 힘을 빼고 엎드림 (LYING) 이 되면
       // 기울어 있으면 그 자리에서 RIGHT_S 초에 걸쳐 곧추 굴려 놓고 (world.rightPlan · rightPlace) 다시 힘 뺀 채 내려앉히고,
