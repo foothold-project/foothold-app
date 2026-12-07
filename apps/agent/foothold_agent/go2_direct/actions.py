@@ -91,8 +91,26 @@ class Actions:
         # 몸 멈춤 (finished) 으로 끝난 동작의 정지 세대: 그 동작 앞 정지 묶음 (action requested) 은 동작이 끝났다고
         # 몸에 StopMove 를 새로 내지 않는다 (final9c · Codex LIVE9 막음 2). 새 세대 (사람 STOP 등) 면 무관
         self.done_generation = None
-        self.result = None
+        self._result = None
         self.seen = deque(maxlen=256)
+
+    @property
+    def result(self):
+        return self._result
+
+    @result.setter
+    def result(self, value):
+        # 결과가 바뀔 때마다 한 줄 GO2_ACTION_RESULT (그때 몸 상태 포함 · 12/07 앉기 거절 까닭이 어디에도 남지 않음).
+        # 잠금 안에서는 크기 제한 큐에 넣기만 하고 기록은 잠금 밖 (sink._flush_action_log) 에서 한다. report · runner_acks 둘 다 이 길.
+        log = getattr(self.sink, '_action_line', None)
+        if value is not None and value != self._result and log is not None:
+            try:
+                sample = self.sink._posture_sample() or {}
+            except Exception:   # noqa: BLE001 - 기록 때문에 결과를 잃지 않는다
+                sample = {}
+            log((value['request_id'], value['action'], value['status'], value['code'], value.get('sdk_code'),
+                        sample.get('state'), sample.get('motion_state'), sample.get('still'), sample.get('settled')))
+        self._result = value
 
     @property
     def busy(self):
@@ -142,6 +160,14 @@ class Actions:
                   'BUSY' if self.job is not None or self.inflight or self.executing is not None or s._posture is not None else
                   'DUPLICATE' if (lease, request_id) in self.seen else
                   'NOT_AUTHORIZED' if not s.posture_authorized(lease) else
+                  # 앱 · 조이스틱 · 음성 이동 목표가 살아 있으면 실행기 키를 보내지 않는다: 순정 reason() 의 MOVING 과 같은 규칙
+                  # (실행기는 앉기 키에 이동 목표를 보지 않고 dog_sitting 으로 넘어간다 · Codex VERIFY-SIT-3 막음 1)
+                  # 잠금 중에는 기다리지 않는다 (아래 LATCHED 관문이 475b 그대로 정함 · STOP 중 속도 UDP 는 나가지 않아 마지막 값이
+                  # 비영으로 남는다 · Codex VERIFY-SIT-5 막음 1). 잠금 아니면 받은 목표 (첫 비영 UDP 전 · 6 차 막음 1) · 램프 · 실제로
+                  # 내보낸 마지막 속도 중 하나라도 0 이 아니면 MOVING.
+                  'MOVING' if (not s.latched
+                               and (s.pending != (0., 0., 0.) or s._ramp_velocity != (0., 0., 0.)
+                                    or tuple(getattr(s.runner, 'sent_velocity', (0., 0., 0.))) != (0., 0., 0.))) else
                   # 잠금 중 (연결 종료 · 출력 고장 · 「조종 시작」 전) 에는 키를 보내지 않는다: 일어서기 관문 (sink C1) 과 같은 규칙.
                   # 제자리에서 낮추는 키 (엎드리기 L2+A · 앉기 R1+B 정책 중) 는 잠금 중에도 보낸다 (팀장 12/06 19:33 · 19:34 「앱에
                   # 엎드리기 있잖아. 왜 못 앉아.」): 실행기는 앱 STOP 중에도 이 키를 받고 (app_input.cpp: START 키만 stopped) 리모컨이
@@ -309,9 +335,37 @@ class Actions:
                     self.done_generation = active['generation']
             if self.job is not None:
                 if self.sink.now() >= self.job['deadline']:
-                    self.cancel('TIMEOUT')
+                    # 몸이 멈추기를 기다리다 (step 의 MOVING) 시한이 지나면 그 까닭으로 끝낸다 (음성 why-moving 이 맞게)
+                    self.cancel(self.job.get('waiting') or 'TIMEOUT')
                 elif not self.sink.posture_authorized(self.job['lease']):
                     self.cancel('AUTHORITY_LOST')
+
+    def _wait_still(self, job, reason):
+        """받은 일감의 다시 확인이 몸 흔들림 (MOVING) 만이면 거절하지 않고 다음 틱에 다시 본다 (시한 TIMEOUT_S 안).
+        12/07 실기: 앱 일어서기 뒤 몸이 1002 (서서 잠금) 일 때 동작 앞 정지 StopMove 가 몸을 1002 → 100 으로 바꿔
+        settled 가 잠깐 거짓이 되고, 앉기가 자기 앞 정지에 걸려 MOVING 으로 거절됐다 (sit-refuse-1624).
+        앱 · 음성 이동 입력 (pending · 램프) 이 있으면 지금처럼 바로 MOVING (사람 입력이 이긴다). 새 정지는 걸지 않는다."""
+        s = self.sink
+        if reason != 'MOVING' or s.pending != (0., 0., 0.) or s._ramp_velocity != (0., 0., 0.):
+            job.pop('waiting', None)
+            return False
+        job['waiting'] = 'MOVING'
+        return True
+
+    def human_input(self):
+        """사람 이동 입력 (앱 · 조이스틱 · 음성 이동 · 폰) 이 왔다. 아직 SDK 로 나가지 않은 몸 움직이는 동작 일감보다 사람 입력이
+        이긴다: MOVING 으로 끝낸다 (Codex VERIFY-SIT 1 · 2 차). 첫 다시 확인 전이든 기다리는 중이든 같다. SDK 메서드를 찾는
+        중 (inflight) 이면 표시만 하고 송신 바로 앞 (rpc) 에서 막는다. 조회 · 잠금 없는 걷기 바꾸기 (hold=False) 는 그대로.
+        새 정지 세대는 만들지 않는다."""
+        with self.sink._lock:
+            job = self.job
+            if job is None or not job.get('hold', True) or not (
+                    job['action'] in EXECUTION_MAX_S or job['action'] in ('StandUp', 'StandDown')):
+                return
+            if self.inflight:
+                job['moved'] = True
+            else:
+                self.cancel('MOVING')
 
     def step(self):
         s = self.sink
@@ -321,6 +375,8 @@ class Actions:
             if job is None or self.inflight:
                 return
             reason = self.reason(job['lease'], job['action'], job['confirmed'])
+            if self._wait_still(job, reason):
+                return
             if reason:
                 self.cancel(reason)
                 return
@@ -331,7 +387,7 @@ class Actions:
                 return
             self.inflight = True
         code, mode, enabled, failure = None, None, None, None
-        motion = False
+        motion = deferred = False
         try:
             send = getattr(s.client, FACTORY_SDK.get(job['action'], job['action']))
 
@@ -340,6 +396,13 @@ class Actions:
                 # 손 리모컨 (움직이는 동작만) 은 이 동작을 내보내지 않는다. LowState · 앱 STOP 길은 이 확인을 기다리지 않는다.
                 with s._lock:
                     if self.job is not job:
+                        raise _ActionSkipped()
+                    if job.get('moved'):   # SDK 메서드 찾는 사이 사람 이동 입력 (human_input)
+                        self.cancel('MOVING')
+                        raise _ActionSkipped()
+                    if s.now() >= job['deadline']:
+                        # SDK 메서드 찾기 등으로 시한을 넘겼으면 보내지 않는다 (Codex VERIFY-SIT 막음 3 · 송신 뒤 poll 이 늦게 봄)
+                        self.cancel(job.get('waiting') or 'TIMEOUT')
                         raise _ActionSkipped()
                     if motion and s._remote_holding():
                         self.job = None
@@ -351,6 +414,9 @@ class Actions:
                 if self.job is not job:
                     return
                 reason = self.reason(job['lease'], job['action'], job['confirmed'])
+                if self._wait_still(job, reason):
+                    deferred = True
+                    return
                 if reason:
                     self.cancel(reason)
                     return
@@ -383,7 +449,7 @@ class Actions:
                     s._motion_returned()
                 self.inflight = False
                 self.poll()
-                if self.job is job:
+                if self.job is job and not deferred:
                     self.job = None
                     valid = type(code) is int
                     ok = valid and code == 0 and failure is None

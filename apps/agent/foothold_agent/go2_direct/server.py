@@ -11,7 +11,7 @@ from foothold_agent.phone.tickets import json_object
 from . import sdk
 from .feedback import Feedback
 from .reporting import devices, project
-from .sink import Go2Sink, goal_velocity, server_velocity
+from .sink import Go2Sink, default_action_log_path, goal_velocity, server_velocity
 from .identity import expected_serial, verify, ResumeGate
 from .gait import FACTORY_GAITS
 
@@ -444,12 +444,14 @@ class DriveSession(Session):
                         and 1 <= len(request_id) <= 128 and self.posture_sink.body_unsettled()):
                     # 몸이 아직 움직이면 멈춘 뒤에만. START 실행기 길은 actions.request 가 moving 을 보지 않아 여기서 거절한다
                     self.posture_sink.actions.report(request_id, frame['action'], 'REJECTED', 'MOVING')
+                    self.posture_sink._results_out()   # GO2_ACTION_RESULT 를 다음 출력 틱 전에 (잠금 밖)
                     return self._finish(state=True)
                 if self.posture_sink.actions.request(frame.get('request_id'), frame.get('action'),
                         frame.get('params', {}), frame.get('lease_id'), frame.get('confirmed', False),
                         moving=trial_blocked or self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.)):
                     self.core.stop('action requested')
                     self.posture_sink.actions.core_hold(self.core.stop_gen)
+                self.posture_sink._results_out()
                 return self._finish(state=True)
             if frame.get('t') == 'posture' and self.posture_sink is not None:
                 super().receive({'t': 'ping'})
@@ -537,6 +539,9 @@ class DriveSession(Session):
 
     def _command_input(self, axes, goal=False):
         self.goal_intent = goal  # 손 조종 · 다른 입력은 손 조종 표, 목표점 칸만 상자 한도
+        if self.posture_sink is not None and any(axes):
+            # 몸이 멈추기를 기다리는 동작 일감보다 사람 이동 입력이 이긴다 (아래 0 투영 전에 · Codex VERIFY-SIT 막음 1)
+            self.posture_sink.actions.human_input()
         # Posture can project a deflection to zero only after the input gate
         # has checked the original, authorized joystick sample for neutral.
         if self.posture_sink is not None and (
@@ -715,6 +720,7 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
             await asyncio.to_thread(identity_check, config.approval, feedback.serial)
         clients = (connect_factory or sdk.connect)(env, observed_serial=feedback.serial, channel=channel)
         sink = Go2Sink(*clients, phone_watchdog=True)
+        sink.action_log_path = default_action_log_path()   # GO2_ACTION_RESULT 줄 (sink.py 위 설명)
         sink.posture_feedback = feedback.posture_snapshot
         feedback.sink = sink
         if getattr(config.approval, 'serial_unavailable', False):

@@ -100,10 +100,13 @@ class RunnerLink:
 
     def velocity(self, velocity):
         """출력 주기마다 한 번. 실패는 삼킨다: 실행기 응답이 끊겨 상태가 낡으면 화면 조종이 막힌다 (닫힌 쪽)."""
+        value = (float(velocity[0]), float(velocity[1]), float(velocity[2]))
         try:
-            self._send(dict(vx=float(velocity[0]), vy=float(velocity[1]), wz=float(velocity[2])))
+            self._send(dict(vx=value[0], vy=value[1], wz=value[2]))
         except OSError:
-            pass
+            return
+        # 실제로 내보낸 마지막 속도: 동작 키는 0 이 나간 뒤에만 (actions.runner · Codex VERIFY-SIT-4 막음 1)
+        self.sent_velocity = value
 
     def goal(self, x, y, yaw):
         """AME-2 실행기의 로컬 goal 패킷 (odom m · rad). 앱 목표점은 이 패킷 대신 Core의 속도 관문을 사용한다."""

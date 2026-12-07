@@ -6,6 +6,9 @@ never physical stopping. No fabricated Core feedback is emitted by this module.
 
 import math
 import logging
+import os
+import queue
+import stat
 import sys
 import threading
 import time
@@ -18,6 +21,18 @@ from statistics import median
 from foothold_agent.go2_direct.remote import REMOTE_SHOW_S
 from foothold_agent.go2_direct.actions import settled
 from foothold_agent.go2_direct.gait import CLASSIC_STATE
+
+# GO2_ACTION_RESULT 줄만 크기 제한 큐로 기록 실 (fh-go2-results) 이 쓴다. 가득 차면 그 줄만 버리고 수를 센다.
+# 안전 · 정지 · 잠금 기록은 큐에 넣지 않는다 (475b8bf57 그대로 · Codex VERIFY-SIT-5 막음 2).
+# 결과 줄은 logging 공용 핸들러 · 표준 오류를 거치지 않고 자기 파일에 비차단으로 덧붙인다. 못 쓰면 (EAGAIN · 가득 참 ·
+# 파일 없음) 그 줄만 버리고 수를 센다 (공용 쓰기가 막혀 STOP 이 기다리는 일이 없게 · Codex VERIFY-SIT-6 막음 2).
+LOG_QUEUE_MAX = 512
+# 결과 파일이 이 크기를 넘으면 기록 실이 <파일>.1 로 한 번 돌려 두 파일만 남긴다 (Codex VERIFY-SIT-7 막음 1).
+ACTION_LOG_MAX_BYTES = 5 * 1024 * 1024
+
+
+def default_action_log_path():
+    return os.environ.get('FH_ACTION_RESULT_LOG') or os.path.expanduser('~/foothold-action-results.log')
 
 ZERO = (0., 0., 0.)
 DEADLINE_S = .30
@@ -156,6 +171,9 @@ class Go2Sink:
     nonzero commands. Fresh telemetry evidence plus authorized unlock plus NEW
     neutral are required before nonzero; periodic apply alone cannot unlock.
     """
+
+    action_log_path = None   # 실행 (runtime · server) 이 default_action_log_path() 로 정한다. 없으면 결과 줄은 버린 수만
+
     def __init__(self, client, emergency_client, *, limits=None, now=time.monotonic,
                  offline_test_mode=False, phone_watchdog=False):
         if type(offline_test_mode) is not bool:
@@ -164,6 +182,13 @@ class Go2Sink:
             raise ValueError('separate normal/emergency SDK objects required')
         self.client, self.emergency_client = client, emergency_client
         self._offline_test_mode = offline_test_mode
+        # 기록 실 (start_threads 뒤): GO2_ACTION_RESULT 줄만 (LOG_QUEUE_MAX 위 설명)
+        self._log_thread = None
+        self._action_queue = queue.Queue(maxsize=LOG_QUEUE_MAX)
+        self._action_dropped = 0
+        self._action_reported = 0
+        self._log_wake = threading.Event()
+        self._log_done = threading.Event()
         if type(phone_watchdog) is not bool:
             raise ValueError('phone_watchdog must be a boolean')
         self._phone_watchdog = phone_watchdog
@@ -708,6 +733,7 @@ class Go2Sink:
             else:
                 started = self._posture_request(request_id, action, lease)
         self._flush_posture_log()
+        self._results_out()
         return started
 
     def _chain_request(self, kind, request_id, name, lease, steps, *, params=None, confirmed=False, hold=True):
@@ -779,6 +805,21 @@ class Go2Sink:
             self._posture_log.append((value['request_id'], value['action'], value['status'], value['code']))
         self._posture_result = value
 
+    def _results_out(self):
+        """쌓인 GO2_ACTION_RESULT 줄을 내보낸다. 산 워커가 있으면 기록 실을 깨우기만 한다 (부른 실은 기록 I/O 를 기다리지 않음).
+        시험 · 워커 시작 전에는 바로 쓴다."""
+        if self._log_thread is not None:
+            self._log_wake.set()
+        else:
+            self._flush_action_log()
+
+    def _action_line(self, line):
+        """actions.Actions.result 가 부른다 (메모리 잠금 안일 수 있음): 넣기만, 가득 차면 이 줄만 버린다."""
+        try:
+            self._action_queue.put_nowait(line)
+        except queue.Full:
+            self._action_dropped += 1
+
     def _flush_posture_log(self):
         while True:
             try:
@@ -787,6 +828,51 @@ class Go2Sink:
                 return
             logging.getLogger(__name__).warning(
                 'GO2_POSTURE_RESULT request_id=%s action=%s status=%s code=%s', *line)
+
+    def _flush_action_log(self):
+        lines = []
+        while True:
+            try:
+                line = self._action_queue.get_nowait()
+            except queue.Empty:
+                break
+            lines.append('GO2_ACTION_RESULT request_id=%s action=%s status=%s code=%s sdk_code=%s '
+                         'state=%s motion_state=%s still=%s settled=%s\n' % line)
+        dropped = self._action_dropped
+        if dropped > self._action_reported:
+            lines.append('GO2_ACTION_RESULT_DROPPED count=%d\n' % dropped)
+        if not lines:
+            return
+        fd = None
+        try:
+            if self.action_log_path:
+                path = self.action_log_path
+                try:
+                    info = os.stat(path)
+                except FileNotFoundError:
+                    info = None
+                if info is not None and stat.S_ISREG(info.st_mode) and info.st_size >= ACTION_LOG_MAX_BYTES:
+                    os.replace(path, path + '.1')   # 실패 (OSError) 면 아래에서 이번 줄들만 버린다
+                fd = os.open(self.action_log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NONBLOCK, 0o644)
+        except OSError:
+            fd = None
+        try:
+            for text in lines:
+                ok = False
+                if fd is not None:
+                    try:
+                        data = text.encode()
+                        ok = os.write(fd, data) == len(data)
+                    except OSError:
+                        ok = False
+                if text.startswith('GO2_ACTION_RESULT_DROPPED'):
+                    if ok:
+                        self._action_reported = dropped
+                elif not ok:
+                    self._action_dropped += 1
+        finally:
+            if fd is not None:
+                os.close(fd)
 
     def cancel_posture(self, reason='STOPPED'):
         with self._lock:
@@ -1197,6 +1283,8 @@ class Go2Sink:
             posture_held = not self._walkable()
             if posture_held and velocity != ZERO:
                 emit("stop", "output_posture_hold")
+            if velocity != ZERO:
+                self.actions.human_input()   # 기다리는 동작 일감보다 사람 입력 (폰 등) 이 이긴다
             target = ZERO if self.latched or self._neutral_required or self._posture is not None or self.actions.busy or posture_held else velocity
             if source == 'server' and target != self.pending:
                 # Do not spend preceding idle time on a newly received target.
@@ -1701,6 +1789,13 @@ class Go2Sink:
             self.actions.poll()
             if not force and not self._operator_stop and self.actions.executing is not None:
                 return  # only the accepted action's own held STOP generation
+            waiting = self.actions.job is not None and self.actions.job.get('waiting')
+            sent = self._stop_attempts.get('normal' if client is self.client else 'emergency')
+            if (not force and not self._human_stop and not self._operator_stop and waiting
+                    and sent is not None and sent[0] == self.generation):
+                # 동작 앞 정지 묶음을 이 길로 이미 냈고 일감이 몸 멈추기를 기다리는 중: 같은 세대 StopMove 를 다시 내지 않는다
+                # (기다림이 재발행 창을 늘리지 않게 · Codex VERIFY-SIT 막음 2). 사람 STOP · 강제 · 새 세대는 지금 규칙.
+                return
             if (not force and not self._human_stop and not self._operator_stop
                     and self.actions.done_generation == self.generation):
                 # final9c (Codex LIVE9 막음 2): 순정 동작이 몸 멈춤 (actions.finished) 으로 끝났다. 그 동작의 정지 세대는
@@ -1847,6 +1942,13 @@ class Go2Sink:
 
     def drain(self):
         """Normal output worker only. Never hold the memory lock across SDK I/O."""
+        try:
+            return self._drain()
+        finally:
+            # GO2_ACTION_RESULT 기록은 출력 잠금 밖 · 산 워커면 기록 실에서 (Codex VERIFY-SIT 막음 4 · 2 차 3)
+            self._results_out()
+
+    def _drain(self):
         with self._output:
             with self.lock_log.after_unlock() as emit, self._lock:
                 if self._closed.is_set():
@@ -2062,6 +2164,21 @@ class Go2Sink:
             for thread in self._threads:
                 thread.start()
 
+            def results():
+                while True:
+                    self._log_wake.wait(.2)
+                    self._log_wake.clear()
+                    done = self._log_done.is_set()
+                    try:
+                        self._flush_action_log()
+                    except Exception:   # noqa: BLE001 - 기록 실패가 기록 실을 멈추지 않게
+                        pass
+                    if done:
+                        return
+            # 출력 워커 둘 (_threads) 과 따로: _require_workers 는 그 둘만 센다
+            self._log_thread = threading.Thread(target=results, name='fh-go2-results', daemon=True)
+            self._log_thread.start()
+
     def close(self):
         self.lock_log.emit("stop", "output_closed")
         self.lock_log.emit("lock", "output_closed")
@@ -2077,6 +2194,11 @@ class Go2Sink:
             thread.join(timeout=.25)
         if self.runner is not None:
             self.runner.close()
+        if self._log_thread is not None:
+            # 기록 실이 큐에 남은 결과 줄을 다 쓰고 끝나게
+            self._log_done.set()
+            self._log_wake.set()
+            self._log_thread.join(timeout=.5)
         if any(t.is_alive() for t in self._threads):
             self._fail(OutputError('SDK worker did not stop; process isolation required'))
             raise OutputError('SDK worker did not stop')

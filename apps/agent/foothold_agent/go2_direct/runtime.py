@@ -9,7 +9,7 @@ from foothold_agent.phone.server import Server
 from . import sdk
 from .feedback import Feedback
 from .phone import PhoneSink, Go2Hub
-from .sink import Go2Sink
+from .sink import Go2Sink, default_action_log_path
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +42,7 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
             await asyncio.sleep(.02)
         clients = sdk.connect(env, observed_serial=feedback.serial, channel=channel)
         sink = Go2Sink(*clients, phone_watchdog=True)
+        sink.action_log_path = default_action_log_path()   # GO2_ACTION_RESULT 줄 (sink.py 위 설명)
         sink.posture_feedback = feedback.posture_snapshot
         feedback.sink = sink
         sink.start_threads()
