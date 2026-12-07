@@ -124,6 +124,13 @@ export function opsDay(now = Date.now()): [number, number] {
   const a = Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate() + h, OPS_HOUR) - OPS_OFF;
   return [a, a + 864e5];
 }
+/** 하루 모의 실행이 돌 운영일: 이어 온 재생이면 그 재생의 운영일, 오른쪽 입력이 있으면 그 시작이 든 서울 운영일, 없으면 지금.
+ *  서버 실제 집계는 그 기간에 시작한 실행만 세므로 입력 시작 기준(Codex 검증 3: UTC 단말 22:30 입력 = 서울 다음 날 07:30 이 전날 예행에 저장됨) */
+export function rehearseOpsDay(draftStart?: string | null, backT0?: number | null, now = Date.now()): [number, number] {
+  if (backT0 != null) return opsDay(backT0);
+  const d = draftStart ? Date.parse(draftStart) : NaN;
+  return opsDay(Number.isFinite(d) ? d : now);
+}
 export { OPS_TZ, opsDate } from './rehearsereport';
 
 export type FleetState = 'on' | 'wait' | 'done';

@@ -20,7 +20,7 @@ import { IC, Ic, RouteStage, Why } from './missionsu6';
 import { DupAsk, useRunGate } from './missionsu6pre';
 import { useRouteView } from './missionsu6map3d';
 import { runPts } from '../screenline';
-import { LOW_BAT, fleetAt, idleSpans, opsDate, opsDay, rehearseDay, type DayResult, type FleetState } from './dayrehearse';
+import { LOW_BAT, fleetAt, idleSpans, opsDate, rehearseDay, rehearseOpsDay, type DayResult, type FleetState } from './dayrehearse';
 import { Pager } from './pageturn';
 import { rehearsalReport, storeReport, type MissionReport, type SavedAt } from './rehearsereport';
 import { RehearsalWin, openInHistory } from './missionreport';
@@ -284,7 +284,10 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   /** 오른쪽 칸에서 고르던 칸(아직 넣지 않음)도 함께 돌림 */ draft?: ScheduleSlot | null; close: () => void;
   /** 「이대로 배정」 뒤: 임무 목록 일정표(usePlan)도 다시 받게(Codex VERIFY-UIOWNER 막음 2) */ assigned?: () => void }) {
   // 승인 운영일 07:00 → 다음 07:00 한 축(자정 양쪽 일정을 함께 받음) · 받는 중 · 실패를 빈 일정과 따로
-  const [day0, day1] = useMemo(() => opsDay(), []);
+  // 다른 탭에 갔다 온 같은 지도 모의 실행 = 그 자리에서 이어 감(재생 시계는 rehearseisle 의 dayRun 이 쥠 · 조정 20:25)
+  const [back0] = useState(() => { const r = dayRun.get(); return r && r.floor === floor ? r : null; });
+  // 운영일 = 이어 온 재생의 날 · 아니면 오른쪽 입력 시작이 든 서울 운영일(Codex 검증 3 막음) · 없으면 지금
+  const [day0, day1] = useMemo(() => rehearseOpsDay(draft?.start, back0?.t0), []);   // eslint-disable-line react-hooks/exhaustive-deps
   const ops = useOpsDay(day0, day1), ready = ops.slots != null && !ops.err;
   const byId = useMemo(() => new Map(scens.map((x) => [x.id, x])), [scens]);
   const mine = useMemo(() => [...(ops.slots ?? []), ...(draft ? [draft] : [])].filter((s) => s.scenario_id && byId.get(s.scenario_id)?.floor_ids[0] === floor), [ops.slots, draft, byId, floor]);
@@ -296,8 +299,6 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
 
   // 재생은 첫 출동 5 분 전부터 마지막 칸 끝까지(빈 새벽 · 빈 밤을 돌리지 않음) · 시각 줄은 운영일 그대로
   const t0 = res.from ? Math.max(day0, res.from - 5 * 60_000) : day0, end = res.to ? Math.min(day1, res.to) : day1;
-  // 다른 탭에 갔다 온 같은 지도 모의 실행 = 그 자리에서 이어 감(재생 시계는 rehearseisle 의 dayRun 이 쥠 · 조정 20:25)
-  const [back0] = useState(() => { const r = dayRun.get(); return r && r.floor === floor ? r : null; });
   // 「이대로 배정」 범위 = 저장한 보고서의 칸(scope.slot_ids)과 그때의 오른쪽 입력 칸. 다른 탭에서 돌아와 같은 id 로 다시 그려도,
   //  확정 뒤 가용성 갱신으로 오른쪽 입력이 비어도 이 값으로(Codex VERIFY-UIOWNER2 막음 1 · 2)
   const [keep, setKeep] = useState<{ scope: string[]; draft: ScheduleSlot | null } | null>(() => (back0?.scope ? { scope: back0.scope, draft: back0.draft ?? null } : null));
