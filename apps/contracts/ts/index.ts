@@ -4898,6 +4898,48 @@ export interface RunCopy {
   wait_reason?: string | null;
 }
 
+export interface RunDayCheck {
+  count: number;
+  items: RunDayHit[];
+}
+
+export interface RunDayHit {
+  at: string;
+  robots: string[];
+  text: string;
+  x: number;
+  y: number;
+}
+
+export interface RunDayItem {
+  id: string;
+  robot_id: string;
+  robot_name: string;
+  scenario_id: string | null;
+  scenario_name: string;
+  status: "QUEUED" | "PREPARING" | "MOVING" | "AT_WAYPOINT" | "PERFORMING" | "WAIT_CONFIRM" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELED" | "ABORTED";
+  simulation: boolean;
+  started_at: string;
+  ended_at: string | null;
+  end_battery_pct: number | null;
+  walk_m: number | null;
+  fail_code: string | null;
+  path_samples: number;
+}
+
+export interface RunDayReport {
+  floor_id: string;
+  from_at: string;
+  to_at: string;
+  runs: RunDayItem[];
+  trail_runs: number;
+  near_m: number;
+  dock_m: number;
+  dock_s: number;
+  overlap: RunDayCheck | null;
+  dock: RunDayCheck | null;
+}
+
 export interface RunDisplayResults {
   mode?: "DISPLAY_ONLY";
 }
