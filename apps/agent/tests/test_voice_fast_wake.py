@@ -298,40 +298,73 @@ def test_a_stop_word_anywhere_wins(text):
     assert flow.stop_heard(b'x') == (True, text) and flow.step(b'x') == ('stop', b'x')
 
 
-@pytest.mark.parametrize('text', ['정지 잠금을 해제했습니다.', '정지했습니다', '동작을 멈추었습니다.', '사람을 놓쳐서 멈췄습니다.',
-                                  '정지 잠금 중입니다', '앞으로', '헤이 풋홀드 더 이상 앞으로 가지 말고'])
-def test_robot_own_stop_replies_and_other_speech_do_not_stop(text):
+@pytest.mark.parametrize('text', ['앞으로', '헤이 풋홀드 더 이상 앞으로 가지 말고', '조종을 종료하겠습니다'])
+def test_speech_without_a_stop_word_does_not_stop(text):
     from foothold_agent.voice.wake import stop_said
     assert not stop_said(text, NAMES)
 
 
-def test_every_reply_with_a_stop_word_is_a_known_echo():
-    # voice-replies/make.py 의 로봇 말에 정지 낱말이 들어 있으면 ROBOT_STOP_SAYS 에도 있어야 한다 (메아리로 다시 잠그지 않게)
-    import pathlib
-    import re
-    from foothold_agent.voice.wake import ROBOT_STOP_SAYS, STOP_ANY, flat, stop_anywhere
-    make = (pathlib.Path(__file__).resolve().parents[1] / 'voice-replies' / 'make.py').read_text(encoding='utf-8')
-    says = {t for t in re.findall(r"'([^'\n]*[가-힣][^'\n]*)'", make) if any(w in flat(t) for w in STOP_ANY)}
-    assert says and {flat(t) for t in says} <= {flat(t) for t in ROBOT_STOP_SAYS}
-    assert not any(stop_anywhere(t) for t in says)
+@pytest.mark.parametrize('text', ['정지 잠금을 해제했습니다.', '정지하였습니다'])
+def test_robot_stop_words_stop_unless_the_robot_just_said_exactly_that(text):
+    # Codex 12/07 10:06: 정지 낱말이 있으면 버리지 않는다. 지금 낸 안내음과 글이 똑같을 때만 메아리
+    clock = Clock()
+    flow = Flow(lambda pcm: text, NAMES, now=clock)
+    assert flow.stop_heard(b'x' * 32000) == (True, text)
+    flow.robot_said(text, 2.0)
+    assert flow.stop_heard(b'x' * 32000) == (False, text)
+    assert flow.stop_heard(b'x' * 32000 * 3)[0], '낸 말보다 길면 사람 말이 붙은 것: 정지'
+    clock.t += 4.0
+    assert flow.stop_heard(b'x' * 32000)[0], '낸 말 길이 + 꼬리가 지나면 메아리로 보지 않는다'
 
 
-@pytest.mark.parametrize('heard', ['정지 참금 해제했습니다.', '정지하 였 습니다.', '네 말씀하세요 정지하였습니다'])
-def test_robot_cue_echo_right_after_wake_is_not_sent_to_the_server(heard):
+@pytest.mark.parametrize('heard, said', [('정지 잠금을 해제했습니다.', '정지 잠금을 해제했습니다.'),
+                                         ('네 말씀하세요 정지하였습니다', '정지하였습니다')])
+def test_robot_cue_echo_right_after_wake_is_not_sent_to_the_server(heard, said):
     # Codex 12/07 09:16: 깨운 직후 unlatched.wav · cue-stop.wav 메아리가 명령으로 서버에 가서 「정지」 로 읽혀 STOP 을 걸었다
-    fast, full = Stt(heard), Stt(heard)
-    flow = Flow(R.Dual(fast, full), R.sense_names(NAMES), now=Clock())
+    flow = Flow(R.Dual(Stt(heard), Stt(heard)), R.sense_names(NAMES), now=Clock())
+    flow.robot_said(said, 2.0)
     flow.until = flow.now() + 6.0
-    assert flow.step(b'x') == ('echo', None)
+    assert flow.step(b'x' * 32000) == ('echo', None)
     assert flow.until is not None, '메아리를 버려도 깨운 창은 그대로 (다음 명령을 듣는다)'
 
 
-@pytest.mark.parametrize('fast_text, full_text', [
-    ('정지하였습니다 멈춰', '정지하였습니다 멈춰'),             # 빠른 글에 사람 「멈춰」 가 들림
-    ('정지 잠금을 해제했습니다', '정지 잠금을 해제했습니다 멈춰 주세요'),  # 빠른 글이 사람 말을 묻음: 정확한 받아쓰기가 잡음
-    ('정지', '정지'),                                           # 말 전체가 정지 말이면 메아리 여부 없이 정지
-])
-def test_a_person_stop_over_the_robot_cue_still_stops(fast_text, full_text):
-    flow = Flow(R.Dual(Stt(fast_text), Stt(full_text)), R.sense_names(NAMES), now=Clock())
+@pytest.mark.parametrize('heard', ['정지 참금 해제했습니다.', '정지하였습니다 멈춰', '정지'])
+def test_a_stop_word_not_exactly_the_robot_cue_stops_right_after_wake(heard):
+    # 글이 낸 안내음과 다르면 (사람 말이 섞였을 수 있음) 정지 (Codex 12/07 10:06 · 헛 STOP 이 덜 위험)
+    flow = Flow(R.Dual(Stt(heard), Stt(heard)), R.sense_names(NAMES), now=Clock())
+    flow.robot_said('정지 잠금을 해제했습니다.', 2.0)
     flow.until = flow.now() + 6.0
-    assert flow.step(b'x') == ('stop', b'x')
+    assert flow.step(b'x' * 32000) == ('stop', b'x' * 32000)
+
+
+def test_segmenter_tail_is_the_end_of_the_current_speech():
+    seg = Segmenter()
+    assert seg.tail(2.0) is None
+    seg.feed(quiet(1) + tone(3.0))
+    assert seg.speaking and abs(len(seg.tail(2.0)) - 2 * 16000 * 2) <= 480 * 2
+
+
+@pytest.mark.parametrize('fast_text, said, stops', [('앞으로 가다가 멈춰', None, True),
+                                                    ('정지 잠금을', '정지 잠금을 해제했습니다.', False),
+                                                    ('앞으로 가', None, False)])
+def test_runner_stops_in_the_middle_of_a_long_speech(fast_text, said, stops):
+    # Codex 12/07 10:06: 긴 말 끝 「멈춰」 가 말 끝 · 받아쓰기 끝을 기다려 23 ~ 28 s 늦게 잠김. 말 도중 정지 낱말이면 바로
+    clock = [100.]
+    with LoopThread() as loop:
+        io, flow, played = runner_with(R.Dual(Stt(fast_text), Stt('x')), None, clock)
+        r = Runner(io, flow, lambda _: None, SimpleNamespace(execute=None), loop, now=lambda: clock[0])
+        r._mark_now = lambda: (1,)
+        r._watch = lambda **kwargs: None
+        stopped = []
+        r._stop_now = lambda heard: stopped.append((clock[0], heard))
+        if said:
+            flow.robot_said(said, 5.0)
+        pcm = quiet(1.2) + tone(4.0)
+        for i in range(0, len(pcm), 3200):
+            clock[0] += 0.1
+            r.feed(pcm[i:i + 3200])
+    if stops:
+        assert stopped and stopped[0][0] <= 100. + 1.2 + 1.2, '말 1 s 남짓에서 (말 끝을 기다리지 않고)'
+        assert len(stopped) == 1 or stopped[1][0] - stopped[0][0] >= 1.0, '정지 뒤 듣던 말은 버리고 새로 듣는다'
+    else:
+        assert not stopped

@@ -18,7 +18,7 @@ from .. import cores
 from . import GOAL_FAILS, sound
 from .actor import Actor
 from .relay import Relay, RelayError, origin_from_ws
-from .wake import STOP_WORDS, Flow, Segmenter, flat, match, stop_said
+from .wake import FRAME, RATE as WAKE_RATE, STOP_WORDS, Flow, Segmenter, flat, match, stop_said, voiced_s
 
 log = logging.getLogger('foothold.voice')
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
@@ -265,6 +265,9 @@ def short_window():
 # 말 도중 이만큼 조용하면 빠른 받아쓰기로 깨움을 미리 본다 (말 끊김 quiet_s 0.45 s 를 기다리지 않음 · 팀장 12/07 03:34 「1 초 안」).
 # 「헤이, 풋홀드」 사이 쉼보다 길게 (쉼에서 미리 보면 「헤이」 만 들려 깨움 아님 → 끝까지 들음, 놓치지는 않음).
 PEEK_S = 0.21
+# 말 도중 정지 확인 (_roll_stop): 1 s 넘은 말은 0.5 s 마다 끝 2 s 를 빠른 받아쓰기로 본다
+ROLL_MIN_S, ROLL_S, ROLL_WINDOW_S = 1.0, 0.5, 2.0
+FRAME_S = FRAME / WAKE_RATE
 STT_NICE = '0'   # 받아쓰기 실 기본 nice (FOOTHOLD_VOICE_STT_NICE). +5 는 앱 STOP 이득이 흔들림 크기뿐이고 깨움을 1~2 s 늦춰 0 (go2x-sense-1203 REPORT-FIX 6 · 7 절)
 
 
@@ -609,6 +612,7 @@ class Runner:
         self.busy_until = 0.0  # 명령 스레드가 대답을 낸 뒤 잠깐 (그 소리 · 그 사이 말은 정지만 본다)
         self.cur_mark = None  # 지금 듣고 있는 말의 조종권 · 정지 세대 (조각마다 본다)
         self.seg_busy = False  # 지금 말이 명령 스레드가 도는 동안 시작됨 (정지만 받음)
+        self.roll_at = 0  # 말 도중 정지 확인을 마지막으로 본 프레임 수 (_roll_stop)
         self.stop_tail = False  # 세대가 말 도중에 바뀜: 다음에 끝나는 말 (그 꼬리) 은 정지만
         self.stop_only_backlog = 0  # 아직 안 나온 경계 표시 수. 0 이 될 때까지 (마지막 경계까지) 쌓인 소리는 정지만 (Codex 7 · 8 차 P1)
         self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
@@ -733,6 +737,9 @@ class Runner:
             pcm = b''.join(p for p in (self.replies.pcm(f, chime=False) for f in parts) if p is not None) or None
         self.cue_at[name] = self.now()
         self.cue_log.append(name)
+        said = getattr(self.flow, 'robot_said', None)
+        if pcm and text and said is not None:  # 이 말의 메아리는 글이 똑같을 때만 버린다 (Flow.own_echo · Codex 12/07 10:06)
+            said(text, voiced_s(pcm))
         log.warning('voice cue %s queued', name)  # 낸 말도 한 줄 (결과는 go2_dds 「voice play ok · failed · busy」 줄, 조정 12/03 18:28)
         if not self._play(pcm, done=done, urgent=urgent, keep=name == 'stop'):
             if name not in self.missing:  # 주기 알림이 같은 줄을 되풀이하지 않게 이름마다 한 번
@@ -1267,6 +1274,8 @@ class Runner:
                     self.segmenter.reset()  # 이 말은 다 들었다 (끝 조용함을 더 기다리지 않음)
                     self._wake(t0, peek=True)
                     return
+        if not utterances and self._roll_stop():
+            return
         tail = self.stop_tail and bool(utterances)
         if self.stop_tail and (utterances or not self.segmenter.speaking):
             self.stop_tail = False
@@ -1305,6 +1314,30 @@ class Runner:
             if kind == 'stop':  # 정지 말: 서버에 묻지 않고 바로
                 self._stop_now((self.flow.last or {}).get('heard', ''))
                 return
+
+    def _roll_stop(self):
+        """말 도중 ROLL_S 마다 끝 ROLL_WINDOW_S 를 빠른 받아쓰기로 보고 정지 낱말이면 말 끝을 기다리지 않고 바로 정지
+        (Codex 12/07 10:06: 긴 말 끝 「멈춰」 가 말 끝 · 받아쓰기 끝을 기다려 23 ~ 28 s 늦게 잠김). 로봇이 지금 내는 말 안의 글이면 아님."""
+        seg = self.segmenter
+        if not (self.peek and seg.speaking and getattr(self.flow.local, 'trusted', False)):
+            self.roll_at = 0
+            return False
+        n = len(seg.frames)
+        if n < self.roll_at:
+            self.roll_at = 0
+        if n * FRAME_S < ROLL_MIN_S or (n - self.roll_at) * FRAME_S < ROLL_S:
+            return False
+        self.roll_at = n
+        t0 = self.now()
+        heard = self._unlocked(self.flow.hear, sound.normalize(seg.tail(ROLL_WINDOW_S)))
+        if not (stop_said(heard, self.flow.names, self.flow.threshold) and not self.flow.own_echo(heard, partial=True)):
+            return False
+        seg.reset()
+        self.roll_at = 0
+        self.flow.until = None
+        self._trace('stop_early', t0, self._why(False))
+        self._stop_now(heard)
+        return True
 
     def _why(self, tail):
         """이 말을 정지만 볼 까닭들 (빈 목록이면 보통 판정)."""

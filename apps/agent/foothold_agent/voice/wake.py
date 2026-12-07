@@ -31,33 +31,16 @@ def stop_phrase(text):
 # 말 어디에든 이 낱말이 있으면 다른 명령보다 정지가 이긴다 (팀장 12/07 08:56: STOP 은 음성 · 앱 두 길뿐, 놓치면 안 됨).
 # 긴 말 끝 「… 지금 바로 멈춰 주세요」 를 정지만 듣는 동안 놓쳤다 (wake_long_stop-1 · wake_over_cap_stop-1, 1de8 · 521d 모두).
 STOP_ANY = ('멈춰', '멈춤', '멈추', '정지', '스톱', '스탑', 'stop')
-# 로봇이 스스로 하는 말 가운데 정지 낱말이 든 것 (voice-replies/make.py · runner CUES). 이 메아리로는 정지하지 않는다
-# (풀기 뒤 「정지 잠금을 해제했습니다」 메아리가 다시 잠그지 않게). 「멈춰」 처럼 말 전체가 정지 말이면 메아리여도 정지 (예전 그대로).
-ROBOT_STOP_SAYS = ('정지했습니다', '정지하였습니다', '동작을 멈추었습니다', '정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.',
-                   '정지 잠금 중입니다. 앱에서 정지를 풀어 주세요.', '정지 잠금을 해제했습니다.', '사람을 놓쳐서 멈췄습니다.',
-                   '정지 잠금 모드가 활성화되어 있습니다.')
-
-
-def robot_echo(text):
-    """정지 낱말이 든 로봇 자기 말 (ROBOT_STOP_SAYS) 의 메아리면 True: 들린 정지 낱말이 모두 그 로봇 말에 있고,
-    들린 글 자모의 70 % 이상이 차례대로 들어 있음. 사람 「멈춰」 가 겹치면 그 낱말이 로봇 말에 없어 메아리가 아니다."""
-    f = flat(text)
-    words = [w for w in STOP_ANY if w in f]
-    if not words:
-        return False
-    heard = jamo(f)
-    for say in ROBOT_STOP_SAYS:
-        if not all(w in flat(say) for w in words):
-            continue
-        blocks = SequenceMatcher(None, heard, jamo(flat(say)), autojunk=False).get_matching_blocks()
-        if sum(b.size for b in blocks) >= 0.7 * len(heard):
-            return True
-    return False
+# 로봇 자기 말의 메아리는 Flow.robot_said 로 받은 「지금 낸 말」 과 글이 똑같을 때만 버린다 (Flow.own_echo · Codex 12/07 10:06:
+# 사람 STOP 은 놓치거나 늦으면 안 되고 헛 STOP 은 덜 위험).
+ECHO_TAIL_S = 1.5   # 낸 말 길이 뒤로 이만큼까지 메아리로 본다 (줄 기다림 · 잔향)
+ECHO_EXTRA_S = 0.3  # 들린 말이 낸 말 (voiced_s) 보다 이보다 길면 사람 말이 붙은 것: 메아리 아님
+STOP_FULL_MAX_S = 1.2  # 정지만 듣는 동안 Whisper 는 이보다 짧은 말에만 (긴 말은 Runner._roll_stop 이 말 도중에 본다)
 
 
 def stop_anywhere(text):
-    """정지 낱말 (STOP_ANY) 이 말 어디에든 있고, 로봇 자기 말 (ROBOT_STOP_SAYS) 의 메아리가 아니면 True."""
-    return any(w in flat(text) for w in STOP_ANY) and not robot_echo(text)
+    """정지 낱말 (STOP_ANY) 이 말 어디에든 있으면 True."""
+    return any(w in flat(text) for w in STOP_ANY)
 
 
 def stop_said(text, names, threshold=0.75):
@@ -188,6 +171,12 @@ class Segmenter:
         self.speaking = False
         self.peek, self.peeked = None, False
 
+    def tail(self, seconds):
+        """지금 듣는 말의 끝 seconds 초 (말 도중 정지 낱말 확인용 · Runner._roll_stop). 말이 아니면 None."""
+        if not self.speaking:
+            return None
+        return b''.join(f.tobytes() for f in self.frames[-int(seconds * RATE / FRAME):])
+
     def take_peek(self):
         """말 도중 미리 본 조각 (없으면 None). 한 말에 한 번."""
         peek, self.peek = self.peek, None
@@ -240,6 +229,12 @@ class Segmenter:
         return out
 
 
+def voiced_s(pcm):
+    """소리 (s16le) 를 마이크와 같은 Segmenter 로 자른 말 길이 합 (앞뒤 조용함 뺌). 메아리 길이 비교용 (Flow.robot_said)."""
+    seg = Segmenter()
+    return sum(len(u) for u in seg.feed(pcm + b'\0\0' * int(RATE * 0.6))) / 2 / RATE
+
+
 class Flow:
     """깨움 → 명령 한 마디. step(말) 은 할 일 하나를 돌려준다.
 
@@ -252,6 +247,30 @@ class Flow:
         self.listen_s, self.threshold = listen_s, threshold
         self.until = None
         self.last = None  # 마지막 판정 (기록용, 글은 깨운 경우에만)
+        self.said = []  # 로봇이 낸 말 (글, 길이 s, 메아리로 볼 끝 시각)
+        self.utterance = None  # 지금 판정하는 말 (메아리 길이 비교용)
+
+    def robot_said(self, text, seconds):
+        """로봇이 말 하나를 냄 (Runner._cue). 그 길이 + ECHO_TAIL_S 동안 같은 글은 메아리."""
+        now = self.now()
+        self.said = [s for s in self.said if s[2] > now] + [(flat(text), seconds, now + seconds + ECHO_TAIL_S)]
+
+    def own_echo(self, heard, utterance=None, partial=False):
+        """들린 글이 로봇이 지금 낸 말과 똑같으면 True (partial: 말 도중 조각이면 그 말 안에 든 글이면 True).
+        들린 말이 낸 말보다 ECHO_EXTRA_S 넘게 길면 사람 말이 붙은 것이라 메아리가 아니다."""
+        f, now = flat(heard), self.now()
+        if not f:
+            return False
+        length = None if utterance is None else len(utterance) / 2 / RATE
+        for text, seconds, until in self.said:
+            if until <= now or (length is not None and not partial and length > seconds + ECHO_EXTRA_S):
+                continue
+            if f == text or (partial and f in text):
+                return True
+        return False
+
+    def stop_in(self, heard, utterance=None):
+        return stop_said(heard, self.names, self.threshold) and not self.own_echo(heard, utterance)
 
     def expired(self):
         if self.until is not None and self.now() >= self.until:
@@ -278,17 +297,20 @@ class Flow:
         return None if full is None else full(utterance)
 
     def stop_heard(self, utterance):
-        """정지만 듣는 동안: (정지인가, 글). 빠른 글이 정지가 아니면 정확한 받아쓰기로 한 번 더 (정지 놓침을 늘리지 않게)."""
-        heard = self.hear(utterance)
-        if stop_said(heard, self.names, self.threshold):
-            return True, heard
-        again = self._full(utterance)
-        if again is None:
-            return False, heard
-        return stop_said(again, self.names, self.threshold), again
+        """정지만 듣는 동안: (정지인가, 글). 빠른 글, 그다음 시작 위치만 바꾼 빠른 글. 정확한 받아쓰기 (Whisper) 는 기다리지 않는다
+        (Codex 12/07 10:06: 긴 말의 Whisper 되묻기가 11 s 걸려 뒤 「멈춰」 가 23 s 늦게 잠김). 짧은 말만 Whisper 로 한 번 더."""
+        heard = None
+        for heard in self._texts(utterance):
+            if self.stop_in(heard, utterance):
+                return True, heard
+        if len(utterance) / 2 / RATE <= STOP_FULL_MAX_S:  # 짧은 말만 정확한 받아쓰기로 한 번 더 (빠른 글이 「멈춰」 를 「먼저」 로)
+            again = self._full(utterance)
+            if again is not None and self.stop_in(again, utterance):
+                return True, again
+        return False, heard
 
     def _decide(self, heard):
-        if stop_said(heard, self.names, self.threshold):  # 정지 말이 먼저 (헤이 <이름> 멈춰 도 서버 없이 · Codex 5 차 P2)
+        if self.stop_in(heard, self.utterance):  # 정지 말이 먼저 (헤이 <이름> 멈춰 도 서버 없이 · Codex 5 차 P2)
             self.last = {'heard': heard, 'score': None}
             return 'stop'
         hit = match(heard, self.names, self.threshold, greeting=True)  # 깨움은 「헤이 <이름>」 이 들릴 때만
@@ -302,6 +324,7 @@ class Flow:
     def step(self, utterance, peek=False):
         """peek=True: 말 도중 미리 본 조각 (Segmenter.take_peek). 깨움 (「헤이 <이름>」 뒤 아무것도 없음) 일 때만 'wake',
         아니면 ('pending', None) 이고 상태를 바꾸지 않는다 (말이 끝나면 보통 판정)."""
+        self.utterance = utterance
         if peek:
             if self.until is not None:
                 return 'pending', None
@@ -324,18 +347,10 @@ class Flow:
                 self.last = {'heard': heard, 'score': None}
                 return 'echo', None
             self.last = {'heard': rest, 'score': None}
-            if not stop_phrase(rest) and robot_echo(rest):
-                # 로봇 자기 안내음 (「정지 잠금을 해제했습니다」 · 「정지하였습니다」) 메아리: 서버로 보내지 않는다. 서버가 「정지」 를
-                # 읽어 STOP 을 걸었다 (Codex 12/07 09:16). 창은 그대로, 사람이 겹쳐 말한 「멈춰」 는 메아리가 아니라 아래에서 정지.
-                # 빠른 글이 사람 말을 묻었을 수 있어 정확한 받아쓰기로 한 번 더 (메아리 아닌 정지 낱말이면 정지).
-                again = self._full(utterance)
-                again = None if again is None else strip_ack(again)  # 대답 메아리는 떼고 본다
-                if again is not None and stop_said(again, self.names, self.threshold):
-                    self.last = {'heard': again, 'score': None}
-                    return 'stop', utterance
+            if self.own_echo(rest, utterance):  # 로봇이 방금 낸 말과 글이 똑같음: 서버로 보내지 않는다 (Codex 12/07 09:16)
                 self.until = until
                 return 'echo', None
-            if stop_said(rest, self.names, self.threshold):  # 「헤이 <이름> 멈춰」 도 (Codex 6 차 P2)
+            if self.stop_in(rest, utterance):  # 「헤이 <이름> 멈춰」 도 (Codex 6 차 P2)
                 return 'stop', utterance
             return 'command', utterance
         self.until = None
