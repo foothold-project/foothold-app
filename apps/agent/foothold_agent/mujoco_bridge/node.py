@@ -74,8 +74,8 @@ def sim_charge(frame, now=None):
     """Server AgentSimCharge (scheduler.py, demo BATTERY_SWAP slot) -> (on, for_s, slot, swapped), else None.
 
     on needs the slot end (until): for_s = seconds left, so a missed off frame never extends charging.
-    A deadline already past is off. slot = the on's slot end (its id), swapped = the server's last completed swap
-    slot (scheduler.Scheduler.swaps_ended), passed as is: the child decides once per id (Codex VERIFY-AME2-C5)."""
+    A deadline already past is off. slot = the on's schedule slot id, swapped = the server's last completed swap
+    slot id (scheduler.Scheduler.swaps_ended), passed as is: the child decides once per id (Codex VERIFY-AME2-C5 · C6)."""
     if isinstance(frame, (str, bytes)):
         if b'sim.charge' not in (frame if isinstance(frame, bytes) else frame.encode('utf-8', 'replace')):
             return None
@@ -95,7 +95,8 @@ def sim_charge(frame, now=None):
         return None
     if until.tzinfo is None or not math.isfinite(left):
         return None
-    return (True, left, str(frame['until']), swapped) if left > 0 else (False, None, None, swapped)
+    slot = frame.get('slot') if isinstance(frame.get('slot'), str) else None
+    return (True, left, slot, swapped) if left > 0 else (False, None, None, swapped)
 
 
 SIM_EVENT_VALUE = {'BATTERY_DRAIN': ('soc_pct', 1, 100), 'OVERHEAT': ('temp_c', 1, 150), 'LINK_DROP': ('seconds', 1, 120),

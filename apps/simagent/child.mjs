@@ -129,7 +129,7 @@ const FALL_RETURN = process.env.FH_SIM_FIXED === '1';
 let userHeld = false;
 const returnOK = () => FALL_RETURN && !userHeld;
 // 교체가 끝났는지는 서버 예약기 한 곳이 정한다 (Codex VERIFY-AME2-C4 · C5): 모든 charge 줄이 서버의 마지막 완료 교체 칸
-// (swapped, 칸 끝 = 칸 id, scheduler.Scheduler.swaps_ended) 을 상태로 싣는다. 그 칸이 이 자식이 on 으로 받은 칸 (chargeSlot)
+// (swapped, 일정 칸 UUID, scheduler.Scheduler.swaps_ended · DB 에서 줄지 않고 끝까지 간 칸만) 을 상태로 싣는다. 그 칸이 이 자식이 on 으로 받은 칸 (chargeSlot)
 // 이고 아직 쓰지 않았으면 그때 다 찬 배터리 (같은 id 는 한 번). 다음 칸 on 에 실려 와도 앞 칸 완료를 먼저 쓴다.
 // 그 칸의 on 을 받지 않은 새 자식 (재기동 뒤) 은 옛 완료로 100 % 를 만들지 않는다. 완료 없는 off (사람 조종 · 대신 맡기 ·
 // 이른 중단) 와 자식 칸 끝 시계 (for_s 다 됨) 는 충전만 끈다. 자식은 머문 시간 · 끄는 시각을 재지 않는다.

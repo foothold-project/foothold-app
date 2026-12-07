@@ -375,6 +375,7 @@ export interface AgentSimCharge {
   t: "sim.charge";
   on: boolean;
   until: string | null;
+  slot: string | null;
   swapped: string | null;
 }
 

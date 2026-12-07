@@ -1376,16 +1376,29 @@
     },
     "AgentSimCharge": {
       "additionalProperties": false,
-      "description": "Demo simulation robot on the charger (S16, 11/29): scheduler.py sends it while a BATTERY_SWAP slot covers\nnow (same rule as RobotAvailability CHARGING), once per connection and on every change. on=true carries the\nslot end (until) so a missed off frame never extends charging; on=false has until null. swapped is a state, not\nan event (Codex VERIFY-AME2-C5): the slot end (until, the slot's id) of this robot's last battery swap the\nscheduler recorded as complete (its on reached the slot end; a person's or an early off never completes one),\non every frame, also resent on reconnect. A fixed sim's child goes to 100 % once for that id, and only when it\nis the slot it charged for (apps/simagent/child.mjs). The MuJoCo agent turns it into the child's charge line\n(apps/simagent/README.md). Other agents ignore it.",
+      "description": "Demo simulation robot on the charger (S16, 11/29): scheduler.py sends it while a BATTERY_SWAP slot covers\nnow (same rule as RobotAvailability CHARGING), once per connection and on every change. on=true carries the\nslot end (until) so a missed off frame never extends charging; on=false has until null. An on for a schedule\nslot carries its id (slot, the BATTERY_SWAP row UUID; null for a dock charge). swapped is a state, not an event\n(Codex VERIFY-AME2-C5 · C6): the slot id of this robot's last battery swap the scheduler recorded as complete\n(the slot ran in the DB to the end its first on carried, not ended early or shortened; a person's or an early\noff never completes one), on every frame, also resent on reconnect. A fixed sim's child goes to 100 % once for\nthat id, and only when it is the slot it charged for (apps/simagent/child.mjs). The MuJoCo agent turns it into\nthe child's charge line (apps/simagent/README.md). Other agents ignore it.",
       "properties": {
         "on": {
           "title": "On",
           "type": "boolean"
         },
+        "slot": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slot"
+        },
         "swapped": {
           "anyOf": [
             {
-              "format": "date-time",
+              "format": "uuid",
               "type": "string"
             },
             {
@@ -1418,6 +1431,7 @@
         "t",
         "on",
         "until",
+        "slot",
         "swapped"
       ],
       "title": "AgentSimCharge",

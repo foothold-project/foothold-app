@@ -45,8 +45,8 @@ def test_tail_unlock_reactivates_already_ended_charge(demo, seeded, monkeypatch)
         actual_charging = scheduler.charging
         observations = []
 
-        def sample_then_pause(factory, org_id, at):
-            charge_slots = actual_charging(factory, org_id, at)
+        def sample_then_pause(factory, org_id, at, ids=None):
+            charge_slots = actual_charging(factory, org_id, at, ids)
             if at == due + timedelta(seconds=1):
                 observations.append(charge_slots[rid])
                 if len(observations) == 2:

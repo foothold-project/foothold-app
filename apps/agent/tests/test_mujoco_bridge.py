@@ -535,8 +535,8 @@ def test_holder_line_on_change_and_loop_follows_user_lease():
 
 
 def test_charge_relays_the_server_swap_state_only():
-    """Codex VERIFY-AME2-C4 · C5 (12/07): 교체 끝은 서버가 정한다. 브리지는 on 의 칸 (until) 과 서버의 마지막 완료 교체 칸 (swapped)
-    을 그대로 옮기고 시각을 재지 않는다. 판정 (같은 칸 · 한 번) 은 자식."""
+    """Codex VERIFY-AME2-C4 · C5 · C6 (12/07): 교체 끝은 서버가 정한다. 브리지는 on 의 칸 id (slot) 와 서버의 마지막 완료 교체
+    칸 id (swapped) 를 그대로 옮기고 시각을 재지 않는다. 판정 (같은 칸 · 한 번) 은 자식."""
     from datetime import datetime, timedelta, timezone
     node = MujocoNode.__new__(MujocoNode)
     node.now = lambda: 1e9   # 시각과 무관
@@ -544,14 +544,14 @@ def test_charge_relays_the_server_swap_state_only():
     sent = []
     node._send = sent.append
     receive = charge_receiver(lambda _: None, node.charge)
-    a = '2026-12-07T03:05:00Z'
+    a, sb = '3fd5a7d0-6b5e-5c2a-9719-56de1b331748', '9b0c1e1a-1111-4222-8333-444455556666'
     b = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat().replace('+00:00', 'Z')
     receive({'t': 'sim.charge', 'on': False, 'until': None, 'swapped': a})
     receive({'t': 'sim.charge', 'on': False, 'until': None})
-    receive({'t': 'sim.charge', 'on': True, 'until': b, 'swapped': a})
+    receive({'t': 'sim.charge', 'on': True, 'until': b, 'slot': sb, 'swapped': a})
     assert sent[:2] == [{'t': 'charge', 'on': False, 'swapped': a, 'seq': 1}, {'t': 'charge', 'on': False, 'swapped': None, 'seq': 2}]
     on = sent[2]
-    assert (on['on'], on['slot'], on['swapped'], on['seq']) == (True, b, a, 3) and 290 < on['for_s'] <= 300
+    assert (on['on'], on['slot'], on['swapped'], on['seq']) == (True, sb, a, 3) and 290 < on['for_s'] <= 300
 
 
 def test_heat_resting_reads_a_fresh_child_flag_only():

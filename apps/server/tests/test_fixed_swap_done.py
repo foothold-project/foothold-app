@@ -58,69 +58,106 @@ def new_peer(sched):
 
 
 END = T + timedelta(minutes=5)
-A = '2026-12-07T03:05:00Z'   # 첫 칸 끝 = 칸 id
+A = '2026-12-07T03:05:00Z'                         # 첫 칸 끝
+SID = '3fd5a7d0-6b5e-5c2a-9719-56de1b331748'       # 첫 칸 id (DB 행 UUID)
+SID2 = '9b0c1e1a-1111-4222-8333-444455556666'
+
+
+def step(sched, states, at, ends=None, slots=None, **kw):
+    """예약기 틱의 교체 부분: 완료 판정 (DB 의 칸 끝 = ends, 기본은 첫 칸이 원래 끝까지) 뒤 sim.charge."""
+    sched.swaps_record(sched.swaps_due(at), {SID: END} if ends is None else ends, at)
+    sched.charge(states, at=at, slots={RID: SID} if slots is None else slots, **kw)
 
 
 def test_only_the_slot_end_completes_a_swap():
     end = END
-    # 정상 끝: 고정 시뮬은 칸이 끝나면 charging() 에서 빠진다 ({}) . 그래도 OFF 가 가고 완료 칸을 싣는다
+    # 정상 끝: 고정 시뮬은 칸이 끝나면 charging() 에서 빠진다 ({}) . 그래도 OFF 가 가고 완료 칸 id 를 싣는다
     sched, sent = bare_scheduler()
-    sched.charge({RID: end}, at=T)
-    sched.charge({RID: end}, at=end - timedelta(seconds=1))      # 같은 칸: 다시 보내지 않음
-    sched.charge({}, at=end)
-    sched.charge({}, at=end + timedelta(seconds=1))              # 끝난 뒤 틱: 더 보내지 않음
-    assert [f for _, f in sent] == [{'t': 'sim.charge', 'on': True, 'until': A, 'swapped': None},
-                                    {'t': 'sim.charge', 'on': False, 'until': None, 'swapped': A}]
+    step(sched, {RID: end}, T)
+    step(sched, {RID: end}, end - timedelta(seconds=1))      # 같은 칸: 다시 보내지 않음
+    step(sched, {}, end)
+    step(sched, {}, end + timedelta(seconds=1))              # 끝난 뒤 틱: 더 보내지 않음
+    assert [f for _, f in sent] == [{'t': 'sim.charge', 'on': True, 'until': A, 'slot': SID, 'swapped': None},
+                                    {'t': 'sim.charge', 'on': False, 'until': None, 'slot': None, 'swapped': SID}]
     # 이른 중단 (정비 · 실행 시작 · 사람 조종이 막음): 완료 아님. 그 뒤 칸 끝이 와도 OFF 를 다시 내지 않음
     sched, sent = bare_scheduler()
-    sched.charge({RID: end}, at=T)
-    sched.charge({RID: end}, at=end - timedelta(seconds=2), blocked={RID})
-    sched.charge({}, at=end)
+    step(sched, {RID: end}, T)
+    step(sched, {RID: end}, end - timedelta(seconds=2), blocked={RID})
+    step(sched, {}, end)
     assert [f['swapped'] for _, f in sent] == [None, None] and sched.swap_done == {}
     # 사람 끄기 (realtime.manual_charge_off → charge_off_now): 완료 아님
     sched, sent = bare_scheduler(clock=lambda: end - timedelta(seconds=3))
-    sched.charge({RID: end}, at=T)
+    step(sched, {RID: end}, T)
     sched.charge_off_now(RID)
-    sched.charge({}, at=end)
+    step(sched, {}, end)
     assert [(f['on'], f['swapped']) for _, f in sent] == [(True, None), (False, None)] and sched.swap_done == {}
+
+
+def test_slot_ended_early_or_shortened_in_the_db_is_not_a_swap():
+    """C6: 끊긴 동안 DB 에서 일찍 끝낸 칸 (shift.end_charge · 일정 PATCH) 은 원래 끝 뒤 재연결해도 완료 아님. 연결 중 PATCH 로
+    줄여 새 끝의 ON 이 다시 나가도 완료 아님. 지운 칸도. 늘린 칸은 새 끝에서 완료."""
+    for ends in ({SID: END - timedelta(seconds=5)}, {}):          # 일찍 끝냄 · 지움
+        sched, sent = bare_scheduler()
+        step(sched, {RID: END}, T)
+        sched.rt.agents.pop(RID)
+        step(sched, {}, END + timedelta(seconds=1), ends=ends)
+        peer = new_peer(sched)
+        step(sched, {}, END + timedelta(seconds=2), ends=ends)
+        assert [(p is peer, f['on'], f['swapped']) for p, f in sent] == [(False, True, None), (True, False, None)]
+        assert sched.swap_done == {}
+    short = END - timedelta(seconds=3)                            # 연결 중 PATCH: 새 끝으로 같은 칸 ON
+    sched, sent = bare_scheduler()
+    step(sched, {RID: END}, T, ends={SID: short})
+    step(sched, {RID: short}, T + timedelta(minutes=1), ends={SID: short})
+    step(sched, {}, short, ends={SID: short})
+    assert [(f['on'], f['slot'], f['swapped']) for _, f in sent] == [(True, SID, None), (True, SID, None), (False, None, None)]
+    longer = END + timedelta(minutes=1)                           # 늘린 칸: 옛 끝에는 아직, 새 끝에 완료
+    sched, sent = bare_scheduler()
+    step(sched, {RID: END}, T, ends={SID: longer})
+    sched.rt.agents.pop(RID)
+    step(sched, {}, END, ends={SID: longer})
+    assert sched.swap_done == {}
+    step(sched, {}, longer, ends={SID: longer})
+    assert sched.swap_done[RID][0] == SID
 
 
 def test_completed_swap_is_state_resent_on_every_connection():
     end = END
     sched, sent = bare_scheduler()
     old = sched.rt.agents[RID]
-    sched.charge({RID: end}, at=T)
+    step(sched, {RID: end}, T)
     sched.rt.agents.pop(RID)                                   # 끊김 동안 칸이 끝남
-    sched.charge({}, at=end)
+    step(sched, {}, end)
     peer = new_peer(sched)                                     # 만료 뒤 재연결 (같은 자식 · 새 자식)
-    sched.charge({}, at=end + timedelta(seconds=1))
-    sched.charge({}, at=end + timedelta(seconds=2))
-    assert [(p, f['on'], f['swapped']) for p, f in sent] == [(old, True, None), (peer, False, A)]
+    step(sched, {}, end + timedelta(seconds=1))
+    step(sched, {}, end + timedelta(seconds=2))
+    assert [(p, f['on'], f['swapped']) for p, f in sent] == [(old, True, None), (peer, False, SID)]
     # C5 막음 2: 큐가 받은 완료 OFF 가 송신에서 끊겨도 (charge_sent 에는 보낸 것으로 남음) 다음 연결에 같은 완료를 다시 싣는다.
     # 자식은 같은 id 를 한 번만 쓴다 (child.mjs swapDone). 데모 시뮬처럼 states 에 남는 로봇도 같다
     again = new_peer(sched)
-    sched.charge({RID: None}, at=end + timedelta(seconds=3))
-    assert [(p, f['on'], f['swapped']) for p, f in sent[2:]] == [(again, False, A)]
+    step(sched, {RID: None}, end + timedelta(seconds=3))
+    assert [(p, f['on'], f['swapped']) for p, f in sent[2:]] == [(again, False, SID)]
     # 칸 안에 다시 붙으면 같은 ON 을 다시 보내고, 칸 끝 OFF 는 완료
     sched, sent = bare_scheduler()
-    sched.charge({RID: end}, at=T)
+    step(sched, {RID: end}, T)
     peer = new_peer(sched)
-    sched.charge({RID: end}, at=T + timedelta(minutes=2))
-    sched.charge({}, at=end)
-    assert [(p is peer, f['on'], f['swapped']) for p, f in sent] == [(False, True, None), (True, True, None), (True, False, A)]
+    step(sched, {RID: end}, T + timedelta(minutes=2))
+    step(sched, {}, end)
+    assert [(p is peer, f['on'], f['swapped']) for p, f in sent] == [(False, True, None), (True, True, None), (True, False, SID)]
     # 서버 재시작: 기록은 메모리라 새 예약기는 옛 완료를 보내지 않는다 (거짓 100 % 없음)
     sched, sent = bare_scheduler()
-    sched.charge({RID: None}, at=end + timedelta(seconds=4))
+    step(sched, {RID: None}, end + timedelta(seconds=4))
     assert [f['swapped'] for _, f in sent] == [None]
 
 
 def test_next_slot_on_carries_the_previous_completion():
     """C5 막음 1: 칸 끝에 다음 칸이 바로 열려도 ON 이 앞 칸 완료를 싣는다 (자식은 앞 칸 완료를 먼저 쓴다)."""
     sched, sent = bare_scheduler()
-    sched.charge({RID: END}, at=T)
+    step(sched, {RID: END}, T)
     nxt = END + timedelta(minutes=5)
-    sched.charge({RID: nxt}, at=END + timedelta(milliseconds=10))
-    assert [(f['on'], f['until'], f['swapped']) for _, f in sent] == [(True, A, None), (True, '2026-12-07T03:10:00Z', A)]
+    step(sched, {RID: nxt}, END + timedelta(milliseconds=10), slots={RID: SID2})
+    assert [(f['on'], f['until'], f['slot'], f['swapped']) for _, f in sent] == [
+        (True, A, SID, None), (True, '2026-12-07T03:10:00Z', SID2, SID)]
 
 
 @contextmanager
@@ -199,7 +236,8 @@ def test_fixed_swap_matrix(case, on_ms, off_ms):
             cur['node'].charge(on, for_s, slot, swapped)
         relay = charge_receiver(lambda _: None, lambda *a: forward(*a))
         sched.rt.put = lambda peer, frame: relay(frame) or True
-        sched.charge({RID: end}, at=utc())
+        ends = {SID: end}
+        step(sched, {RID: end}, utc(), ends)
         charging = until(lambda s: s['battery_charging'] and s['charge_ack'] == 1)
         assert charging['battery_soc'] < 28
 
@@ -212,13 +250,13 @@ def test_fixed_swap_matrix(case, on_ms, off_ms):
                 cur['node'], until = stack.enter_context(body(soc))
             if case == 'expired_reconnect':
                 wait_wall(off_at)
-                sched.charge({}, at=utc())          # 끊긴 동안의 칸 끝 틱: 보낼 곳 없음
+                step(sched, {}, utc(), ends)        # 끊긴 동안의 칸 끝 틱: 보낼 곳 없음
                 until(lambda s: not s['battery_charging'])   # 자식 칸 끝 시계로 꺼짐 (교체 아님)
             else:
                 wait_wall(start + timedelta(seconds=SLOT_S * .5))
             new_peer(sched)
             now = utc()
-            sched.charge({RID: end} if now < end else {}, at=now)
+            step(sched, {RID: end} if now < end else {}, now, ends)
             until(lambda s: s['charge_ack'] == cur['node']._charge_seq)
 
         if case != 'expired_reconnect':
@@ -227,9 +265,9 @@ def test_fixed_swap_matrix(case, on_ms, off_ms):
                 sched.clock = utc
                 sched.charge_off_now(RID)
             elif case == 'early':
-                sched.charge({RID: end}, at=utc(), blocked={RID})
+                step(sched, {RID: end}, utc(), ends, blocked={RID})
             else:
-                sched.charge({}, at=utc())          # 칸 끝 틱 (고정 시뮬은 charging() 에서 빠짐)
+                step(sched, {}, utc(), ends)        # 칸 끝 틱 (고정 시뮬은 charging() 에서 빠짐)
         seq = cur['node']._charge_seq
         off = until(lambda s: s['charge_ack'] == seq and not s['battery_charging'])
         later = until(lambda s: s['sim_t'] > off['sim_t'] + .5)
@@ -311,7 +349,7 @@ def test_fixed_swap_screen(demo, seeded, case):  # noqa: F811
         assert scheduler.charging(sched.factory, sched.org_id, clock[0]) == {}
         client.portal.call(sched.tick)
         off = receive(ws, 'sim.charge')
-        assert off == {'t': 'sim.charge', 'on': False, 'until': None, 'swapped': first['until']}
+        assert off == {'t': 'sim.charge', 'on': False, 'until': None, 'slot': None, 'swapped': first['slot']}
         forward(off)
         swapped = until(lambda s: s['charge_ack'] == cur['node']._charge_seq and not s['battery_charging'])
         clock[0] = utc()
@@ -365,7 +403,7 @@ def test_c5_next_swap_slot_does_not_hide_the_completion(demo, seeded, monkeypatc
             clock[0] = end + timedelta(milliseconds=10)         # 칸 끝 다음 틱 (C5 와 같은 10 ms)
             client.portal.call(sched.tick)
             off = receive(ws, 'sim.charge')
-            assert off == {'t': 'sim.charge', 'on': False, 'until': None, 'swapped': first['until']}, off
+            assert off == {'t': 'sim.charge', 'on': False, 'until': None, 'slot': None, 'swapped': first['slot']}, off
             forward(off)
             swapped = until(lambda s: s['charge_ack'] == 2 and not s['battery_charging'])
             measured = screen_soc(ws, sc, swapped['battery_soc'], ref)
@@ -424,7 +462,7 @@ def test_c5_completion_lost_after_enqueue_comes_back_on_reconnect(demo, seeded, 
         clock[0] = utc()
         client.portal.call(sched.tick)
         off = receive(ws, 'sim.charge')
-        assert off == {'t': 'sim.charge', 'on': False, 'until': None, 'swapped': first['until']}, off
+        assert off == {'t': 'sim.charge', 'on': False, 'until': None, 'slot': None, 'swapped': first['slot']}, off
         forward(off)
         state = until(lambda s: s['charge_ack'] == node._charge_seq)
         measured = screen_soc(ws, sc, state['battery_soc'], ref)
@@ -433,3 +471,81 @@ def test_c5_completion_lost_after_enqueue_comes_back_on_reconnect(demo, seeded, 
         assert not any(f['t'] == 'sim.charge' for f in frames(ws, .12))   # 같은 연결에는 다시 보내지 않음
         print('C5_LOSS', measured, state['stop_requested'], closed.value.code, flush=True)
         assert measured >= 99.9 and not state['stop_requested']
+
+
+@needs_sim
+@pytest.mark.parametrize('case', ['cut_offline', 'same_end_other_row', 'patch_offline', 'patch_online'])
+def test_c6_slot_ended_early_is_not_a_swap(demo, seeded, case):  # noqa: F811
+    """C6 (adversarial.log · schedule-api2.log): 교체 칸을 DB 에서 일찍 끝냄 (끊긴 동안 shift.end_charge · 일정 PATCH, 연결 중
+    PATCH) · 끝 시각이 같은 다른 칸. 원래 끝 뒤 재연결 · 새 끝 틱에서 완료가 아니어야 한다 (거짓 100 % 없음, 배터리 그대로)."""
+    client, sched, clock = demo
+    rid = str(seeded['robots']['mine'])
+    token = app_token(client)
+    engine = create_engine(seeded['urls']['migrate'])
+
+    def add(start, end):
+        sid = add_slot(seeded, kind='BATTERY_SWAP', start=start, minutes=(end - start).total_seconds() / 60)
+        with DBSession(engine) as db:
+            db.get(ScheduleSlot, sid).memo = shift.FIXED_MEMO
+            db.commit()
+        return sid
+
+    def tick(at=None):
+        clock[0] = at or utc()
+        client.portal.call(sched.tick)
+
+    def patch_end(sid, end):
+        res = client.patch(f'/api/v1/schedule/slots/{sid}', json={'end': end.isoformat()}, headers=token)
+        assert res.status_code == 200, res.text
+
+    try:
+        with screen(client, token) as sc, ExitStack() as sockets, body(27) as (node, until):
+            assert reply(sc, send(sc, 'sub', robots=[rid], streams=['state']))['ok']
+            forward = charge_receiver(lambda _: None, node.charge)
+            ws, ref = attach_agent(client, seeded, sockets)
+            screen_soc(ws, sc, until(lambda s: True)['battery_soc'], ref)
+            start = utc() - timedelta(seconds=.6)
+            end = start + timedelta(seconds=6)
+            sid = add(start, end)
+            tick()
+            first = receive(ws, 'sim.charge')
+            assert first['on'] and first['slot'] == str(sid) and first['swapped'] is None
+            forward(first)
+            until(lambda s: s['battery_charging'] and s['charge_ack'] == 1)
+            if case == 'patch_online':                         # 연결 중 3 초 앞당김: 새 끝으로 같은 칸 ON
+                cut = utc() + timedelta(seconds=1.5)
+                patch_end(sid, cut)
+                tick()
+                again = receive(ws, 'sim.charge')
+                assert again['on'] and again['slot'] == str(sid) and again['until'] != first['until']
+                forward(again)
+                while utc() < cut:
+                    publish(ws, until(lambda s: True)['battery_soc'], ref)
+                    time.sleep(.12)
+                tick()
+                off = receive(ws, 'sim.charge')
+            else:
+                sockets.close()
+                cut = utc()
+                if case == 'patch_offline':
+                    patch_end(sid, cut + timedelta(milliseconds=50))
+                else:
+                    assert shift.end_charge(sched.factory, sched.org_id, {rid}, cut) == set()
+                tick(cut + timedelta(milliseconds=60))
+                if case == 'same_end_other_row':               # 같은 끝 시각의 다른 칸 (ON 은 받지 않음)
+                    other = add(cut + timedelta(milliseconds=100), end)
+                    assert other != sid
+                wait_wall(end + timedelta(milliseconds=60))
+                tick()
+                ws, ref = attach_agent(client, seeded, sockets)
+                tick()
+                off = receive(ws, 'sim.charge')
+            assert off['on'] is False and off['swapped'] is None, off
+            assert rid not in sched.swap_done
+            forward(off)
+            state = until(lambda s: s['charge_ack'] == node._charge_seq and not s['battery_charging'])
+            measured = screen_soc(ws, sc, state['battery_soc'], ref)
+            print('C6', case, measured, state['stop_requested'], flush=True)
+            assert measured < 30 and not state['stop_requested']
+    finally:
+        engine.dispose()

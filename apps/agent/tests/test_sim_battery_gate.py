@@ -67,7 +67,9 @@ def test_resume_is_refused_with_the_battery_code(cloud):
 def test_sim_charge_frame_parse():
     soon = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
     on, for_s, slot, swapped = sim_charge({'t': 'sim.charge', 'on': True, 'until': soon})
-    assert on is True and 590 < for_s <= 600 and slot == soon and swapped is None
+    assert on is True and 590 < for_s <= 600 and slot is None and swapped is None
+    sid = '3fd5a7d0-6b5e-5c2a-9719-56de1b331748'
+    assert sim_charge({'t': 'sim.charge', 'on': True, 'until': soon, 'slot': sid, 'swapped': sid})[2:] == (sid, sid)
     assert sim_charge(json.dumps({'t': 'sim.charge', 'on': False, 'until': None})) == (False, None, None, None)
     past = (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat()
     assert sim_charge({'t': 'sim.charge', 'on': True, 'until': past}) == (False, None, None, None)  # already over: off

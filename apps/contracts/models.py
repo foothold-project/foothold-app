@@ -2714,21 +2714,25 @@ class AgentLimits(Contract):
 class AgentSimCharge(Contract):
     """Demo simulation robot on the charger (S16, 11/29): scheduler.py sends it while a BATTERY_SWAP slot covers
     now (same rule as RobotAvailability CHARGING), once per connection and on every change. on=true carries the
-    slot end (until) so a missed off frame never extends charging; on=false has until null. swapped is a state, not
-    an event (Codex VERIFY-AME2-C5): the slot end (until, the slot's id) of this robot's last battery swap the
-    scheduler recorded as complete (its on reached the slot end; a person's or an early off never completes one),
-    on every frame, also resent on reconnect. A fixed sim's child goes to 100 % once for that id, and only when it
-    is the slot it charged for (apps/simagent/child.mjs). The MuJoCo agent turns it into the child's charge line
-    (apps/simagent/README.md). Other agents ignore it."""
+    slot end (until) so a missed off frame never extends charging; on=false has until null. An on for a schedule
+    slot carries its id (slot, the BATTERY_SWAP row UUID; null for a dock charge). swapped is a state, not an event
+    (Codex VERIFY-AME2-C5 · C6): the slot id of this robot's last battery swap the scheduler recorded as complete
+    (the slot ran in the DB to the end its first on carried, not ended early or shortened; a person's or an early
+    off never completes one), on every frame, also resent on reconnect. A fixed sim's child goes to 100 % once for
+    that id, and only when it is the slot it charged for (apps/simagent/child.mjs). The MuJoCo agent turns it into
+    the child's charge line (apps/simagent/README.md). Other agents ignore it."""
     t: Literal['sim.charge'] = 'sim.charge'
     on: StrictBool
     until: UTCDateTime | None
-    swapped: UTCDateTime | None = None
+    slot: UUID | None = None
+    swapped: UUID | None = None
 
     @model_validator(mode='after')
     def deadline_only_when_on(self):
         if self.on != (self.until is not None):
             raise ValueError('until required when on, null when off')
+        if self.slot is not None and not self.on:
+            raise ValueError('slot only on an on')
         return self
 
 
