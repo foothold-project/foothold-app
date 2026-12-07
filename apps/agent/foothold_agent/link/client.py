@@ -11,7 +11,7 @@ from collections import deque
 from urllib.parse import urlsplit
 
 from .interfaces import Executor, MotionSink
-from .session import Effects, MotionCommand, Session
+from .session import Effects, MotionCommand, Session, held_stop
 from foothold_agent.safety.core import Z
 
 TICK_S = 0.05
@@ -164,8 +164,10 @@ class Client:
     def _before_history(self):
         # Session is synchronous: publish its already-decided safe motion before
         # even submitting file work. The callback never publishes nonzero/unlock.
+        # 이미 잠긴 STOP 을 그 세대 그대로 다시 낸다: 세대 없는 STOP 은 같은 세대로 쥔 자세 동작 (음성 「앉아」 대기) 을
+        # 취소했다 (Codex VERIFY-COMBINED 「설치를 막은 재현」 · 기록 경로가 스스로 거는 STOP 은 없어야 함, 팀장 규칙).
         if self.session.core.latch:
-            self._emit(Effects((MotionCommand('stop'), MotionCommand(velocity=Z))))
+            self._emit(Effects((held_stop(self.session.core), MotionCommand(velocity=Z))))
         elif self.session.core.applied() == Z:
             self._emit(Effects((MotionCommand(velocity=Z),)))
         self._ensure_history()

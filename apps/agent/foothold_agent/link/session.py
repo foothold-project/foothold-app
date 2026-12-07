@@ -113,6 +113,13 @@ class MotionCommand:
     quiet: bool = False
 
 
+def held_stop(core, velocity=Z):
+    """Core 가 지금 쥔 STOP 세대 그대로의 STOP (사람 · 조용한 세대 표시 포함). 새 세대를 만들지 않는다."""
+    human = core.stop_gen == getattr(core, 'human_stop_gen', None)
+    quiet = not human and core.stop_gen == getattr(core, 'quiet_stop_gen', None)
+    return MotionCommand('stop', velocity, core.stop_gen, human, quiet)
+
+
 @dataclass(frozen=True)
 class Effects:
     motion: tuple[MotionCommand, ...]
@@ -533,10 +540,7 @@ class Session:
         if automatic_stop and self.core.want_stop_pub() and not any(a.kind == "stop" for a in actions):
             actions = tuple(actions) + (MotionCommand("stop"),)
             self.core._safety_log.emit('stop_effect', 'core_wants_stop', _log_source(), stop_gen=self.core.stop_gen)
-        human = self.core.stop_gen == getattr(self.core, 'human_stop_gen', None)
-        quiet = not human and self.core.stop_gen == getattr(self.core, 'quiet_stop_gen', None)
-        actions = tuple(MotionCommand(a.kind, a.velocity, self.core.stop_gen, human, quiet)
-                        if a.kind == 'stop' else a for a in actions)
+        actions = tuple(held_stop(self.core, a.velocity) if a.kind == 'stop' else a for a in actions)
         return Effects(actions + (MotionCommand(velocity=self.core.out),),
                        tuple(deepcopy(messages)))
 
