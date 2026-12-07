@@ -1390,6 +1390,10 @@ async def fixed_walk(sched, at):
                 or (state.get('latched') and sched.latch_kind(rid, peer) != 'AUTO')
                 or state.get('safety_reason') is not None
                 or ((state.get('robot_info') or {}).get('fallen')) is True
+                # 식히려 엎드려 쉬는 중 (에이전트 sim_heat_rest, child.mjs heat_rest): 정책이 멈춰 에이전트가 run.start 를
+                # NOT_CONTROLLER 로 거절한다 (_safe · sim_block 「정책 미실행」). 12/07 8830 K-10 08:35 · K-18 10:25
+                # JOINT_HEAT_GUARD_DOWN 뒤 5 분마다 연 걷기 칸 47 개가 그렇게 실패했다. 60 °C 아래로 식어 스스로 서면 연다
+                or ((state.get('robot_info') or {}).get('sim_heat_rest')) is True
                 or (run is not None and run not in ACTIVE_DONE) or rid in getattr(rt, 'scheduled_runs', {})
                 or any(str(p.get('robot_id')) == rid for p in sched.pending.values())):
             continue
