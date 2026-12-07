@@ -285,9 +285,12 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   /** 「이대로 배정」 뒤: 임무 목록 일정표(usePlan)도 다시 받게(Codex VERIFY-UIOWNER 막음 2) */ assigned?: () => void }) {
   // 승인 운영일 07:00 → 다음 07:00 한 축(자정 양쪽 일정을 함께 받음) · 받는 중 · 실패를 빈 일정과 따로
   // 다른 탭에 갔다 온 같은 지도 모의 실행 = 그 자리에서 이어 감(재생 시계는 rehearseisle 의 dayRun 이 쥠 · 조정 20:25)
-  const [back0] = useState(() => { const r = dayRun.get(); return r && r.floor === floor ? r : null; });
-  // 운영일 = 이어 온 재생의 날 · 아니면 오른쪽 입력 시작이 든 서울 운영일(Codex 검증 3 막음) · 없으면 지금
-  const [day0, day1] = useMemo(() => rehearseOpsDay(draft?.start, back0?.t0), []);   // eslint-disable-line react-hooks/exhaustive-deps
+  //  「새로 예행」 은 이어 온 재생을 놓음(옛 보고서를 다시 그리지 않음 · 새 입력의 운영일로)
+  const [back0, setBack0] = useState(() => { const r = dayRun.get(); return r && r.floor === floor ? r : null; });
+  // 운영일 = 이어 온 재생 · 시작한 예행이면 그 날(pin) · 아니면 지금 오른쪽 입력 시작이 든 서울 운영일(Codex 검증 3 막음) · 없으면 지금.
+  //  「새로 예행」 은 pin 을 풀어 바뀐 입력 시작의 운영일로 일정을 다시 받음(Codex 검증 4 막음: 일시정지 · 이어 온 예행 뒤 22:30 UTC 입력이 12/07 에 저장)
+  const [pin, setPin] = useState<number | null>(() => back0?.t0 ?? null);
+  const [day0, day1] = useMemo(() => rehearseOpsDay(draft?.start, pin), [draft?.start, pin]);
   const ops = useOpsDay(day0, day1), ready = ops.slots != null && !ops.err;
   const byId = useMemo(() => new Map(scens.map((x) => [x.id, x])), [scens]);
   const mine = useMemo(() => [...(ops.slots ?? []), ...(draft ? [draft] : [])].filter((s) => s.scenario_id && byId.get(s.scenario_id)?.floor_ids[0] === floor), [ops.slots, draft, byId, floor]);
@@ -332,7 +335,7 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   }, [can]);   // eslint-disable-line react-hooks/exhaustive-deps
   const begin = () => {
     if (!can || started) return;
-    setStarted(true);
+    setStarted(true); setPin(day0);   // 시작한 예행은 그 운영일에 묶음(확정 뒤 입력이 비어도 날이 바뀌지 않게)
     const r = rehearsalReport(res, { id: `reh-${floor}-${dayKey}-${Date.now()}`, day: dayKey, floor, speed, names: name });
     setReport(r); setKeep({ scope: r.scope.slot_ids, draft: draft ?? null });
     void storeReport(r, (w) => api.saveMissionReport(w as Parameters<typeof api.saveMissionReport>[0])).then(setSaved);
@@ -349,7 +352,7 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
   const pending = report ? assignTargets(mine, keep ?? { scope: report.scope.slot_ids, draft: null }, assigned) : [];
   // 지금 오른쪽 입력이 예행 때 입력과 다르면 이 보고서로 배정하지 않음 → 「새로 예행」(새 id · 재검수 막음 1). 입력이 비면(가용성 갱신) 예행 때 입력으로 재시도
   const stale = !!report && !!draft && !sameDraft(draft, keep?.draft ?? null);
-  const again = () => { dayRun.set(null); setStarted(false); setReport(null); setKeep(null); setSaved(null); setWin(false); setAssigned([]); setRun(false); put(t0); };
+  const again = () => { dayRun.set(null); setBack0(null); setPin(null); setStarted(false); setReport(null); setKeep(null); setSaved(null); setWin(false); setAssigned([]); setRun(false); put(t0); };
   const seen = <X extends { t: number }>(l: X[]) => l.filter((c) => c.t <= t);
   const conf = seen(res.conflicts), dock = seen(res.dock), lowNow = res.runs.filter((r) => r.end <= t && r.endBattery < LOW_BAT).length;
   const rows = [...new Set(res.runs.map((r) => r.robot))].sort((a, b) => name(a).localeCompare(name(b))), max = Math.max(1, ...res.loads.map((l) => l.hours));
