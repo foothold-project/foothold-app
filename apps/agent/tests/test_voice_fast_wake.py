@@ -161,6 +161,17 @@ def test_dual_stop_only_checks_whisper_too():
     assert flow.stop_heard(b'x') == (True, '멈춰')
 
 
+def test_stop_only_long_speech_skips_shifted_again_short_keeps_it():
+    # Go2 X 12/07 21:0x: 안내 중 긴 말 하나의 정지 판정이 14 ~ 27 s. 긴 말 (STOP_AGAIN_MAX_S 넘음) 은 빠른 글 한 번만,
+    # 짧은 말은 예전처럼 시작 위치를 바꿔 한 번 더 (「멈춰」 를 놓치지 않게).
+    from foothold_agent.voice.wake import STOP_AGAIN_MAX_S, RATE
+    fast = Shifted('먼저.', ['멈춰', '멈춰'])
+    flow = Flow(R.Dual(fast, Stt('x')), NAMES, now=Clock())
+    long = b'xx' * int(RATE * (STOP_AGAIN_MAX_S + 1))
+    assert flow.stop_heard(long) == (False, '먼저.') and fast.again_calls == 0
+    assert flow.stop_heard(b'xx' * int(RATE * 1.0)) == (True, '멈춰') and fast.again_calls == 1
+
+
 def test_dual_switches_to_whisper_for_good_when_sensevoice_fails():
     fast, full = Stt('', RuntimeError('onnx')), Stt('헤이 풋홀드.')
     dual = R.Dual(fast, full)
