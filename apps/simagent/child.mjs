@@ -128,8 +128,10 @@ const FALL_RETURN = process.env.FH_SIM_FIXED === '1';
 // 12/07 09:36). 'holder' 줄 { user } 은 에이전트 (mujoco_bridge.node.holder) 가 조종권이 바뀔 때마다 보낸다.
 let userHeld = false;
 const returnOK = () => FALL_RETURN && !userHeld;
-// 교체는 칸 끝까지 마쳤을 때만 100 % (막음 3): 서버 칸 끝 off 줄이 자식 시계보다 조금 먼저 닿는 몫만 봐 준다.
-const SWAP = FALL_RETURN, SWAP_EARLY_S = 3;
+// 교체는 칸 끝까지 마쳤을 때만 100 %: 자식 시계로 칸 끝 (chargeUntil) 에 닿았거나, 에이전트가 칸 끝의 off 로 표시한
+// 줄 (done: true, mujoco_bridge.node.charge) 일 때만. 사람 조종 · 대신 맡기로 도중에 끈 off 는 done 이 아니다
+// (Codex VERIFY-AME2-GAP 막음 3 · VERIFY-AME2-C 막음 3: 28 초 · 2 초 전 끔도 100 % 였음).
+const SWAP = FALL_RETURN;
 // 고정 시뮬 미리 쉬기 (조정 12/07 09:05): 30 분 재생에서 경기장 계단 · 판 위를 이어 걸으면 관절이 80 °C 과열 보호에 닿아 엎드렸고
 // 그 엎드림 중 계단 위에서 뒤집혔다. 고정 시뮬만 그 앞 REST_SIT_C 에서 같은 길 (힘 빼고 엎드려 식힘 · STOP 아니면 스스로 일어섬) 로
 // 쉬고 REST_STAND_C 아래로 식으면 이어 걷는다. 열 모형 tauS 약 3000 s 로 72 → 60 °C 약 15 분 (55 °C 면 약 23 분). 실기 · 근무조
@@ -184,7 +186,7 @@ function onLine(line) {
     if (autoRising) { autoRising = false; if (posture.halt()) poweredDown = true; }
   }
   else if (kind === 'charge' && m.on === false) {
-    if (SWAP && vitals.charging() && now() >= chargeUntil - SWAP_EARLY_S) vitals.swap(); // 칸 끝 off 줄: 교체 끝
+    if (SWAP && vitals.charging() && (m.done === true || now() >= chargeUntil)) vitals.swap(); // 칸 끝 off 줄: 교체 끝
     vitals.setCharging(false); if (Number.isInteger(m.seq)) chargeAck = m.seq;
   }
   else if (kind === 'charge' && m.on === true && Number.isFinite(m.for_s) && m.for_s > 0) {
@@ -241,7 +243,7 @@ function emit() {
     upright: up, base_height: world.baseHeight(), fallen: up < 0.5,
     body_still: Math.hypot(sim.linB[0], sim.linB[1]) < 0.05 && Math.abs(sim.angB[2]) < 0.05,
     cmd_applied: applied.slice(), cmd_age_s: Number.isFinite(cmdAt) ? +(now() - cmdAt).toFixed(3) : null, ttl_s: CMD_TTL_S, ttl_expired: ttlExpired,
-    battery_soc: vitals.soc(), battery_minutes_left: vitals.minutesLeft(), battery_empty: vitals.empty(), battery_charging: vitals.charging(), charge_ack: chargeAck, joint_temp_c: vitals.jointTempsC().map((c) => +c.toFixed(2)),
+    battery_soc: vitals.soc(), battery_minutes_left: vitals.minutesLeft(), battery_empty: vitals.empty(), battery_charging: vitals.charging(), charge_ack: chargeAck, heat_rest: FALL_RETURN && heatDown, joint_temp_c: vitals.jointTempsC().map((c) => +c.toFixed(2)),
     // 관절 각 rad, SDK 순서 (실기 LowState motor_state[i].q 와 같은 칸 · 같은 0 점). qpos 7~18 = 자유관절 7 칸 뒤 MJ_J 순서 (sim.js physStep 과 같음).
     // 1e-4 rad (0.006°) 로 줄여 보낸다: 그림에는 차이 없고 줄 길이만 준다.
     joint_q: sdkOrder(q.subarray(7, 19)).map((v) => +v.toFixed(4)),

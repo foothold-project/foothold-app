@@ -1074,6 +1074,7 @@ export interface Go2RobotInfo {
   position?: Go2Position | null;
   temperature?: Go2Temperature | null;
   sim_body_height_m?: number | null;
+  sim_heat_rest?: boolean | null;
 }
 
 export interface Go2Temperature {

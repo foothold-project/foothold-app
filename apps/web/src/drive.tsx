@@ -664,10 +664,10 @@ function Screen(c: Ctx) {
   const lockFirst = mrun && lock.text !== '보는 중' ? lock : null, chipBase = mrun && !lockFirst ? missionChip(mrun) : lock;   // 안전 표시: 정지 잠금 · 확인 중 · 상태 모름이면 임무 글보다 그 글이 먼저(칩 · 카드 줄)
   // 칩 글만(조종 판정 lock · ready 는 그대로): 정지 뒤 잠금 보고 전 「안 멈춤」(u1_7) → 정지 잠금 · 확인 중 · 모름 → 리모컨 우선 「리모컨 조종」(u1_9) → 관절 위험 「과열」(u3_2) → 임무 · 조종 글
   const net = l.state?.metrics?.link, linkKind = net ? LINK[net.toLowerCase()] ?? net : '';   // 칩 판 연결 줄(W182)
-  const rInfo = l.state ? { ...r, robotInfo: l.state.robot_info ?? null } : r, hot = hotJoint(rInfo), hotG = heatGroup(hotJoints(rInfo)), lv = heatStage(hot?.t ?? null, l.state?.posture?.state === 'LYING'), remote = rt.now() - l.stateAt < 3000 ? remoteWhy(l.state?.devices) : null, calm = ['조종 중', '중립 확인 중', '보는 중'].includes(lock.text);
+  const rInfo = l.state ? { ...r, robotInfo: l.state.robot_info ?? null } : r, hot = hotJoint(rInfo), hotG = heatGroup(hotJoints(rInfo)), lv = heatStage(hot?.t ?? null, l.state?.posture?.state === 'LYING', l.state?.robot_info?.sim_heat_rest === true), remote = rt.now() - l.stateAt < 3000 ? remoteWhy(l.state?.devices) : null, calm = ['조종 중', '중립 확인 중', '보는 중'].includes(lock.text);
   const chipNow: { tone: Tone; text: string; keep?: boolean } = stopWaiting(r, l) ? { tone: 'bad', text: '안 멈춤' } : calm && remote ? { tone: 'warn', text: '리모컨 조종' } : calm && heatRed(lv) ? { tone: 'bad', text: '과열' } : calm && scanLive ? { tone: 'ok', text: scanRun ? '지도 스캔 중' : '지도 스캔' } : lock.text === '정지 잠금' && l.state?.latched === true && damped ? { tone: 'warn', text: '힘 뺌' } : calm && blockedRun ? { tone: 'warn', text: '길 막힘' } : chipBase;   // 시안 u14_2 칩 · 길 막힘(시안 u3_1 · W177)
   const batNow = (() => { const b = robotStatus({ ...r, online: true, unknown: undefined, status: 'IDLE' }); return b.text.startsWith('배터리') ? b : null; })();   // 배터리 주의 · 경고만(조직 문턱 · 다른 상태와 따로 · W187)
-  const RANK = { warn: 1, crit: 2, guard: 3 } as const, hotBand = lv && !(tempShut && RANK[tempShut] >= RANK[lv]) ? lv : null;
+  const RANK = { warn: 1, rest: 1, crit: 2, guard: 3 } as const, hotBand = lv && !(tempShut && RANK[tempShut] >= RANK[lv]) ? lv : null;
   useEffect(() => { if (!lv) setTempShut(null); }, [lv]);   // 60 °C 아래로 내려가면 닫은 기록을 지움
   // 일시정지 · 이어 가기(시안 u1_1 · u1_11 · 제안 A · 새 명령 길 없음). 조종권 없는 임무 화면: 일시정지 = 「일시정지하고 조종」 창(조종권 받기), 일시정지된 임무 · 쥔 사람 없음 = 조종권 받기.
   // 내 조종권 · 내 임무 = PC RunCtl 과 같은 조건 · 같은 길(rt.run pause · resume): 실기 막음 · 정지 잠금이면 까닭

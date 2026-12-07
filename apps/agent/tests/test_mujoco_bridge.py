@@ -51,7 +51,7 @@ while True:
         'wz': 0.0, 'fallen': False, 'cmd_applied': [0, 0, 0], 'battery_soc': 88.5,
         'joint_temp_c': [25.4, 31.6, 40.2, 25.0, 30.9, 39.5, 25.1, 33.2, 41.0, 24.6, 32.8, 40.4],
         'joint_q': [-0.1, 0.8, -1.5, 0.1, 0.81, -1.51, -0.11, 1.0, -1.52, 0.12, 1.01, -1.53],
-        'battery_minutes_left': 287, 'roll': 0.01, 'pitch': -0.02, 'posture': 'STANDING', 'base_height': 0.31,
+        'battery_minutes_left': 287, 'roll': 0.01, 'pitch': -0.02, 'posture': 'STANDING', 'base_height': 0.31, 'heat_rest': True,
         'battery_empty': mode == 'empty', 'battery_charging': mode == 'charging', 'charge_ack': ack,
         'policy': gait[0], 'policy_ack': gait[1], 'policy_failed': None, 'policy_wait': None}), flush=True)
     time.sleep(.05)
@@ -341,6 +341,8 @@ def test_sim_body_quaternion_reaches_robot_info(tmp_path):
             # 12/07: 사건 기록 몸 높이 (시뮬 전용 칸, 실기 position 오돔과 따로)
             assert parsed.robot_info.position is None
             assert parsed.robot_info.sim_body_height_m == .31
+            # 12/07 Codex VERIFY-AME2-C 막음 2: 고정 시뮬 스스로 식히는 쉼 (시뮬 전용 보기 값)
+            assert parsed.robot_info.sim_heat_rest is True
         finally:
             bridge.close()
     asyncio.run(run())
@@ -530,3 +532,22 @@ def test_holder_line_on_change_and_loop_follows_user_lease():
         await asyncio.gather(task, return_exceptions=True)
     asyncio.run(drive())
     assert sent == [{'t': 'holder', 'user': False}, {'t': 'holder', 'user': True}, {'t': 'holder', 'user': False}]
+
+
+def test_charge_off_is_done_only_at_the_slot_end():
+    """Codex VERIFY-AME2-C 막음 3 (12/07): 칸 끝 전 off (298 초 · 사람 조종 · 대신 맡기) 는 done=False, 칸 끝 off 만 done=True."""
+    clock = [100.0]
+    node = MujocoNode.__new__(MujocoNode)
+    node.now = lambda: clock[0]
+    node._charge_seq, node.charge_sent = 0, None
+    sent = []
+    node._send = sent.append
+    node.charge(True, 300)
+    clock[0] += 298
+    node.charge(False)
+    node.charge(True, 300)
+    clock[0] += 299.8
+    node.charge(False)
+    node.charge(False)  # a second off without a new on: not a slot end
+    offs = [m['done'] for m in sent if m['on'] is False]
+    assert offs == [False, True, False]

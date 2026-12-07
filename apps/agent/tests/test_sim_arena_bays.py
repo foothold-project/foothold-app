@@ -148,8 +148,10 @@ def test_shape_grid_hangs_the_retarget_on_the_ame2_grid_of_the_arena_only(tmp_pa
     rows = [[255] * 40 for _ in range(40)]
     arena = tmp_path / 'obstacle-arena'; arena.mkdir()
     grid(arena, [{'id': 'oa-14', 'family': 'B', 'kind': 'stair_up', 'rect_m': [0.0, 0.0, 2.0, 2.0]}])
-    g = shape_grid(Grid.from_image(rows, 0.1, (0.0, -4.0), inflate_m=0.0), arena)
+    g = shape_grid(Grid.from_image(rows, 0.1, (0.0, -4.0), inflate_m=0.0), arena, fixed=True)
     assert callable(g.ame2.retarget) and not hasattr(g, 'retarget')       # 모든 걸음의 grid 에는 없음
+    # 고정 시뮬이 아니면 (FH_SIM_FIXED 없음) 경기장이어도 옮기지 않는다 (Codex VERIFY-AME2-C 막음 1)
+    assert shape_grid(Grid.from_image(rows, 0.1, (0.0, -4.0), inflate_m=0.0), arena).ame2.retarget is None
     course = tmp_path / 'terrain-course'; course.mkdir()
     grid(course, [{'id': 'oa-14', 'family': 'B', 'kind': 'stair_up', 'rect_m': [0.0, 0.0, 2.0, 2.0]}])
-    assert shape_grid(Grid.from_image(rows, 0.1, (0.0, -4.0), inflate_m=0.0), course).ame2.retarget is None
+    assert shape_grid(Grid.from_image(rows, 0.1, (0.0, -4.0), inflate_m=0.0), course, fixed=True).ame2.retarget is None

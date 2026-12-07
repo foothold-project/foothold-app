@@ -199,7 +199,8 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
                     x=p[1], y=p[2], yaw=p[3], confidence=1.))
     journal = RunOutbox(cfg['outbox'])
     source = GridSource(ScenarioSource(cfg['origin'], settings.token), grids)
-    source.shape = lambda grid: shape_grid(grid, sim_map_folder(os.environ))  # 경기장 학습 판 (다른 지도는 그대로)
+    source.shape = lambda grid: shape_grid(grid, sim_map_folder(os.environ),  # 경기장 학습 판 (다른 지도는 그대로)
+                                           fixed=os.environ.get('FH_SIM_FIXED') == '1')
     hub = Hub(verifier, sink, nav=nav, run_context=context, arrival_evidence=arrival,
               policy_name=cfg.get('policy', 'start-m15500'), policy_version='mujoco-local', simulation=True,
               scenario_source=source, run_journal=journal, simulation_binding=binding)
@@ -375,9 +376,11 @@ def ame2_retarget(folder):
     return retarget
 
 
-def shape_grid(grid, folder):
+def shape_grid(grid, folder, fixed=False):
     """시나리오 길 격자 둘: 모든 걸음의 grid (open_grid_bays, STEP_MAX_M) 와 AME-2 걸음일 때만 LocalNav 가 쓰는 grid.ame2
-    (AME2_STEP_MAX_M, AME2_STEP_KINDS 판만). 판 정보가 없는 지도는 손대지 않고 grid.ame2 도 없다 (LocalNav 는 grid 그대로)."""
+    (AME2_STEP_MAX_M, AME2_STEP_KINDS 판만). 판 정보가 없는 지도는 손대지 않고 grid.ame2 도 없다 (LocalNav 는 grid 그대로).
+    fixed: 고정 시뮬 (simmgr FH_SIM_FIXED_ROBOTS → FH_SIM_FIXED=1) 일 때만 경유점 옮기기를 건다. 근무조 AME-2 는 임무
+    경유점 그대로 (Codex VERIFY-AME2-C 막음 1, 12/07 11:09)."""
     import copy
     if folder is None or not terrain_bays(folder):
         return grid
@@ -385,7 +388,7 @@ def shape_grid(grid, folder):
     ame2.blocked = [row[:] for row in grid.blocked]
     open_grid_bays(grid, folder)
     grid.ame2 = open_grid_bays(ame2, folder, step_max=AME2_STEP_MAX_M, step_kinds=AME2_STEP_KINDS)
-    grid.ame2.retarget = ame2_retarget(folder)  # 경기장만, 아니면 None (LocalNav 가 AME-2 걸음일 때만 본다)
+    grid.ame2.retarget = ame2_retarget(folder) if fixed else None  # 고정 시뮬 경기장만 (LocalNav 가 AME-2 걸음일 때만 본다)
     return grid
 
 

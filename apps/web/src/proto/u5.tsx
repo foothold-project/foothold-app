@@ -80,16 +80,19 @@ export const tempLevel = (t: number | null): Level => (t == null ? null : t >= T
 /** 과열 보호 동작 들어감 판정 한 곳. 서버 계약에 과열 보호 신호가 없음(robot_info error_code = SportModeState 원 값 · fallen = IMU 기울기 추정 · posture = 자세만).
  *  가정: 위험(70 °C 이상) + 엎드림(posture LYING). 서버 신호가 생기면 이 함수만 바꾼다 */
 export const heatGuard = (t: number | null, lying: boolean) => t != null && t >= TEMP_CRIT && lying;
-export type HeatStage = 'warn' | 'crit' | 'guard';
+export type HeatStage = 'warn' | 'crit' | 'guard' | 'rest';
 /** 관절 온도 단계(주의 · 위험 · 보호 동작). 로봇 탭 칩 · 3D 꼬리표 · 말풍선 · 전체 조종 카드 · 관제 타일 · 최근 경고 · 폰 띠가 이 하나를 씀 */
-export const heatStage = (t: number | null, lying = false): HeatStage | null => (heatGuard(t, lying) ? 'guard' : tempLevel(t) === 'crit' ? 'crit' : tempLevel(t) === 'warn' ? 'warn' : null);
-export const HEAT_WORD: Record<HeatStage, string> = { warn: '주의', crit: '위험', guard: '과열로 멈춤' };
+/** rest: 고정 시뮬이 80 °C 보호 전에 스스로 식히려 엎드린 쉼 (robot_info.sim_heat_rest · 72 °C 쉼 · 60 °C 아래 다시 걸음). 과열 보호가 아니고 임무도 이어 감 */
+export const heatStage = (t: number | null, lying = false, rest = false): HeatStage | null => (rest && t != null ? 'rest' : heatGuard(t, lying) ? 'guard' : tempLevel(t) === 'crit' ? 'crit' : tempLevel(t) === 'warn' ? 'warn' : null);
+export const HEAT_WORD: Record<HeatStage, string> = { warn: '주의', crit: '위험', guard: '과열로 멈춤', rest: '식히는 중' };
 /** 단계마다 할 일 한 줄(팀장 12:54 글 그대로 · 짧게). 주의 글: 팀장 12/06 15:52 「80 도 정도면 주저앉아」(시뮬 몸도 80 °C 에서 엎드림, simagent/vitals.mjs HEAT_GUARD) */
-export const HEAT_SAY: Record<HeatStage, string> = { warn: '80 °C 가까이 되면 스스로 주저앉습니다', crit: '곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요', guard: '과열로 멈춤 · 50 도 아래까지 세우지 마세요' };
+export const HEAT_SAY: Record<HeatStage, string> = { warn: '80 °C 가까이 되면 스스로 주저앉습니다', crit: '곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요', guard: '과열로 멈춤 · 50 도 아래까지 세우지 마세요', rest: '임무 중 · 잠깐 식히는 중 · 60 °C 아래에서 다시 걷습니다' };
 /** 빨강(위험 · 보호 동작) · 노랑(주의) */
 export const heatRed = (h: HeatStage | null) => h === 'crit' || h === 'guard';
 /** 로봇의 엎드림 보고(state.posture LYING) · heatStage 의 lying 값 */
 export const lyingNow = (x: Robot) => stateOf(x)?.posture?.state === 'LYING';
+/** 연결 중인 고정 시뮬이 스스로 식히는 쉼 중인가 (robot_info.sim_heat_rest) · heatStage 의 rest 값 */
+export const restNow = (x: Robot) => !!(x.online && !x.unknown && x.robotInfo?.sim_heat_rest === true);
 const LEVEL_TEXT: Record<Exclude<Level, null>, string> = { crit: '위험', bad: '경고', warn: '주의' };
 /** 연결 중인 실기의 관절 온도 최고값과 그 관절(robot_info.temperature.joints · JOINTS 순서). 없으면 null */
 export function hotJoint(x: Robot): { t: number; j: string } | null {
@@ -244,7 +247,7 @@ export type TileFacts = {
 };
 export function facts(x: Robot, me: string, places: Map<string, string>, av?: Avail, incident?: Event): TileFacts {
   // 데모 로봇(가용 demo = true)은 시뮬이어도 실기 타일과 똑같이(2.0 m 뒤 모형 · 배터리 · 온도 · 연결 · 걸음 · 담당), 차이는 «데모» 칩 하나. 시뮬 꼴은 사용자 시뮬만
-  const s = stateOf(x), h = hotJoint(x), hs = heatStage(h?.t ?? null, lyingNow(x)), lvTemp: Level = hs === 'guard' ? 'crit' : hs, gone = isLost(x), demo = robotKind(x, av?.demo) === 'demo' || isFake(x.id), sim = !!x.sim && !demo, st = robotStatus(x);   // 가짜 로봇 = 데모 꼴(조정 03:00)
+  const s = stateOf(x), h = hotJoint(x), hs = heatStage(h?.t ?? null, lyingNow(x), restNow(x)), lvTemp: Level = hs === 'guard' ? 'crit' : hs === 'rest' ? 'warn' : hs, gone = isLost(x), demo = robotKind(x, av?.demo) === 'demo' || isFake(x.id), sim = !!x.sim && !demo, st = robotStatus(x);   // 가짜 로봇 = 데모 꼴(조정 03:00)
   // 테두리 · 머리표: 관절 온도 단계, 아니면 연결 중인 로봇의 기존 경고(잠금 · 오류 = 빨강, 배터리 낮음 · 일시정지 · 남은 주의 코드 = 주황). 끊김은 칸 위 «다시 연결 중»(시안 K-07)
   // 팀장 21:26: 정지 잠금이면 머리표 = 잠금(+ 서버가 준 까닭). 관절 온도는 위험(70 °C ~)일 때만 잠금보다 앞서고, 그 아래 온도는 온도 칩에만 단계 색
   const latched = !gone && x.online && x.status === 'STOP_LATCHED';
@@ -406,7 +409,7 @@ export const NOT_ALIGNED = '지도 위치 맞추기 전';
 const locOf = (f: TileFacts) => stateOf(f.x)?.location ?? (f.x.unknown === 'summary' ? null : f.x.location);
 /** 정면 온도 칩: 관절 온도가 문턱(heatStage · 60 / 70 °C · 보호 동작)을 넘을 때만 경고색 · 관절 이름, 아니면 회색 «최고 관절 온도 N °C»(잠금 등 다른 경고 색을 빌리지 않음) */
 function TempOv({ f }: { f: TileFacts }) {
-  const lv = f.hot ? heatStage(f.hot.t, lyingNow(f.x)) : null, col = lv === 'warn' ? 'var(--u5-amb)' : lv ? 'var(--u5-red)' : undefined;
+  const lv = f.hot ? heatStage(f.hot.t, lyingNow(f.x), restNow(f.x)) : null, col = lv === 'warn' || lv === 'rest' ? 'var(--u5-amb)' : lv ? 'var(--u5-red)' : undefined;
   if (!f.hot) return null;   // 값 없는 「최고 관절 온도」 빈 칩은 뺌(W133 · 빈 상태 글 금지)
   return <span className="g dk ov" style={{ left: '8px', bottom: '8px', ...(col ? { color: col } : {}) }}>{I(14, IC.temp)}{lv ? heatGroup(f.hots)?.line : `최고 관절 온도 ${Math.round(f.hot.t)} °C`}</span>;
 }
@@ -832,7 +835,7 @@ function Recent({ list, pick, open, seen }: { list: TileFacts[]; pick: (id: stri
         <span style={{ color: red ? 'var(--u5-red)' : 'var(--u5-amb)' }}>{I(18, joint ? IC.temp : IC.warn)}</span>
         <div>{incidentText(f.incident)}</div><time data-alert-at>{hm(f.incident.at)}</time>
       </a>;
-      const head = joint ? `관절 ${HEAT_WORD[heatStage(f.hot!.t, lyingNow(f.x))!]}` : f.lostNow ? '연결 끊김' : f.why;
+      const head = joint ? `관절 ${HEAT_WORD[heatStage(f.hot!.t, lyingNow(f.x), restNow(f.x))!]}` : f.lostNow ? '연결 끊김' : f.why;
       const sub = joint ? f.why : f.lostNow ? `${f.place ? `${f.place.replace(' (마지막 위치)', '')} · ` : ''}다시 연결 중` : f.mission?.name ?? (f.why.startsWith(stText(f.x)) ? '' : stText(f.x));   // 제목이 이미 상태 글이면(정지 잠금) 덧말은 비움 · 시각은 오른쪽 칸만(21:56 · 같은 줄에 «이어진 상태» 두 번 나오던 것)
       return <div className="al" key={f.x.id} data-alert={f.x.id} role="button" tabIndex={0} onClick={() => pick(f.x.id)} onDoubleClick={() => open(f.x.id)}><span style={{ color: red ? 'var(--u5-red)' : 'var(--u5-amb)' }}>{I(18, joint ? IC.temp : f.lostNow ? IC.wifi : IC.warn)}</span><div><span translate="no">{f.x.name}</span> {head}<small>{sub}</small></div>{at && <time data-alert-at title={at.title}>{at.t}</time>}</div>; })}</div>
   </div>;
@@ -872,7 +875,7 @@ function Picked({ f, open, me, cancel, refresh, cells = false }: { f: TileFacts;
 }
 function Alarm({ f, stop, open }: { f: TileFacts; stop?: (id: string) => void; open: () => void }) {
   const press = stop ? { 'data-stop-press': '', onPointerDown: (e: { button: number }) => { if (e.button === 0) stop(f.x.id); }, onClick: (e: { detail: number }) => { if (!e.detail) stop(f.x.id); } } : {};
-  const st = (f.hot && heatStage(f.hot.t, lyingNow(f.x))) || 'crit';   // 경보 칸은 위험 · 보호 동작에만 뜸
+  const st = (f.hot && heatStage(f.hot.t, lyingNow(f.x), restNow(f.x))) || 'crit';   // 경보 칸은 위험 · 보호 동작에만 뜸
   return <div className="pane abox" style={{ padding: '18px' }} data-alarm={f.x.id}><div className="row" style={{ gap: '10px', color: 'var(--u5-red)' }}>{I(22, IC.warn)}<span className="ttl" style={{ fontSize: '18px', color: 'var(--u5-red)' }}>경보 · <span translate="no">{f.x.name}</span> {`관절 ${HEAT_WORD[st]}`}</span></div>
     {/* 옛 글(로봇이 스스로 서지 않는다는 뜻)은 틀림(실기 Go2 X 79 °C 과열 보호로 엎드림 · 팀장 11/30 12:54) → 단계 글(heatStage) */}
     <p style={{ fontSize: '14px', lineHeight: '1.55', marginTop: '10px', color: '#ffffff' }}>{f.hot ? `${heatGroup(f.hots)?.line ?? ''} · ` : ''}{HEAT_SAY[st]}</p>

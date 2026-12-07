@@ -1757,8 +1757,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const qrInfo = online && qrWaitLeft(s) != null ? <span className="g dk tag" style={{ position: 'static', color: '#00c389' }} role="status" data-u4-qr-wait>{qrWaitText(qrWaitLeft(s)!)}</span> : null;   // 정보 = 로봇 뷰 아래 한 줄(W111)
   // 관절 온도 단계(proto/u5 heatStage 한 곳 · 팀장 11/30 12:54): 칩 · 3D 꼬리표 · 말풍선 · 전체 조종 카드가 이 값 하나
   // 넘은 관절 모두(팀장 12:58 48.png): 3D 이름표는 관절마다 하나 · 칩 · 말풍선 · 전체 조종 카드는 묶음 한 줄(heatGroup). 단계 색은 가장 높은 값
-  const heat: HeatStage | null = heatStage(hotJ, lying), hots = hotOver(temps?.joints), g0 = heat ? heatGroup(hots) : null, group = g0 && hots.length === 1 ? { ...g0, name: jointName(hots[0].j), line: `${jointName(hots[0].j)} ${g0.vals}` } : g0;
-  const tracks = heat ? hots.map((h) => { const k = heatStage(h.t, lying) ?? 'warn'; return { j: h.j.replace(/_joint$/, ''), text: `${jointName(h.j)} ${Math.round(h.t)} °C · ${HEAT_WORD[k]}`, color: heatCss(heatRed(k) ? 'crit' : 'warn'), heat: k }; }) : [];
+  const rest = !!temps && s?.robot_info?.sim_heat_rest === true;   // 고정 시뮬이 스스로 식히는 쉼 (과열 보호 아님 · 임무 이어 감)
+  const heat: HeatStage | null = heatStage(hotJ, lying, rest), hots = hotOver(temps?.joints), g0 = heat ? heatGroup(hots) : null, group = g0 && hots.length === 1 ? { ...g0, name: jointName(hots[0].j), line: `${jointName(hots[0].j)} ${g0.vals}` } : g0;
+  const tracks = heat ? hots.map((h) => { const k = heatStage(h.t, lying, rest) ?? 'warn'; return { j: h.j.replace(/_joint$/, ''), text: `${jointName(h.j)} ${Math.round(h.t)} °C · ${HEAT_WORD[k]}`, color: heatCss(heatRed(k) ? 'crit' : 'warn'), heat: k }; }) : [];
   // 앉기 · 엎드리기 뒤 일어서기(팀장 11/30 01:12): 접수받은 쉬는 자세를 기억해 「일어서기」 · 다시 누른 「엎드리기」 가 standCmd 로 보냄
   const acts = usePoseActs(posture, r.id), up = acts.up;
   const act = (name: ScreenAction['action']) => {

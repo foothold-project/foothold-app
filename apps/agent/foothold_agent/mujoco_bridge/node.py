@@ -70,6 +70,9 @@ def battery_refusal(raw):
     return None
 
 
+CHARGE_END_SLACK_S = 0.5  # MujocoNode.charge: an off this close to the slot end is the slot end
+
+
 def sim_charge(frame, now=None):
     """Server AgentSimCharge (scheduler.py, demo BATTERY_SWAP slot) -> (on, for_s), else None.
 
@@ -178,6 +181,7 @@ class SimTelemetry(Telemetry):
     joints = None  # (12 rad SDK order, received_monotonic_s, received wall ISO UTC)
     attitude = None  # ((roll, pitch), fallen, received_monotonic_s)
     quaternion = None  # ([w, x, y, z], received_monotonic_s, received wall ISO UTC)
+    heat_rest = None  # (bool, received_monotonic_s): 고정 시뮬이 스스로 식히려 쉬는 중 (child.mjs heat_rest)
     body_height = None  # (m, received_monotonic_s): child base_height, 몸통 − 네 발 평균 높이 (사건 기록 몸 높이)
     policy = None  # (policy_running bool, received_monotonic_s, policy_hz float | None)
     posture = None  # (state, body_still bool | None, received_monotonic_s)
@@ -224,6 +228,8 @@ class SimTelemetry(Telemetry):
                                           wxyz=list(self.quaternion[0]))
             if self._fresh(self.body_height, 1):
                 info['sim_body_height_m'] = self.body_height[0]
+            if self._fresh(self.heat_rest, 1) and self.heat_rest[0]:
+                info['sim_heat_rest'] = True
             snapshot['robot_info'] = info
         return snapshot
 
@@ -256,6 +262,9 @@ class SimInputs(Inputs):
         height = bundle.pop('body_height', None)
         if height is not None:
             self.telemetry.body_height = height
+        rest = bundle.pop('heat_rest', None)
+        if rest is not None:
+            self.telemetry.heat_rest = rest
         policy = bundle.pop('policy', None)
         if policy is not None:
             self.telemetry.policy = policy
@@ -423,8 +432,15 @@ class MujocoNode:
         self._charge_seq += 1
         if on:
             self.charge_sent = self._charge_seq  # gate stand_up at once, before the child confirms it
-        self._send({'t': 'charge', 'on': True, 'for_s': float(for_s), 'seq': self._charge_seq} if on
-                   else {'t': 'charge', 'on': False, 'seq': self._charge_seq})
+            self._charge_end = self.now() + float(for_s)
+            self._send({'t': 'charge', 'on': True, 'for_s': float(for_s), 'seq': self._charge_seq})
+            return
+        # done: the slot ran to its end (the server's slot-end off comes only after until). An off before that is a
+        # cancel (a person takes control · call-out cuts the slot): a fixed sim's battery swap then does not complete
+        # (child.mjs SWAP, Codex VERIFY-AME2-C 막음 3). CHARGE_END_SLACK_S covers the off racing the child's own timer.
+        end, self._charge_end = getattr(self, '_charge_end', None), None
+        done = end is not None and self.now() >= end - CHARGE_END_SLACK_S
+        self._send({'t': 'charge', 'on': False, 'done': done, 'seq': self._charge_seq})
 
     def event(self, kind, value=None):
         """현실 사건 모의 줄 (child.mjs 'event'): BATTERY_DRAIN 배터리를 value % 로 · OVERHEAT 가장 뜨거운 관절을 value °C 로 ·
@@ -492,6 +508,8 @@ class MujocoNode:
                 height = body_height(raw)
                 if height is not None:
                     self.inputs.mailbox.put(body_height=(height, received))
+                if isinstance(raw, dict) and type(raw.get('heat_rest')) is bool:  # 고정 시뮬 스스로 식히는 쉼 (child.mjs REST_*)
+                    self.inputs.mailbox.put(heat_rest=(raw['heat_rest'], received))
                 wxyz = body_quaternion(raw)
                 if wxyz is not None:
                     self.inputs.mailbox.put(quaternion=(wxyz, received, datetime.now(timezone.utc).isoformat()))

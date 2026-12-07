@@ -550,6 +550,7 @@ export const EN: Record<string, string> = {
   '내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.': 'You can only check robots you own · this robot shows a summary only.', '조종 준비': 'Drive readiness', '연결 방법': 'How to connect', '다시 점검': 'Check again', '엎드림': 'Lying down',
   '서버 계산': 'Server estimate', '서버 연결 안 됨': 'Server not connected', '걷는 중 · 멈춘 뒤 바꾸기': 'Walking · change after stopping', '리모컨 조종 중': 'Remote control in use', '연결 끊김 · 조종 끝': 'Connection lost · driving ended', '연결 끊김 · 15 초 안에 다시 붙으면 이어 감': 'Disconnected · resumes if reconnected within 15 s',
   '주의 60 °C': 'Caution 60 °C', '과열로 멈춤': 'Overheat stop', '80 °C 가까이 되면 스스로 주저앉습니다': 'Sits down by itself near 80 °C', '곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요': 'About to sit down to protect itself · sit it down to cool', '과열로 멈춤 · 50 도 아래까지 세우지 마세요': 'Overheat stop · do not stand it up until below 50 °C',
+  '식히는 중': 'Cooling down', '임무 중 · 잠깐 식히는 중 · 60 °C 아래에서 다시 걷습니다': 'On mission · cooling down briefly · walks again below 60 °C',
   '관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다': 'Joint temperature shown by color · hover for values', '시뮬 로봇': 'Sim robot', '지도 위치 맞추기 전': 'Not aligned to the map yet', '지도 위치 맞추기': 'Align to map', '다시 맞추기': 'Align again', '담당자와 총괄만 맞출 수 있습니다': 'Only the owner or an admin can align', '승인된 지도가 없습니다. 지도 탭에서 먼저 승인하세요': 'No approved map. Approve one in the Maps tab first', '로봇이 선 자리를 누르고 머리 쪽으로 끄세요': 'Click where the robot stands and drag toward its head', '끌어서 방향을 바꿀 수 있습니다': 'Drag to change the heading', '지도 안을 누르세요': 'Click inside the map', '로봇이 멈춘 뒤 맞추세요': 'Stop the robot before aligning', '로봇이 맞추는 중': 'Robot is aligning', '로봇이 위치를 맞추지 못했습니다. 다시 찍으세요': 'The robot could not align. Pick the spot again', '지금 승인된 판이 아닙니다. 층을 다시 고르세요': 'Not the current approved map. Pick the floor again', '시뮬 로봇은 맞추지 않습니다': 'Sim robots are not aligned', '지도 위치를 맞췄습니다': 'Aligned to the map', '맞춤을 풀었습니다': 'Alignment cleared', '맞춤 약함': 'Weak match', '로봇 주변이 지도와 맞지 않습니다. 다시 맞추거나 지도를 확인하세요': 'The surroundings do not match the map. Align again or check the map', '지도 판이 바뀌었습니다. 위치를 다시 맞추세요': 'The map version changed. Align the robot again', '다시 찍기': 'Pick again', '맞출 층': 'Floor to align', '맞출 지도': 'Map to align', '맞추기': 'Align', '맞춤 풀기': 'Clear alignment', '이 서버에는 아직 지도 위치 맞추기가 없습니다': 'This server does not support map alignment yet', '현장 모름': 'Site unknown',
   '관절값이 없어 충전 자세(엎드림)로 그림': 'No joint values · drawn in charging pose (lying)',
   '관절값이 없어 자세 값(엎드림)으로 그림': 'No joint values · drawn from pose (lying)', '관절값이 없어 걷는 속도로 걷기 꼴을 그림': 'No joint values · walking drawn from speed', '돌아가기': 'Back',
@@ -1998,7 +1999,7 @@ export const EN: Record<string, string> = {
 };
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
 const en0 = (t: string) => EN[t.trim()] ?? t;
-const LV: Record<string, string> = { 위험: 'Danger', 경고: 'Warning', 주의: 'Caution', '과열로 멈춤': 'Overheat stop' };
+const LV: Record<string, string> = { 위험: 'Danger', 경고: 'Warning', 주의: 'Caution', '과열로 멈춤': 'Overheat stop', '식히는 중': 'Cooling down' };
 const SIDE: Record<string, string> = { '왼쪽 앞다리': 'Front-left', '오른쪽 앞다리': 'Front-right', '왼쪽 뒷다리': 'Rear-left', '오른쪽 뒷다리': 'Rear-right', '앞 왼': 'Front-left', '앞 오른': 'Front-right', '뒤 왼': 'Rear-left', '뒤 오른': 'Rear-right' };
 /** 정지 잠금 까닭(서버 latch_reason 화면 글 · proto/u5 LATCH_WHY) */
 const LOCK_WHY: Record<string, string> = { '기동 잠금': 'boot latch', '사람 정지': 'stopped by a person', 넘어짐: 'fall', '연결 끊김': 'link lost', '장치 고장': 'device fault', '권한 확인 늦음': 'permission check late', '조종권 끝남': 'control ended', 기타: 'other', '까닭 미상': 'reason unknown' };
@@ -2352,16 +2353,16 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^사건 (\d+) 건 이상$/, (m) => `${m[1]}+ events`],
   [/^오늘 · (\d+)월 (\d+)일$/, (m) => `Today · ${m[1]}/${m[2]}`],
   [new RegExp(`^(?:(위험|경고|주의) · )?정지 잠금 · (${Object.keys(LOCK_WHY).join('|')})$`), (m) => `${m[1] ? `${LV[m[1]]} · ` : ''}Stop latched · ${LOCK_WHY[m[2]]}`],
-  [/^(위험|경고|주의|과열로 멈춤) · (.+ 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `${LV[m[1]]} · ${joint(m[2])} ${heatVals(m[3])}`],
+  [/^(위험|경고|주의|과열로 멈춤|식히는 중) · (.+ 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `${LV[m[1]]} · ${joint(m[2])} ${heatVals(m[3])}`],
   [/^((?:(?:앞|뒤|오른|왼) )?(?:고관절|허벅지|종아리|관절) (?:두|세|네|\d+) 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `${joint(m[1])} ${heatVals(m[2])}`],
   // GATE bd265a1e X01: 칩 · 카드는 이름 몫과 온도 몫을 따로 그림(proto/u5 heatGroup) · 「관절 세 곳」 · 「가장 높음 68 °C」 홀로
   [/^((?:(?:앞|뒤|오른|왼) )?(?:고관절|허벅지|종아리|관절) (?:두|세|네|\d+) 곳)$/, (m) => joint(m[1])],
   [/^가장 높음 ([\d.]+) ?°C$/, (m) => `highest ${m[1]} °C`],
   [/^(.+?)이 조종 중이라 누를 수 없습니다$/, (m) => `${m[1] === '다른 운영자' ? 'Another operator' : m[1].replace(/ 님$/, '')} is driving · not available`],
-  [/^관절 (위험|주의|과열로 멈춤) · (.+ 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `Joint ${LV[m[1]]} · ${joint(m[2])} ${heatVals(m[3])}`],
-  [/^관절 (위험|주의|과열로 멈춤) · (.+) (\d+) °C$/, (m) => `Joint ${LV[m[1]]} · ${joint(m[2])} ${m[3]} °C`],
-  [/^(위험|경고|주의|과열로 멈춤) · (.+) (\d+) °C$/, (m) => `${LV[m[1]]} · ${joint(m[2])} ${m[3]} °C`],
-  [/^(.+) (\d+) °C · (위험|경고|주의|과열로 멈춤)$/, (m) => `${joint(m[1])} ${m[2]} °C · ${LV[m[3]]}`],
+  [/^관절 (위험|주의|과열로 멈춤|식히는 중) · (.+ 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `Joint ${LV[m[1]]} · ${joint(m[2])} ${heatVals(m[3])}`],
+  [/^관절 (위험|주의|과열로 멈춤|식히는 중) · (.+) (\d+) °C$/, (m) => `Joint ${LV[m[1]]} · ${joint(m[2])} ${m[3]} °C`],
+  [/^(위험|경고|주의|과열로 멈춤|식히는 중) · (.+) (\d+) °C$/, (m) => `${LV[m[1]]} · ${joint(m[2])} ${m[3]} °C`],
+  [/^(.+) (\d+) °C · (위험|경고|주의|과열로 멈춤|식히는 중)$/, (m) => `${joint(m[1])} ${m[2]} °C · ${LV[m[3]]}`],
   [/^(.+?)이? (\d+) °C 입니다\.$/, (m) => `${joint(m[1])} is ${m[2]} °C.`],
   [/^((?:왼쪽|오른쪽) (?:앞|뒷)다리 \S+|(?:앞|뒤) (?:오른|왼) \S+) (\d+) °C$/, (m) => `${joint(m[1])} ${m[2]} °C`],
   [/^((?:왼쪽|오른쪽) (?:앞|뒷)다리 \S+|(?:앞|뒤) (?:오른|왼) \S+)$/, (m) => joint(m[1])],
@@ -2830,7 +2831,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^라이다 3D · 높이별 색 (상자|점)( · 끌어서 돌리기, 휠·두 손가락 확대)?(, 오른쪽 끌기·Shift\+끌기 옮기기)?$/, (m) => `Lidar 3D · height colors, ${m[1] === '상자' ? 'boxes' : 'points'}${m[2] ? ' · drag to rotate, wheel or two fingers to zoom' : ''}${m[3] ? ', right-drag or Shift+drag to pan' : ''}`],   // 지금 lidar3d 이름은 옮기기 없는 꼴(GATE 058372ea · 한글 남음)
   [/^라이다로 그린 지도 · 위에서 본 그림(\(끌어서 옮기고 휠로 확대\))?$/, (m) => `Lidar map · top view${m[1] ? ' (drag to pan, wheel to zoom)' : ''}`],
   [/^(.+) 카메라$/, (m) => `${part(m[1])} camera`],
-  [/^관절 (위험|경고|주의|과열로 멈춤)$/, (m) => `Joint ${part(m[1])}`],
+  [/^관절 (위험|경고|주의|과열로 멈춤|식히는 중)$/, (m) => `Joint ${part(m[1])}`],
   [/^(.+) · ([^·]+) · 할 일 (\d+) \/ (\d+)$/, (m) => `${m[1]} · ${part(m[2])} · Task ${m[3]} / ${m[4]}`],
   [/^([^·]+) · 할 일 (\d+) \/ (\d+)$/, (m) => `${m[1]} · Tasks ${m[2]} / ${m[3]}`],
   [/^전체화면 안 됨\((.+)\) · 큰 칸으로 보입니다$/, (m) => `Full screen unavailable (${part(m[1])}) · shown in a large pane`],
