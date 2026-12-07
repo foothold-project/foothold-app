@@ -407,9 +407,26 @@ def test_unwritten_path_points_survive_a_restart(scenario, tmp_path):  # noqa: F
 
         async def boot():
             Realtime.restore_pose(second)
+            assert second.pose_spool().exists()   # Codex 3 차 2: 다시 쌓은 점이 DB 에 쓰이기 전에는 파일을 지우지 않는다
             return await Realtime.flush_pose(second, rid)
         assert asyncio.run(boot()) is None and not second.pose_spool().exists()
         assert [p['x'] for p in stored(s)[0].path_actual[before:]] == [0., 1., 2.]
     finally:
         engine.dispose()
     assert RT.POSE_CLOSE_S > 0
+
+
+def test_pose_after_an_acked_end_report_carries_no_run_tag():
+    """Codex VERIFY-1013 3 차 1: 끝 보고가 커밋된 뒤 화면 실행 상태가 아직 MOVING 이어도, 그 뒤 받은 점은 끝난 실행
+    꼬리표를 달지 않는다 (시각 기준으로 끝난 실행에서 빠진다)."""
+    from collections import OrderedDict
+    from datetime import datetime, timezone
+    rt = Realtime.__new__(Realtime)
+    rt.pose_paths, rt.clock = {}, time.monotonic
+    rt.pose_task = SimpleNamespace(done=lambda: False)
+    rt.runs = {'r': {'run_id': 'run-1', 'status': 'MOVING'}}
+    pose = dict(x=0., y=0.)
+    Realtime.queue_pose(rt, 'r', None, pose, datetime.now(timezone.utc))
+    rt.closed_runs = OrderedDict({'run-1': True})
+    Realtime.queue_pose(rt, 'r', None, dict(pose, x=99.), datetime.now(timezone.utc))
+    assert [p[3] for p in rt.pose_paths['r'].points] == ['run-1', None]

@@ -778,6 +778,8 @@ class Realtime:
             from .runs import TERMINAL
             run = (self.__dict__.get('runs') or {}).get(rid) or {}
             run_id = run.get('run_id') if run.get('status') not in TERMINAL else None
+            if run_id is not None and str(run_id) in self.__dict__.get('closed_runs', ()):
+                run_id = None   # 끝 보고는 커밋됐는데 화면 상태가 아직 옛 값: 그 실행 것으로 적지 않음 (Codex 3 차 1)
         path.seq += 1
         path.points.append((path.seq, pose, at, str(run_id) if run_id else None))
         if self.pose_task is None or self.pose_task.done():
@@ -805,6 +807,12 @@ class Realtime:
             if exc is None and task.result() != 'locked':
                 while path.points and path.points[0][0] <= last:
                     path.points.popleft()
+                restored = self.__dict__.get('spool_restored')
+                if restored and rid in restored and (not path.points or path.points[0][0] > restored[rid]):
+                    del restored[rid]
+                    if not restored:   # 앞 수명 주기가 넘긴 점을 다 썼다: 이제 파일을 지운다
+                        with suppress(OSError):
+                            self.pose_spool().unlink()
                 if not path.points and self.pose_paths.get(rid) is path:
                     del self.pose_paths[rid]
                 return
@@ -875,14 +883,19 @@ class Realtime:
         try:
             if not spool.exists():
                 return
-            held = json.loads(spool.read_text())
-            spool.unlink()
+            held = json.loads(spool.read_text())   # 파일은 다시 쌓은 점이 DB 에 쓰인 뒤 지운다 (flush_pose · Codex 3 차 2)
         except Exception as exc:
             log.error('Run path spool unreadable (%s): %s', type(exc).__name__, spool)
             return
+        restored = self.spool_restored = {}
         for rid, points in held.items():
             for pose, at, run in points:
                 self.queue_pose(rid, None, pose, datetime.fromisoformat(at), run_id=run or '')
+            if rid in self.pose_paths:
+                restored[rid] = self.pose_paths[rid].seq
+        if not restored:
+            with suppress(OSError):
+                spool.unlink()
         log.warning('Run path points restored: %d robots, %d points', len(held), sum(map(len, held.values())))
 
     async def store_report(self, rid, peer, store, payload, capabilities):
@@ -4171,6 +4184,12 @@ class Realtime:
                         self.put(peer, receipt)
                 elif receipt and self.agents.get(rid) is peer and not peer.closing:
                     self.put(peer, receipt)
+                if (receipt and receipt['t'] == 'run.recorded' and raw.get('t') == 'run.update'
+                        and raw.get('status') in TERMINAL):
+                    closed = self.__dict__.setdefault('closed_runs', OrderedDict())
+                    closed[str(raw.get('run_id'))] = True   # 이 뒤 받은 점은 이 실행 꼬리표를 달지 않는다
+                    while len(closed) > 256:
+                        closed.popitem(last=False)
                 if receipt and receipt['t'] == 'run.recorded' and None not in key:
                     acked[key] = receipt
                     while len(acked) > 64:
