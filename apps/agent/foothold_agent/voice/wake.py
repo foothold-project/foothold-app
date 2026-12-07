@@ -216,6 +216,13 @@ class Segmenter:
             return None
         return b''.join(f.tobytes() for f in self.frames[-int(seconds * RATE / FRAME):])
 
+    def drop_heard(self, keep_s):
+        """말 도중 이미 본 앞부분을 버리고 끝 keep_s 초만 남긴다 (말은 계속). 메아리로 버린 조각 뒤에 겹친 사람 말이
+        그 메아리 글에 묻히지 않고 따로 받아써지게 (Runner._roll_stop · Codex VERIFY-2101-R2 막음 1)."""
+        if self.speaking:
+            self.frames = self.frames[-max(1, int(keep_s * RATE / FRAME)):]
+            self.peek, self.peeked = None, True
+
     def take_peek(self):
         """말 도중 미리 본 조각 (없으면 None). 한 말에 한 번."""
         peek, self.peek = self.peek, None

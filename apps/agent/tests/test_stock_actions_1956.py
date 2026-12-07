@@ -85,3 +85,29 @@ def test_gesture_timeout_after_previous_gesture_motion_is_still_spoken(tmp_path)
     run(POSE_NO_WAIT_S + 0.5, 'sport', action=('target', 'Greet', 'FAILED', 'TIMEOUT'), stand='up', motion=100)
     assert said(played).count('act-no') == 1
     r.close()
+
+
+import pytest
+
+
+@pytest.mark.parametrize('case', ['previous_still_moving', 'other_request_moved'])
+def test_gesture_timeout_is_spoken_when_the_motion_belongs_to_another_request(tmp_path, case):
+    # Codex VERIFY-2101-R2 막음 2: 인사 TIMEOUT 뒤 앞 악수가 1006 -> 1013 으로 이어 가거나, 새 하트 요청이 SDK_ACCEPTED 와 1006 을
+    # 내도 그것은 인사의 몸 동작이 아니다. 요청 번호 · 동작이 같은 요청의 새 동작 시작만 성공으로 본다 (못 함 1 번, r3 와 같음).
+    from test_voice_gait_cues import rig, said
+    from foothold_agent.voice.runner import POSE_NO_WAIT_S
+    r, played, run = rig(tmp_path)
+    run(1.0, 'sport', stand='up', motion=100)
+    motion = 100
+    if case == 'previous_still_moving':
+        run(0.3, 'sport', action=('prev', 'Hello', 'FAILED', 'TIMEOUT'), stand='up', motion=100)
+        run(0.2, 'sport', action=('prev', 'Hello', 'FAILED', 'TIMEOUT'), stand='up', motion=1006)
+        motion = 1006
+    before = said(played).count('act-no')
+    target = ('target', 'Greet', 'FAILED', 'TIMEOUT')
+    after = target if case == 'previous_still_moving' else ('next', 'Heart', 'SUCCEEDED', 'SDK_ACCEPTED')
+    run(0.3, 'sport', action=target, stand='up', motion=motion)
+    run(0.3, 'sport', action=after, stand='up', motion=1013 if case == 'previous_still_moving' else 1006)
+    run(POSE_NO_WAIT_S + 0.5, 'sport', action=after, stand='up', motion=100)
+    assert said(played).count('act-no') - before == 1
+    r.close()

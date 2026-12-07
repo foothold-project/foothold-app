@@ -283,6 +283,8 @@ def short_window():
 PEEK_S = 0.21
 # 말 도중 정지 확인 (_roll_stop): 1 s 넘은 말은 0.5 s 마다 끝 2 s 를 빠른 받아쓰기로 본다
 ROLL_MIN_S, ROLL_S, ROLL_WINDOW_S = 1.0, 0.5, 2.0
+TAIL_STOP_S = 1.2   # 창 안 말의 끝만 따로 받아쓰는 길이 (_tail_stop)
+ROLL_KEEP_S = 0.4   # 메아리로 버린 조각 뒤 남기는 끝 (그 끝에 걸친 사람 말 첫 소리)
 FRAME_S = FRAME / WAKE_RATE
 # 메아리 STOP 거르기 (팀장 실기 12/07 21:07:57 「정 지배하기.」 · 21:11:17 「정지근, 시행하겠습니다.」: 로봇 자기 안내 말을
 # 마이크가 정지로 받아써 잠금. 팀장 규칙 「에이전트가 스스로 거는 STOP 없음」 · 조정 21:30). 로봇이 말하는 동안 또는 말이 끝난 뒤
@@ -734,8 +736,10 @@ class Runner:
         self.speak_from = None  # 지금 재생이 시작된 때 (재생 중이 아니면 None)
         self.heard_end = None  # 방금 끝난 말 조각의 녹음 끝 시각 (now - 마이크 줄에 쌓인 소리)
         self.act_timeout = False  # act_next 가 몸 동작의 시간 초과 못 함 (몸을 보고 낸다)
-        self.acting_at = float('-inf')  # 순정 동작 코드로 **바뀐** 것을 마지막으로 본 때
+        self.acting_req = None  # 마지막 동작 시작 (순정 동작 코드 밖 -> 안) 때 마지막으로 본 사용자 동작 요청 (번호, 동작)
         self.motion_last = None  # 마지막으로 본 순정 motion_state (바뀜만 셈)
+        self.act_last = None     # 마지막으로 본 사용자 동작 결과의 (요청 번호, 동작)
+        self.act_timeout_req = None  # 시간 초과로 끝난 몸 동작 요청의 (요청 번호, 동작)
         self.ready_inflight = self.registered_inflight = self.periodic_inflight = False  # 줄에 넣고 아직 끝나지 않음
         self.stop_retry_at = None  # 사람 STOP 말을 스피커가 거절함: 이때부터 잠긴 동안 다시 (Codex 15:28 반려 1)
         self.server_lost_said = False
@@ -856,15 +860,28 @@ class Runner:
             lag = 0.0
         return self.now() - max(0.0, lag)
 
-    def _echo_stop(self, heard, seconds):
-        """이 정지 글을 메아리로 버릴까: 녹음 구간 [끝 - seconds, 끝] 이 재생 구간 (+ ECHO_GUARD_S) 과 겹치고 정지 낱말로 끝나지 않으면."""
+    def _guarded(self, seconds):
+        """녹음 구간 [끝 - seconds, 끝] 이 재생 구간 (+ ECHO_GUARD_S) 과 겹치는가."""
         end = self.heard_end if self.heard_end is not None else self._recorded_end()
         start = end - max(0.0, seconds)
         spans = list(self.spoke) + ([(self.speak_from, float('inf'))] if self.speak_from is not None else [])
         if self.speaker is not None:
             spans += self.speaker.played_spans()
-        guarded = any(start <= b + ECHO_GUARD_S and end >= a for a, b in spans)
-        if guarded and not stop_ends(heard):
+        return any(start <= b + ECHO_GUARD_S and end >= a for a, b in spans)
+
+    def _tail_stop(self, utterance):
+        """로봇 말 동안 · 뒤 창에 녹음된 말이 정지로 판정되지 않았을 때, 말 끝 TAIL_STOP_S 만 따로 받아써 정지 낱말로 끝나면 그 글.
+        안내 말끝에 겹친 사람 「정지」 는 안내 글 전체를 받아쓰면 묻힌다 (Codex VERIFY-2101-R2 막음 1 · 기존 시험 caltail stop2).
+        창 밖 · 짧은 말은 보지 않는다 (받아쓰기 한 번 더는 창 안의 긴 말에만)."""
+        seconds = len(utterance) / 2 / WAKE_RATE
+        if seconds < TAIL_STOP_S + 0.3 or not self._guarded(seconds):
+            return None
+        heard = self._unlocked(self.flow.hear, utterance[-int(TAIL_STOP_S * WAKE_RATE) * 2:])
+        return heard if stop_said(heard, self.flow.names, self.flow.threshold) and stop_ends(heard) else None
+
+    def _echo_stop(self, heard, seconds):
+        """이 정지 글을 메아리로 버릴까: 녹음 구간 [끝 - seconds, 끝] 이 재생 구간 (+ ECHO_GUARD_S) 과 겹치고 정지 낱말로 끝나지 않으면."""
+        if self._guarded(seconds) and not stop_ends(heard):
             log.warning('voice stop echo ignored (recorded during / %.0f s after robot speech)', ECHO_GUARD_S)
             return True
         return False
@@ -1005,7 +1022,9 @@ class Runner:
             if target is not None and self.now() - self.act_no_at < POSE_NO_WAIT_S:
                 return  # 자세 못 함 말은 몸이 따라오는지 잠깐 본 뒤 (12/06 19:50:43 실기: 못 함 말 뒤 바로 일어섬)
             if self.act_timeout:
-                if self.acting_at >= self.act_no_at:   # 이 요청 결과를 본 뒤 새로 동작 코드로 바뀜 (Codex 2101: 앞 요청의 동작은 아님)
+                # 마지막 동작 시작이 이 요청 (번호 · 동작이 같음) 의 것일 때만 몸이 이 요청을 한 것으로 본다. 시작은 회신 전이어도
+                # 된다 (21:03 실기: 1006 뒤 TIMEOUT). 앞 요청 · 뒤 다른 요청의 움직임은 아님 (Codex 2101 · R2 막음 2)
+                if self.act_timeout_req is not None and self.acting_req == self.act_timeout_req:
                     self.act_next, self.act_timeout = None, False  # 몸이 동작했다: 회신만 늦음 · 못 함 말 없음
                     return
                 if self.now() - self.act_no_at < POSE_NO_WAIT_S:
@@ -1152,10 +1171,6 @@ class Runner:
 
     def _act_track(self, now):
         """앱 동작 단추 일곱의 결과를 따라간다. 사용자 요청 번호만 (이어 하기 앞 단계 <번호>~<n> 은 말하지 않음)."""
-        motion = now.get('motion')
-        if motion in ACTING_CODES and motion != self.motion_last:
-            self.acting_at = self.now()
-        self.motion_last = motion
         for slot in ('action_result', 'posture_result'):
             res, seen = now.get(slot), self.act_seen[slot]
             if res == seen:
@@ -1167,10 +1182,13 @@ class Runner:
             act = ACT_OF.get(action)
             if act is None or '~' in request_id:
                 continue
+            if slot == 'action_result':
+                self.act_last = (request_id, action)
             same = seen is not None and seen[0] == request_id
             if status in ('REJECTED', 'FAILED') and code not in ACT_QUIET:
                 self.act_no_at = self.now()
                 self.act_timeout = act in GESTURE and code == 'TIMEOUT'
+                self.act_timeout_req = (request_id, action) if self.act_timeout else None
                 why = WHY_OF.get(code, 'robot')
                 # 이름 (기록 · 3 초 묶음) 은 동작마다, 소리는 못 함 말 하나 (act-no) + 까닭
                 if why == 'remote' and self.remote_said:  # 리모컨 까닭은 켜진 뒤 한 번만 (팀장 12/05 14:54): 그 뒤는 못 함 말만
@@ -1188,6 +1206,12 @@ class Runner:
             elif code in ACT_STARTED[slot] and status in ('RUNNING', 'SUCCEEDED') and not (
                     same and seen[3] in ACT_STARTED[slot]):  # 한 요청에 한 번 (STARTED → SDK_ACCEPTED 를 두 번 말하지 않음)
                 self.act_start = (f'act-{act}', ACT[act], ACT_PARTS.get(act, (f'act-{act}',)))
+        # 결과 다음에 몸: 같은 조각에 온 새 요청 결과와 동작 시작은 그 새 요청의 것
+        motion = now.get('motion')
+        if motion in ACTING_CODES and self.motion_last not in ACTING_CODES:
+            # 동작 시작만 센다 (동작 코드 밖 -> 안). 앞 동작이 이어 가는 1006 -> 1013 은 새 동작이 아니다 (Codex VERIFY-2101-R2 막음 2)
+            self.acting_req = self.act_last
+        self.motion_last = motion
 
     def _stand_track(self, now):
         """리모컨 일어섬: 자세 쪽이 'down' (엎드림 · 앉음 · 저수준 감쇠) 에서 'up' 으로 바뀐 조각. 처음 본 값은 기준만.
@@ -1521,6 +1545,9 @@ class Runner:
                 t0 = self.now()
                 said, heard = self._unlocked(self.flow.stop_heard, utterance)
                 said = said and not self._echo_stop(heard, len(utterance) / 2 / WAKE_RATE)
+                if not said:
+                    tail_heard = self._tail_stop(utterance)
+                    said, heard = (True, tail_heard) if tail_heard is not None else (said, heard)
                 self._trace('stop' if said else 'stop_only_ignored', t0, why)
                 if said:
                     self._stop_now(heard)
@@ -1536,6 +1563,12 @@ class Runner:
                 self.flow.until = None
                 self._trace('wake_changed', t0, ('wake_off',))
                 continue
+            if kind in ('echo', 'ignore'):
+                tail_heard = self._tail_stop(utterance)
+                if tail_heard is not None:
+                    self._trace('stop', t0, ('tail',))
+                    self._stop_now(tail_heard)
+                    return
             if kind != 'wake':
                 self._trace(kind, t0, ())
             if kind == 'echo':
@@ -1575,6 +1608,10 @@ class Runner:
         if not (stop_said(heard, self.flow.names, self.flow.threshold) and not self.flow.own_echo(heard, partial=True)):
             return False
         if self._echo_stop(heard, ROLL_WINDOW_S):
+            # 메아리로 버린 조각은 듣던 말에서 뗀다: 안내 말끝에 겹친 사람 「정지」 가 안내 글 전체에 묻혀 정지 낱말로 끝나지
+            # 않게 되는 것 (r3 는 메아리를 정지로 받으며 비워 우연히 따로 들었다 · Codex VERIFY-2101-R2 막음 1)
+            seg.drop_heard(ROLL_KEEP_S)
+            self.roll_at = len(seg.frames)
             return False
         seg.reset()
         self.roll_at = 0
