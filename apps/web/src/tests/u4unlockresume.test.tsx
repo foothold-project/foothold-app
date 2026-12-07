@@ -499,6 +499,37 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     act(() => { push('r7', { latched: true, stop_gen: (st.r7.stop_gen ?? 0) + 1, speed: 0 }); }); tick(500);
     expect(w.of('unlock')).toHaveLength(0); expect(st.r7.latched).toBe(true);
   });
+  // Codex VERIFY-WEB-UNLOCK 22:23 막음 1 재현: 잠금 20 에서 누름 → 조종권 주기 전에 새 STOP 21 + 정지 확인 → 조종권 옴. 21 은 누른 뒤 걸린 STOP 이라 풀지 않음
+  it('[12/07 Codex 막음 1] 잠금 20 · 누름 → 조종권 오기 전에 새 STOP 21 · 정지 확인 → 조종권 옴: unlock 0 · 잠긴 채', () => {
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { stop_gen: 20 }); });
+    const a0 = w.auto!; let took: Parameters<typeof a0>[0] | null = null;
+    w.auto = (m) => (m.t === 'lease.take' ? void (took = m) : a0(m));   // 받기 답을 늦춤
+    click(begin()); tick(100);
+    expect(w.of('lease.take')).toHaveLength(1); expect(w.of('unlock')).toHaveLength(0);
+    act(() => { push('r7', { latched: true, stop_gen: 21, stop_applied: true, speed: 0 } as Partial<ScreenState>); }); tick(100);
+    act(() => { a0(took!); }); tick(2000);
+    expect(w.of('unlock')).toHaveLength(0); expect(st.r7.latched).toBe(true);
+    expect(w.of('posture').length + w.of('action').length + w.of('gait').length).toBe(0);
+  });
+  it('[12/07 Codex 막음 1 대조] 잠금 20 · 누름 → 조종권 옴(세대 그대로): 누르기 전 잠금 20 만 한 번 풂', () => {
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { stop_gen: 20 }); });
+    const a0 = w.auto!; let took: Parameters<typeof a0>[0] | null = null;
+    w.auto = (m) => (m.t === 'lease.take' ? void (took = m) : a0(m));
+    click(begin()); tick(100);
+    act(() => { a0(took!); }); tick(500);
+    expect(w.of('unlock')).toMatchObject([{ robot: 'r7', stop_gen: 20 }]); expect(st.r7.latched).toBe(false);
+  });
+  it('[12/07 Codex] PC 두 번 빠르게 누름 · 받기 답 늦춤 → lease.take 1 · 정지 확인 뒤 unlock 1', () => {
+    mount('u-park'); serve('r7');
+    const a0 = w.auto!; let took: Parameters<typeof a0>[0] | null = null;
+    w.auto = (m) => (m.t === 'lease.take' ? void (took = m) : a0(m));
+    click(begin()); click(begin()); tick(100);
+    expect(w.of('lease.take')).toHaveLength(1); expect(w.of('unlock')).toHaveLength(0);
+    act(() => { a0(took!); }); tick(2000);
+    expect(w.of('unlock')).toHaveLength(1); expect(st.r7.latched).toBe(false);
+  });
   // Codex b77e858c P1: 재개가 거절된 뒤 STOP 을 누르면 STOP 줄이 옛 재개 거절 줄보다 먼저
   it('재개 거절 뒤 STOP → STOP 줄이 보이고 재개 거절 줄은 가려짐', () => {
     mount('u-park'); serve('r7');

@@ -41,6 +41,9 @@ function mount(phone: boolean, hash: string, robots: Robot[], user = 'u-park') {
 const PARK = { id: 'u-park', name: '박OO' };
 let me = PARK;
 const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? rawState(r, { stop_applied: true } as Partial<ScreenState>)), ...p }; w.recv(st[r]); };
+
+/** 12/07 Codex 막음 2: 폰 「조종 시작」 은 정지 확인(stop_applied true · 출력 · 속도 0) 뒤에만 풂 → 누르기 전 이 고정 상태에 정지 적용 보고를 넣는다 */
+const confirmStop = () => act(() => { Object.keys(st).forEach((id) => { if (st[id]?.latched === true) push(id, { stop_applied: true } as Partial<ScreenState>); }); });
 function serve(...ids: string[]) {
   w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!; st = {};
   w.auto = (m) => {
@@ -78,7 +81,7 @@ describe('워커 멈춤 · 누른 채', () => {
     mount(true, '#/drive/r7', ROBOTS.map((r) => ({ ...r, serverDrive: true })));
     serve('r7');
     click(btn('조종'));
-    click(btn('조종 시작')); tick(100);
+    (confirmStop(), click(btn('조종 시작'))); tick(100);
     const after = stallWhileHeld('KeyW');
     expect(after.length).toBeGreaterThan(0);
     expect(after[0]).toEqual([1.5, 0, 0]);
@@ -90,7 +93,7 @@ describe('워커 멈춤 · 누른 채', () => {
     mount(true, '#/drive/r7', ROBOTS.map((r) => ({ ...r, serverDrive: true })), 'u-kim');
     serve('r3', 'r7', 'r1');
     click(btn('조종'));
-    click(btn('조종 시작')); tick(100);
+    (confirmStop(), click(btn('조종 시작'))); tick(100);
     const after = stallWhileHeld('KeyW');
     expect(after.length).toBeGreaterThan(0);
     expect(after[0]).toEqual([1.5, 0, 0]);
@@ -101,8 +104,8 @@ describe('워커 멈춤 · 누른 채', () => {
     mount(true, '#/drive/r7', ROBOTS.map((r) => ({ ...r, serverDrive: true })), 'u-kim');
     serve('r3', 'r7', 'r1');
     click(btn('조종'));
-    click(btn('조종 시작')); tick(100);
-    act(() => { push('r7', { latched: true, latch_reason: 'STOP_LATCHED' } as never); }); tick(100);
+    (confirmStop(), click(btn('조종 시작'))); tick(100);
+    act(() => { push('r7', { latched: true, latch_reason: 'STOP_LATCHED', stop_gen: st.r7.stop_gen! + 1 } as never); }); tick(100);   // 새 STOP = 새 세대(같은 세대 풀기를 기다리는 동안의 두 번째 누름은 무시 · Codex 막음 2)
     expect($('.u1-chip .u1-st')!.textContent).toBe('정지 잠금');   // W128 이름 하나
     const again = btn('조종 시작');
     expect(again).toBeTruthy(); expect(again.disabled).toBe(false);

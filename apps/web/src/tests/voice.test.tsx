@@ -80,6 +80,9 @@ const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
 const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const key = (type: 'keydown' | 'keyup', code: string) => act(() => { window.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true })); });
 const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r)), ...p }; act(() => { w.recv(st[r]); }); };
+
+/** 12/07 Codex 막음 2: 폰 「조종 시작」 은 정지 확인(stop_applied true · 출력 · 속도 0) 뒤에만 풂 → 누르기 전 이 고정 상태에 정지 적용 보고를 넣는다 */
+const confirmStop = () => { Object.keys(st).forEach((id) => { if (st[id]?.latched === true) push(id, { stop_applied: true } as Partial<ScreenState>); }); };
 function serve(sock: FakeWS) {
   w = sock; st = {};
   w.auto = (m: Msg) => {
@@ -134,7 +137,7 @@ function mountPhone() {
 describe('말하기 (A6 · 폰 조종 화면)', () => {
   it('같은 길: 들린 이동은 폰 cmd 틱이 그 시간 동안 싣고 뒤 0 · 손잡이 · 키가 오면 버림 · 정지는 rt.stop', async () => {
     mountPhone(); serve(FakeWS.last);
-    click(btn('조종')); click(btn('조종 시작')); tick(100);
+    click(btn('조종')); (confirmStop(), click(btn('조종 시작'))); tick(100);
     expect(talkBtn()).not.toBeNull();
     expect($('[data-a24="wake"]')).toBeNull();   // 「헤이 <이름> 듣기」 알약은 화면에서 뺌(팀장 00:50)
     await speak(ok(FWD));
@@ -154,7 +157,7 @@ describe('말하기 (A6 · 폰 조종 화면)', () => {
 describe('말하기 (A6 · 폰 준비)', () => {
   it('[MOB 6469fd58] 폰: 말 이동 중 걷기 모드 시트를 열면(입력 0) 말 이동도 버림 · 그 뒤 0', async () => {
     mountPhone(); serve(FakeWS.last);
-    click(btn('조종')); click(btn('조종 시작')); tick(100);
+    click(btn('조종')); (confirmStop(), click(btn('조종 시작'))); tick(100);
     await speak(ok(FWD));
     tick(200); expect(lastCmd()).toEqual([0.5, 0, 0]);
     click($('[data-a23="mode"]')!);
@@ -163,7 +166,7 @@ describe('말하기 (A6 · 폰 준비)', () => {
   });
   it('폰: 조종 준비 안 됨(연결 끊김)일 때 받은 이동은 받는 순간 버림 · 다시 준비돼도 그 말로 움직이지 않음 (Codex A6 2차 P2 · drive.tsx gate)', async () => {
     mountPhone(); serve(FakeWS.last);
-    click(btn('조종')); click(btn('조종 시작')); tick(100);
+    click(btn('조종')); (confirmStop(), click(btn('조종 시작'))); tick(100);
     push('r7', { connection: 'OFFLINE' } as never); tick(100);   // 폰 준비 = 잠금 칩 「조종 중」 (엎드림은 폰 준비를 바꾸지 않음)
     const n0 = w.of('cmd').length;
     await speak(ok(FWD));
@@ -178,7 +181,7 @@ describe('말하기 (A6 · 폰 준비)', () => {
 describe('말하기 (A6 · 폰 실기)', () => {
   it('폰 실기: 들린 앞으로 = 키와 같은 표 값 [1.5, 0, 0] 을 2 초 · 그 뒤 0 (서버 축 값 0.5 는 쓰지 않음 · mai 19:02)', async () => {
     r7 = {}; mountPhone(); serve(FakeWS.last);
-    click(btn('조종')); click(btn('조종 시작')); tick(100);
+    click(btn('조종')); (confirmStop(), click(btn('조종 시작'))); tick(100);
     await speak(ok(FWD));
     expect($('[data-act-msg]')!.textContent).toContain(`${heard('전진.')} · 앞으로 ${VOICE_REAL_S} 초`);
     tick(200); expect(lastCmd()).toEqual(TABLE.up);
@@ -189,7 +192,7 @@ describe('말하기 (A6 · 폰 실기)', () => {
 describe('말하기 (A6 · 폰 상한)', () => {
   it('폰도 들린 이동 축을 손 입력과 같은 허용 표로 검사 · 밖이면 0', async () => {
     mountPhone(); serve(FakeWS.last);
-    click(btn('조종')); click(btn('조종 시작')); tick(100);
+    click(btn('조종')); (confirmStop(), click(btn('조종 시작'))); tick(100);
     await speak(ok({ ...FWD, drive: { axes: [9, 0, 0], duration_s: 2 } }));
     tick(200); expect(lastCmd()).toEqual([0, 0, 0]);
   });
@@ -331,7 +334,7 @@ describe('말하기 (A6 · 로봇 탭)', () => {
   it('폰도 features.voice 가 없으면 말하기 단추 없음', async () => {
     feat = false; await act(async () => { await api.session(); });
     mountPhone(); serve(FakeWS.last);
-    click(btn('조종')); click(btn('조종 시작')); tick(100);
+    click(btn('조종')); (confirmStop(), click(btn('조종 시작'))); tick(100);
     expect($('[data-u1-talk]')).toBeNull();
     feat = true; await act(async () => { await api.session(); });
     expect($('[data-u1-talk]')).not.toBeNull();

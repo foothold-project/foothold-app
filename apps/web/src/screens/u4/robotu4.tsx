@@ -2011,6 +2011,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const startGo = () => {
     if (lentWhy) return say(lentWhy);
     if (mine) return goNow();
+    goGen.current = rt.get(r.id).state?.stop_gen;   // 누른 때의 잠금 세대(Codex 22:23 막음 1): 받는 동안 새로 걸린 STOP 은 풀지 않음
     goPhase.current = 'take'; goAt.current = rt.now(); d.take(); kick((k) => k + 1);
   };
   useEffect(() => {
@@ -2027,7 +2028,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     // 시간 안에 조종권 · 정지 확인이 안 오면 까닭 한 줄(옛: 조용히 끝 = 「눌렀는데 아무 일도 없음」)
     if (rt.now() - goAt.current! > AUTO_RESUME_MS) { end(); if (!goSent.current) say(!x.lease ? (d.takeWhy || TAKE_LATE) : heldGap(xs, r.sim === true) || UNLOCK_WAIT); return undefined; }
     // 받기가 끝났으면 창 한 번(실기) · 시뮬 · 데모는 곧장 풀기 차례
-    if (goPhase.current === 'take' && x.lease) { goNow(); return undefined; }
+    // 받기 끝: 누른 때의 세대 그대로일 때만 풀기 차례(세대는 누른 때 값 유지 · goNow 처럼 새로 잡지 않음). 그 사이 새 STOP 이면 풀지 않고 까닭 한 줄
+    if (goPhase.current === 'take' && x.lease) {
+      if (xs?.latched === true && xs.stop_gen !== goGen.current) { end(); say(UNLOCK_WAIT); return undefined; }
+      goSent.current = false; goPhase.current = 'unlock'; goAt.current = rt.now(); kick((k) => k + 1); return undefined;
+    }
     // 창에서 누른 뒤 새 STOP(세대 바뀜)이면 그 STOP 은 풀지 않음(검토 H1 · 다시 「조종 시작」)
     if (goPhase.current === 'unlock' && xs?.latched === true && xs.stop_gen !== goGen.current) { end(); say(UNLOCK_WAIT); return undefined; }
     // 기다리는 중 조종권을 잃으면 끝(풀기 없음)

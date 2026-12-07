@@ -52,6 +52,8 @@ import { KIND_NAME, robotKind } from './fleetorder';
 
 /** 동작 접수 뒤 이 시간 안에 결과가 오지 않으면 안내를 바꾼다(W187). */
 const ACT_WAIT_MS = 10_000;
+/** 잠금 띠 「조종 시작」 뒤 정지 확인을 기다리는 상한(PC 로봇 탭 AUTO_RESUME_MS 와 같은 10 s · 12/07) */
+const START_UNLOCK_MS = 10_000;
 /** 남은 시간을 그리려고 on 인 동안 0.2 s 마다 다시 그림. 시각은 단조 시계 */
 function useNow(on: boolean) {
   const [, tick] = useState(0);
@@ -592,9 +594,25 @@ function Screen(c: Ctx) {
   //  보냄 → 「푸는 중」 · 서버 거절 글은 rt notice 띠(l.notice) 하나 · UNLOCK_WAIT_MS 안에 안 풀리면 「풀리지 않음」(서버 거절 까닭 unlock_refused 가 있으면 그 까닭 · PC 섬과 같은 latchLine 꼬리)
   const [unlockAt, setUnlockAt] = useState<{ at: number; gen: number | null | undefined } | null>(null), [, unlockKick] = useState(0);
   const unlockGo = () => { setUnlockAt({ at: rt.now(), gen: l.state?.stop_gen }); rt.unlock(r.id); };
-  // 팀장 12/07 실기 21:11 (owner-test-2101 · 11/30 「풀기는 「조종 시작」」): 잠금 띠 · 정지 자리 「조종 시작」 한 번 = 확인 창 없이 옛 창 「일어서기」 와 같은 unlockGo 하나.
-  //  몸은 그대로(자세 명령 없음) · 누른 때의 stop_gen 을 싣고 서버 · 에이전트 관문(정지 확인 · 리모컨 우선)은 그대로. 결과는 아래 unlockNote 한 줄
-  const startUnlock = unlockGo;
+  // 팀장 12/07 실기 21:11 (owner-test-2101 · 11/30 「풀기는 「조종 시작」」): 잠금 띠 · 정지 자리 「조종 시작」 한 번 = 확인 창 없이 풀기. 몸은 그대로(자세 명령 없음).
+  //  Codex 22:23 막음 2: 누른 때의 stop_gen 에만 · 내 조종권 · 정지 확인(stopConfirmed: 정지 적용 · 출력 · 속도 0)이 서는 첫 순간 unlock 한 번(PC 로봇 탭 startGo 와 같은 관문).
+  //  기다리는 중 · 보낸 답을 기다리는 중의 두 번째 누름은 무시. START_UNLOCK_MS 안에 정지 확인이 안 서면 보내지 않고 까닭 한 줄
+  //  기다림 · 보낸 풀기는 ref 로 잡는다: 받은 답이 같은 틱에 다시 그리게 해도 옛 상태로 두 번 보내지 않게(12/07 시험 51 건)
+  const goAt = useRef<{ at: number; gen: number | null | undefined } | null>(null), goSent = useRef<{ at: number; gen: number | null | undefined } | null>(null), [, goKick] = useState(0);
+  const startUnlock = () => {
+    const gen = rt.get(r.id).state?.stop_gen, sent = goSent.current;
+    if (goAt.current || (sent && rt.now() - sent.at < UNLOCK_WAIT_MS && gen === sent.gen)) return;
+    goAt.current = { at: rt.now(), gen }; goKick((k) => k + 1);
+  };
+  useEffect(() => {
+    const go = goAt.current;
+    if (!go) return;
+    const x = rt.get(r.id), xs = x.state;
+    if (!x.lease || xs?.latched !== true || xs.stop_gen !== go.gen) { goAt.current = null; return; }   // 조종권 잃음 · 다른 곳에서 풀림 · 새 STOP = 보내지 않음(검토 H1)
+    if (stopConfirmed(xs)) { goAt.current = null; goSent.current = { at: rt.now(), gen: go.gen }; unlockGo(); return; }
+    if (rt.now() - go.at > START_UNLOCK_MS) { goAt.current = null; say(STOP_PENDING_ACT); return; }
+    const t = window.setTimeout(() => goKick((k) => k + 1), 100); return () => clearTimeout(t);
+  });
   const unlockLive = !!unlockAt && mine && l.state?.latched === true && l.state?.stop_gen === unlockAt.gen;
   useEffect(() => { if (unlockAt && !unlockLive) setUnlockAt(null); }, [unlockAt, unlockLive]);
   useEffect(() => { if (!unlockLive) return; const t = window.setTimeout(() => unlockKick((k) => k + 1), Math.max(0, UNLOCK_WAIT_MS - (rt.now() - unlockAt!.at)) + 10); return () => clearTimeout(t); }, [unlockLive, unlockAt]);
