@@ -47,7 +47,7 @@ describe('시안 밝은 판 light.pv.css', () => {
   it('어둠 판 상태 표지(dark.pv.css): 경고 칸 #FF4D4F 12 % · 「과열」 #FF4D4F 바탕 검은 글자 · 예행 #4C9BFF 점선', () => {
     const dk = readFileSync(join(__dirname, '..', 'proto', 'dark.pv.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const r = Object.fromEntries([...dk.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1].trim(), m[2]]));
-    expect(Object.keys(r)).toEqual(['.proto .warncell', '.proto .warntag', '.proto .rehearse:not(.btnp)']);
+    expect(Object.keys(r)).toEqual(['.proto .warncell', '.proto .warntag', '.proto .rehearse:not(.btnp)', '.proto:not(.light) [data-dim-seg] button:not(.on):not([aria-pressed="true"]):not([data-big="sim"])']);   // 넷째 = 2D · 3D 고르지 않은 쪽 흰 글(12/07 11:35 · dimseg-1207)
     expect(r['.proto .warncell']).toBe('background:rgba(255,77,79,.12);border:1px solid #FF4D4F');
     expect(r['.proto .warntag']).toBe('background:#FF4D4F;color:#000000');
     expect(r['.proto .rehearse:not(.btnp)']).toBe('border:1px dashed #4C9BFF;color:#4C9BFF');

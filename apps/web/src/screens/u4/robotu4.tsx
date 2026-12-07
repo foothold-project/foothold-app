@@ -20,6 +20,7 @@ import { RUN_END, idleSim, runOn, lost, ownerName, robotStatus, type Robot, batP
 import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
 import { HEAT_SAY, HEAT_WORD, IC, ic, heatGroup, hotOver, PLAN_DARK, facts, heatRed, heatStage, onMap, hotJoint as hotOf, lying as tileLying, stateWord, tempLevel, tileBadge, useAvail, availOnRun, type Avail, type HeatStage } from '../../proto/u5';
 import { Battery } from './battery';
+import { Lock } from '../mapscen';
 import { mapDots } from '../../proto/u5map';
 import { KindIcon } from './kindicon';
 import { LiveMetrics, rttOf } from './metrics';
@@ -1424,7 +1425,7 @@ function Check({ c, r, meas, measLock = '' }: { c: Ctx; r: Robot; meas?: NonNull
       {/* 측정은 「상세」 옆(팀장 20:03 · 15). 누르면 표 위에 뜨는 판이 아니라 상세처럼 이 칸 안 보기로 바뀜(팀장 12/03 22:30 261 「vy 단추 판이 표를 덮음」) */}
       {/* 조종권이 없을 때도 같은 자리 · 회색 잠금(시안 B2 머리 「상세 · 측정」 · 숨기지 않음 · 조정 12/07 07:02). 누르면 까닭 한 줄 */}
       {meas ? <span className="meas" data-u4-measure data-open={sub === 'meas' || undefined}><button type="button" className="btn" aria-expanded={sub === 'meas'} onClick={() => setSub(sub === 'meas' ? 'list' : 'meas')} data-u4-meas-open>측정</button></span>
-        : measLock && <span className="meas" data-u4-measure="lock"><button type="button" className="btn" aria-disabled="true" title={measLock} onClick={() => setLockWhy(!lockWhy)} data-u4-meas-open>측정</button></span>}
+        : measLock && <span className="meas" data-u4-measure="lock"><button type="button" className="btn" aria-disabled="true" title={measLock} onClick={() => setLockWhy(!lockWhy)} data-u4-meas-open><Lock />측정</button></span>}
       <span className="mu2" style={{ fontSize: '13px', marginLeft: 'auto' }} role="status" data-u4-check-head>{mineOrAdmin ? checkHead(list, run.at, run.i) : ''}</span></div>
     {lockWhy && !meas && measLock && <p className="chkwhy" role="status" data-u4-meas-lock>{measLock}</p>}
     {sub === 'meas' && meas ? <Measure m={meas} /> : sub === 'detail' ? <Detail key={r.id} c={c} r={r} /> : !mineOrAdmin ? <p className="mu" style={{ padding: '0 18px' }} data-u4-check-none>내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.</p>

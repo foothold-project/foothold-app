@@ -353,6 +353,9 @@
 /* 측정(총괄 · 팀장 20:03 · 15): 점검 칸 머리 「순서 점검 · 상세」 옆 단추 · 누르면 그 아래 칸 */
 .u4 .chk .meas{position:relative;display:inline-flex}
 .u4 .chk .meas>.btn{height:34px;padding:0 14px;font-size:13px}
+/* 조종권 없는 「측정」 잠금: 자물쇠 + 회색 글 · 옅은 테두리(경보 칸 잠금 .u4-al-open 과 같은 결). 흐림 .55 만으로는 어두운 판에서 「상세」 와 같은 단추로 보였음(공개 12/07 11:35) */
+.u4 .chk .meas[data-u4-measure="lock"]>.btn{flex-direction:row;gap:6px;opacity:1;color:rgba(255,255,255,.55);border-color:rgba(255,255,255,.22);background:transparent;cursor:default}
+.proto.light .u4 .chk .meas[data-u4-measure="lock"]>.btn{color:#5E6662;border-color:#DCE0DE}
 .u4 .chk .measpane .btn{height:34px;padding:0 12px;font-size:13px}
 .u4 .chk .measpane .chkwhy{margin:12px 18px 0;color:var(--mu2);font-size:13.5px}
 /* 점검 「상세」 최근 사건은 접지 않고 바로(팀장 20:03 · 15) */
