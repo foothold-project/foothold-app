@@ -148,6 +148,7 @@ class Client:
         self._outgoing = None
         self._overflow = None
         self.storage_blocked = False
+        self.storage_warned = False
         self.session.emit_history = False
         self.session.before_history = self._before_history
         self._ensure_history()
@@ -159,7 +160,7 @@ class Client:
             return  # run()/the first async entry installs the worker
         self.session._messages.background(
             lambda error: self._storage_problem(type(error).__name__),
-            lambda: self._storage_problem('BACKPRESSURE'))
+            lambda: self._storage_problem('BACKPRESSURE'), on_ready=self._storage_ok)
 
     def _before_history(self):
         # Session is synchronous: publish its already-decided safe motion before
@@ -173,15 +174,19 @@ class Client:
         self._ensure_history()
 
     def _storage_problem(self, reason):
-        if self.storage_blocked:
+        # 기록 저장 장애는 경고 · 앱 알림 (HISTORY_STORAGE_BLOCKED) 만. STOP · 잠금 · 조종권 · 연결 · 움직임은 그대로
+        # (팀장 규칙: STOP 은 앱 STOP · 음성 STOP 둘뿐, 에이전트가 스스로 거는 STOP 없음 · Codex VERIFY-ECHO).
+        # 저장이 다시 되면 (_storage_ok) 다음 장애를 다시 알린다.
+        if self.storage_warned:
             return
-        self.storage_blocked = True
-        self._outgoing = None
-        # Physical STOP/zero precede metadata, error events and worker waits.
-        self._emit(Effects((MotionCommand('stop'), MotionCommand(velocity=Z))))
-        if self._overflow is not None:
-            self._overflow.set()
+        self.storage_warned = True
+        logging.getLogger(__name__).warning('HISTORY_STORAGE_BLOCKED reason=%s (motion and lock unchanged)', reason)
         self._emit(self.session.storage_blocked(reason))
+
+    def _storage_ok(self):
+        io = self.session._messages.io
+        if io is None or (io.writable.is_set() and io.error is None):
+            self.storage_warned = False
 
     def _emit(self, effects: Effects):
         # This ordering is mandatory: stop/apply locally before hello or state ACK.

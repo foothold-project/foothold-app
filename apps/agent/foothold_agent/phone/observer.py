@@ -187,9 +187,7 @@ class Observer:
         return Effects(())
 
     def storage_blocked(self, reason):
-        if self.phone.runs.active:
-            self.phone.runs._halt('PAUSED', 'RECORDING_UNAVAILABLE')
-        self.connected = False
+        # 기록 저장 장애는 알림만 (Client._storage_problem 경고 줄): 기록 실행 · 연결 · 움직임은 그대로 (팀장 규칙)
         return Effects(())
 
     def transport_overflow(self):

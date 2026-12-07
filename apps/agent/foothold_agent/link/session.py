@@ -229,10 +229,10 @@ class Session:
             if message.get('t') in ('event', 'run.update'):
                 try:
                     self._messages.append(deepcopy(message))
-                except Exception:
-                    self.core.stop('history storage unavailable')
-                    self.core._void()
-                    raise
+                except Exception as error:
+                    # 저장이 받지 못한 기록은 버린 수로 앱에 알린다 (LINK_BUFFER_DROPPED). 움직임 · 잠금은 그대로 (팀장 규칙).
+                    self._messages.dropped += self._messages.weight(message)
+                    self.core._safety_log.emit('history_dropped', type(error).__name__, _log_source(), stop_gen=self.core.stop_gen)
         self._buffer_dropped += self._messages.dropped
         self._messages.dropped = 0
         if self._messages or self._buffer_dropped:
@@ -592,19 +592,10 @@ class Session:
         return self._finish((MotionCommand("stop"),), state=True)
 
     def storage_blocked(self, reason):
-        # This is a local storage fault, not the link-loss Q7 policy. No later
-        # recovery may reuse this lease or replay its motion/unlock intent.
-        self.connected = False
-        self._cancel_gait()
-        self.core.stop('history storage blocked')
-        if self.core.controller is not None:
-            self.core.drop(self.core.controller, 'history storage blocked')
-        self.lease_confirmed = False
-        self.lease_id = self.holder_type = self.holder_run_id = None
-        self.core._void()
-        self._pause('HISTORY_STORAGE_BLOCKED', preserve_reason=True)
+        # 기록 저장 장애: 앱에 알리기만 한다. STOP · 잠금 · 조종권 · 연결 · 실행 · 걸음은 그대로
+        # (팀장 규칙: STOP 은 앱 STOP · 음성 STOP 둘뿐 · Codex VERIFY-ECHO 「기록 장애 시 새 STOP」).
         self._event('HISTORY_STORAGE_BLOCKED', reason=reason)
-        return self._finish((MotionCommand('stop'),))
+        return self._finish()
 
     def transport_overflow(self):
         """Drop this transport, retain a stopped snapshot for the next hello."""
