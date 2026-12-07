@@ -5767,6 +5767,59 @@ class RunHistory(Contract):
     ended_at: UTCDateTime | None
 
 
+class RunDayItem(Contract):
+    """하루 실제 보고서의 실행 한 줄 (GET /runs/day-report · 팀장 12/08 02:41).
+    end_battery_pct · walk_m 은 RunChecks 와 같은 셈 (끝 표본 soc · 같은 지도 판 자취 점 사이 거리 합). 재지 못하면 null."""
+    id: UUID
+    robot_id: UUID
+    robot_name: str
+    scenario_id: UUID | None
+    scenario_name: str
+    status: RunStatus | Literal['ABORTED']
+    simulation: bool
+    started_at: UTCDateTime
+    ended_at: UTCDateTime | None
+    end_battery_pct: float | None
+    walk_m: float | None
+    fail_code: str | None
+    path_samples: int = Field(ge=0)
+
+
+class RunDayHit(Contract):
+    at: UTCDateTime
+    robots: list[str]
+    text: str
+    x: float
+    y: float
+
+
+class RunDayCheck(Contract):
+    """count = 전체 수 · items = 앞 RUN_DAY_ITEMS 개 (시각 순)"""
+    count: int = Field(ge=0)
+    items: list[RunDayHit]
+
+
+RUN_DAY_ITEMS = 20
+
+
+class RunDayReport(Contract):
+    """한 층 · 한 운영일 [from_at, to_at) 에 시작한 실행 묶음 (읽기 전용).
+    층 = 실행이 돈 층 또는 그 실행 시나리오 판의 층 (같은 이름의 층이 둘이어도 시나리오 쪽으로 묶임).
+    overlap · dock 는 실제 자취 (runs.path_actual) 로 웹 예행 (dayrehearse) 과 같은 규칙으로 잼:
+    겹침 = near_m 안 · 둘 중 하나 움직임 · 같은 두 로봇은 300 초 안에 한 번 · 6 초 간격 표본.
+    입구 몰림 = 서로 다른 로봇의 첫 · 끝 자리가 dock_m 안 · dock_s 초 안. 자취가 있는 실행이 하나도 없으면 null (재지 않음)."""
+    floor_id: UUID
+    from_at: UTCDateTime
+    to_at: UTCDateTime
+    runs: list[RunDayItem]
+    trail_runs: int = Field(ge=0)
+    near_m: float
+    dock_m: float
+    dock_s: int
+    overlap: RunDayCheck | None
+    dock: RunDayCheck | None
+
+
 class PairingStart(Contract):
     model: Literal['unitree_go2']
     robot_serial: str = Field(pattern=r'^(0|[1-9][0-9]{0,9})-(0|[1-9][0-9]{0,9})$')
