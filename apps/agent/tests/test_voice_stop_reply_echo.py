@@ -1,10 +1,9 @@
 """정지 안내음 되먹임 반복 (Go2 X 12/07 13:58 ~ 14:02 · 85fec03b9 · deploy-voice85/jetson/logs/9-live.log).
 
-로그: 앱 「조종 시작」 으로 풀린 뒤 해제 안내음을 46.52 에 꺼냈고 Go2 가 50.33 에야 다 냈다 (play ok). 메아리 창은 꺼낸 때 + 길이 +
-1.5 s 라 실제 소리 끝보다 먼저 닫혀 49.98 에 그 메아리 「정지 잠금을 …」 로 다시 잠김 (stop_only=speaking). 그 뒤로는 정지 대답
-「정지하였습니다」 (say 길) 가 메아리 목록에 없어 2 ~ 3 초마다 그것을 다시 들어 잠김 (stop_gen 3 → 57, 사이에 알림 말 줄 없음).
-고침: 정지 낱말이 든 로봇 문구는 늦게 닿아도 문구 전체가 비슷하면 메아리 (Flow._phrase_echo) · say 대답도 글을 알린다 (runner.SAID) ·
-이미 잠긴 채 들어온 음성 STOP 은 정지 대답을 다시 내지 않는다 (Codex 0dd5 막음 1 · mai 14:33).
+로그: 앱 「조종 시작」 으로 풀린 뒤 해제 안내음 「정지 잠금을 해제했습니다」 메아리로 다시 잠겼고, 그 뒤 정지 대답 「정지하였습니다」 를
+2 ~ 3 초마다 다시 들어 잠김 (stop_gen 3 → 57). 시각 창으로 메아리를 거르면 창 경계의 사람 STOP 을 놓친다 (Codex 0965 막음).
+대안 판 (12/07 15:18 · 팀장 승인 대기): 로봇 말에서 정지 낱말을 빼서 (「제자리에 섰습니다」 · 「잠금을 풀었습니다」 …) 자기 소리가
+STOP 이 될 수 없게 하고, 사람 STOP 판정은 기준판 그대로. 이미 잠긴 채 들어온 음성 STOP 은 대답을 다시 내지 않는다 (mai 14:33).
 여기서는 실제 안내음 wav 를 Go2 처럼 늦게 (LAG) 마이크로 되먹이고, 사람 「정지」 는 그래도 먹는지 본다.
 """
 import asyncio
@@ -24,47 +23,33 @@ from test_voice_wake import LoopThread
 LAG = 1.6  # Go2 스피커가 받아서 실제로 소리를 내기까지 (로그: 꺼냄 → play ok 3.6 ~ 3.8 s, 안내음 길이 약 2 s)
 
 
-def test_stop_word_phrase_is_echo_even_when_it_arrives_late_but_a_human_stop_is_not():
-    clock = [0.0]
-    flow = W.Flow(lambda pcm: '', ['풋홀드'], now=lambda: clock[0])
-    entry = flow.robot_said('정지 잠금을 해제했습니다.', 1.74, queued=True)
-    flow.robot_playing(entry)
-    clock[0] = 1.74
-    flow.robot_done(entry)  # play ok
-    clock[0] += W.PHRASE_LATE_S - 0.05  # 창 (길이 + 꼬리) 은 닫힘 · 늦게 닿은 소리 (실기 play ok 뒤 1.8 ~ 2.4 s)
-    assert entry[2] <= clock[0]
-    pcm = bytes(int(32000 * 1.7))
-    assert flow.own_echo('정지 참금 해제했습니다.', pcm)
-    assert flow.own_echo('정지 잠금을 해제', partial=True)
-    for human in ('정지', '정지.', '멈춰', '멈춰!'):
-        assert not flow.own_echo(human, bytes(int(32000 * 0.5))), human
-        assert not flow.own_echo(human, partial=True), human
-    assert not flow.own_echo('정지 잠금을 해제했습니다 멈춰 멈춰', bytes(int(32000 * 3.0))), '문구보다 긴 말 = 사람 말이 붙음'
+def _robot_texts():
+    """로봇이 소리로 내는 글 전부: voice-replies/make.py SAY (wav 의 글) · runner CUES · SAID · WHY."""
+    src = (REPLIES / 'make.py').read_text(encoding='utf-8')
+    say = eval(src[src.index('SAY = {') + 6: src.index('\n}\n', src.index('SAY = {')) + 2])
+    return {**{f'say:{k}': v for k, v in say.items()}, **{f'cue:{k}': v[0] for k, v in R.CUES.items()},
+            **{f'said:{k}': v for k, v in R.SAID.items()}, **{f'why:{k}': v for k, v in R.WHY.items()}}
 
 
-def test_stop_reply_phrase_is_human_speech_once_the_late_window_passes():
-    """Codex 12/07 68b9 막음 1: 정지 대답을 다 내고 7 ~ 8 s 뒤 사람 「정지하라」 · 「정지하자」 를 문구 메아리로 버렸다.
-    문구 메아리는 다 낸 뒤 PHRASE_LATE_S 안에서만."""
+def test_robot_never_says_a_stop_word():
+    """12/07 15:18 대안 판: 로봇 말에 정지 낱말이 없으면 늦게 닿은 자기 소리가 STOP 이 될 수 없고, 메아리를 시각 창으로 거를
+    일이 없어 사람 STOP 판정은 기준판 그대로 (Codex 0965 막음: 2.5 s 창 안 「정지하라 · 정지하자 · 정지합시다」 9/9 놓침)."""
+    names = R.sense_names(['풋홀드'])
+    bad = {k: v for k, v in _robot_texts().items()
+           if any(w in W.flat(v) for w in W.STOP_ANY) or W.stop_said(v, names, 0.75)}
+    assert bad == {}
+
+
+def test_human_stop_right_after_the_stop_reply_is_a_stop():
+    """정지 대답을 내는 중 · 다 낸 곧바로 · 2.4 s 뒤 (예전 문구 창 안) 의 사람 「정지하라」 류는 모두 STOP (기준판과 같음)."""
     clock = [0.0]
-    flow = W.Flow(lambda pcm: '', ['풋홀드'], now=lambda: clock[0])
-    entry = flow.robot_said('정지하였습니다.', 1.439, queued=True)
-    flow.robot_playing(entry)
-    pcm = bytes(int(32000 * 1.0))
-    clock[0] = 3.6  # Go2 가 늦게 내는 동안 (play ok 전) 닿은 자기 소리: 메아리 (audio-target echo 2.5 s 지연)
-    assert flow.own_echo('정지하 였습니다.', pcm)
-    clock[0] = 3.94
-    flow.robot_done(entry)
-    clock[0] += 1.8
-    assert flow.own_echo('정지하였습니다.', pcm), '완료 + 1.8 s: 늦게 닿은 자기 소리'
-    clock[0] += W.PHRASE_LATE_S
-    for human in ('정지하였습니다.', '정지하라.', '정지하자.', '정지합시다.', '정지 하하시오.'):
-        assert not flow.own_echo(human, pcm), human
-    stopped = W.Flow(lambda pcm: '정지하라.', ['풋홀드'], now=lambda: clock[0])
-    e = stopped.robot_said('정지하였습니다.', 1.439, queued=True)
-    stopped.robot_playing(e)
-    stopped.robot_done(e)
-    clock[0] += 7.5
-    assert stopped.stop_heard(pcm)[0], '완료 7.5 s 뒤 사람 「정지하라」 는 정지'
+    for heard in ('정지하라.', '정지하자.', '정지합시다.', '정지하시오.', '정지', '멈춰'):
+        flow = W.Flow(lambda pcm, h=heard: h, ['풋홀드'], now=lambda: clock[0])
+        entry = flow.robot_said(R.SAID['stopped'], 1.5, queued=True)
+        flow.robot_playing(entry)
+        for t in (0.5, 1.6, 3.9, 9.0):
+            clock[0] = t
+            assert flow.stop_heard(bytes(32000))[0], (heard, t)
 
 
 def _run(local, start, mic=None):
@@ -119,7 +104,7 @@ def _run(local, start, mic=None):
 
 def test_stop_reply_echo_does_not_stop_again(local):
     gen0, gen, latched = _run(local, lambda r: r._stop_now('정지'))
-    assert latched and gen0 >= 1 and gen == gen0, '정지 대답 「정지하였습니다」 메아리로 다시 잠기면 안 됨'
+    assert latched and gen0 >= 1 and gen == gen0, '정지 대답 메아리로 다시 잠기면 안 됨'
 
 
 @pytest.mark.parametrize('cues', [('unlatched',), ('unlatched', 'control-start'), ('control-start',)])

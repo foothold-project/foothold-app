@@ -21,11 +21,13 @@ from .relay import Relay, RelayError, origin_from_ws
 from .wake import FRAME, RATE as WAKE_RATE, STOP_WORDS, Flow, Segmenter, flat, match, stop_said, voiced_s
 
 log = logging.getLogger('foothold.voice')
-# 대답 소리 (say) 가운데 정지 낱말이 든 것의 글 (voice-replies/make.py 와 같은 글). 그 메아리를 다시 정지로 듣지 않게 Flow 에 알린다
-# (Go2 X 12/07 13:58 ~ 14:02: 정지 대답 「정지하였습니다」 를 2 ~ 3 초마다 다시 들어 stop_gen 3 → 55 · 9-live.log)
-SAID = {'stopped': '정지하였습니다.', 'cue-stop': '정지하였습니다.', 'interrupted': '동작을 멈추었습니다.',
-        'latched': '정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.', 'status_latched': '정지 잠금 중입니다. 앱에서 정지를 풀어 주세요.',
-        'unlatched': '정지 잠금을 해제했습니다.', 'why-latched': '정지 잠금 모드가 활성화되어 있습니다.'}
+# 잠금 · 정지 관련 대답 소리 (say) 의 글 (voice-replies/make.py 와 같은 글). 메아리 창 (Flow.own_echo) 에 알린다.
+# 로봇 말에는 정지 낱말 (정지 · 멈춰 · 스톱 …) 을 넣지 않는다 (12/07 15:18 대안 판 · 팀장 승인 대기): Go2 X 12/07 13:58 ~ 14:02 정지 대답
+# 「정지하였습니다」 를 2 ~ 3 초마다 다시 들어 stop_gen 3 → 55 (9-live.log). 시각 창으로 메아리를 거르면 그 경계의 사람 STOP 을 놓친다
+# (Codex 0965 막음). 자기 소리에 정지 낱말이 없으면 늦게 닿아도 STOP 이 아니고, 사람 STOP 판정은 기준판 그대로
+SAID = {'stopped': '제자리에 섰습니다.', 'cue-stop': '제자리에 섰습니다.', 'interrupted': '동작을 중단했습니다.',
+        'latched': '잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.', 'status_latched': '잠금 중입니다. 앱에서 잠금을 풀어 주세요.',
+        'unlatched': '잠금을 풀었습니다.', 'why-latched': '잠금 모드가 활성화되어 있습니다.'}
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
          'held': 'refused', 'remote_active': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
          'refused': 'refused', 'stale': 'refused', 'gate_closed': 'refused',
@@ -49,13 +51,13 @@ READY_RETRY_S = 3.0  # 「준비됐습니다」 를 스피커가 거절했을 �
 CUES = {
     'ready': ('풋홀드, 준비됐습니다', ('ready',)),     # 에이전트가 뜨고 로봇 상태가 처음 신선할 때 한 번 (프로세스마다)
     'policy': ('정책을 켰습니다', ('cue-policy',)),     # policy_running 꺼짐 → 켜짐
-    'stop': ('정지했습니다', ('cue-stop', 'stopped')),
+    'stop': ('제자리에 섰습니다.', ('cue-stop', 'stopped')),
     'remote': ('리모컨을 사용하여 조종 중입니다.', ('why-remote',)),  # 켜진 뒤 처음 리모컨을 만졌을 때 딱 한 번 (팀장 12/03 21:19 · 12/04 12:05 · 12/05 14:54)  # 사람 STOP (latch_cause user_stop) 으로 새로 잠김. 말로 한 정지는 그 대답만
     'mission': ('임무를 시작합니다', ('cue-mission',)),  # 임무 (runs.active) 시작
     # 음성 목표 이동 실패 (12/05 21:16): 길 없음 · 막힘 · 그 밖. 소리는 make.py 같은 MMS 남자 목소리
     'goal-blocked': ('앞이 막혀 갈 수 없습니다.', ('goal-blocked',)),
     'goal-failed': ('지금은 갈 수 없습니다.', ('goal-failed',)),
-    'follow-lost': ('사람을 놓쳐서 멈췄습니다.', ('follow-lost',)),   # 「따라와」 (12/06): 서버가 PERSON_LOST 로 끝냄
+    'follow-lost': ('사람을 놓쳐서 제자리에 섰습니다.', ('follow-lost',)),   # 「따라와」 (12/06): 서버가 PERSON_LOST 로 끝냄
     # 주기 알림 (팀장 11/30 22:40): 쉬는 중 · 임무 중에 주기마다. 주기는 마지막으로 실제로 낸 주기 말 (켜질 때 인사 포함) 부터
     'idle': ('풋홀드, 준비됐습니다', ('ready',)),
     'running': ('풋홀드, 임무 중입니다', ('mission-active',)),
@@ -74,7 +76,7 @@ CUES = {
     # (SessionActor.cues 의 lease · server · battery) 만. 시뮬 · 데모 Hub 는 칸이 없어 말 없음.
     'mission-done': ('임무를 완료했습니다.', ('mission-done',)),        # 임무 끝 (잠김 없이)
     'mission-stopped': ('임무를 중단했습니다.', ('mission-stopped',)),  # 임무 끝 + 정지 잠김
-    'unlatched': ('정지 잠금을 해제했습니다.', ('unlatched',)),
+    'unlatched': ('잠금을 풀었습니다.', ('unlatched',)),
     'control-start': ('조종을 시작하겠습니다.', ('control-start',)),    # 앱이 조종권을 쥠
     'control-end': ('조종을 종료하겠습니다.', ('control-end',)),        # 앱 조종권이 풀림
     'server-lost': ('서버 연결이 끊어졌습니다. 다시 연결하겠습니다.', ('server-lost',)),
@@ -144,7 +146,7 @@ ACT_STARTED = {'action_result': {'SDK_ACCEPTED', 'RUNNER_STARTED'},
 # 까닭 한 마디 (why-<이름>.wav). 동작 · 자세 · 걷기 거절 코드 → 이름. 표에 없는 것은 'robot'.
 WHY = {'held': '현재 조종권이 없습니다. 조종권 요청을 진행하세요.', 'moving': '현재 움직이는 중입니다.',
        'remote': '리모컨을 사용하여 조종 중입니다.', 'busy': '다른 동작을 수행하고 있습니다.',
-       'posture': '지금 자세에서는 할 수 없습니다.', 'latched': '정지 잠금 모드가 활성화되어 있습니다.',
+       'posture': '지금 자세에서는 할 수 없습니다.', 'latched': '잠금 모드가 활성화되어 있습니다.',
        'mode': '현재 모드에서는 진행할 수 없습니다.', 'robot': '로봇이 수신할 수 없습니다.'}
 WHY_OF = {**dict.fromkeys(('NOT_AUTHORIZED', 'AUTHORITY_LOST', 'LEASE_CHANGED', 'DISCONNECTED'), 'held'),
           **dict.fromkeys(('MOVING', 'STALE_STATE'), 'moving'), 'REMOTE_ACTIVE': 'remote',
@@ -726,7 +728,7 @@ class Runner:
 
     def _echo(self, text, pcm, done):
         """낼 말의 글을 Flow 에 알린다 (그 메아리는 글이 같거나 · 정지 낱말 말이면 비슷할 때 버림 · Flow.own_echo).
-        스피커 실이면 창은 꺼내 낼 때부터 (robot_playing). 정지 낱말 문구는 다 낸 뒤 PHRASE_LATE_S 까지 메아리 (Flow._phrase_echo). (start, done) 을 돌려준다."""
+        스피커 실이면 창은 꺼내 낼 때부터 (robot_playing). (start, done) 을 돌려준다."""
         said = getattr(self.flow, 'robot_said', None)
         if not (pcm and text and said is not None):
             return None, done
@@ -736,9 +738,7 @@ class Runner:
         after = done
 
         def finished(ok):
-            if ok:
-                getattr(self.flow, 'robot_done', lambda e: None)(entry)  # 정지 낱말 문구 메아리는 다 낸 뒤 PHRASE_LATE_S 까지
-            else:
+            if not ok:
                 self.flow.robot_dropped(entry)
             if after is not None:
                 after(ok)
@@ -791,7 +791,7 @@ class Runner:
         self.cue_at[name] = self.now()
         self.cue_log.append(name)
         # 이 말의 메아리는 글이 똑같을 때만 버린다 (Flow.own_echo · Codex 12/07 10:06). 창은 스피커가 실제로 꺼내 낼 때부터
-        # (줄에서 기다리는 동안은 닫지 않음 · Codex 12/07 b02e). 정지 낱말 문구는 다 낸 뒤 PHRASE_LATE_S 까지 메아리 (Go2 X 12/07 13:58)
+        # (줄에서 기다리는 동안은 닫지 않음 · Codex 12/07 b02e). 로봇 말에는 정지 낱말이 없다 (SAID · 12/07 대안 판)
         start, done = self._echo(text, pcm, done)
         log.warning('voice cue %s queued', name)  # 낸 말도 한 줄 (결과는 go2_dds 「voice play ok · failed · busy」 줄, 조정 12/03 18:28)
         if not self._play(pcm, done=done, urgent=urgent, keep=name == 'stop', start=start):

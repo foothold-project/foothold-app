@@ -35,15 +35,11 @@ def test_queued_cue_echo_window_opens_when_playback_starts():
     clock[0] = 30.0 + 1.74 + W.ECHO_TAIL_S - 0.01
     assert flow.own_echo('정지 참금 해제했습니다.')
     clock[0] += 0.02
-    assert entry[2] <= clock[0], '낸 뒤 길이 + 꼬리가 지나면 창은 닫힘'
-    assert flow.own_echo('정지 참금 해제했습니다.'), '정지 낱말 문구는 창 뒤에 늦게 닿아도 메아리 (Codex 0dd5 막음 1)'
-    flow.robot_done(entry)  # play ok: 문구 메아리는 지금부터 PHRASE_LATE_S 까지 (68b9 막음 1)
-    clock[0] += W.PHRASE_LATE_S + 0.01
-    assert not flow.own_echo('정지 참금 해제했습니다.'), '다 낸 뒤 PHRASE_LATE_S 가 지나면 사람 말'
+    assert not flow.own_echo('정지 참금 해제했습니다.'), '낸 뒤 길이 + 꼬리가 지나면 닫힘'
     dropped = flow.robot_said('정지 잠금을 해제했습니다.', 1.74, queued=True)
     flow.robot_dropped(dropped)
     clock[0] += 0.01
-    assert dropped[2] <= clock[0], '내지 못하고 버려진 말은 창을 닫는다'
+    assert not flow.own_echo('정지 잠금을 해제했습니다.'), '내지 못하고 버려진 말은 창을 닫는다'
 
 
 def test_runner_cue_window_follows_the_speaker_not_the_queue():

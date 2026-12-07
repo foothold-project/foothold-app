@@ -314,13 +314,7 @@ def test_robot_stop_words_stop_unless_the_robot_just_said_exactly_that(text):
     assert flow.stop_heard(b'x' * 32000) == (False, text)
     assert flow.stop_heard(b'x' * 32000 * 3)[0], '낸 말보다 길면 사람 말이 붙은 것: 정지'
     clock.t += 4.0
-    # Codex 12/07 0dd5 막음 1: 로봇 자기 문구는 꼬리 뒤 늦게 닿아도 메아리 (낸 뒤 PHRASE_LATE_S 까지)
-    assert flow.stop_heard(b'x' * 32000) == (False, text), '정지 낱말 로봇 문구는 늦게 닿아도 메아리'
-    clock.t += 1.0  # 68b9 막음 1: 그 뒤 같은 글은 사람 말
-    assert flow.stop_heard(b'x' * 32000) == (True, text)
-    human = Flow(lambda pcm: '정지', NAMES, now=clock)
-    human.robot_said(text, 2.0)
-    assert human.stop_heard(b'x' * 16000)[0], '사람 「정지」 는 언제나 정지'
+    assert flow.stop_heard(b'x' * 32000)[0], '낸 말 길이 + 꼬리가 지나면 메아리로 보지 않는다'
 
 
 @pytest.mark.parametrize('heard, said', [('정지 잠금을 해제했습니다.', '정지 잠금을 해제했습니다.'),
@@ -386,8 +380,7 @@ def test_a_garbled_echo_of_a_stop_word_cue_is_dropped_only_inside_its_window():
     assert flow.stop_heard(b'x' * 32000 * 2) == (False, '정지 참금 해제했습니다.')
     assert flow.own_echo('정지 잠금을', partial=True) and not flow.own_echo('멈춰', partial=True)
     clock.t += 1.74 + 1.6
-    assert not flow.stop_heard(b'x' * 32000 * 2)[0], '꼬리 뒤에 늦게 닿은 로봇 문구도 메아리 (Codex 0dd5 막음 1)'
-    assert not flow.own_echo('멈춰') and not flow.own_echo('정지'), '사람 정지 낱말은 그대로 정지'
+    assert flow.stop_heard(b'x' * 32000 * 2)[0], '꼬리가 지나면 정지 낱말은 언제나 정지'
 
 
 def test_a_cue_without_a_stop_word_is_dropped_only_when_exactly_the_same():

@@ -252,8 +252,8 @@
     },
     {
       "event": "명령을 마침 · 정지",
-      "ko": "앞으로 이동하였습니다 · 정지하였습니다",
-      "en": "Moved forward · Stopped",
+      "ko": "앞으로 이동하였습니다 · 제자리에 섰습니다",
+      "en": "Moved forward · Holding position",
       "eventEn": "Command done · stopped"
     },
     {
@@ -312,8 +312,8 @@
     },
     {
       "event": "조종 · 리모컨 · 정지 잠금",
-      "ko": "조종을 시작하겠습니다 · 리모컨을 사용하여 조종 중입니다 · 정지 잠금을 해제했습니다",
-      "en": "Control started · Driven by the remote · Stop lock released",
+      "ko": "조종을 시작하겠습니다 · 리모컨을 사용하여 조종 중입니다 · 잠금을 풀었습니다",
+      "en": "Control started · Driven by the remote · Lock released",
       "eventEn": "Control · remote · stop lock"
     },
     {

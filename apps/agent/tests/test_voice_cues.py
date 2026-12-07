@@ -29,7 +29,7 @@ def sit(said):
 def test_cue_wording():
     assert CUES['ready'][0] == '풋홀드, 준비됐습니다'
     assert CUES['policy'][0] == '정책을 켰습니다'
-    assert CUES['stop'][0] == '정지했습니다'
+    assert CUES['stop'][0] == '제자리에 섰습니다.'  # 12/07 대안 판: 로봇 말에 정지 낱말 없음
     assert CUES['mission'][0] == '임무를 시작합니다'
     assert CUES['ready'][1][0] == 'ready' and CUES['stop'][1] == ('cue-stop', 'stopped')
     assert all('—' not in text for text, _ in CUES.values())

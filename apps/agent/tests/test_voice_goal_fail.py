@@ -54,7 +54,7 @@ def test_follow_person_lost_cancel_is_spoken(cls):
     call(cls, fake, 'a', 'cancelled', 'REPLACED')
     call(cls, fake, 'b', 'cancelled', 'PERSON_LOST')
     assert list(voice.GOAL_FAILS) == ['PERSON_LOST']
-    assert runner.CUES['follow-lost'] == ('사람을 놓쳐서 멈췄습니다.', ('follow-lost',))
+    assert runner.CUES['follow-lost'] == ('사람을 놓쳐서 제자리에 섰습니다.', ('follow-lost',))
 
 
 def test_follow_speed_cap_lowers_the_goal_follower():
