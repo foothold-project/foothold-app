@@ -31,7 +31,8 @@ def test_wake_decision_line_carries_the_heard_texts(caplog):
             r._trace('ignore', flow.now(), ())
             r._trace('stop_only_ignored', flow.now(), ('busy',))
     lines = [rec.getMessage() for rec in caplog.records]
-    assert lines[0].endswith(f"fast=해구.|해 구|{'가' * R.HEARD_LOG_CHARS} whisper=헤이 홀드 오늘"), lines[0]
+    # 깨움 비슷한 글은 그 부분만, 다른 말은 글 없이 글자 수만 (Codex a2d9 막음: 명령 · 일상 글이 남음)
+    assert lines[0].endswith('fast=#2|#2|#40 whisper=헤이홀드'), lines[0]
     assert 'fast=' not in lines[1], '한 판정의 글은 한 줄에만'
 
 
@@ -53,7 +54,17 @@ def test_one_breath_command_logs_only_the_wake_words():
     assert flow.step(b'x')[0] == 'command'
     assert flow.heard_log == (['헤이풋홀드'], None)
     flow = Flow(lambda pcm: '멈춰', R.sense_names(NAMES), now=Clock())
-    assert flow.step(b'x')[0] == 'stop' and flow.heard_log == (['-'], None)
+    assert flow.step(b'x')[0] == 'stop' and flow.heard_log == (['#2'], None)
+
+
+@pytest.mark.parametrize('text, logged', [
+    ('엎드려.', '#3'), ('The weather is nice today', '#21'), ('오늘 날씨가 좋아요.', '#8'), ('멈추려.', '#3'),
+    ('헤이 포톨트 앉아', '헤이포톨트'), ('이 포톨트 그만', '이포톨트'), ('데이프톨린!', '데이프톨린'), ('에이프 돌.', '에이프돌')])
+def test_log_keeps_only_wake_like_text(text, logged):
+    # Codex a2d9 막음: 닫힌 창 ignore 줄에 단독 명령 · 일상 문장 · 「헤이 포톨트 앉아」 의 명령 글이 남음
+    flow = Flow(lambda pcm: text, R.sense_names(NAMES), now=Clock())
+    flow.step(b'x')
+    assert flow.heard_log[0][0] == logged
 
 
 @pytest.mark.parametrize('heard, kind, rest', [

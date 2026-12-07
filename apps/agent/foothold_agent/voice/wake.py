@@ -384,13 +384,19 @@ class Flow:
             return 'command'
         return 'wake'
 
-    def _wake_part(self, text):
-        """글 앞의 「헤이 <이름>」 부분만 (없으면 '-')."""
-        hit = match(text, self.wake_names, self.threshold, greeting=True)
-        if hit is None:
-            return '-'
+    def _log_text(self, text):
+        """기록에 남길 글: 「헤이 <이름>」 으로 읽히면 그 부분, 깨움과 비슷하면 (near_wake ≥ WHISPER_WAKE_NEAR) 가장 비슷한 앞부분,
+        아니면 글 없이 '#<글자 수>'."""
         f = flat(text)
-        return f[:len(f) - len(hit[1])]
+        hit = match(text, self.wake_names, self.threshold, greeting=True)
+        if hit is not None:
+            return f[:len(f) - len(hit[1])]
+        whole = jamo('헤이' + flat(self.names[0]))
+        best = max(range(1, min(len(f), len(self.names[0]) + 5) + 1),
+                   key=lambda cut: SequenceMatcher(None, whole, jamo(f[:cut])).ratio(), default=0)
+        if best and near_wake(f, self.names[0]) >= WHISPER_WAKE_NEAR:
+            return f[:best]
+        return f'#{len(f)}'
 
     def step(self, utterance, peek=False):
         """peek=True: 말 도중 미리 본 조각 (Segmenter.take_peek). 깨움 (「헤이 <이름>」 뒤 아무것도 없음) 일 때만 'wake',
@@ -447,9 +453,8 @@ class Flow:
                 # 이름으로 깨움 · 명령은 빠른 글도 그 소리에 가까울 때만 (Whisper 헛들음 · 잘못 깨움은 치명적, 팀장 12/07). 정지는 그대로.
                 if kind in ('wake', 'command') and max(near_wake(t, self.names[0]) for t in fast) < WHISPER_WAKE_NEAR:
                     self.last, kind = None, 'ignore'
-        if kind in ('command', 'stop'):  # 기록은 깨움 글만: 「헤이 풋홀드 앉아」 의 명령 · 정지 글은 남기지 않는다 (Codex 3ede 막음 4)
-            fast, again = [self._wake_part(t) for t in fast], None if again is None else self._wake_part(again)
-        self.heard_log = (fast, again)
+        # 기록은 깨움 비슷한 글의 그 부분만 (깨움 오인 수집). 명령 · 정지 · 일상 말은 글 없이 길이만 (Codex 3ede 막음 4 · a2d9 막음)
+        self.heard_log = ([self._log_text(t) for t in fast], None if again is None else self._log_text(again))
         if kind == 'stop':
             return 'stop', utterance
         if kind == 'command':

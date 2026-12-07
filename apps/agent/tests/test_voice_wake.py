@@ -774,8 +774,8 @@ def test_each_utterance_leaves_one_line_with_stt_time_backlog_and_window(caplog)
     # 「네」 메아리 0.6 s 안에 끝난 말도 깨운 창 안이면 명령 (팀장 12/07 03:34 「다음 명령에 무조건 행동」)
     assert any(line.startswith('voice utterance kind=command stt_ms=2500 backlog_s=3.2 stop_only=-')
                for line in lines), lines
-    assert [line for line in lines if '헤이 풋홀드' in line] == [
-        'voice utterance kind=wake stt_ms=2500 backlog_s=3.2 stop_only=- window=6.0s fast=헤이 풋홀드']
+    assert [line for line in lines if 'fast=' in line] == [
+        'voice utterance kind=wake stt_ms=2500 backlog_s=3.2 stop_only=- window=6.0s fast=헤이풋홀드']
     assert not [line for line in lines if '앞으로 가' in line]
 
 
