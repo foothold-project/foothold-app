@@ -209,6 +209,12 @@ export function opsWindow(day: string): [string, string] {
   const a = Date.parse(`${day}T07:00:00+09:00`);
   return [new Date(a).toISOString(), new Date(a + 864e5).toISOString()];
 }
+/** 예행 출동 중 그 운영일 [07:00, 다음 07:00) 안에 시작한 것만(하루 비교 집계용). 실제 쪽(서버 GET /runs/day-report)이 실행 시작으로 운영일을 가르는 것과 같은 규칙:
+ *  06:59 에 시작해 07:14 에 끝나는 칸은 전날 운영일 하나에만 셈. 모의 지도 · 예행 보고서에는 07:00 뒤 진행 중인 칸이 그대로 남음(Codex 검증 5) */
+export function opsRuns(r: MissionReport): ReportRun[] {
+  const [a, b] = opsWindow(r.scope.day).map(Date.parse);
+  return r.runs.filter((x) => { const t = Date.parse(x.start); return t >= a && t < b; });
+}
 /** 실행 상태 → 완료 · 실패 · 취소 · 끝 모름(진행 중으로 남은 것) */
 export const runEnd = (x: Pick<RunDayItem, 'status'>) =>
   x.status === 'COMPLETED' ? 'done' : x.status === 'FAILED' ? 'failed' : x.status === 'CANCELED' || x.status === 'ABORTED' ? 'canceled' : 'open';
@@ -244,7 +250,7 @@ export function actualTotals(d: Pick<RunDayReport, 'runs'>) {
 /** 예행 | 실제 한 줄: 같은 임무(시나리오 id)끼리. 예행에만 · 실제에만 있는 임무도 한 줄 */
 export type BothRow = { scenario_id: string; plan: DayRow | null; real: ActualRow | null };
 export function bothRows(plan: MissionReport, real: ActualRow[]): BothRow[] {
-  const p = dayRows(plan), seen = new Set<string>();
+  const p = dayRows({ ...plan, runs: opsRuns(plan) }), seen = new Set<string>();
   const rows: BothRow[] = p.map((x) => { seen.add(x.scenario_id); return { scenario_id: x.scenario_id, plan: x, real: real.find((y) => y.scenario_id === x.scenario_id) ?? null }; });
   for (const y of real) if (!seen.has(y.scenario_id)) rows.push({ scenario_id: y.scenario_id, plan: null, real: y });
   return rows.sort((a, b) => Math.max(b.plan?.count ?? 0, b.real?.count ?? 0) - Math.max(a.plan?.count ?? 0, a.real?.count ?? 0));

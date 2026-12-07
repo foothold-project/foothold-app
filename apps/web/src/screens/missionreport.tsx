@@ -9,7 +9,7 @@ import { RecordedRouteRecovery } from './missionrun';
 import { PAGES, PER, SKIP_WHY, clock, result, span, stops, useRun, withSkips } from './runreport';
 import { RUN_STATUS } from '../run';
 import { codeOf, nameIn } from './missionname';
-import { LOW_BAT, SAME_S, actualReport, actualRows, actualTotals, bothRows, compare, dayRows, failTop, findReports, firstEarly, firstLate, localDay, opsWindow, planFor, runEnd, sideRows, storeReport, REPORT_MAX_BYTES, type ActualRow, type MissionReport, type ReportRun, type SavedAt, type SideRow } from './rehearsereport';
+import { LOW_BAT, SAME_S, actualReport, actualRows, actualTotals, bothRows, compare, dayRows, failTop, findReports, firstEarly, firstLate, localDay, opsRuns, opsWindow, planFor, runEnd, sideRows, storeReport, REPORT_MAX_BYTES, type ActualRow, type MissionReport, type ReportRun, type SavedAt, type SideRow } from './rehearsereport';
 import { CODE_KO } from '../rawcode';
 import './missionreport.css';
 
@@ -355,12 +355,13 @@ const diffN = (a: number | null, b: number | null, unit: string) => (a == null |
 /** 「예행 | 실제」: 하루 두 보고서를 임무별로 나란히(횟수 · 한 번 걸린 시간 차이) */
 export function BothDayBody({ plan, d, scen, max = 9 }: { plan: MissionReport; d: RunDayReport; scen: (id: string) => string; max?: number }) {
   const real = actualRows(d), rows = bothRows(plan, real), t = actualTotals(d), chk = (k: string) => plan.checks.find((c) => c.key === k)?.count ?? 0;
-  const planLow = plan.runs.length ? Math.min(...plan.runs.map((x) => x.end_battery_pct ?? 100)) : null;
+  // 예행 출동도 실제와 같이 그 운영일 안에 시작한 것만(경계를 걸친 칸은 시작한 날 하나에만 · Codex 검증 5)
+  const runs = opsRuns(plan), planLow = runs.length ? Math.min(...runs.map((x) => x.end_battery_pct ?? 100)) : null;
   const names = rows.map((r) => r.real && scen(r.scenario_id) === '임무' ? r.real.name : scen(r.scenario_id));
   const arrow = (a: string, b: string) => `${a} → ${b}`;
   return <>
     <div className="mrep-kps">
-      <Kp k="runs" label="출동 · 예행 → 실제" v={arrow(`${plan.runs.length}`, `${t.runs} 번`)} s={diffN(plan.runs.length, t.runs, '번')} up={t.runs < plan.runs.length} />
+      <Kp k="runs" label="출동 · 예행 → 실제" v={arrow(`${runs.length}`, `${t.runs} 번`)} s={diffN(runs.length, t.runs, '번')} up={t.runs < runs.length} />
       <Kp k="overlap" label="겹침 · 예행 → 실제" v={arrow(`${chk('OVERLAP')}`, d.overlap ? `${d.overlap.count} 곳` : '재지 않음')} s={d.overlap ? diffN(chk('OVERLAP'), d.overlap.count, '곳') : NOT_MEASURED} />
       <Kp k="dock" label="충전소 입구 몰림 · 예행 → 실제" v={arrow(`${chk('DOCK_CROWD')}`, d.dock ? `${d.dock.count} 번` : '재지 않음')} s={d.dock ? diffN(chk('DOCK_CROWD'), d.dock.count, '번') : NOT_MEASURED} />
       <Kp k="battery" label="끝 배터리 가장 낮음 · 예행 → 실제" v={arrow(planLow != null ? `${batPct(planLow)}` : '–', t.low != null ? `${batPct(t.low)} %` : '재지 않음')} s={t.low != null && planLow != null ? diffN(batPct(planLow), batPct(t.low), '%p') : undefined} up={t.low != null && planLow != null && t.low < planLow} />
