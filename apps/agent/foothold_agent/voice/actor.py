@@ -175,7 +175,7 @@ def gait_cues(session):
     gait = getattr(sink, 'gait', None)
     if gait is None:
         return {'gait': None, 'gait_result': None, 'action_result': None, 'posture_result': None, 'stand': None,
-                'sitting': None, 'lowlevel': None}
+                'sitting': None, 'lowlevel': None, 'motion': None}
     try:
         mode = gait.mode()
     except Exception:  # 읽기 실패는 「모름」 (알림 말은 짐작하지 않는다)
@@ -191,11 +191,13 @@ def gait_cues(session):
         lowlevel = None
     try:
         # 'down' 은 엎드림과 앉음을 함께 본다. 엎드리기 못 함 말은 앉은 채 남은 몸이면 내야 한다 (Codex ROBOT3: 1007 앉음 · 3104 에 음성 0)
-        sitting = sink._posture_sample().get('state') == 'SITTING'
+        sample = sink._posture_sample()
+        sitting = sample.get('state') == 'SITTING'
+        motion = sample.get('motion_state')   # 순정 error_code (동작 중 1006 · 1008 · 1013 · go2_direct.gait 머리 표)
     except Exception:
-        sitting = None
+        sitting = motion = None
     r = gait.result
-    return {'gait': mode, 'stand': stand, 'sitting': sitting, 'lowlevel': lowlevel, 'gait_result': (r['request_id'], r['status'], r['code']) if r else None,
+    return {'gait': mode, 'stand': stand, 'sitting': sitting, 'lowlevel': lowlevel, 'motion': motion, 'gait_result': (r['request_id'], r['status'], r['code']) if r else None,
             'action_result': _result(getattr(getattr(sink, 'actions', None), 'result', None)),
             'posture_result': _result(getattr(sink, 'posture_result', None))}
 

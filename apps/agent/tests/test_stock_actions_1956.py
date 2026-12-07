@@ -53,3 +53,20 @@ def test_lie_failure_is_spoken_when_body_stays_sitting(tmp_path):
     run(0.3, 'sport', posture=('p1', 'stand_down', 'FAILED', 'TIMEOUT'), stand='down', sitting=True)
     run(POSE_NO_WAIT_S + 1, 'sport', posture=('p1', 'stand_down', 'FAILED', 'TIMEOUT'), stand='down', sitting=True)
     assert said(played) == ['act-no']
+
+
+def test_gesture_timeout_is_not_spoken_when_body_acted(tmp_path):
+    # 12/07 21:03 ~ 21:05 실기 (owner-test-2101 CAUSE 1): 악수 · 하트 · 인사 몸은 했는데 SDK 회신 3104 (TIMEOUT) 로
+    # 「지금은 동작을 할 수 없습니다. 로봇이 수신할 수 없습니다」. 순정 동작 코드 (1006 · 1013) 가 보이면 못 함 말 없음
+    r, played, run = cue_rig(tmp_path)
+    run(1, 'sport', stand='up', motion=100)
+    run(0.3, 'sport', action=('a1', 'Hello', 'RUNNING', 'STARTED'), stand='up', motion=1006)
+    run(0.3, 'sport', action=('a1', 'Hello', 'FAILED', 'TIMEOUT'), stand='up', motion=1013)
+    run(POSE_NO_WAIT_S + 1, 'sport', action=('a1', 'Hello', 'FAILED', 'TIMEOUT'), stand='up', motion=100)
+    assert 'act-no' not in said(played)
+    # 몸이 그대로 (걸음 상태 100 만) 면 시간 초과도 못 함 말 (기다린 뒤)
+    run(5, 'sport', action=('a1', 'Hello', 'FAILED', 'TIMEOUT'), stand='up', motion=100)
+    run(0.3, 'sport', action=('a2', 'Heart', 'FAILED', 'TIMEOUT'), stand='up', motion=100)
+    assert 'act-no' not in said(played)   # 아직 기다리는 중
+    run(POSE_NO_WAIT_S + 1, 'sport', action=('a2', 'Heart', 'FAILED', 'TIMEOUT'), stand='up', motion=100)
+    assert said(played) == ['act-no']

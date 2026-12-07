@@ -170,6 +170,11 @@ GOAL_BLOCKED = {'NO_PATH', 'BLOCKED', 'HIPAN_STALL', 'HIPAN_OBS'}  # 「앞이 �
 # 몸이 따라오는지 이만큼 본 뒤에 말한다.
 POSE_TARGET = {'act-stand-no': 'up', 'act-lie-no': 'down'}
 POSE_NO_WAIT_S = 2.5
+# 몸 동작 (악수 · 하트 · 인사 · 기지개) 의 시간 초과 (SDK 3104 · 0.1 초 시한) 는 거절이 아닐 수 있다: 바쁜 Jetson 에서 회신만 늦고
+# 몸은 동작한다 (12/07 21:03 ~ 21:05 실기: 악수 · 하트 · 인사 모두 몸은 함 · 「로봇이 수신할 수 없습니다」 세 번).
+# POSE_NO_WAIT_S 동안 순정 동작 코드 (go2_direct.gait 머리 표 1006 · 1008 · 1013) 가 보이면 못 함 말을 내지 않는다.
+GESTURE = frozenset({'shake', 'heart', 'greet', 'stretch'})
+ACTING_CODES = frozenset({1006, 1008, 1013})
 ACT_QUIET = {'STOPPED'}  # 정지로 끊김: 「정지했습니다」 가 말한다
 ACT_GAP_S = 3.0  # 같은 동작 말을 이만큼 안에 다시 내지 않는다 (같은 단추 잇따라 누름)
 # 주기 알림 설정: 서버 로봇 설정 (voice.settings 프레임 · Session.voice_settings). 없거나 틀리면 이 값.
@@ -688,6 +693,8 @@ class Runner:
         self.ready_waiting = False  # 켜짐 인사가 본체 스피커를 기다림 (기록 한 줄만)
         self.act_no_at = float('-inf')  # 마지막 못 함 결과를 본 때 (자세 못 함 말 기다림)
         self.act_next = None  # 낼 동작 말 (이름, 글, 소리 이름들). 여럿이 잇따르면 마지막 하나만
+        self.act_timeout = False  # act_next 가 몸 동작의 시간 초과 못 함 (몸을 보고 낸다)
+        self.acting_at = float('-inf')  # 마지막으로 순정 동작 코드를 본 때
         self.ready_inflight = self.registered_inflight = self.periodic_inflight = False  # 줄에 넣고 아직 끝나지 않음
         self.stop_retry_at = None  # 사람 STOP 말을 스피커가 거절함: 이때부터 잠긴 동안 다시 (Codex 15:28 반려 1)
         self.server_lost_said = False
@@ -922,6 +929,12 @@ class Runner:
                 return
             if target is not None and self.now() - self.act_no_at < POSE_NO_WAIT_S:
                 return  # 자세 못 함 말은 몸이 따라오는지 잠깐 본 뒤 (12/06 19:50:43 실기: 못 함 말 뒤 바로 일어섬)
+            if self.act_timeout:
+                if self.acting_at >= self.act_no_at - POSE_NO_WAIT_S:
+                    self.act_next, self.act_timeout = None, False  # 몸이 동작했다: 회신만 늦음 · 못 함 말 없음
+                    return
+                if self.now() - self.act_no_at < POSE_NO_WAIT_S:
+                    return
             self.act_next = None
             if self.now() - self.cue_at.get(name, float('-inf')) >= ACT_GAP_S:
                 self._cue(name, parts, text)
@@ -1064,6 +1077,8 @@ class Runner:
 
     def _act_track(self, now):
         """앱 동작 단추 일곱의 결과를 따라간다. 사용자 요청 번호만 (이어 하기 앞 단계 <번호>~<n> 은 말하지 않음)."""
+        if now.get('motion') in ACTING_CODES:
+            self.acting_at = self.now()
         for slot in ('action_result', 'posture_result'):
             res, seen = now.get(slot), self.act_seen[slot]
             if res == seen:
@@ -1078,6 +1093,7 @@ class Runner:
             same = seen is not None and seen[0] == request_id
             if status in ('REJECTED', 'FAILED') and code not in ACT_QUIET:
                 self.act_no_at = self.now()
+                self.act_timeout = act in GESTURE and code == 'TIMEOUT'
                 why = WHY_OF.get(code, 'robot')
                 # 이름 (기록 · 3 초 묶음) 은 동작마다, 소리는 못 함 말 하나 (act-no) + 까닭
                 if why == 'remote' and self.remote_said:  # 리모컨 까닭은 켜진 뒤 한 번만 (팀장 12/05 14:54): 그 뒤는 못 함 말만

@@ -143,7 +143,7 @@ def test_old_result_at_startup_is_not_spoken(tmp_path):
 def test_sim_and_demo_sessions_have_no_gait_cue():
     # 시뮬 · 데모 Session 은 posture_sink (go2_direct 실기 출력) 가 없다: 칸이 비어 말 없음 (소리는 실기 스피커만)
     from types import SimpleNamespace as NS
-    empty = {'gait': None, 'gait_result': None, 'action_result': None, 'posture_result': None, 'stand': None, 'sitting': None, 'lowlevel': None}
+    empty = {'gait': None, 'gait_result': None, 'action_result': None, 'posture_result': None, 'stand': None, 'sitting': None, 'lowlevel': None, 'motion': None}
     assert gait_cues(NS()) == empty and gait_cues(NS(posture_sink=None)) == empty
 
 
