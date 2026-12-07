@@ -418,3 +418,27 @@ def test_lowlevel_action_waits_for_move_input_before_the_first_velocity_udp(tmp_
             key_only(rx)
     finally:
         rx.close()
+
+
+def test_result_file_rotates_once_past_the_size_cap(results, monkeypatch):
+    """Codex VERIFY-SIT-7 막음 1: 결과 파일이 상한을 넘으면 기록 실이 .1 로 한 번 돌리고 두 파일만 남긴다. 돌리기 실패면 그 줄만 버린다."""
+    from foothold_agent.go2_direct import sink as sink_module
+    monkeypatch.setattr(sink_module, 'ACTION_LOG_MAX_BYTES', 300)
+    _, sink, _, _, _, _, _, _ = rig(0)
+    old = results.path.parent / (results.path.name + '.1')
+    for round_ in range(3):
+        for i in range(4):
+            sink._action_line((f'r{round_}-{i}', 'Sit', 'REJECTED', 'BUSY', None, None, None, None, None))
+        sink._results_out()
+    files = sorted(p.name for p in results.path.parent.iterdir() if p.name.startswith(results.path.name))
+    assert files == [results.path.name, old.name]
+    assert results.path.stat().st_size < 300 + 4 * 200 and old.stat().st_size >= 300
+    assert any('request_id=r2-3' in line for line in results.lines)   # 마지막 줄은 새 파일에
+    assert sink._action_dropped == 0
+
+    def broken(*a):
+        raise PermissionError('read-only dir')
+    monkeypatch.setattr(sink_module.os, 'replace', broken)
+    sink._action_line(('after', 'Sit', 'REJECTED', 'BUSY', None, None, None, None, None))
+    sink._results_out()
+    assert sink._action_dropped == 1 and not any('request_id=after' in line for line in results.lines)

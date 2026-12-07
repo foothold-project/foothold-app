@@ -8,6 +8,7 @@ import math
 import logging
 import os
 import queue
+import stat
 import sys
 import threading
 import time
@@ -26,6 +27,8 @@ from foothold_agent.go2_direct.gait import CLASSIC_STATE
 # 결과 줄은 logging 공용 핸들러 · 표준 오류를 거치지 않고 자기 파일에 비차단으로 덧붙인다. 못 쓰면 (EAGAIN · 가득 참 ·
 # 파일 없음) 그 줄만 버리고 수를 센다 (공용 쓰기가 막혀 STOP 이 기다리는 일이 없게 · Codex VERIFY-SIT-6 막음 2).
 LOG_QUEUE_MAX = 512
+# 결과 파일이 이 크기를 넘으면 기록 실이 <파일>.1 로 한 번 돌려 두 파일만 남긴다 (Codex VERIFY-SIT-7 막음 1).
+ACTION_LOG_MAX_BYTES = 5 * 1024 * 1024
 
 
 def default_action_log_path():
@@ -843,6 +846,13 @@ class Go2Sink:
         fd = None
         try:
             if self.action_log_path:
+                path = self.action_log_path
+                try:
+                    info = os.stat(path)
+                except FileNotFoundError:
+                    info = None
+                if info is not None and stat.S_ISREG(info.st_mode) and info.st_size >= ACTION_LOG_MAX_BYTES:
+                    os.replace(path, path + '.1')   # 실패 (OSError) 면 아래에서 이번 줄들만 버린다
                 fd = os.open(self.action_log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NONBLOCK, 0o644)
         except OSError:
             fd = None
