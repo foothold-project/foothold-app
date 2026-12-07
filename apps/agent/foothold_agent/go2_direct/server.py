@@ -11,7 +11,7 @@ from foothold_agent.phone.tickets import json_object
 from . import sdk
 from .feedback import Feedback
 from .reporting import devices, project
-from .sink import Go2Sink, goal_velocity, server_velocity
+from .sink import Go2Sink, default_action_log_path, goal_velocity, server_velocity
 from .identity import expected_serial, verify, ResumeGate
 from .gait import FACTORY_GAITS
 
@@ -720,6 +720,7 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
             await asyncio.to_thread(identity_check, config.approval, feedback.serial)
         clients = (connect_factory or sdk.connect)(env, observed_serial=feedback.serial, channel=channel)
         sink = Go2Sink(*clients, phone_watchdog=True)
+        sink.action_log_path = default_action_log_path()   # GO2_ACTION_RESULT 줄 (sink.py 위 설명)
         sink.posture_feedback = feedback.posture_snapshot
         feedback.sink = sink
         if getattr(config.approval, 'serial_unavailable', False):

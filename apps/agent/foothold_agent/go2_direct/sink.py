@@ -6,6 +6,7 @@ never physical stopping. No fabricated Core feedback is emitted by this module.
 
 import math
 import logging
+import os
 import queue
 import sys
 import threading
@@ -22,7 +23,13 @@ from foothold_agent.go2_direct.gait import CLASSIC_STATE
 
 # GO2_ACTION_RESULT 줄만 크기 제한 큐로 기록 실 (fh-go2-results) 이 쓴다. 가득 차면 그 줄만 버리고 수를 센다.
 # 안전 · 정지 · 잠금 기록은 큐에 넣지 않는다 (475b8bf57 그대로 · Codex VERIFY-SIT-5 막음 2).
+# 결과 줄은 logging 공용 핸들러 · 표준 오류를 거치지 않고 자기 파일에 비차단으로 덧붙인다. 못 쓰면 (EAGAIN · 가득 참 ·
+# 파일 없음) 그 줄만 버리고 수를 센다 (공용 쓰기가 막혀 STOP 이 기다리는 일이 없게 · Codex VERIFY-SIT-6 막음 2).
 LOG_QUEUE_MAX = 512
+
+
+def default_action_log_path():
+    return os.environ.get('FH_ACTION_RESULT_LOG') or os.path.expanduser('~/foothold-action-results.log')
 
 ZERO = (0., 0., 0.)
 DEADLINE_S = .30
@@ -161,6 +168,9 @@ class Go2Sink:
     nonzero commands. Fresh telemetry evidence plus authorized unlock plus NEW
     neutral are required before nonzero; periodic apply alone cannot unlock.
     """
+
+    action_log_path = None   # 실행 (runtime · server) 이 default_action_log_path() 로 정한다. 없으면 결과 줄은 버린 수만
+
     def __init__(self, client, emergency_client, *, limits=None, now=time.monotonic,
                  offline_test_mode=False, phone_watchdog=False):
         if type(offline_test_mode) is not bool:
@@ -817,18 +827,42 @@ class Go2Sink:
                 'GO2_POSTURE_RESULT request_id=%s action=%s status=%s code=%s', *line)
 
     def _flush_action_log(self):
+        lines = []
         while True:
             try:
                 line = self._action_queue.get_nowait()
             except queue.Empty:
                 break
-            logging.getLogger(__name__).warning(
-                'GO2_ACTION_RESULT request_id=%s action=%s status=%s code=%s sdk_code=%s '
-                'state=%s motion_state=%s still=%s settled=%s', *line)
+            lines.append('GO2_ACTION_RESULT request_id=%s action=%s status=%s code=%s sdk_code=%s '
+                         'state=%s motion_state=%s still=%s settled=%s\n' % line)
         dropped = self._action_dropped
         if dropped > self._action_reported:
-            self._action_reported = dropped
-            logging.getLogger(__name__).warning('GO2_ACTION_RESULT_DROPPED count=%d', dropped)
+            lines.append('GO2_ACTION_RESULT_DROPPED count=%d\n' % dropped)
+        if not lines:
+            return
+        fd = None
+        try:
+            if self.action_log_path:
+                fd = os.open(self.action_log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NONBLOCK, 0o644)
+        except OSError:
+            fd = None
+        try:
+            for text in lines:
+                ok = False
+                if fd is not None:
+                    try:
+                        data = text.encode()
+                        ok = os.write(fd, data) == len(data)
+                    except OSError:
+                        ok = False
+                if text.startswith('GO2_ACTION_RESULT_DROPPED'):
+                    if ok:
+                        self._action_reported = dropped
+                elif not ok:
+                    self._action_dropped += 1
+        finally:
+            if fd is not None:
+                os.close(fd)
 
     def cancel_posture(self, reason='STOPPED'):
         with self._lock:

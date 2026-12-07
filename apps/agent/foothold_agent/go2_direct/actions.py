@@ -162,10 +162,12 @@ class Actions:
                   'NOT_AUTHORIZED' if not s.posture_authorized(lease) else
                   # 앱 · 조이스틱 · 음성 이동 목표가 살아 있으면 실행기 키를 보내지 않는다: 순정 reason() 의 MOVING 과 같은 규칙
                   # (실행기는 앉기 키에 이동 목표를 보지 않고 dog_sitting 으로 넘어간다 · Codex VERIFY-SIT-3 막음 1)
-                  # 잠금 중에는 기다리지 않는다 (아래 LATCHED 관문이 475b 그대로 정함): 실제로 내보낸 마지막 속도가 0 이 아닐 때만
-                  # (STOP 중 속도 UDP 는 나가지 않아 마지막 값이 비영으로 남는다 · Codex VERIFY-SIT-5 막음 1)
+                  # 잠금 중에는 기다리지 않는다 (아래 LATCHED 관문이 475b 그대로 정함 · STOP 중 속도 UDP 는 나가지 않아 마지막 값이
+                  # 비영으로 남는다 · Codex VERIFY-SIT-5 막음 1). 잠금 아니면 받은 목표 (첫 비영 UDP 전 · 6 차 막음 1) · 램프 · 실제로
+                  # 내보낸 마지막 속도 중 하나라도 0 이 아니면 MOVING.
                   'MOVING' if (not s.latched
-                               and tuple(getattr(s.runner, 'sent_velocity', (0., 0., 0.))) != (0., 0., 0.)) else
+                               and (s.pending != (0., 0., 0.) or s._ramp_velocity != (0., 0., 0.)
+                                    or tuple(getattr(s.runner, 'sent_velocity', (0., 0., 0.))) != (0., 0., 0.))) else
                   # 잠금 중 (연결 종료 · 출력 고장 · 「조종 시작」 전) 에는 키를 보내지 않는다: 일어서기 관문 (sink C1) 과 같은 규칙.
                   # 제자리에서 낮추는 키 (엎드리기 L2+A · 앉기 R1+B 정책 중) 는 잠금 중에도 보낸다 (팀장 12/06 19:33 · 19:34 「앱에
                   # 엎드리기 있잖아. 왜 못 앉아.」): 실행기는 앱 STOP 중에도 이 키를 받고 (app_input.cpp: START 키만 stopped) 리모컨이
