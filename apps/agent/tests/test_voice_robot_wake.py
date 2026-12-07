@@ -1,7 +1,7 @@
 """로봇 마이크 깨움 듣기 켜고 끄기 (팀장 12/07 13:07 · 서버 voice.wake).
 
 발표 중에는 앱 말하기 단추를 쓰고 「헤이 풋홀드」 는 음성 시연에서만 켠다. 꺼져 있으면 로봇 마이크는 정지 말만 듣고
-다른 말에는 대답 · 안내음을 내지 않는다. 켜면 그다음 말부터 바로 (미리 보기 포함) 깨운다. 서버가 아직 안 알렸으면 attach 는 꺼짐.
+다른 말에는 대답 · 안내음을 내지 않는다. 켜면 그다음 말부터 바로 (미리 보기 포함) 깨운다. 서버가 아직 안 알렸으면 attach 는 켜짐 (12/07 16:31 · 깨움 기능 없는 서버에서도 되게).
 """
 from types import SimpleNamespace
 
@@ -69,7 +69,13 @@ def test_session_keeps_the_last_valid_voice_wake_frame():
     assert s.voice_wake is False
 
 
-def test_attached_runner_is_off_until_the_server_turns_it_on(monkeypatch):
+def test_no_server_frame_wakes_on_the_name():
+    """서버가 voice.wake 를 아직 안 알림 (None) + attach 기본값 (True) → 「헤이 풋홀드」 에 깨운다."""
+    woke, stopped, played = run('헤이 풋홀드', None, default=True)
+    assert woke == ['wake'] and played and not stopped
+
+
+def test_attached_runner_is_on_until_the_server_turns_it_off(monkeypatch):
     from foothold_agent.voice import sound
     from foothold_agent.voice.actor import Actor
     from test_phone import Harness
@@ -79,10 +85,12 @@ def test_attached_runner_is_off_until_the_server_turns_it_on(monkeypatch):
     with LoopThread() as loop:
         r = R.attach(h.hub, env, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
         try:
-            assert r.wake_default is False and not r._wake_on() and 'wake_off' in r._why(False)
+            assert r.wake_default is True and r._wake_on() and 'wake_off' not in r._why(False)
+            h.hub.session.voice_wake_frame({'t': 'voice.wake', 'enabled': False})
+            assert not r._wake_on() and 'wake_off' in r._why(False)
+            assert Actor(h.hub).voice_wake() is False
             h.hub.session.voice_wake_frame({'t': 'voice.wake', 'enabled': True})
             assert r._wake_on() and 'wake_off' not in r._why(False)
-            assert Actor(h.hub).voice_wake() is True
         finally:
             r.close()
             h.hub.close()

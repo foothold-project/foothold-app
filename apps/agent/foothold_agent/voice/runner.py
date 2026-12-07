@@ -625,7 +625,7 @@ class Runner:
     def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic, timeout_s=20.0,
                  local_minute=local_minute, ready_delay_s=0.0, speaker_thread=False, app_reply=None, wake_default=True):
         self.io, self.flow, self.relay, self.actor, self.loop = io, flow, relay, actor, loop
-        # 깨움 듣기 (서버 voice.wake · 팀장 12/07 13:07): 서버가 아직 안 알렸을 때의 값. attach (실기) 는 False (기본 꺼짐)
+        # 깨움 듣기 (서버 voice.wake · 팀장 12/07 13:07): 서버가 아직 안 알렸을 때의 값. attach (실기) 도 True: 깨움 기능이 없는 서버 (8830 7f6f58dca) 에서도 「헤이 풋홀드」 가 되게 (12/07 16:31). 서버가 enabled=false 를 보내면 꺼짐
         self.wake_default = wake_default
         self.cmd_wake_key = None  # 지금 명령 스레드의 말을 받아쓰기 전 _wake_key (handle 이 봄)
         self.wake_key = None  # 마지막으로 본 (깨움 듣기, 바뀐 횟수). 바뀌면 깨운 창을 닫고 그 전 말의 결과는 버린다 (Codex 12/07 f53d 막음 2)
@@ -1778,7 +1778,7 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None, app_reply=None):
     runner = Runner(make_io(env, report), Flow(local, names, now=time.monotonic,
                                                threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
                     relay, actor, loop, replies=sound.Replies(folder), ready_delay_s=READY_BOOT_DELAY_S,
-                    speaker_thread=True, app_reply=app_reply, wake_default=False)
+                    speaker_thread=True, app_reply=app_reply, wake_default=True)
     cpus, nice = env.get('FOOTHOLD_VOICE_CPUS'), env.get('FOOTHOLD_VOICE_NICE')
 
     def run():
