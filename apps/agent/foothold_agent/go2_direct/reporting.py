@@ -154,7 +154,7 @@ class ReadOnlyObserver(Observer):
         if isinstance(frame, dict) and frame.get('t') == 'slam' and getattr(self, 'mapping', None) is not None:
             self.mapping.command(frame)
             return Effects((), self.tick().messages)
-        if isinstance(frame, dict) and (frame.get('t') in ('ping', 'phone.revoke', 'voice.settings', 'run.start', 'run.control')
+        if isinstance(frame, dict) and (frame.get('t') in ('ping', 'phone.revoke', 'voice.settings', 'voice.wake', 'run.start', 'run.control')
                                         or (frame.get('t') == 'stop' and frame.get('cause') == 'user_stop')):
             # run.* only to report the physical run gate (FORBIDDEN) back; no lease/unlock bridge here.
             # A person's app/web STOP (mai 11/29 19:34) takes the Hub's own STOP path: latch, never motion.

@@ -2376,7 +2376,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {zoom && hasInfo && <div className="zinfo" data-u4-info>{infoEls}</div>}{/* 큰 보기 정보 한 줄: 동작 단추 줄 위 가운데(W111 · 옛 조이스틱 칸 위 글 자리) */}
       </div>
     </div>}
-    {voiceHelp && <VoiceModal veil="veil" close={() => { setVoiceHelp(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-u4-voice-guide]')?.focus()); }} />}
+    {voiceHelp && <VoiceModal veil="veil" robot={{ id: r.id, sim: !!r.sim }} close={() => { setVoiceHelp(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-u4-voice-guide]')?.focus()); }} />}
     {modeNow && <><div className="veil" onClick={closeMode} />
       <div className="g modal" style={{ width: '560px' }} role="dialog" aria-label="걷기 모드 바꾸기" data-u4-mode>
         <span className="ttl">걷기 모드를 {GAITS.find((x) => x.g === modeAsk)!.name} 로 바꿀까요?</span>

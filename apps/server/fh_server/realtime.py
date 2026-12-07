@@ -606,6 +606,8 @@ class Realtime:
         self.speed_caps = {}
         self.speed_cap_seq = {}  # rid -> commit-order number of the last published cap
         self.voice_output_update = (0, float('-inf'), 'body')
+        # rid -> 로봇 마이크 깨움 듣기 (RobotWake · 팀장 12/07 13:07). 메모리만: 없으면 꺼짐, 서버를 다시 켜면 꺼짐.
+        self.robot_wake = {}
         # Joint temperature alert policy (OrgSettings): read at agent hello, replaced after a settings commit.
         self.temp_policy = None
         self.temp_policy_update = (0, float('-inf'))  # (commit seq, clock) of the last published PATCH
@@ -4185,6 +4187,8 @@ class Realtime:
             if voice_output is not None:
                 _, changed_at, latest = self.voice_output_update
                 self.set_voice_output(peer, latest if changed_at >= voice_read_at else voice_output)
+            if not peer.simulation:  # 실기: 깨움 듣기 지금 값 (기본 꺼짐). 붙을 때마다 내려 준다
+                self.put(peer, C.AgentVoiceWake(enabled=self.robot_wake.get(rid, False)).model_dump(mode='json'))
             peer.state = {'devices': [d.model_dump(mode='json') for d in hello.devices],
                           'latched': hello.latched, 'stop_gen': hello.stop_gen,
                           'remote_held': hello.remote_held}

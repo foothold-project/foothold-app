@@ -179,6 +179,7 @@ class Session:
         self.server_gait_message = False  # 같은 방식으로 gait_result.message
         self.server_goal_nav = False  # 같은 방식으로 goal.state nav · nav_why
         self.voice_settings = None  # 서버 로봇 설정의 주기 알림 (t='voice.settings', 연결이 바뀌어도 마지막 값을 둔다)
+        self.voice_wake = None  # 로봇 마이크 깨움 듣기 (t='voice.wake'). None: 서버가 아직 안 알림 (음성 Runner 기본값)
         self._produced_metrics = None
         self._telemetry = None
         self.unlock_refused = None
@@ -1044,6 +1045,8 @@ class Session:
             self.limits(frame)
         elif kind == "voice.settings":
             self.voice_settings_frame(frame)
+        elif kind == "voice.wake":
+            self.voice_wake_frame(frame)
         elif (kind == "run.start" and self.run_gate is not None and (self.run is None or self.run["status"] in TERMINAL)
               and (gate := self.run_gate()) is not None):
             # MuJoCo battery (S16): BATTERY_EMPTY · BATTERY_CHARGING: no run starts. This path has no run_result,
@@ -1149,6 +1152,11 @@ class Session:
         if (type(enabled) is bool and type(period) is int and PERIODIC_MIN_RANGE[0] <= period <= PERIODIC_MIN_RANGE[1]
                 and (quiet is None or quiet_span(quiet) is not None)):
             self.voice_settings = {"periodic_enabled": enabled, "periodic_min": period, "quiet_hours": quiet}
+
+    def voice_wake_frame(self, frame):
+        """로봇 마이크 깨움 듣기 켜고 끄기 (서버 t='voice.wake', 팀장 12/07 13:07). 꺼져도 정지 말은 듣는다 (wake.Flow.wake_on)."""
+        if type(frame.get("enabled")) is bool:
+            self.voice_wake = frame["enabled"]
 
     def _posture(self, frame, authorized, busy=False):
         """Accepted posture latches like go2_direct DriveSession (STOP, cause posture_requested)."""

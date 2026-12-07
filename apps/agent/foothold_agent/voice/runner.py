@@ -598,8 +598,10 @@ class Speaker:
 
 class Runner:
     def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic, timeout_s=20.0,
-                 local_minute=local_minute, ready_delay_s=0.0, speaker_thread=False, app_reply=None):
+                 local_minute=local_minute, ready_delay_s=0.0, speaker_thread=False, app_reply=None, wake_default=True):
         self.io, self.flow, self.relay, self.actor, self.loop = io, flow, relay, actor, loop
+        # 깨움 듣기 (서버 voice.wake · 팀장 12/07 13:07): 서버가 아직 안 알렸을 때의 값. attach (실기) 는 False (기본 꺼짐)
+        self.wake_default = wake_default
         self.replies = replies or sound.Replies()
         self.app_reply = app_reply
         self.now, self.timeout_s = now, timeout_s
@@ -1350,9 +1352,15 @@ class Runner:
         self._stop_now(heard)
         return True
 
+    def _wake_on(self):
+        get = getattr(self.actor, 'voice_wake', None)
+        on = get() if get is not None else None
+        return self.wake_default if on is None else on
+
     def _why(self, tail):
-        """이 말을 정지만 볼 까닭들 (빈 목록이면 보통 판정)."""
+        """이 말을 정지만 볼 까닭들 (빈 목록이면 보통 판정). wake_off: 앱에서 깨움 듣기를 끔 (정지 말만 듣고 대답 · 안내음 없음)."""
         return [name for name, on in (
+            ('wake_off', not self._wake_on()),
             ('echo', self.now() < self.echo_until), ('speaking', self._speaking()), ('seg_busy', self.seg_busy),
             ('busy', self._busy()), ('backlog', self.stop_only_backlog > 0), ('tail', tail)) if on]
 
@@ -1664,7 +1672,7 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None, app_reply=None):
     runner = Runner(make_io(env, report), Flow(local, names, now=time.monotonic,
                                                threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
                     relay, actor, loop, replies=sound.Replies(folder), ready_delay_s=READY_BOOT_DELAY_S,
-                    speaker_thread=True, app_reply=app_reply)
+                    speaker_thread=True, app_reply=app_reply, wake_default=False)
     cpus, nice = env.get('FOOTHOLD_VOICE_CPUS'), env.get('FOOTHOLD_VOICE_NICE')
 
     def run():

@@ -353,9 +353,9 @@ class GatedSession(DriveSession):
             self.voice_reply_output = frame['output']
             self.voice_replies.clear()
             return self.tick()
-        if isinstance(frame, dict) and frame.get('t') == 'voice.settings':
-            if self.connected and not self.reconnect_required:
-                self.voice_settings_frame(frame)  # 몸 · 조종권과 무관한 설정: 현장 승인이 닫혀 있어도 받는다
+        if isinstance(frame, dict) and frame.get('t') in ('voice.settings', 'voice.wake'):
+            if self.connected and not self.reconnect_required:  # 몸 · 조종권과 무관한 설정: 현장 승인이 닫혀 있어도 받는다
+                (self.voice_settings_frame if frame['t'] == 'voice.settings' else self.voice_wake_frame)(frame)
             return self.tick()
         mission = self.mission
         kind = frame.get('t') if isinstance(frame, dict) else None

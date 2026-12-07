@@ -1684,6 +1684,28 @@
       "title": "AgentVoiceRouting",
       "type": "object"
     },
+    "AgentVoiceWake": {
+      "additionalProperties": false,
+      "description": "로봇 마이크 깨움 듣기 (RobotWake). 붙을 때 한 번 · 바뀔 때마다. 꺼지면 에이전트는 정지 말만 듣는다.",
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "t": {
+          "const": "voice.wake",
+          "default": "voice.wake",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "enabled"
+      ],
+      "title": "AgentVoiceWake",
+      "type": "object"
+    },
     "Go2ActionParams": {
       "additionalProperties": false,
       "properties": {
@@ -1983,7 +2005,8 @@
       "stop": "#/$defs/AgentStop",
       "streams": "#/$defs/AgentStreams",
       "unlock": "#/$defs/AgentUnlock",
-      "voice.routing": "#/$defs/AgentVoiceRouting"
+      "voice.routing": "#/$defs/AgentVoiceRouting",
+      "voice.wake": "#/$defs/AgentVoiceWake"
     },
     "propertyName": "t"
   },
@@ -2050,6 +2073,9 @@
     },
     {
       "$ref": "#/$defs/AgentVoiceRouting"
+    },
+    {
+      "$ref": "#/$defs/AgentVoiceWake"
     },
     {
       "$ref": "#/$defs/AgentMapAlignment"

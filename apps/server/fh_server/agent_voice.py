@@ -93,6 +93,32 @@ def install(app, realtime, api_error, stop_records):
                 realtime.apply(records)
         return C.VoiceWake(woke=True, result=result(transcript, command, delivered)).model_dump(mode='json')
 
+    def robot_wake(rid):
+        peer = realtime.agents.get(rid)
+        available = peer is not None and not peer.closing and not peer.simulation
+        return C.RobotWake(enabled=realtime.robot_wake.get(rid, False), available=available).model_dump(mode='json')
+
+    @app.get('/api/v1/robots/{robot_id}/voice/robot-wake')
+    async def robot_wake_get(robot_id: UUID, request: Request):
+        # 로봇 마이크 깨움 듣기 (팀장 12/07 13:07 · 발표 중엔 앱 음성 단추, 깨움 말은 음성 시연에서만). 권한은 /voice/wake 와 같다
+        await realtime.stop_actor(request.headers, request.cookies, robot_id)
+        return robot_wake(str(robot_id))
+
+    @app.put('/api/v1/robots/{robot_id}/voice/robot-wake')
+    async def robot_wake_put(robot_id: UUID, request: Request):
+        await realtime.stop_actor(request.headers, request.cookies, robot_id)
+        try:
+            msg = C.RobotWakeSet.model_validate_json(await request.body())
+        except ValidationError:
+            raise api_error(400, 'VALIDATION', '켜기 · 끄기 값이 틀립니다.')
+        rid = str(robot_id)
+        peer = realtime.agents.get(rid)
+        if peer is None or peer.closing or peer.simulation:
+            raise api_error(409, 'ROBOT_WAKE_UNAVAILABLE', '실기 로봇이 연결돼 있을 때만 바꿀 수 있습니다.')
+        realtime.robot_wake[rid] = msg.enabled
+        realtime.put(peer, C.AgentVoiceWake(enabled=msg.enabled).model_dump(mode='json'))
+        return robot_wake(rid)
+
     @app.post('/api/v1/agent/voice')
     async def agent_voice(request: Request):
         robot_id = realtime.agent_identity(request.headers)  # 401 · 403 · 503 (끊은 로봇) 은 여기서

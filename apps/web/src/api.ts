@@ -1,6 +1,6 @@
 // 서버 REST 클라이언트 하나(05 API §1·§2·§3·§8). 웹은 쿠키 fh_s(HttpOnly) + 변경 요청마다 X-FH-CSRF.
 // CSRF 값은 로그인 응답 또는 새로고침 뒤 GET /auth/session 에서 받는다(apps/server/README). 타입은 계약 생성물만 쓴다.
-import type { MapAlignment, MapAlignmentSet, MappingPostJob } from '../../contracts/ts';
+import type { MapAlignment, MapAlignmentSet, MappingPostJob, RobotWake } from '../../contracts/ts';
 import type { Action, Assignment, AssignmentCreate, ApiError, Approval, ApprovalDetail, ApprovalList, Dashboard, Event, EventList, ExternalCameraViewRequest, FloorCreate, FloorPatch, LoginResponse, MapBuilding, MapDiff, MapFeatures, MapFloor, MapRollback, MapSite, MapUpload, MapVersion, MapVersionCreate, MapVersionMetaPatch, Me, MePatch, Mission, MissionWrite, NotificationList, NotificationsRead, OrgSettings, OrgSettingsPatch, PairingClaimed, PasswordChange, RobotInstallerInfo, PhonePassRequest, PhonePassResponse, RobotOwnerCandidate, RobotPatch, RobotSummary, RunHistory, RunPrecheckResult, Scenario, ScenarioPreview, ScenarioWrite, Session, SessionInfo, SimCatalog, SimRobot, SimRobotList, SimStartRequest, SiteTree, Terrain, TerrainWrite, TrashItem, TrashList, User, UserCreate, UserListItem, UserPasswordReset, UserPatch, VoxelCells, VoxelMapImport, MappingProgress, MappingStart, MappingTilePage, MappingVoxelPage, MappingBundleLink, MappingGrid, MappingOdom, MapTrailList } from '../../contracts/ts';
 
 // 구역 지키기 1차(RB-ZONE-WEB 11-12) — 타입은 계약 생성물 그대로(정본 apps/server/ZONES.md)
@@ -436,6 +436,9 @@ export const api = {
   voice: (robot: string, audio: Blob, cancel?: AbortSignal) => call<VoiceResult>('POST', `/robots/${encodeURIComponent(robot)}/voice`, audio, { raw: audio.type || 'audio/webm', ms: 30_000, cancel }),
   /** A24 「헤이 <로봇 이름>」: 앱이 끊은 말 한 토막 (wav) → 서버가 이름 판정 (계약 VoiceWake · handfish 8c3438dc) */
   voiceWake: (robot: string, audio: Blob, cancel?: AbortSignal) => call<{ woke: boolean; result: VoiceResult | null }>('POST', `/robots/${encodeURIComponent(robot)}/voice/wake`, audio, { raw: 'audio/wav', ms: 30_000, cancel }),
+  /** 로봇 마이크 「헤이 <이름>」 깨움 듣기 (팀장 12/07 13:07 · 기본 꺼짐). 꺼져도 로봇 마이크 정지 말 · 앱 STOP 은 늘 먹는다 */
+  robotWake: (robot: string, cancel?: AbortSignal) => call<RobotWake>('GET', `/robots/${encodeURIComponent(robot)}/voice/robot-wake`, undefined, { cancel, ms: 5_000 }),
+  setRobotWake: (robot: string, enabled: boolean) => call<RobotWake>('PUT', `/robots/${encodeURIComponent(robot)}/voice/robot-wake`, { enabled }, { ms: 5_000 }),
   // 시뮬 로봇(05 §13.9) — 서버가 시뮬 관리자에 중계한다. 조종·STOP·영상은 이 경로가 아니라 폰 ↔ 에이전트 직결(phone.ts)
   simWorlds: (cancel?: AbortSignal) => call<SimCatalog>('GET', '/simulation/worlds', undefined, { cancel, ms: 10_000 }),
   /** 내 시뮬 로봇(총괄은 조직 전체). 빈 목록만으로 «정리됨(IDLE)»이라고 단정하지 않는다 */

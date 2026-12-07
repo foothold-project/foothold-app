@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { api } from '../api';
 import { useLang } from '../lang';
 import guide from './voice-guide.json';
 import './voice-guide.css';
@@ -63,14 +65,39 @@ export function VoiceGuide() {
   </div>;
 }
 
+/** 로봇 마이크 깨움 듣기 켜고 끄기 (팀장 12/07 13:07): 발표 중엔 앱 말하기 단추를 쓰고 「헤이 <이름>」 은 음성 시연에서만 켠다.
+ *  서버가 로봇별로 들고 (기본 꺼짐) 에이전트에 내려 준다. 꺼져도 로봇 마이크 「정지」 · 「멈춰」 와 앱 STOP 은 늘 먹는다.
+ *  시뮬 · 연결 안 된 로봇은 회색 (서버 available false). 창이 열린 동안 3 초마다 다시 읽어 연결 바뀜을 따라간다 */
+export function RobotWakeSwitch({ robot, sim }: { robot: string; sim: boolean }) {
+  const [w, setW] = useState<{ enabled: boolean; available?: boolean } | null>(null), [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (sim) return undefined;
+    const ctl = new AbortController();
+    const read = () => { api.robotWake(robot, ctl.signal).then(setW, () => { if (!ctl.signal.aborted) setW(null); }); };
+    read();
+    const t = window.setInterval(read, 3000);
+    return () => { ctl.abort(); clearInterval(t); };
+  }, [robot, sim]);
+  const can = !sim && !!w?.available && !busy, on = !sim && !!w?.enabled;
+  const flip = () => {
+    if (!can) return;
+    setBusy(true);
+    api.setRobotWake(robot, !on).then(setW, () => undefined).finally(() => setBusy(false));
+  };
+  return <button type="button" className="mbtn sec" role="switch" aria-checked={on} disabled={!can} data-robot-wake={on ? 'on' : 'off'}
+    title={sim ? '시뮬 로봇에는 로봇 마이크가 없습니다' : w?.available ? undefined : '실기 로봇이 연결돼 있을 때만 바꿀 수 있습니다'} onClick={flip}>
+    로봇 마이크 「{guide.wake.ko}」 듣기 · {on ? '켬' : '끔'}</button>;
+}
+
 /** 음성 명령 보기 창: 앱의 다른 창(혼잡 시간 추가 · 걷기 모드 바꾸기)과 같은 꼴(가림막 + 밝은 유리 .g.modal · 아래 .mbtn).
  *  설정 > 조작(가림막 .scrim)과 로봇 탭 말하기 옆(가림막 .veil · FIX-LIST 9 · R101)이 같은 창을 쓴다. 닫기 = 단추 · Esc · 가림막 */
-export function VoiceModal({ close, veil = 'scrim' }: { close: () => void; veil?: 'scrim' | 'veil' }) {
+export function VoiceModal({ close, veil = 'scrim', robot }: { close: () => void; veil?: 'scrim' | 'veil'; robot?: { id: string; sim: boolean } }) {
   return <>
     <div className={`${veil} u9-voice-scrim`} onClick={close} />
     <div className="g modal u9-voice-modal" style={{ width: '1840px' }} role="dialog" aria-modal="true" aria-label="음성 명령"
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }} data-u9-voice-modal>
-      <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">음성 명령</span></div>
+      <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">음성 명령</span>
+        {robot && <RobotWakeSwitch robot={robot.id} sim={robot.sim} />}</div>
       <div style={{ marginTop: '10px' }}><VoiceGuide /></div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '12px' }}>
         <button type="button" className="mbtn sec" style={{ width: 'calc(50% - 5px)' }} autoFocus data-close-voice-guide onClick={close}>닫기</button></div>

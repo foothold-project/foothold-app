@@ -1,0 +1,24 @@
+{
+  "$id": "fh-app/1/AgentVoiceWake",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "로봇 마이크 깨움 듣기 (RobotWake). 붙을 때 한 번 · 바뀔 때마다. 꺼지면 에이전트는 정지 말만 듣는다.",
+  "properties": {
+    "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+    },
+    "t": {
+      "const": "voice.wake",
+      "default": "voice.wake",
+      "title": "T",
+      "type": "string"
+    }
+  },
+  "required": [
+    "t",
+    "enabled"
+  ],
+  "title": "AgentVoiceWake",
+  "type": "object"
+}

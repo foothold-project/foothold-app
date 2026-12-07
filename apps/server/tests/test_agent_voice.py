@@ -1,4 +1,5 @@
 """로봇 마이크 음성 (A24 · 11/29): POST /api/v1/agent/voice. 에이전트 토큰 관문 · A6 과 같은 낱말 · 서버는 로봇에 보내지 않음."""
+from contextlib import contextmanager
 import os
 from pathlib import Path
 
@@ -768,3 +769,52 @@ def test_agent_voice_uses_the_robot_side_wake_names(client, seeded, rt):
 # ---------------------------------------------------------------- 실기 설치 길 몸 명령 → 조종권 쥔 화면 하나 (11/30 app-lx 12:13)
 
 
+
+
+# ---------------------------------------------------------------- 로봇 마이크 깨움 듣기 켜고 끄기 (팀장 12/07 13:07)
+
+def real_robot(client, rid):
+    from sqlalchemy.orm import Session as DBSession
+    from apps.server.fh_server.models import Robot
+    with DBSession(client.app.state.engine) as db:
+        db.get(Robot, rid).simulation = False
+        db.commit()
+
+
+@contextmanager
+def real_agent(client, rid):
+    """실기 에이전트 연결 (agent() 도우미는 lease · ping 을 기다리며 앞 프레임을 버려서 따로)."""
+    from .test_realtime import hello
+    with client.websocket_connect('wss://testserver/api/v1/agent/ws', headers={'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
+        ag.send_json(hello())
+        yield ag
+
+
+def test_robot_wake_is_off_by_default_sent_on_hello_and_set_only_for_a_connected_real_agent(client, seeded, rt):
+    from .test_realtime import receive
+    rid = seeded['robots']['mine']
+    real_robot(client, rid)
+    headers, url = app_token(client), f'/api/v1/robots/{rid}/voice/robot-wake'
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers=headers).json() == {'enabled': False, 'available': False}
+    assert client.put(url, headers=headers, json={'enabled': True}).json()['error']['code'] == 'ROBOT_WAKE_UNAVAILABLE'
+    with real_agent(client, rid) as ag:
+        assert receive(ag, 'voice.wake') == {'t': 'voice.wake', 'enabled': False}  # 기본 꺼짐을 붙을 때 내려 준다
+        assert client.get(url, headers=headers).json() == {'enabled': False, 'available': True}
+        assert client.put(url, headers=headers, json={'enabled': 'yes'}).status_code == 400
+        assert client.put(url, headers=headers, json={'enabled': True}).json() == {'enabled': True, 'available': True}
+        assert receive(ag, 'voice.wake') == {'t': 'voice.wake', 'enabled': True}
+    assert client.get(url, headers=headers).json() == {'enabled': True, 'available': False}
+    with real_agent(client, rid) as ag:
+        assert receive(ag, 'voice.wake')['enabled'] is True  # 다시 붙어도 지금 값 (서버 메모리)
+        assert client.put(url, headers=headers, json={'enabled': False}).json()['enabled'] is False
+        assert receive(ag, 'voice.wake')['enabled'] is False
+
+
+def test_robot_wake_is_gray_for_a_simulation_agent(client, seeded, rt):
+    rid = seeded['robots']['mine']  # 시험 로봇은 시뮬: 로봇 마이크 없음 (화면은 회색)
+    headers, url = app_token(client), f'/api/v1/robots/{rid}/voice/robot-wake'
+    with agent(client, seeded):
+        assert client.get(url, headers=headers).json() == {'enabled': False, 'available': False}
+        assert client.put(url, headers=headers, json={'enabled': True}).status_code == 409
+        assert rt.robot_wake == {}

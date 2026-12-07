@@ -462,6 +462,18 @@ class VoiceWake(Contract):
     result: VoiceResult | None = None
 
 
+class RobotWake(Contract):
+    """GET · PUT /robots/{id}/voice/robot-wake (팀장 12/07 13:07): 로봇 마이크 「헤이 <이름>」 깨움 듣기 켜고 끄기.
+    서버가 로봇별로 메모리에 든다 (기본 꺼짐 · 서버를 다시 켜면 꺼짐). 꺼져도 로봇 마이크 「정지」 · 「멈춰」 와 앱 STOP 은 늘 먹는다.
+    available: 실기 에이전트가 지금 붙어 있음 (시뮬 · 끊김이면 false, 화면은 단추를 회색으로)."""
+    enabled: StrictBool
+    available: bool = False
+
+
+class RobotWakeSet(Contract):
+    enabled: StrictBool
+
+
 # 실기 설치 길 로봇 마이크 몸 명령 (11/30 app-lx 12:13 · 팀장 「음성 명령 다 해」). 시뮬과 같은 꼴: 몸은 화면이 움직인다.
 # 에이전트는 정지 (로봇 안에서 바로) · 상태 알려줘 (로봇 안 읽기) 밖의 몸 명령만 올린다. 서버는 그 로봇의 지금 조종권
 # (USER lease) 을 쥔 화면 연결 하나에만 ScreenVoiceCommand 를 보낸다. 없으면 delivered false · reason no_lease.
@@ -2787,6 +2799,12 @@ class AgentVoiceRouting(Contract):
     output: VoiceReplyOutput
 
 
+class AgentVoiceWake(Contract):
+    """로봇 마이크 깨움 듣기 (RobotWake). 붙을 때 한 번 · 바뀔 때마다. 꺼지면 에이전트는 정지 말만 듣는다."""
+    t: Literal['voice.wake'] = 'voice.wake'
+    enabled: StrictBool
+
+
 class ScreenVoiceReply(Contract):
     t: Literal['voice.reply'] = 'voice.reply'
     robot: UUID
@@ -2945,7 +2963,7 @@ class AgentSimEvent(Contract):
 ServerAgentMessage = Annotated[
     AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentFollowCapture | AgentServerPing | AgentStreams
     | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait
-    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentSimEvent | AgentVoiceRouting | AgentMapAlignment | AgentGoal | AgentGoalCancel | AgentGoalAuth | AgentRttEcho, Field(discriminator='t')]
+    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentSimEvent | AgentVoiceRouting | AgentVoiceWake | AgentMapAlignment | AgentGoal | AgentGoalCancel | AgentGoalAuth | AgentRttEcho, Field(discriminator='t')]
 
 
 class ScreenServerPing(Contract):
