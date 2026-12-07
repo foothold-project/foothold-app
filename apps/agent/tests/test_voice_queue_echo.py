@@ -32,6 +32,7 @@ def test_queued_cue_echo_window_opens_when_playback_starts():
     clock[0] = 30.0  # 줄에서 오래 기다려도 창은 닫히지 않는다
     assert flow.own_echo('정지 참금 해제했습니다.')
     flow.robot_playing(entry)
+    flow.robot_done(entry)  # 바로 다 냄: 창 끝 = 꺼낸 때 + 길이 + 꼬리 (내는 동안은 다 낼 때까지 열림 · test_voice_stop_reply_echo)
     clock[0] = 30.0 + 1.74 + W.ECHO_TAIL_S - 0.01
     assert flow.own_echo('정지 참금 해제했습니다.')
     clock[0] += 0.02
@@ -64,11 +65,12 @@ def test_runner_cue_window_follows_the_speaker_not_the_queue():
             clock[0] = 2.5
             gate.set()
             assert started.wait(5)
+            want = 2.5 + flow.said[-1][1] + W.ECHO_TAIL_S  # 다 낸 뒤 (robot_done): max(다 낸 때, 꺼낸 때 + 길이) + 꼬리
             for _ in range(100):
-                if flow.said[-1][2] != math.inf:
+                if flow.said[-1][2] == pytest.approx(want):
                     break
                 Event().wait(0.01)
-            assert flow.said[-1][2] == pytest.approx(2.5 + flow.said[-1][1] + W.ECHO_TAIL_S)
+            assert flow.said[-1][2] == pytest.approx(want)
         finally:
             r.speaker.close()
 

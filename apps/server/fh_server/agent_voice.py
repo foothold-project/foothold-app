@@ -99,9 +99,12 @@ def install(app, realtime, api_error, stop_records):
         return C.RobotWake(enabled=realtime.robot_wake.get(rid, False), available=available).model_dump(mode='json')
 
     @app.get('/api/v1/robots/{robot_id}/voice/robot-wake')
-    async def robot_wake_get(robot_id: UUID, request: Request):
-        # 로봇 마이크 깨움 듣기 (팀장 12/07 13:07 · 발표 중엔 앱 음성 단추, 깨움 말은 음성 시연에서만). 권한은 /voice/wake 와 같다
-        await realtime.stop_actor(request.headers, request.cookies, robot_id)
+    def robot_wake_get(robot_id: UUID, request: Request):
+        # 로봇 마이크 깨움 듣기 (팀장 12/07 13:07 · 발표 중엔 앱 음성 단추, 깨움 말은 음성 시연에서만).
+        # 조회는 쓰기가 아니라 CSRF 를 보지 않는 읽기 확인 (Codex 12/07 f53d 막음 1: 웹 GET 이 X-FH-CSRF 가 없어 403).
+        # 볼 수 있는 사람은 바꿀 수 있는 사람과 같다 (ROBOT_STOP). 바꾸기 PUT 은 그대로 stop_actor (웹은 CSRF 필요)
+        actor = realtime.identity(request.headers, request.cookies, None)
+        realtime.access(actor, [str(robot_id)], 'ROBOT_STOP')
         return robot_wake(str(robot_id))
 
     @app.put('/api/v1/robots/{robot_id}/voice/robot-wake')

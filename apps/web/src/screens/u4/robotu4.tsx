@@ -10,7 +10,7 @@ import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutE
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
 import { api, fallbackText, voiceFeature } from '../../api';
 import { VOICE_NO_SERVER, useVoice, useVoicePref } from '../../voice';
-import { VoiceModal } from '../voice-guide';
+import { RobotWakeSwitch, VoiceModal } from '../voice-guide';
 import { keptMission } from '../keep';
 import { GATE_STOP_TITLE, StopCard } from '../../stopcard';
 import { gatePartsOf, gateStopText, isGateStopText } from '../../stopcopy';
@@ -2262,6 +2262,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
           const waiting = !!x.giveOut, go = () => { if (!waiting) rt.giveAsk(r.id); };
           return <div className="g dk btn lease" role="button" tabIndex={0} data-u4-give aria-disabled={waiting || undefined} onClick={go} onKeyDown={(e) => { if (e.key === 'Enter') go(); }}>{giveLabel(x)}</div>;
         })()}
+        {/* 로봇 마이크 「헤이 풋홀드」 켜고 끄기 = 말하기 위에 늘 보임(팀장 12/07 13:51). 시뮬 · 연결 끊김은 밝은 회색 · 누르면 까닭 한 줄 */}
+        <RobotWakeSwitch robot={r.id} sim={!!r.sim} why={say} />
         {voiceOn && <div data-go="u4_3_voice" className="g dk btn talk" role="button" tabIndex={0} aria-pressed={talk.phase === 'listen'} data-voice={talk.phase} data-a23="talk" aria-disabled={voiceSrv ? undefined : true}
           onClick={() => { if (voiceSrv) talk.toggle(); else say(VOICE_NO_SERVER); }}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) { if (voiceSrv) talk.toggle(); else say(VOICE_NO_SERVER); } }}>
@@ -2376,7 +2378,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {zoom && hasInfo && <div className="zinfo" data-u4-info>{infoEls}</div>}{/* 큰 보기 정보 한 줄: 동작 단추 줄 위 가운데(W111 · 옛 조이스틱 칸 위 글 자리) */}
       </div>
     </div>}
-    {voiceHelp && <VoiceModal veil="veil" robot={{ id: r.id, sim: !!r.sim }} close={() => { setVoiceHelp(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-u4-voice-guide]')?.focus()); }} />}
+    {voiceHelp && <VoiceModal veil="veil" close={() => { setVoiceHelp(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-u4-voice-guide]')?.focus()); }} />}
     {modeNow && <><div className="veil" onClick={closeMode} />
       <div className="g modal" style={{ width: '560px' }} role="dialog" aria-label="걷기 모드 바꾸기" data-u4-mode>
         <span className="ttl">걷기 모드를 {GAITS.find((x) => x.g === modeAsk)!.name} 로 바꿀까요?</span>

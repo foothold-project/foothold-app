@@ -818,3 +818,27 @@ def test_robot_wake_is_gray_for_a_simulation_agent(client, seeded, rt):
         assert client.get(url, headers=headers).json() == {'enabled': False, 'available': False}
         assert client.put(url, headers=headers, json={'enabled': True}).status_code == 409
         assert rt.robot_wake == {}
+
+
+def test_robot_wake_web_session_reads_without_csrf_and_writes_with_it(client, seeded, rt):
+    # Codex 12/07 f53d 막음 1: 웹 공통 API 는 GET 에 X-FH-CSRF 를 붙이지 않는다. 조회는 CSRF 없이, 켬 · 끔은 CSRF 로.
+    from .test_realtime import receive
+    rid = seeded['robots']['mine']
+    real_robot(client, rid)
+    url = f'/api/v1/robots/{rid}/voice/robot-wake'
+    login = client.post('/api/v1/auth/login', json={'username': 'one', 'password': 'fake-test-password', 'client': 'web'})
+    csrf = {'x-fh-csrf': login.json()['csrf_token']}
+    with real_agent(client, rid) as ag:
+        assert receive(ag, 'voice.wake')['enabled'] is False
+        assert client.get(url).json() == {'enabled': False, 'available': True}
+        assert client.put(url, json={'enabled': True}).status_code == 403  # 바꾸기는 CSRF 필요
+        assert rt.robot_wake.get(str(rid)) is None
+        assert client.put(url, headers=csrf, json={'enabled': True}).json() == {'enabled': True, 'available': True}
+        assert receive(ag, 'voice.wake')['enabled'] is True
+        assert client.get(url).json() == {'enabled': True, 'available': True}
+        assert client.put(url, headers=csrf, json={'enabled': False}).json()['enabled'] is False
+        assert receive(ag, 'voice.wake')['enabled'] is False
+        assert client.get(url).json() == {'enabled': False, 'available': True}
+    client.post('/api/v1/auth/logout', headers=csrf)
+    client.cookies.clear()
+    assert client.get(url).status_code == 401

@@ -180,6 +180,7 @@ class Session:
         self.server_goal_nav = False  # 같은 방식으로 goal.state nav · nav_why
         self.voice_settings = None  # 서버 로봇 설정의 주기 알림 (t='voice.settings', 연결이 바뀌어도 마지막 값을 둔다)
         self.voice_wake = None  # 로봇 마이크 깨움 듣기 (t='voice.wake'). None: 서버가 아직 안 알림 (음성 Runner 기본값)
+        self.voice_wake_gen = 0  # 깨움 듣기 값이 바뀔 때마다 +1 (음성 Runner 가 바뀌기 전 말의 결과를 버림)
         self._produced_metrics = None
         self._telemetry = None
         self.unlock_refused = None
@@ -1156,6 +1157,8 @@ class Session:
     def voice_wake_frame(self, frame):
         """로봇 마이크 깨움 듣기 켜고 끄기 (서버 t='voice.wake', 팀장 12/07 13:07). 꺼져도 정지 말은 듣는다 (wake.Flow.wake_on)."""
         if type(frame.get("enabled")) is bool:
+            if frame["enabled"] != self.voice_wake:
+                self.voice_wake_gen = getattr(self, "voice_wake_gen", 0) + 1
             self.voice_wake = frame["enabled"]
 
     def _posture(self, frame, authorized, busy=False):

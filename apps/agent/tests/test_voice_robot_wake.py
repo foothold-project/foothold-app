@@ -87,3 +87,112 @@ def test_attached_runner_is_off_until_the_server_turns_it_on(monkeypatch):
             r.close()
             h.hub.close()
             h.verifier.close()
+
+
+# 끄기 전에 처리하던 말 (Codex 12/07 f53d 막음 2 · /home/jay/data/r3k/verify-wake-f53d/confirmed-races.py 를 가짜 받아쓰기로).
+# 받아쓰기 · 서버 왕복이 멈춰 있는 동안 앱에서 끄면, 끈 뒤 도착한 깨움 · 명령은 대답 · 안내음 · 움직임 없이 버린다.
+# 정지는 끈 뒤에도 늘 먹는다.
+FORWARD = {'transcript': '앞으로', 'command': 'forward', 'drive': {'axes': [0.5, 0.0, 0.0], 'duration_s': 1.0}}
+STOP = {'transcript': '정지', 'command': 'stop'}
+
+
+def race(case, answer=FORWARD):
+    import threading
+    from foothold_agent.voice.actor import Actor
+    from test_phone import Harness
+    h = Harness()
+    h.state(True); h.hub.tick(); h.state(False); h.hub.tick()
+    assert not h.hub.session.core.latch
+    base = len(h.outputs)
+
+    async def sleep(sec):
+        h.advance(h.clock.t + sec)
+    actor = Actor(h.hub, sleep=sleep)
+    clock, text, played = [100.], ['헤이 풋홀드'], []
+    ready, released = threading.Event(), threading.Event()
+
+    def wait():
+        ready.set()
+        assert released.wait(10)
+
+    flow = Flow(R.Dual(lambda pcm: text[0], Stt(None)), R.sense_names(NAMES), now=lambda: clock[0])
+    step = flow.step
+
+    def held(pcm, peek=False):  # 받아쓰기가 깨움으로 판정한 뒤 돌려주기 직전에 멈춤 (미리 보기 · 말 끝 둘 다)
+        value = step(pcm, peek)
+        if case == 'stt' and value[0] == 'wake':
+            wait()
+        return value
+    flow.step = held
+
+    def relay(_wav, heard=None):
+        if case == 'server':
+            wait()
+        return dict(answer)
+    with LoopThread() as loop:
+        r = Runner(SimpleNamespace(play=lambda pcm: played.append(actor.voice_wake()), close=lambda: None), flow, relay,
+                   actor, loop, now=lambda: clock[0], wake_default=False)
+        r._watch = lambda **kwargs: None
+        r.replies = SimpleNamespace(pcm=lambda *names, **kwargs: tone(0.2))
+
+        def switch(enabled):
+            done = threading.Event()
+            loop.call_soon_threadsafe(lambda: (h.hub.session.voice_wake_frame({'t': 'voice.wake', 'enabled': enabled}), done.set()))
+            assert done.wait(2)
+
+        def say(seconds=0.8):
+            pcm = quiet(1.2) + tone(seconds) + quiet(1.2)
+            for i in range(0, len(pcm), 3200):
+                clock[0] += 0.1
+                r.feed(pcm[i:i + 3200])
+        try:
+            switch(True)
+            feeder = threading.Thread(target=lambda: (say(), case == 'server' and (text.__setitem__(0, '앞으로'), say())))
+            feeder.start()
+            try:
+                assert ready.wait(10)
+                switch(False)
+            finally:
+                released.set()
+            feeder.join(10)
+            if r.worker is not None:
+                r.worker.join(10)
+                assert not r.worker.is_alive()
+        finally:
+            r.close()
+    voice = [e['data'] for e in h.events if e.get('code') == 'VOICE_COMMAND']
+    moved = [o for o in h.outputs[base:] if getattr(o, 'velocity', None) and any(o.velocity)]
+    latched = h.hub.session.core.latch
+    h.hub.close()
+    h.verifier.close()
+    return played, voice, moved, latched, r.log
+
+
+def test_off_while_local_stt_decides_the_wake_does_not_answer():
+    played, voice, moved, latched, log = race('stt')
+    assert played == [] and voice == [] and moved == [] and not any(k == 'wake' for k, _ in log)
+
+
+def test_off_while_server_parses_a_command_does_not_ack_or_move():
+    played, voice, moved, latched, log = race('server')
+    assert played == [True]  # 끄기 전 깨움 대답 하나뿐 (끈 뒤 알아들음 · 끝 대답 없음)
+    assert voice == [] and moved == [] and ('command', 'wake_changed') in log
+
+
+def test_off_while_server_parses_still_stops():
+    played, voice, moved, latched, log = race('server', STOP)
+    assert latched and [v['command'] for v in voice] == ['stop'] and moved == []
+
+
+def test_turning_off_and_on_again_still_drops_the_old_command():
+    s = Session.__new__(Session)
+    s.voice_wake, s.voice_wake_gen = True, 0
+    actor = SimpleNamespace(voice_wake=lambda: s.voice_wake, voice_wake_gen=lambda: s.voice_wake_gen)
+    r = Runner.__new__(Runner)
+    r.actor, r.wake_default = actor, False
+    key = r._wake_key()
+    s.voice_wake_frame({'t': 'voice.wake', 'enabled': False})
+    s.voice_wake_frame({'t': 'voice.wake', 'enabled': True})
+    assert r._wake_on() and r._wake_moved(key)
+    s.voice_wake_frame({'t': 'voice.wake', 'enabled': True})  # 같은 값 다시: 횟수 그대로
+    assert not r._wake_moved(r._wake_key()) and s.voice_wake_gen == 2

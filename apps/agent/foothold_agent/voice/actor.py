@@ -288,6 +288,10 @@ class Actor:
         """로봇 마이크 깨움 듣기 (voice.wake 프레임). None: 서버가 아직 안 알림."""
         return getattr(self.hub.session, 'voice_wake', None)
 
+    def voice_wake_gen(self):
+        """깨움 듣기 값이 바뀐 횟수 (Session.voice_wake_gen)."""
+        return getattr(self.hub.session, 'voice_wake_gen', 0)
+
     async def execute(self, result, *, mark=None, **extra):
         """VoiceResult (dict) → 한 일 (outcome) 과 사건 하나."""
         command, action, outcome = result.get('command'), result.get('action'), None
@@ -531,6 +535,9 @@ class SessionActor(Actor):
 
     def voice_wake(self):
         return getattr(self.session, 'voice_wake', None)
+
+    def voice_wake_gen(self):
+        return getattr(self.session, 'voice_wake_gen', 0)
 
     async def execute(self, result, *, mark=None, **extra):
         command, outcome = result.get('command'), None

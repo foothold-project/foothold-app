@@ -21,6 +21,11 @@ from .relay import Relay, RelayError, origin_from_ws
 from .wake import FRAME, RATE as WAKE_RATE, STOP_WORDS, Flow, Segmenter, flat, match, stop_said, voiced_s
 
 log = logging.getLogger('foothold.voice')
+# 대답 소리 (say) 가운데 정지 낱말이 든 것의 글 (voice-replies/make.py 와 같은 글). 그 메아리를 다시 정지로 듣지 않게 Flow 에 알린다
+# (Go2 X 12/07 13:58 ~ 14:02: 정지 대답 「정지하였습니다」 를 2 ~ 3 초마다 다시 들어 stop_gen 3 → 55 · 9-live.log)
+SAID = {'stopped': '정지하였습니다.', 'cue-stop': '정지하였습니다.', 'interrupted': '동작을 멈추었습니다.',
+        'latched': '정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.', 'status_latched': '정지 잠금 중입니다. 앱에서 정지를 풀어 주세요.',
+        'unlatched': '정지 잠금을 해제했습니다.', 'why-latched': '정지 잠금 모드가 활성화되어 있습니다.'}
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
          'held': 'refused', 'remote_active': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
          'refused': 'refused', 'stale': 'refused', 'gate_closed': 'refused',
@@ -602,6 +607,8 @@ class Runner:
         self.io, self.flow, self.relay, self.actor, self.loop = io, flow, relay, actor, loop
         # 깨움 듣기 (서버 voice.wake · 팀장 12/07 13:07): 서버가 아직 안 알렸을 때의 값. attach (실기) 는 False (기본 꺼짐)
         self.wake_default = wake_default
+        self.cmd_wake_key = None  # 지금 명령 스레드의 말을 받아쓰기 전 _wake_key (handle 이 봄)
+        self.wake_key = None  # 마지막으로 본 (깨움 듣기, 바뀐 횟수). 바뀌면 깨운 창을 닫고 그 전 말의 결과는 버린다 (Codex 12/07 f53d 막음 2)
         self.replies = replies or sound.Replies()
         self.app_reply = app_reply
         self.now, self.timeout_s = now, timeout_s
@@ -693,7 +700,31 @@ class Runner:
         if app_cue is not None and self._to_app(app_cue):
             self._played(worker, True)
             return True
-        return self._play(self.replies.pcm(*names, chime=chime), worker)
+        pcm = self.replies.pcm(*names, chime=chime)
+        folder = getattr(self.replies, 'folder', None)
+        name = next((n for n in names if folder and os.path.exists(f'{folder}/{n}.wav')), None)
+        start, done = self._echo(SAID.get(name), pcm, None)
+        return self._play(pcm, worker, done=done, start=start)
+
+    def _echo(self, text, pcm, done):
+        """낼 말의 글을 Flow 에 알린다 (그 메아리는 글이 같거나 · 정지 낱말 말이면 비슷할 때 버림 · Flow.own_echo).
+        스피커 실이면 창은 꺼내 낼 때 열고 (robot_playing) 다 낸 때 + 꼬리까지 (robot_done). (start, done) 을 돌려준다."""
+        said = getattr(self.flow, 'robot_said', None)
+        if not (pcm and text and said is not None):
+            return None, done
+        entry = said(text, voiced_s(pcm), queued=self.speaker is not None)
+        if self.speaker is None or entry is None:
+            return None, done
+        after = done
+
+        def finished(ok):
+            if ok:
+                getattr(self.flow, 'robot_done', lambda e: None)(entry)
+            else:
+                self.flow.robot_dropped(entry)
+            if after is not None:
+                after(ok)
+        return (lambda: self.flow.robot_playing(entry)), finished
 
     def _play(self, pcm, worker=False, done=None, urgent=False, keep=False, start=None):
         """소리 하나. 없으면 False. 따로 실이면 줄에 넣고 곧 True (끝 처리 _played · done 은 그 실에서)."""
@@ -741,18 +772,9 @@ class Runner:
             pcm = b''.join(p for p in (self.replies.pcm(f, chime=False) for f in parts) if p is not None) or None
         self.cue_at[name] = self.now()
         self.cue_log.append(name)
-        said = getattr(self.flow, 'robot_said', None)
-        start = None
-        if pcm and text and said is not None:  # 이 말의 메아리는 글이 똑같을 때만 버린다 (Flow.own_echo · Codex 12/07 10:06)
-            entry = said(text, voiced_s(pcm), queued=self.speaker is not None)
-            if self.speaker is not None and entry is not None:
-                # 메아리 창은 스피커가 실제로 꺼내 낼 때부터 (줄에서 기다리는 동안은 닫지 않음 · Codex 12/07 b02e)
-                start, after = (lambda: self.flow.robot_playing(entry)), done
-                def done(ok, after=after):
-                    if not ok:
-                        self.flow.robot_dropped(entry)
-                    if after is not None:
-                        after(ok)
+        # 이 말의 메아리는 글이 똑같을 때만 버린다 (Flow.own_echo · Codex 12/07 10:06). 창은 스피커가 실제로 꺼내 낼 때부터
+        # (줄에서 기다리는 동안은 닫지 않음 · Codex 12/07 b02e) 다 낸 때 + 꼬리까지 (Go2 X 12/07 13:58)
+        start, done = self._echo(text, pcm, done)
         log.warning('voice cue %s queued', name)  # 낸 말도 한 줄 (결과는 go2_dds 「voice play ok · failed · busy」 줄, 조정 12/03 18:28)
         if not self._play(pcm, done=done, urgent=urgent, keep=name == 'stop', start=start):
             if name not in self.missing:  # 주기 알림이 같은 줄을 되풀이하지 않게 이름마다 한 번
@@ -1166,8 +1188,10 @@ class Runner:
 
     def handle(self, utterance, mark=None, heard=None):
         """mark: 이 말이 끝났을 때의 조종권 · 정지 세대 (Actor.mark). 받아쓰는 동안 바뀌면 정지 말고는 버린다.
-        heard: 이 말을 로봇 안에서 받아쓴 글. 서버 실패 때 이것만 본다 (그새 들은 다른 말 flow.last 가 아니라 · Codex 4 차 P2)."""
-        t0 = self.now()
+        heard: 이 말을 로봇 안에서 받아쓴 글. 서버 실패 때 이것만 본다 (그새 들은 다른 말 flow.last 가 아니라 · Codex 4 차 P2).
+        cmd_wake_key: 이 말을 받아쓰기 전의 깨움 듣기 (_wake_key, _feed 가 스레드 전에 둠). 서버를 기다리는 동안 앱에서 끄면 (바뀌면) 정지 말고는
+        실행 · 알아들음 · 대답 없이 버린다 (Codex 12/07 f53d 막음 2: 끈 뒤 「앞으로」 가 안내음 2 회 · 전진)."""
+        t0, wake_key = self.now(), self.cmd_wake_key
         try:
             # 로봇 안 받아쓰기가 빠르고 믿을 만하면 (SenseVoice) 그 글을 함께 보내 서버가 다시 받아쓰지 않게 (12/05)
             trusted = heard is not None and getattr(self.flow.local, 'trusted', False)
@@ -1180,6 +1204,8 @@ class Runner:
             heard = heard or self.flow.local(utterance)  # 이미 받아쓴 글이 있으면 그것
             if any(w in re.sub(r'\s+', '', heard) for w in STOP_WORDS):
                 outcome = self._on_loop(self.actor.execute({'transcript': heard, 'command': 'stop'}))
+            elif self._wake_moved(wake_key):
+                return self._wake_dropped()
             else:
                 outcome = 'server_error'
                 self._on_loop(lambda: self.actor.audit({'transcript': heard, 'command': None}, outcome,
@@ -1188,10 +1214,24 @@ class Runner:
             self.say(outcome, REPLY.get(outcome, 'error'), worker=True)
             return outcome
         command = result.get('command')
+        if command != 'stop' and self._wake_moved(wake_key):
+            return self._wake_dropped()
         # 알아들음 (팀장 12/03 12:45 「알아들었습니다, 앞으로 가겠습니다」): 명령을 받은 순간 줄에 넣고, 실행은 기다리지 않고 바로.
         # 소리는 따로 실 (attach) 이라 실행을 늦추지 않는다. 파일이 없으면 소리 없음 (삑으로 대신하지 않음).
         acked = command in ACK and self.say(f'ack-{command}', 'ack', worker=True, chime=False)
-        outcome = self._on_loop(self.actor.execute(result, mark=mark, server_ms=round((self.now() - t0) * 1000)))
+        server_ms = round((self.now() - t0) * 1000)
+
+        async def execute():
+            # Hub 루프에서 다시 본다: voice.wake 프레임도 이 루프에서 바뀌므로 알아들음 말 뒤에 끈 것도 여기서 막힌다
+            if command != 'stop' and self._wake_moved(wake_key):
+                return None
+            return await self.actor.execute(result, mark=mark, server_ms=server_ms)
+        outcome = self._on_loop(execute())
+        if outcome is None:
+            return self._wake_dropped()
+        if command != 'stop' and self._wake_moved(wake_key):  # 실행 뒤에 끔: 끝 대답은 내지 않는다
+            self.log.append(('command', outcome))
+            return outcome
         self.log.append(('command', outcome))
         if acked and outcome == 'sent':  # 화면으로 보냄: 알아들음 말이 이미 했다 (동작 말은 그 동작이 시작될 때 따로)
             return outcome
@@ -1267,6 +1307,11 @@ class Runner:
                     boundary()
                 self.flow.until = None  # 깨운 창도 닫는다 (다시 「헤이 <이름>」 부터)
             self.cur_mark = mark
+        key = self._wake_key()
+        if key != self.wake_key:
+            if self.wake_key is not None:
+                self.flow.until = None  # 깨운 창도 닫는다 (켜고 끄면 다시 「헤이 <이름>」 부터)
+            self.wake_key = key
         self._watch()
         if self.now() < self.mute_until:
             return
@@ -1282,7 +1327,12 @@ class Runner:
             peek = self.segmenter.take_peek()
             if peek is not None and not self._why(False):
                 t0 = self.now()
+                key = self._wake_key()
                 kind, _ = self._unlocked(lambda u: self.flow.step(u, peek=True), sound.normalize(peek))
+                if kind == 'wake' and self._wake_moved(key):  # 받아쓰는 동안 앱에서 끔: 대답하지 않는다
+                    self.flow.until = None
+                    self._trace('wake_changed', t0, ('wake_off',))
+                    kind = None
                 if kind == 'wake':
                     self.segmenter.reset()  # 이 말은 다 들었다 (끝 조용함을 더 기다리지 않음)
                     self._wake(t0, peek=True)
@@ -1310,8 +1360,14 @@ class Runner:
                 continue
             t0 = self.now()
             # 이 말을 듣는 동안의 세대 (받아쓰기 전). execute 에서 다르면 정지 말고는 버린다.
+            key = self._wake_key()
             kind, audio = self._unlocked(self.flow.step, utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
+            if kind in ('wake', 'command') and self._wake_moved(key):
+                # 받아쓰는 동안 앱에서 깨움 듣기를 바꿈: 깨움 대답 · 명령을 내지 않는다 (정지 말은 Flow 가 'stop' 으로 먼저 가름)
+                self.flow.until = None
+                self._trace('wake_changed', t0, ('wake_off',))
+                continue
             if kind != 'wake':
                 self._trace(kind, t0, ())
             if kind == 'echo':
@@ -1321,6 +1377,7 @@ class Runner:
                 return  # 같은 조각에서 끝난 나머지는 버림
             if kind == 'command':  # 서버 · 움직임은 다른 스레드에서: 그동안에도 마이크는 정지 말을 듣는다
                 heard = (self.flow.last or {}).get('heard')
+                self.cmd_wake_key = key  # 명령 스레드는 한 번에 하나: handle 이 이 값을 본다
                 self.worker = threading.Thread(target=self.handle, args=(audio, mark, heard), name='fh-voice-cmd', daemon=True)
                 self.worker.start()
                 return
@@ -1356,6 +1413,20 @@ class Runner:
         get = getattr(self.actor, 'voice_wake', None)
         on = get() if get is not None else None
         return self.wake_default if on is None else on
+
+    def _wake_key(self):
+        """(깨움 듣기, 바뀐 횟수). 끄고 곧 다시 켜도 횟수가 달라 그 전 말은 버린다."""
+        gen = getattr(self.actor, 'voice_wake_gen', None)
+        return self._wake_on(), gen() if gen is not None else 0
+
+    def _wake_moved(self, key):
+        return key is not None and self._wake_key() != key
+
+    def _wake_dropped(self):
+        """깨움 듣기가 이 말을 처리하는 동안 바뀜: 대답 · 안내음 · 움직임 없이 버린다."""
+        log.warning('voice utterance dropped: robot wake changed while it was being handled')
+        self.log.append(('command', 'wake_changed'))
+        return 'wake_changed'
 
     def _why(self, tail):
         """이 말을 정지만 볼 까닭들 (빈 목록이면 보통 판정). wake_off: 앱에서 깨움 듣기를 끔 (정지 말만 듣고 대답 · 안내음 없음)."""

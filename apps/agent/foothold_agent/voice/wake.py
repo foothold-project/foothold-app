@@ -35,6 +35,7 @@ STOP_ANY = ('멈춰', '멈춤', '멈추', '정지', '스톱', '스탑', 'stop')
 # 사람 STOP 은 놓치거나 늦으면 안 되고 헛 STOP 은 덜 위험).
 ECHO_TAIL_S = 1.5   # 낸 말 길이 뒤로 이만큼까지 메아리로 본다 (줄 기다림 · 잔향)
 ECHO_SIM = 0.6  # 정지 낱말이 든 안내음의 메아리 비슷함 문턱 (echo_score)
+PLAY_MAX_S = 10.0  # 스피커가 꺼낸 말을 다 냈다는 알림 (robot_done) 이 끝내 안 올 때 창을 닫는 상한 (Go2 play 는 길이 + 2 s 안팎)
 ECHO_EXTRA_S = 0.3  # 들린 말이 낸 말 (voiced_s) 보다 이보다 길면 사람 말이 붙은 것: 메아리 아님
 STOP_FULL_MAX_S = 1.2  # 정지만 듣는 동안 Whisper 는 이보다 짧은 말에만 (긴 말은 Runner._roll_stop 이 말 도중에 본다)
 
@@ -267,13 +268,20 @@ class Flow:
         (Codex 12/07 b02e: 앞 소리 때문에 1.5 s 넘게 밀린 해제 안내음 메아리가 큐 입장 기준 창 뒤에 들어와 다시 잠김).
         돌려준 항목을 robot_playing · robot_dropped 에 넘긴다."""
         now = self.now()
-        entry = [flat(text), seconds, math.inf if queued else now + seconds + ECHO_TAIL_S]
+        entry = [flat(text), seconds, math.inf if queued else now + seconds + ECHO_TAIL_S, now]
         self.said = [s for s in self.said if s[2] > now] + [entry]
         return entry
 
     def robot_playing(self, entry):
-        """줄에 있던 말을 스피커가 꺼내 내기 시작함: 지금부터 길이 + ECHO_TAIL_S."""
-        entry[2] = self.now() + entry[1] + ECHO_TAIL_S
+        """줄에 있던 말을 스피커가 꺼내 내기 시작함. 다 낼 때 (robot_done) 까지 열어 두고, 그 알림이 없으면 길이 + 꼬리 + PLAY_MAX_S 에 닫는다."""
+        now = self.now()
+        entry[2], entry[3] = now + entry[1] + ECHO_TAIL_S + PLAY_MAX_S, now
+
+    def robot_done(self, entry):
+        """스피커가 그 말을 다 냄 (Go2 「voice play ok」): 창 끝 = max(다 낸 때, 꺼낸 때 + 길이) + ECHO_TAIL_S.
+        Go2 X 12/07 13:58: 해제 안내음을 꺼낸 뒤 실제 소리 끝 (play ok) 까지 3.8 s 라 꺼낸 때 + 길이 + 꼬리 창이 소리 도중에 닫혀
+        그 메아리 「정지 …」 가 다시 잠갔고, 정지 대답 「정지하였습니다」 도 내는 도중 창이 닫혀 2 ~ 3 초마다 다시 잠갔다."""
+        entry[2] = max(self.now(), entry[3] + entry[1]) + ECHO_TAIL_S
 
     def robot_dropped(self, entry):
         """내지 못하고 버려진 말 (줄 비우기 · 닫힘): 열어 둔 창을 닫는다."""
@@ -287,7 +295,7 @@ class Flow:
         if not f:
             return False
         length = None if utterance is None else len(utterance) / 2 / RATE
-        for text, seconds, until in self.said:
+        for text, seconds, until, _ in self.said:
             if until <= now or (length is not None and not partial and length > seconds + ECHO_EXTRA_S):
                 continue
             if f == text or (partial and f in text):

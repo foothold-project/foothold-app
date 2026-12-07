@@ -785,3 +785,26 @@
 .u4 .right:not([data-u4-zoom]):has(.vslot [data-u4-return]) .ctl.dim:has(.talkhelp) .talk{top:-303px}
 .u4 .ctl.dim .btn.talkhelp,.u4 .right[data-u4-zoom] .zdock.dim>.btn.talkhelp{opacity:1;pointer-events:auto;filter:none}   /* 보기만 하는 단추라 조종권 · 잠금과 상관없이 */
 .u4 .right[data-u4-zoom] .zdock>.talkhelp{font-size:13px}
+/* 로봇 마이크 「헤이 풋홀드」 켜고 끄기(팀장 12/07 13:51 「조종 화면에 늘 보이게」): 말하기 위 같은 너비 한 칸(음성 명령 보기와 같은 44).
+   음성 단추가 꺼진 기기(말하기 · 음성 명령 보기 없음)는 음성 명령 보기 자리에. 조종권 · 잠금과 상관없음(흐림 없음) */
+.u4 .btn.micsw{justify-content:center;gap:8px;cursor:pointer}
+.u4 .right:not([data-u4-zoom]) .ctl .micsw{position:absolute;right:17px;top:-179px;width:132px;height:44px;flex-direction:row;padding:0;border-radius:14px;font-size:12.5px;white-space:nowrap;z-index:4}
+.u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl .micsw{top:-227px}
+.u4 .right:not([data-u4-zoom]):has(.vgos[data-u4-vgos-n="2"]) .ctl .micsw{top:-273px}
+.u4 .right:not([data-u4-zoom]):has(.vgos[data-u4-vgos-n="3"]) .ctl .micsw{top:-319px}
+.u4 .right:not([data-u4-zoom]):has(.vslot [data-u4-return]) .ctl.dim .micsw{top:-239px}
+.u4 .right:not([data-u4-zoom]) .ctl:has(.talkhelp) .micsw{top:-295px}
+.u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl:has(.talkhelp) .micsw{top:-343px}
+.u4 .right:not([data-u4-zoom]):has(.vgos[data-u4-vgos-n="2"]) .ctl:has(.talkhelp) .micsw{top:-389px}
+.u4 .right:not([data-u4-zoom]):has(.vgos[data-u4-vgos-n="3"]) .ctl:has(.talkhelp) .micsw{top:-435px}
+.u4 .right:not([data-u4-zoom]):has(.vslot [data-u4-return]) .ctl.dim:has(.talkhelp) .micsw{top:-355px}
+.u4 .ctl.dim .btn.micsw,.u4 .right[data-u4-zoom] .zdock.dim>.btn.micsw{opacity:1;pointer-events:auto;filter:none}
+.u4 .right[data-u4-zoom] .zdock>.micsw{font-size:13px}
+.u4 .micsw .sw{position:relative;flex:none;width:34px;height:20px;border-radius:10px;background:rgba(255,255,255,.18)}
+.u4 .micsw .sw::after{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#FFFFFF;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.u4 .micsw .sw.on{background:#00c389}.u4 .micsw .sw.on::after{left:17px}
+.proto.light .u4 .micsw .sw{background:#DCE0DE}.proto.light .u4 .micsw .sw.on{background:#18A07E}
+/* 누를 수 없음(시뮬 · 연결 끊김 · 팀장 「누를 수 없는 것은 밝은 회색」): 두 판 같은 값 = 2D · 3D 단추 비활성 규칙(e75e3a6f6 · 묶음 #DCE0DE · 글 #5E6662).
+   켬 · 끔 칸(어두운 유리 흰 글 · 밝은 판 흰 유리 검정 글)과 바탕 · 글색이 다르다. 흐림(opacity)으로 가리지 않음 */
+.u4 .btn.micsw[aria-disabled="true"]{background:#DCE0DE!important;border-color:#C3C9C6!important;color:#5E6662!important;opacity:1!important;box-shadow:none!important;backdrop-filter:none!important;cursor:default}
+.u4 .btn.micsw[aria-disabled="true"] .sw{background:#C3C9C6}.u4 .btn.micsw[aria-disabled="true"] .sw::after{background:#F6F7F6;box-shadow:none}

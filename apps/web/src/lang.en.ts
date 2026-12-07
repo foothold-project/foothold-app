@@ -396,6 +396,8 @@ export const EN: Record<string, string> = {
   '이름(예: 점심)': 'Name (e.g. Lunch)', '끝은 시작보다 늦어야 합니다. 자정을 넘으면 두 줄로 나눠 넣으세요.': 'The end must be later than the start. Split hours past midnight into two rows.',
   '이름을 넣으세요(예: 출근 · 점심).': 'Enter a name (e.g. Commute, Lunch).', '30 분 줄이기': 'Shorten by 30 min', '30 분 늘리기': 'Lengthen by 30 min',
   // 12/02 A4 설정 손질: 서버 점검 · 혼잡 시간 창 · 음성 칸
+  '헤이 풋홀드': 'Hey Foothold', '로봇 마이크 「헤이 풋홀드」 듣기': 'Robot mic listens for “Hey Foothold”',
+  '시뮬 로봇에는 로봇 마이크가 없습니다': 'Simulated robots have no robot mic', '실기 로봇이 연결돼 있을 때만 바꿀 수 있습니다': 'Can be changed only while a real robot is connected',
   '점검 하기': 'Run check', '음성 명령 보기': 'View voice commands', '로봇을 부른 뒤 말로 명령': 'Call the robot, then say a command', '예: 점심 이동': 'e.g. Lunch rush',
   '자정을 넘는 시간은 두 줄로 나눠 넣으세요. 이 시간에는 임무를 만들 때 그 구역을 피하도록 알려 줍니다.': 'Split hours past midnight into two rows. Missions made for these hours are warned to avoid the area.',
   '혼잡 시간': 'Busy hours', '시간 추가': 'Add hours', '월': 'Mon', '화': 'Tue', '수': 'Wed', '목': 'Thu', '금': 'Fri', '토': 'Sat', '일': 'Sun',
