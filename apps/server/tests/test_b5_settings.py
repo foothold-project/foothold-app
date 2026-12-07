@@ -140,6 +140,25 @@ def test_robot_link_fields_real_only_from_hello_then_stored_seen(maps, seeded):
     assert pick() == {'agent_version': None, 'agent_seen_at': None, 'last_ssid': None}
 
 
+def test_demo_robot_link_from_demo_data_plain_sim_and_real_untouched(maps, seeded):
+    """PUBLIC-GAP 12/07 A2 · A4: 데모 로봇만 서버 데모 자료 (demo_org.DEMO_LINK) 로 망 이름 · 신호 · 판. 순수 시뮬 · 실기는 지어내지 않음."""
+    http, admin, _ = maps
+    rid = str(seeded['robots']['mine'])
+    keys = ('agent_version', 'last_ssid', 'wifi_signal')
+    pick = lambda: {k: http.get(P + '/robots/' + rid, headers=admin).json().get(k) for k in keys}
+    listed = lambda: next({k: r.get(k) for k in keys} for r in http.get(P + '/robots', headers=admin).json()['items'] if r['id'] == rid)
+    assert pick() == {'agent_version': None, 'last_ssid': None, 'wifi_signal': None}  # 실기: 에이전트가 안 보냄
+    set_sim(seeded, rid)
+    assert pick() == {'agent_version': None, 'last_ssid': None, 'wifi_signal': None}  # 순수 시뮬
+    engine = create_engine(seeded['urls']['migrate'])
+    with Session(engine) as db:
+        db.execute(update(Robot).where(Robot.id == rid).values(demo=True))
+        db.commit()
+    engine.dispose()
+    want = {'agent_version': '1.4', 'last_ssid': 'FACTORY-5G', 'wifi_signal': 'GOOD'}
+    assert pick() == want and listed() == want
+
+
 def test_agent_install_one_line_key_is_ten_minutes_and_one_use(maps, seeded, monkeypatch):
     """12/04 16:24 팀장 「설치 명령 복사」: 로그인한 사람만 열쇠를 받고, 열쇠 없이 · 지난 열쇠 · 쓴 열쇠는 401."""
     from fh_server import system_info

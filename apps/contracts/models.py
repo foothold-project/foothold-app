@@ -699,17 +699,20 @@ class RobotSummary(Contract):
         'last_state_received_at', 'status_since', 'latch_reason', 'field_gate_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
         'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier',
         'shift_group', 'shift_crew', 'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps', 'charge_pose', 'measure_vy',
-        'agent_version', 'agent_seen_at', 'last_ssid', 'rehearsal'))
+        'agent_version', 'agent_seen_at', 'last_ssid', 'wifi_signal', 'rehearsal'))
     robot_info: Go2RobotInfo | None = None
     agent_version: str | None = Field(default=None, max_length=128, description=(
         '실기 로봇 연결 프로그램 (foothold-robot 에이전트) 이 이 서버가 켜진 뒤 마지막 hello 에 알린 판 (B2.3 로봇 설정 「연결」). '
-        'GET /system/info robots[].agent_version 과 같은 값. 서버가 다시 켜진 뒤 아직 hello 가 없거나, 시뮬 · 전체 보기가 아니면 null. 표시 전용.'))
+        'GET /system/info robots[].agent_version 과 같은 값. 데모 로봇은 hello 가 없으면 서버 데모 자료 (demo_org.DEMO_LINK). 서버가 다시 켜진 뒤 아직 hello 가 없거나, 순수 시뮬 · 전체 보기가 아니면 null. 표시 전용.'))
     agent_seen_at: UTCDateTime | None = Field(default=None, description=(
         '실기 로봇 연결 프로그램이 마지막으로 연결 (hello) 한 UTC (B2.3 「마지막 연결」). 이 서버가 켜진 뒤 hello 시각, '
         '없으면 저장된 robots.last_seen_at (장치 목록을 마지막으로 저장한 때). 한 번도 연결하지 않았거나 시뮬 · 전체 보기가 아니면 null. 표시 전용.'))
     last_ssid: str | None = Field(default=None, max_length=32, description=(
-        '실기 로봇이 마지막으로 붙은 Wi-Fi 이름 (B2.3 「현장 Wi-Fi」). 지금 에이전트는 SSID 를 보내지 않아 늘 null '
+        '실기 로봇이 마지막으로 붙은 Wi-Fi 이름 (B2.3 「현장 Wi-Fi」). 지금 에이전트는 SSID 를 보내지 않아 실기는 늘 null, 데모 로봇은 서버 데모 자료 (demo_org.DEMO_LINK) '
         '(LiveMetrics.link 는 wifi · lte · wired 종류만). 에이전트가 보내기 시작하면 채운다. 표시 전용.'))
+    wifi_signal: Literal['GOOD', 'FAIR', 'WEAK'] | None = Field(default=None, description=(
+        '현장 Wi-Fi 신호 세기 (B2 시안 m1 점검 「FACTORY-5G · 신호 좋음」). 실기 에이전트는 아직 보내지 않아 null. '
+        '데모 로봇만 서버 데모 자료 (fh_server.demo_org.DEMO_LINK) 로 채운다 (PUBLIC-GAP 12/07 A2). 표시 전용.'))
     phone_relay: PhoneRelayState | None = None
     last_state_received_at: UTCDateTime | None = None
     status_since: UTCDateTime | None = Field(default=None,
