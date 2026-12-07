@@ -600,12 +600,20 @@ class Go2RobotInfo(Contract):
     # 시뮬 전용 (MuJoCo 에이전트만 보냄): 몸통 − 네 발 평균 높이 m. 실기 position (오돔 · BOOT_ORIGIN_UNVERIFIED) 과 따로 두어
     # 오돔 뜻을 바꾸지 않는다. 사건 기록 (incident_capture) 의 몸 z 로만 쓴다 (팀장 12/07 00:45 넘어진 몸이 떠 있던 문제).
     sim_body_height_m: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    # 시뮬 전용 (MuJoCo 에이전트만 보냄): 고정 시뮬이 80 °C 보호 전에 스스로 식히려 엎드려 쉬는 중 (72 °C 쉼 · 60 °C 아래 다시 섬,
+    # apps/simagent/child.mjs REST_*). 관제는 이것으로 「과열로 멈춤」 대신 「임무 중 · 잠깐 식히는 중」 을 고른다 (12/07 Codex VERIFY-AME2-C 막음 2)
+    sim_heat_rest: bool | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @field_validator('sim_body_height_m', mode='before')
     @classmethod
     def sim_height(cls, value):
         # 보기 전용 값: 틀린 값이 상태 전체를 버리게 하지 않는다
         return value if type(value) in (int, float) and math.isfinite(value) and -1 <= value <= 2 else None
+
+    @field_validator('sim_heat_rest', mode='before')
+    @classmethod
+    def sim_rest(cls, value):
+        return value if type(value) is bool else None
 
     @field_validator('temperature', mode='wrap')
     @classmethod
