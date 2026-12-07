@@ -1404,6 +1404,11 @@ async def fixed_walk(sched, at):
         swapped = sched.__dict__.get('_swap_done', {}).get(rid)
         if kind == 'charge' and swapped is not None and at - swapped[1] < SWAP_REFLECT:
             continue
+        # 열 쉼이 끝나도 (sim_heat_rest 꺼짐) 몸은 약 1 초 일어서는 중 (posture TRANSITIONING, 정책 미실행) 이라 그 틱에 연
+        # 걷기 칸은 NOT_CONTROLLER 로 거절된다 (Codex VERIFY-AME2-C8 · K-18 · K-10). 걷기는 선 (STANDING) 것을 본 뒤 연다
+        posture = (state.get('posture') or {}).get('state')
+        if kind == 'walk' and posture is not None and posture != 'STANDING':
+            continue
         last[rid] = at
         opened = await asyncio.to_thread(fixed_write, sched.factory, sched.org_id, rid, at, kind, soc)
         if opened is not None:

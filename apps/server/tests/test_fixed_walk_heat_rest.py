@@ -35,8 +35,13 @@ def test_no_walk_slot_while_the_body_rests_to_cool(demo, seeded):  # noqa: F811
             clock[0] = T0 + timedelta(minutes=minutes)
             client.portal.call(shift.fixed_walk, sched, clock[0])
         assert opened() == []
-        peer.state['robot_info'] = {}                  # 60 °C 아래로 식어 스스로 섰다
+        peer.state['robot_info'] = {}                  # 60 °C 아래로 식어 쉼은 끝났지만 아직 일어서는 중 (Codex C8)
+        peer.state['posture'] = dict(state='TRANSITIONING', mode=None)
         clock[0] = T0 + timedelta(minutes=15)
+        client.portal.call(shift.fixed_walk, sched, clock[0])
+        assert opened() == []
+        peer.state['posture'] = dict(state='STANDING', mode=None)   # 섰다
+        clock[0] = T0 + timedelta(minutes=15, seconds=1)
         client.portal.call(shift.fixed_walk, sched, clock[0])
         assert len(opened()) == 1
         assert sched.rt.arbiter.robot(rid).stop_gen == before and peer.state['latched'] is False   # 새 STOP 없음

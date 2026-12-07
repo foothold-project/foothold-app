@@ -133,6 +133,45 @@ def test_short_or_late_charged_slot_is_not_a_swap():
     assert sched.swap_done[RID][0] == SID and sched.swap_planned == {}
 
 
+def test_broken_charge_is_not_a_swap():
+    """C8: 같은 칸 ON 이 끊기지 않고 이어진 칸만 완료. 끝을 줄였다 원래로 되돌림 (줄인 끝의 ON 이 나감, 293.87 초 이른 100 %),
+    정비로 OFF 뒤 다시 ON, A → B → A (다른 칸 ON 이 끼어듦), 첫 ON 들의 큐 거절 (자식에 닿은 첫 ON 이 늦음) 은 DB 행 · 끝이
+    그대로여도 완료 아님. 같은 ON 을 새 연결로 다시 보낸 것은 끊김이 아님 (완료)."""
+    short = T + timedelta(seconds=6)
+    sched, sent = bare_scheduler()                                # 줄였다 되돌림
+    step(sched, {RID: END}, T)
+    step(sched, {RID: short}, T + timedelta(seconds=3.13))
+    step(sched, {RID: END}, short)                                # 되돌린 DB 행: 줄인 끝 틱에는 완료 아님
+    assert sched.swap_done == {} and sent[-1][1]['on'] is True and sent[-1][1]['swapped'] is None
+    step(sched, {}, END)                                          # 원래 끝에 닿아도 완료 아님
+    assert sched.swap_done == {} and [f['swapped'] for _, f in sent] == [None, None, None, None]
+    sched, _ = bare_scheduler()                                   # 정비 OFF 뒤 다시 ON
+    step(sched, {RID: END}, T)
+    step(sched, {RID: END}, T + timedelta(seconds=3), blocked={RID})
+    step(sched, {RID: END}, T + timedelta(seconds=7))
+    step(sched, {}, END)
+    assert sched.swap_done == {}
+    sched, _ = bare_scheduler()                                   # A → B → A
+    step(sched, {RID: END}, T)
+    step(sched, {RID: END + timedelta(seconds=2)}, T + timedelta(seconds=3), slots={RID: (SID2, T)})
+    step(sched, {RID: END}, T + timedelta(seconds=7))
+    step(sched, {}, END)
+    assert sched.swap_done == {}
+    sched, sent = bare_scheduler()                                # 첫 ON 두 번 큐 거절
+    refused = [False, False]
+    sched.rt.put = lambda p, f: (refused.pop(0) if refused else True) and (sent.append((p, f)) or True)
+    for s in (0, 1, 3.2):
+        step(sched, {RID: END}, T + timedelta(seconds=s))
+    step(sched, {}, END)
+    assert len(sent) == 2 and sched.swap_done == {}
+    sched, sent = bare_scheduler()                                # 같은 ON 을 새 연결로: 완료
+    step(sched, {RID: END}, T)
+    peer = new_peer(sched)
+    step(sched, {RID: END}, T + timedelta(seconds=30))
+    step(sched, {}, END)
+    assert sent[1][0] is peer and sent[1][1] == sent[0][1] and sched.swap_done[RID][0] == SID
+
+
 def test_completed_swap_is_state_resent_on_every_connection():
     end = END
     sched, sent = bare_scheduler()

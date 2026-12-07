@@ -585,18 +585,21 @@ class Scheduler:
 
     @property
     def swap_planned(self):
-        """slot id -> (robot id, start, end, server time) of the slot's first on (charge). Dropped once judged, or an
-        hour after its end (SWAP_PLANNED_KEEP), so it does not grow per slot (Codex VERIFY-AME2-C7)."""
+        """slot id -> (robot id, start, end, server time, unbroken) of the slot's first on (charge) the queue took.
+        unbroken turns False for good (swap_broken) when anything but that same on is sent to the robot, or that on is
+        sent elsewhere or with another end (Codex VERIFY-AME2-C8). Dropped once judged, or an hour after its end
+        (SWAP_PLANNED_KEEP), so it does not grow per slot (Codex VERIFY-AME2-C7)."""
         return self.__dict__.setdefault('_swap_planned', {})
 
     def swaps_due(self, at):
         """[(robot id, slot id)] whose last frame is an on for a schedule slot whose end (that on's until) is reached.
-        Also forgets first-on records an hour past their end (an early off left them, never due)."""
-        for slot, (*_, end, _on) in list(self.swap_planned.items()):
+        A broken record (swap_broken) is never due: it stays until pruned so a later on of that slot does not start
+        a new one. Also forgets first-on records an hour past their end (an early off left them, never due)."""
+        for slot, (_, _, end, *_) in list(self.swap_planned.items()):
             if end < at - SWAP_PLANNED_KEEP:
                 self.swap_planned.pop(slot, None)
         return [(rid, last['slot']) for rid, (_, last) in self.charge_sent.items()
-                if last.get('on') is True and last.get('slot') in self.swap_planned
+                if last.get('on') is True and self.swap_planned.get(last.get('slot'), (False,))[-1] is True
                 and at >= datetime.fromisoformat(last['until'])]
 
     def swaps_record(self, due, rows, at):
@@ -604,17 +607,30 @@ class Scheduler:
         swap is a slot whose DB row (rows: slot id -> (robot id, start, end)) still has the robot, start and end its
         first on saw (not moved, postponed, ended early, shortened or lengthened, not deleted), is at least a full
         swap long (shift.FIXED_SWAP, also against a slot cut before its first on), and was charged from its first on
-        for all of it (less one tick, SWAP_ON_SLACK). Anything else is not a swap: the battery stays. An off sent
+        for all of it (less one tick, SWAP_ON_SLACK) without a break (swap_broken). Anything else is not a swap: the battery stays. An off sent
         before the end (a person takes control, blocked, an early stop) replaced the on in charge_sent, so it is never
         due."""
         for rid, slot in due:
             planned = self.swap_planned.pop(slot, None)
             if planned is None:
                 continue
-            robot, start, end, on_at = planned
-            if (rows.get(slot) == (robot, start, end) and robot == rid and end - start >= shift.FIXED_SWAP
+            robot, start, end, on_at, unbroken = planned
+            if (unbroken and rows.get(slot) == (robot, start, end) and robot == rid and end - start >= shift.FIXED_SWAP
                     and end - on_at >= end - start - SWAP_ON_SLACK):
                 self.swap_done[rid] = (slot, at)
+
+    def swap_broken(self, rid, frame):
+        """A sim.charge frame the queue took for robot rid. The swap of a slot is broken for good when its robot got an
+        off, a dock on or another slot's on, or the slot's on went to another robot or with another end (a shortened end
+        restored later, an off for maintenance then on again, A to B to A): the child did not charge it as one whole
+        swap, so it never completes (Codex VERIFY-AME2-C8 · 293.87 s early 100 %)."""
+        for slot, (robot, start, end, on_at, unbroken) in list(self.swap_planned.items()):
+            if not unbroken:
+                continue
+            same = frame.get('slot') == str(slot)
+            if (robot == rid and not same) or (same and (robot != rid or not frame.get('until')
+                                                                   or datetime.fromisoformat(frame['until']) != end)):
+                self.swap_planned[slot] = (robot, start, end, on_at, False)
 
     async def swaps_ended(self, at):
         due = self.swaps_due(at)
@@ -664,13 +680,15 @@ class Scheduler:
             slot, start = (slots or {}).get(rid) if until is not None and until == states.get(rid) else None, None
             if slot is not None:
                 slot, start = slot
-                self.swap_planned.setdefault(slot, (rid, start, until, at if at is not None else self.clock()))
             frame = C.AgentSimCharge(on=until is not None, until=until, slot=slot,
                                      swapped=self.swap_done.get(rid, (None,))[0]).model_dump(mode='json')
             if last is not None and last[0] is peer and last[1] == frame:
                 continue
             if self.rt.put(peer, frame):
                 self.charge_sent[rid] = (peer, frame)
+                self.swap_broken(rid, frame)
+                if slot is not None:  # 큐가 받은 첫 on 부터 잰다 (거절된 on 은 자식에 닿지 않았다, Codex VERIFY-AME2-C8)
+                    self.swap_planned.setdefault(slot, (rid, start, until, at if at is not None else self.clock(), True))
 
     def charge_off_now(self, rid):
         """사람 명령 직전: 이 연결에 충전 ON 을 보냈으면 지금 OFF 를 먼저 보낸다 (realtime.manual_charge_off)."""
@@ -682,6 +700,7 @@ class Scheduler:
         self.charge_held.discard(rid)
         if self.rt.put(peer, frame):
             self.charge_sent[rid] = (peer, frame)
+            self.swap_broken(rid, frame)
         # 칸 행도 지금 끝낸다 (가용성이 다음 틱까지 CHARGING 으로 남지 않게, 6 차 반려 1). 틱 첫머리에서도 다시 끝낸다.
         self.charge_end_wanted.add(rid)  # 끝낼 때까지 남긴다 (틱이 다시 부른다, 10 차 반려 1)
         try:
