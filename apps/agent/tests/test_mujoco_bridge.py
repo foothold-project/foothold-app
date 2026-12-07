@@ -534,27 +534,16 @@ def test_holder_line_on_change_and_loop_follows_user_lease():
     assert sent == [{'t': 'holder', 'user': False}, {'t': 'holder', 'user': True}, {'t': 'holder', 'user': False}]
 
 
-def test_charge_off_is_done_only_at_the_slot_end():
-    """Codex VERIFY-AME2-C 막음 3 (12/07): 칸 끝 전 off (298 초 · 사람 조종 · 대신 맡기) 는 done=False, 칸 끝 off 만 done=True."""
-    clock = [100.0]
+def test_charge_off_carries_no_verdict():
+    """Codex VERIFY-AME2-C3 (12/07): 교체 끝 판정은 자식이 잰 머문 시간 (child.mjs SWAP_S). off 줄에는 판정이 없다."""
     node = MujocoNode.__new__(MujocoNode)
-    node.now = lambda: clock[0]
+    node.now = lambda: 0.0
     node._charge_seq, node.charge_sent = 0, None
     sent = []
     node._send = sent.append
     node.charge(True, 300)
-    clock[0] += 298
     node.charge(False)
-    node.charge(True, 300)
-    clock[0] += 299.8   # VERIFY-AME2-C2 막음 3: 0.2 초 전도 끄기 (done 아님)
-    node.charge(False)
-    node.charge(True, 300)
-    clock[0] += 300.0   # 칸 끝 시각에 닿음
-    node.charge(False)
-    node.charge(False)  # a second off without a new on: not a slot end
-    offs = [m['done'] for m in sent if m['on'] is False]
-    assert offs == [False, False, True, False]
-
+    assert sent[-1] == {'t': 'charge', 'on': False, 'seq': 2}
 
 def test_heat_resting_reads_a_fresh_child_flag_only():
     """VERIFY-AME2-C2 막음 1: LocalNav 가 기다리는 신호 = 1 초 안의 자식 heat_rest True."""

@@ -128,10 +128,12 @@ const FALL_RETURN = process.env.FH_SIM_FIXED === '1';
 // 12/07 09:36). 'holder' 줄 { user } 은 에이전트 (mujoco_bridge.node.holder) 가 조종권이 바뀔 때마다 보낸다.
 let userHeld = false;
 const returnOK = () => FALL_RETURN && !userHeld;
-// 교체는 칸 끝까지 마쳤을 때만 100 %: 자식 시계로 칸 끝 (chargeUntil) 에 닿았거나, 에이전트가 칸 끝의 off 로 표시한
-// 줄 (done: true, mujoco_bridge.node.charge) 일 때만. 사람 조종 · 대신 맡기로 도중에 끈 off 는 done 이 아니다
-// (Codex VERIFY-AME2-GAP 막음 3 · VERIFY-AME2-C 막음 3: 28 초 · 2 초 전 끔도 100 % 였음).
-const SWAP = FALL_RETURN;
+// 교체는 실제로 교체에 머문 시간 (자식 시계, 충전 켠 때부터) 이 교체 시간 SWAP_S (서버 shift.FIXED_SWAP 5 분) 이상일 때만 100 %.
+// 끄는 길 (칸 끝 off · 사람 조종 · 대신 맡기 · 자식 칸 끝 시계) 과 무관한 판정 하나 (Codex VERIFY-AME2-C3: 끄는 시각 비교는
+// 15 ms 지연에도 정상 끝을 놓쳤음). 모자라면 배터리 그대로.
+const SWAP = FALL_RETURN, SWAP_S = Number(process.env.FH_SIM_SWAP_S) || 300;
+let swapFrom = null;
+const swapEnd = () => { if (SWAP && vitals.charging() && swapFrom !== null && now() - swapFrom >= SWAP_S) vitals.swap(); swapFrom = null; };
 // 고정 시뮬 미리 쉬기 (조정 12/07 09:05): 30 분 재생에서 경기장 계단 · 판 위를 이어 걸으면 관절이 80 °C 과열 보호에 닿아 엎드렸고
 // 그 엎드림 중 계단 위에서 뒤집혔다. 고정 시뮬만 그 앞 REST_SIT_C 에서 같은 길 (힘 빼고 엎드려 식힘 · STOP 아니면 스스로 일어섬) 로
 // 쉬고 REST_STAND_C 아래로 식으면 이어 걷는다. 열 모형 tauS 약 3000 s 로 72 → 60 °C 약 15 분 (55 °C 면 약 23 분). 실기 · 근무조
@@ -186,10 +188,11 @@ function onLine(line) {
     if (autoRising) { autoRising = false; if (posture.halt()) poweredDown = true; }
   }
   else if (kind === 'charge' && m.on === false) {
-    if (SWAP && vitals.charging() && (m.done === true || now() >= chargeUntil)) vitals.swap(); // 칸 끝 off 줄: 교체 끝
+    swapEnd(); // 끄기: 머문 시간이 교체 시간 이상이면 교체 끝
     vitals.setCharging(false); if (Number.isInteger(m.seq)) chargeAck = m.seq;
   }
   else if (kind === 'charge' && m.on === true && Number.isFinite(m.for_s) && m.for_s > 0) {
+    if (!vitals.charging()) swapFrom = now();  // 다시 보낸 on (재연결) 은 머문 시간을 새로 세지 않음
     chargeUntil = now() + m.for_s; vitals.setCharging(true); if (Number.isInteger(m.seq)) chargeAck = m.seq;
   }
   else if (kind === 'event') simEvent(m);
@@ -320,7 +323,7 @@ const loop = setInterval(async () => {
     if (wantPolicy !== walkingPolicy) switchPolicy();
     const due = Math.min(Math.floor((now() - start) / POLICY_DT), steps + 10);
     for (; steps < due; steps++) {
-      if (vitals.charging() && now() >= chargeUntil) { if (SWAP) vitals.swap(); vitals.setCharging(false); }
+      if (vitals.charging() && now() >= chargeUntil) { swapEnd(); vitals.setCharging(false); }
       if (heatRamp !== null) {
         const h = vitals.hottestC();
         if (heatDown || Math.abs(h - heatRamp) <= 0.01) heatRamp = null;

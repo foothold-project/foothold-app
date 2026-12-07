@@ -435,16 +435,11 @@ class MujocoNode:
         self._charge_seq += 1
         if on:
             self.charge_sent = self._charge_seq  # gate stand_up at once, before the child confirms it
-            self._charge_end = self.now() + float(for_s)
             self._send({'t': 'charge', 'on': True, 'for_s': float(for_s), 'seq': self._charge_seq})
             return
-        # done: the slot ran to its end (the server's slot-end off comes only after until). An off before that is a
-        # cancel (a person takes control · call-out cuts the slot): a fixed sim's battery swap then does not complete
-        # (child.mjs SWAP, Codex VERIFY-AME2-C 막음 3). No slack: only an off at or after the slot end is done
-        # (VERIFY-AME2-C2 막음 3: 0.2 초 전 off 도 100 % 였음). An earlier off is a cancel.
-        end, self._charge_end = getattr(self, '_charge_end', None), None
-        done = end is not None and self.now() >= end
-        self._send({'t': 'charge', 'on': False, 'done': done, 'seq': self._charge_seq})
+        # A fixed sim's battery swap completes by the child's own measured stay (child.mjs SWAP_S), whatever the
+        # off's path or timing (Codex VERIFY-AME2-C3): the off carries no verdict.
+        self._send({'t': 'charge', 'on': False, 'seq': self._charge_seq})
 
     def event(self, kind, value=None):
         """현실 사건 모의 줄 (child.mjs 'event'): BATTERY_DRAIN 배터리를 value % 로 · OVERHEAT 가장 뜨거운 관절을 value °C 로 ·

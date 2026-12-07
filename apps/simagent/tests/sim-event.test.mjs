@@ -266,7 +266,7 @@ test('고정 시뮬 넘어짐 되돌리기는 STOP 중에는 하지 않는다 ·
 // 고정 시뮬 배터리 교체 (조정 12/07 07:56): 충전 칸 (for_s) 이 끝나면 다 찬 배터리로 바뀐다. 근무조 시뮬 (FH_SIM_FIXED 없음) 은 충전기 속도 그대로.
 test('고정 시뮬 충전 칸은 배터리 교체: 칸 끝에 100 % · 근무조 시뮬은 충전 속도 그대로', { skip, timeout: 60000 }, async () => {
   for (const [env, swapped] of [[{ FH_SIM_FIXED: '1' }, true], [{}, false]]) {
-    const c = startChild(['--map', 'sim-empty', '--battery-start', '27'], env);
+    const c = startChild(['--map', 'sim-empty', '--battery-start', '27'], { ...env, FH_SIM_SWAP_S: '3' });
     try {
       await c.until(() => true);
       c.send({ t: 'charge', on: true, for_s: 3, seq: 1 });
@@ -318,22 +318,29 @@ test('고정 시뮬은 앱 조종 중 넘어지면 되돌리지 않고 그 자�
   } finally { c.p.kill(); }
 });
 
-// 교체는 칸 끝까지 마쳤을 때만 100 % (Codex VERIFY-AME2-GAP 막음 3): 칸 도중 off 줄 (사람 조종 전 충전 끄기) 은 교체가 아니다.
-test('고정 시뮬 배터리 교체를 도중에 끄면 100 % 가 되지 않는다', { skip, timeout: 60000 }, async () => {
-  const c = startChild(['--map', 'sim-empty', '--battery-start', '27'], { FH_SIM_FIXED: '1' });
+// 교체 끝 = 자식이 잰 머문 시간 >= 교체 시간 (Codex VERIFY-AME2-C3): 끄는 길 · 늦음과 무관. 칸은 10 초, 교체 시간 3 초.
+test('고정 시뮬 배터리 교체는 머문 시간으로만: 3 초 + 0 · 15 · 200 ms 끄기는 100 % · 2 초 전 · 사람 끄기는 그대로', { skip, timeout: 120000 }, async () => {
+  const c = startChild(['--map', 'sim-empty', '--battery-start', '27'], { FH_SIM_FIXED: '1', FH_SIM_SWAP_S: '3' });
   try {
     await c.until(() => true);
-    c.send({ t: 'charge', on: true, for_s: 30, seq: 1 });
-    const on = await c.until((s) => s.battery_charging && s.charge_ack === 1, 5000);
-    await c.until((s) => s.sim_t > on.sim_t + 2, 10000);
-    c.send({ t: 'charge', on: false, seq: 2 });
-    const off = await c.until((s) => !s.battery_charging && s.charge_ack === 2, 5000);
-    assert.ok(off.battery_soc < 50, `도중 끔 ${off.battery_soc} %`);
-    // 칸 끝 off (에이전트가 done 표시, mujoco_bridge.node.charge) 는 자식 시계보다 먼저 닿아도 교체 끝
-    c.send({ t: 'charge', on: true, for_s: 30, seq: 3 });
-    await c.until((s) => s.battery_charging && s.charge_ack === 3, 5000);
-    c.send({ t: 'charge', on: false, done: true, seq: 4 });
-    const done = await c.until((s) => !s.battery_charging && s.charge_ack === 4, 5000);
-    assert.ok(done.battery_soc >= 99.9, `칸 끝 off ${done.battery_soc} %`);
+    let seq = 0;
+    const trial = async (stayS) => {
+      c.send({ t: 'event', kind: 'BATTERY_DRAIN', value: 27 });
+      c.send({ t: 'charge', on: true, for_s: 10, seq: ++seq });
+      const on = await c.until((s) => s.battery_charging && s.charge_ack === seq, 5000);
+      await new Promise((r) => setTimeout(r, stayS * 1000));
+      c.send({ t: 'charge', on: false, seq: ++seq });
+      const off = await c.until((s) => !s.battery_charging && s.charge_ack === seq, 5000);
+      return { on: on.battery_soc, off: off.battery_soc };
+    };
+    for (const ms of [0, 15, 200]) {
+      const r = await trial(3 + ms / 1000);
+      assert.ok(r.off >= 99.9, `머문 3 초 + ${ms} ms: ${r.off} %`);
+    }
+    const early = await trial(1);   // 2 초 전 끄기
+    assert.ok(early.off < 50, `2 초 전 끄기 ${early.off} %`);
+    const human = await trial(0.3); // 사람 조종 전 끄기 (같은 off 줄)
+    assert.ok(human.off < 50, `사람 끄기 ${human.off} %`);
   } finally { c.p.kill(); }
 });
+
