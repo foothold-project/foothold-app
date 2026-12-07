@@ -243,50 +243,49 @@ def test_live_output_worker_does_not_wait_for_the_result_log():
     sink._offline_test_mode = False
     try:
         sink.start_threads()
-        sink._results_log.addHandler(blocking)   # 산 워커의 결과 줄은 기록 실 전용 핸들러로 간다
+        logging.getLogger('foothold_agent.go2_direct.sink').addHandler(blocking)   # 결과 줄은 기록 실이 쓴다
         assert entered.wait(1), sink.actions.result
         assert following.wait(.15)   # 기록이 막혀도 정상 출력 다음 틱은 돈다
     finally:
         release.set()
         sink.close()
+        logging.getLogger('foothold_agent.go2_direct.sink').removeHandler(blocking)
     assert len(calls) == 1
 
 
-def test_blocked_result_log_does_not_hold_the_stop_path_handler():
-    """Codex VERIFY-SIT-3 막음 2: 결과 줄을 쓰다 막혀도 정지 길 기록 (공용 핸들러) 과 출력 잠금은 막히지 않는다."""
+def test_blocked_log_writer_does_not_hold_the_output_path():
+    """Codex VERIFY-SIT-3 막음 2 · 4 차 막음 2: 기록 쓰기 (핸들러 · 표준 오류) 가 막혀도 앱 STOP 처리와 출력 잠금은 막히지 않는다.
+    출력 길의 기록은 큐로만 가고 쓰기는 기록 실 하나만 한다."""
     import threading
     clock, sink, normal, _, _, _, measured, frame = rig(0)
     settle(clock, measured, sink, .5)
     normal.Sit = lambda: 0
     send(frame, 'Sit')
-    entered, release, stop_logged = threading.Event(), threading.Event(), threading.Event()
+    entered, release, writers = threading.Event(), threading.Event(), set()
 
-    class Shared(logging.Handler):
+    class Stuck(logging.Handler):   # 공용 쓰기 (모든 줄이 지나감)
         def emit(self, record):
-            if record.msg.startswith('GO2_STOP_RESULT') and entered.is_set():
-                stop_logged.set()
-            assert not record.msg.startswith('GO2_ACTION_RESULT')   # 결과 줄은 공용 핸들러를 거치지 않음
-
-    class Blocking(logging.Handler):
-        def emit(self, record):
+            writers.add(threading.current_thread().name)
             if 'SDK_ACCEPTED' in record.getMessage():
                 entered.set()
                 release.wait(2)
-    root = logging.getLogger(); shared = Shared(); root.addHandler(shared)
+    root = logging.getLogger(); stuck = Stuck(); root.addHandler(stuck)
     sink._offline_test_mode = False
     try:
         sink.start_threads()
-        sink._results_log.addHandler(Blocking())
         assert entered.wait(1), sink.actions.result
-        threading.Thread(target=frame, args=('stop',), kwargs={'stop_ref': 25}).start()
-        assert stop_logged.wait(.15)
+        done = threading.Event()
+        threading.Thread(target=lambda: (frame('stop', stop_ref=25), done.set())).start()
+        assert done.wait(.15)   # STOP 처리 (정지 길 기록 포함) 가 쓰기를 기다리지 않음
         got = threading.Event()
         threading.Thread(target=lambda: sink._output.acquire() and (got.set(), sink._output.release())).start()
         assert got.wait(.15)
+        assert not any(name.startswith('Thread-') and name in {t.name for t in sink._threads} for name in writers)
     finally:
         release.set()
-        root.removeHandler(shared)
         sink.close()
+        root.removeHandler(stuck)
+    assert not ({t.name for t in sink._threads} & writers)   # 출력 워커 실은 한 줄도 직접 쓰지 않음
 
 
 def test_lowlevel_action_waits_for_app_move_target_zero(tmp_path, monkeypatch):
