@@ -2,7 +2,7 @@
  *  다음 임무 설정을 안내하고 사고를 미리 막는다. proto u15_3 「모의 실행 보고서와 같은 양식 · 예상 → 실제」).
  *  화면은 팀장 시안 논의 뒤에 붙인다(조정 16:46). 여기는 형식 · 만들기 · 비교 · 읽기 검사만.
  *  저장 자리: 서버 저장소가 생기기 전까지 이 브라우저(localStorage)에 판 번호와 함께 쌓는다. 서버 저장은 별도 가지 몫. */
-import type { RunHistory } from '../../../contracts/ts';
+import type { RunDayItem, RunDayReport, RunHistory } from '../../../contracts/ts';
 import type { DayResult } from './dayrehearse';
 
 export const REPORT_FORMAT = 'fh.mission-report/1';
@@ -193,3 +193,51 @@ export async function findReports(day: string | null, get: (q: URLSearchParams) 
 }
 /** 현지 날짜 yyyy-mm-dd(UTC 날짜는 06:00 KST 가 전날로 감) */
 export const localDay = (ms: number) => new Date(ms).toLocaleDateString('sv');
+
+/* ── 하루 실제 보고서(팀장 12/08 02:41 「만든다」): 예행 보고서와 같은 양식으로 그날 그 층 실제 실행(서버 GET /runs/day-report) ── */
+
+/** 운영일 [07:00, 다음 날 07:00) 의 ISO 두 끝(이 브라우저 시각). 예행 보고서 scope.day 가 운영일 시작 날 */
+export function opsWindow(day: string): [string, string] {
+  const a = new Date(`${day}T07:00:00`), b = new Date(a); b.setDate(b.getDate() + 1);
+  return [a.toISOString(), b.toISOString()];
+}
+/** 실행 상태 → 완료 · 실패 · 취소 · 끝 모름(진행 중으로 남은 것) */
+export const runEnd = (x: Pick<RunDayItem, 'status'>) =>
+  x.status === 'COMPLETED' ? 'done' : x.status === 'FAILED' ? 'failed' : x.status === 'CANCELED' || x.status === 'ABORTED' ? 'canceled' : 'open';
+const mins = (x: RunDayItem) => (x.ended_at ? (Date.parse(x.ended_at) - Date.parse(x.started_at)) / 60000 : null);
+const avg = (l: number[]) => (l.length ? l.reduce((a, b) => a + b, 0) / l.length : null);
+/** 실패 · 취소 까닭 많은 순 [코드(없으면 ''), 번] */
+export function failTop(l: RunDayItem[]): [string, number][] {
+  const n = new Map<string, number>();
+  for (const x of l) { const e = runEnd(x); if (e === 'failed' || e === 'canceled') n.set(x.fail_code ?? '', (n.get(x.fail_code ?? '') ?? 0) + 1); }
+  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+/** 실제 표 한 줄: 예행 DayRow 와 같은 칸(횟수 · 한 번 · 길이 · 끝 배터리 · 로봇 · 처음 ~ 끝) + 완료 · 실패 · 취소 · 까닭.
+ *  한 번 · 길이 = 완료한 실행의 평균 분 · 걸은 거리(예행 칸과 맞댐 · 완료가 없으면 끝난 것 모두) · 끝 배터리 = 가장 낮음 */
+export type ActualRow = { scenario_id: string; name: string; count: number; done: number; failed: number; canceled: number; open: number;
+  minutes: number | null; walk_m: number | null; low_battery: number | null; robots: string[]; first: string; last: string | null; why: [string, number][] };
+export function actualRows(d: Pick<RunDayReport, 'runs'>): ActualRow[] {
+  const by = new Map<string, RunDayItem[]>();
+  for (const x of d.runs) { const k = x.scenario_id ?? `name:${x.scenario_name}`; by.set(k, [...(by.get(k) ?? []), x]); }
+  return [...by.entries()].map(([id, l]) => {
+    const c = { done: 0, failed: 0, canceled: 0, open: 0 }; for (const x of l) c[runEnd(x)]++;
+    const done = l.filter((x) => runEnd(x) === 'done'), m = avg((done.length ? done : l).map(mins).filter((x): x is number => x != null));
+    const walks = l.filter((x) => runEnd(x) === 'done' && x.walk_m != null), w = avg((walks.length ? walks : l.filter((x) => x.walk_m != null)).map((x) => x.walk_m!));
+    const bats = l.map((x) => x.end_battery_pct).filter((x): x is number => x != null), ends = l.map((x) => x.ended_at).filter((x): x is string => !!x).sort();
+    return { scenario_id: id, name: l[0].scenario_name, count: l.length, ...c, minutes: m != null ? Math.round(m) : null, walk_m: w, low_battery: bats.length ? Math.min(...bats) : null,
+      robots: [...new Set(l.map((x) => x.robot_name))], first: l.map((x) => x.started_at).sort()[0], last: ends[ends.length - 1] ?? null, why: failTop(l) };
+  }).sort((a, b) => b.count - a.count || a.first.localeCompare(b.first));
+}
+/** 위 네 칸 값: 출동 · 걸린 시간 합(끝난 것) · 끝 배터리 가장 낮음 · 주의선 아래 수 */
+export function actualTotals(d: Pick<RunDayReport, 'runs'>) {
+  const hours = d.runs.reduce((a, x) => a + (mins(x) ?? 0), 0) / 60, bats = d.runs.map((x) => x.end_battery_pct).filter((x): x is number => x != null);
+  return { runs: d.runs.length, hours, low: bats.length ? Math.min(...bats) : null, lowN: bats.filter((x) => x < LOW_BAT).length, measuredBat: bats.length };
+}
+/** 예행 | 실제 한 줄: 같은 임무(시나리오 id)끼리. 예행에만 · 실제에만 있는 임무도 한 줄 */
+export type BothRow = { scenario_id: string; plan: DayRow | null; real: ActualRow | null };
+export function bothRows(plan: MissionReport, real: ActualRow[]): BothRow[] {
+  const p = dayRows(plan), seen = new Set<string>();
+  const rows: BothRow[] = p.map((x) => { seen.add(x.scenario_id); return { scenario_id: x.scenario_id, plan: x, real: real.find((y) => y.scenario_id === x.scenario_id) ?? null }; });
+  for (const y of real) if (!seen.has(y.scenario_id)) rows.push({ scenario_id: y.scenario_id, plan: null, real: y });
+  return rows.sort((a, b) => Math.max(b.plan?.count ?? 0, b.real?.count ?? 0) - Math.max(a.plan?.count ?? 0, a.real?.count ?? 0));
+}

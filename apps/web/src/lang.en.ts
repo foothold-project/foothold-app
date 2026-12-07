@@ -1908,7 +1908,11 @@ export const EN: Record<string, string> = {
   '횟수': 'Runs', '한 번': 'Per run', '처음 ~ 끝': 'First ~ last', '끝 모름': 'End unknown', '임무별 예행': 'Rehearsal by mission', '지점별 예행과 실제': 'Rehearsal and actual per point',
   '실제 임무가 끝나면': 'When the real mission ends', '같은 양식으로 실제 임무 보고서가 생기고, 지점마다 이 예행과 맞대어 기록 탭에서 봅니다.': 'A real mission report in the same format is made and compared with this rehearsal point by point in the History tab.',
   '같은 로봇의 다른 일정과 겹칩니다.': 'It overlaps another schedule for the same robot.', '오른쪽 입력이 이 예행 때와 다릅니다 · 새로 예행한 뒤 배정하세요': 'The input on the right differs from this rehearsal · Rehearse again before assigning', '새로 예행': 'Rehearse again', '배정 확인': 'Confirm assignment', '그래도 배정': 'Assign anyway', '모두 배정되어 있습니다': 'Everything is already assigned',   // 예행 「이대로 배정」(팀장 12/07 01:52)
-  '이 예행의 근거': 'Basis of this rehearsal', '기록 탭에서 보기': 'View in History', '실제 임무가 끝나면 고를 수 있습니다': 'Available once a real mission ends',
+  '이 예행의 근거': 'Basis of this rehearsal', '기록 탭에서 보기': 'View in History', // 하루 실제 보고서(팀장 12/08 02:41): 기록 탭 하루 예행 보고서의 「실제」 · 「예행 | 실제」
+  '실제 실행을 받지 못했습니다.': 'Could not load actual runs.', '실제 실행을 받는 중…': 'Loading actual runs…', '실패 · 취소 까닭': 'Failure · cancel reasons',
+  '그날 이 층에서 시작한 실제 실행이 없습니다.': 'No actual runs started on this floor that day.', '예행 횟수': 'Rehearsal count', '실제 횟수': 'Actual count', '횟수 차이': 'Count diff',
+  '예행 한 번': 'Rehearsal per run', '실제 한 번': 'Actual per run', '시간 차이': 'Time diff', '실제에서 재지 않음': 'Not measured in actual runs', '실제 출동 없음': 'No actual runs',
+  '완료 · 실패 · 취소': 'Done · failed · canceled',
   '서버에 저장 자리가 아직 없어 이 브라우저에만 두었습니다. 같은 브라우저 기록 탭에서 봅니다.': 'The server has no place to save this yet, so it is kept in this browser only. View it in the History tab of the same browser.',
   '저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.': 'Could not save. Check the browser storage.',
   '예행(모의 실행)과 실제를 같은 지점끼리 한 줄로': 'Rehearsal (simulation) and actual, point by point',

@@ -2,14 +2,15 @@
  *  r1 RehearsalWin = 임무 탭 하루 모의 실행이 끝나면 뜨는 창 · r2 CompareBody = 기록 탭 「실행 기록 보기」 창 몸통 · r3 = 기록 탭 보고서 쪽(목록에서 고른 하나 · RehearsalPanel · RunPanel).
  *  꼴은 기록 탭 u15_3 창(.md · .kp · .tbl)을 그대로 쓰고(missionreport.css 가 같은 값을 .mrep 한 겹으로), 값은 rehearsereport 의 저장 형식에서 셈. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Event as Ev, RunHistory, ScheduleSlot } from '../../../contracts/ts';
+import type { Event as Ev, RunDayReport, RunHistory, ScheduleSlot } from '../../../contracts/ts';
 import { api, type ApiFail } from '../api';
 import { batPct, type Robot, type User } from '../fake';
 import { RecordedRouteRecovery } from './missionrun';
 import { PAGES, PER, clock, result, span, stops, useRun } from './runreport';
 import { RUN_STATUS } from '../run';
 import { codeOf, nameIn } from './missionname';
-import { LOW_BAT, SAME_S, actualReport, compare, dayRows, findReports, firstLate, localDay, planFor, sideRows, storeReport, REPORT_MAX_BYTES, type MissionReport, type ReportRun, type SavedAt, type SideRow } from './rehearsereport';
+import { LOW_BAT, SAME_S, actualReport, actualRows, actualTotals, bothRows, compare, dayRows, failTop, findReports, firstLate, localDay, opsWindow, planFor, runEnd, sideRows, storeReport, REPORT_MAX_BYTES, type ActualRow, type MissionReport, type ReportRun, type SavedAt, type SideRow } from './rehearsereport';
+import { CODE_KO } from '../rawcode';
 import './missionreport.css';
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -262,16 +263,98 @@ function EvRow({ e, robot, tag }: { e: Ev; robot: string; tag: string }) {
 
 /* ── r3 기록 탭 임무 묶음 아래 칸 ── */
 
-/** 예행 보고서 하나(하루 모의 실행 저장본) 몸통. 기록 탭 예행 보고서 목록에서 고른 것 · 없으면 빈 안내 */
-export function RehearsalPanel({ rep, busy, scens, robotOf, toMissions, pick }: { rep: MissionReport | undefined; busy: boolean; scens: Record<string, string>; robotOf: (id: string) => string; toMissions: () => void; pick?: (scenarioId: string) => void }) {
-  return <div className="pane mrep mrep-panel" aria-label="임무 보고서" data-report-panel={rep ? 'rehearsal' : 'empty'}>
-    <div className="mrep-head"><div><div className="mrep-ttl">{rep ? `예행 보고서 · ${new Date(`${rep.scope.day}T00:00:00`).getMonth() + 1}월 ${new Date(`${rep.scope.day}T00:00:00`).getDate()}일 하루` : '임무 보고서'}</div>
-      <div className="mrep-sub">{rep ? `${hmOf(rep.made_at)} 에 저장한 하루 모의 실행 · 실제 임무가 끝나면 같은 지점끼리 맞댑니다` : busy ? '보고서를 찾는 중…' : '아직 저장된 보고서가 없습니다'}</div></div>
-      <div className="seg2 mrep-seg" role="group" aria-label="보기"><button type="button" className="on" aria-pressed>예행</button><button type="button" disabled title="실제 임무가 끝나면 고를 수 있습니다">실제</button><button type="button" disabled title="실제 임무가 끝나면 고를 수 있습니다">예행 | 실제</button></div></div>
-    {rep ? <div className="mrep-panel-body"><DayBody report={rep} scen={(id) => scens[id] ?? '임무'} robot={robotOf} draft={rep.scope.slot_ids.filter((x) => x === 'draft').length} max={12} notes={false} pick={pick} /></div>
+/** 예행 보고서 하나(하루 모의 실행 저장본) 몸통. 기록 탭 예행 보고서 목록에서 고른 것 · 없으면 빈 안내.
+ *  「실제」 · 「예행 | 실제」(팀장 12/08 02:41): 같은 날 · 같은 층 실제 실행(서버 GET /runs/day-report)을 같은 양식으로 · 임무별로 나란히 */
+export function RehearsalPanel({ rep, busy, scens, robotOf, toMissions, pick, cancel }: { rep: MissionReport | undefined; busy: boolean; scens: Record<string, string>; robotOf: (id: string) => string; toMissions: () => void; pick?: (scenarioId: string) => void; cancel?: AbortSignal }) {
+  const [mode, setMode] = useState<Mode>('plan'), floor = rep?.scope.floor_id ?? null, act = useDayActual(rep && floor ? { day: rep.scope.day, floor } : null, mode !== 'plan', cancel);
+  const d = rep ? new Date(`${rep.scope.day}T00:00:00`) : null, dayText = d ? `${d.getMonth() + 1}월 ${d.getDate()}일 하루` : '';
+  const scen = (id: string) => scens[id] ?? '임무', ok = act.v && 'ok' in act.v ? act.v.ok : null;
+  const sims = ok ? ok.runs.filter((x) => x.simulation).length : 0;
+  const ttl = !rep ? '임무 보고서' : mode === 'real' ? `실제 보고서 · ${dayText}` : mode === 'both' ? `예행 | 실제 · ${dayText}` : `예행 보고서 · ${dayText}`;
+  const sub = !rep ? (busy ? '보고서를 찾는 중…' : '아직 저장된 보고서가 없습니다') : mode === 'plan' ? `${hmOf(rep.made_at)} 에 저장한 하루 모의 실행 · 실제 임무가 끝나면 같은 지점끼리 맞댑니다`
+    : ok ? `그날 07:00 ~ 다음 날 07:00 이 층에서 시작한 실제 실행 ${ok.runs.length} 번 (시뮬 로봇 ${sims} · 실기 ${ok.runs.length - sims}) · ${mode === 'both' ? `${hmOf(rep.made_at)} 에 저장한 예행과 임무마다 나란히` : '예행 보고서와 같은 양식'}`
+    : '실제 실행을 받는 중…';
+  const noFloor = '이 예행에는 층이 적혀 있지 않아 실제 실행을 찾을 수 없습니다';
+  return <div className="pane mrep mrep-panel" aria-label="임무 보고서" data-report-panel={rep ? (mode === 'plan' ? 'rehearsal' : `day-${mode}`) : 'empty'}>
+    <div className="mrep-head"><div><div className="mrep-ttl">{ttl}</div><div className="mrep-sub">{sub}</div></div>
+      <div className="seg2 mrep-seg" role="group" aria-label="보기">{([['plan', '예행'], ['real', '실제'], ['both', '예행 | 실제']] as const).map(([m, t]) =>
+        <button key={m} type="button" className={mode === m ? 'on' : undefined} aria-pressed={mode === m} disabled={m !== 'plan' && !floor} title={m !== 'plan' && rep && !floor ? noFloor : undefined} onClick={() => setMode(m)} data-rep-mode={m}>{t}</button>)}</div></div>
+    {rep && mode !== 'plan' && act.v && 'why' in act.v && <p className="u8-msg" role="alert">실제 실행을 받지 못했습니다. {act.v.why} <button type="button" className="btns" onClick={act.again}>다시 시도</button></p>}
+    {rep && mode !== 'plan' && !act.v && <p className="u8-msg mu2" role="status">실제 실행을 받는 중…</p>}
+    {rep ? <div className="mrep-panel-body">{mode === 'plan' ? <DayBody report={rep} scen={scen} robot={robotOf} draft={rep.scope.slot_ids.filter((x) => x === 'draft').length} max={12} notes={false} pick={pick} />
+      : ok && (mode === 'real' ? <ActualDayBody d={ok} scen={scen} /> : <BothDayBody plan={rep} d={ok} scen={scen} />)}</div>
       : !busy && <div className="mrep-empty"><p>임무 탭에서 하루 모의 실행을 돌리면 예행 보고서가 여기 쌓이고, 실제 임무가 끝나면 지점마다 맞대어 다음 임무 설정을 안내합니다.</p>
         <button type="button" className="btns mrep-btn" onClick={toMissions} data-report-to-missions>임무 탭에서 모의 실행</button></div>}
   </div>;
+}
+
+/** 하루 실제 실행 받기: 처음 「실제」 · 「예행 | 실제」 를 고를 때 한 번(서버가 하루 자취를 세므로) · 탭을 오가도 다시 받지 않음 · 다시 시도 */
+function useDayActual(q: { day: string; floor: string } | null, on: boolean, cancel?: AbortSignal) {
+  const [v, setV] = useState<{ ok: RunDayReport } | { why: string } | null>(null), [want, setWant] = useState(false), [again, setAgain] = useState(0);
+  if (on && !want) setWant(true);
+  const key = q ? `${q.day}|${q.floor}` : null;
+  useEffect(() => {
+    if (!q || !want) return;
+    let live = true; setV(null);
+    const [from, to] = opsWindow(q.day);
+    api.runDay(q.floor, from, to, cancel).then((ok) => live && setV({ ok }), (e: ApiFail) => live && e.code !== 'CANCELED' && setV({ why: e.message }));
+    return () => { live = false; };
+  }, [key, want, again]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return { v, again: () => setAgain((x) => x + 1) };
+}
+/** 실패 · 취소 까닭 상위 둘(코드 → 사람 말 · 사건 목록과 같은 사전) */
+const whyText = (l: [string, number][]) => l.slice(0, 2).map(([c, n]) => `${c ? CODE_KO[c] ?? c : '까닭 없음'} ${n}`).join(' · ');
+const robotsText = (l: string[]) => { const s = [...l].sort(); return s.length > 6 ? `${s.slice(0, 6).join(' · ')} 외 ${s.length - 6}` : s.join(' · '); };
+const NOT_MEASURED = '실제에서 재지 않음';
+const ends = (r: Pick<ActualRow, 'done' | 'failed' | 'canceled' | 'open'>) => <><span className="ok">{r.done}</span>{' · '}<span className={r.failed ? 'up' : undefined}>{r.failed}</span>{' · '}<span className={r.canceled ? 'up' : undefined}>{r.canceled}</span>{r.open ? <span className="mu">{` · 끝 모름 ${r.open}`}</span> : null}</>;
+
+/** 「실제」: 예행 DayBody 와 같은 네 칸 · 임무 표 + 완료 · 실패 · 취소와 그 까닭 */
+export function ActualDayBody({ d, scen, max = 9 }: { d: RunDayReport; scen: (id: string) => string; max?: number }) {
+  const rows = actualRows(d), t = actualTotals(d), names = rows.map((r) => scen(r.scenario_id) === '임무' ? r.name : scen(r.scenario_id));
+  const top = failTop(d.runs), done = d.runs.filter((x) => runEnd(x) === 'done').length, bad = top.reduce((a, x) => a + x[1], 0);
+  return <>
+    <div className="mrep-kps">
+      <Kp k="runs" label="출동 · 걸린 시간 합" v={`${t.runs} 번`} s={`${t.hours.toFixed(1)} 시간 · 완료 ${done} · 실패 · 취소 ${bad}`} up={!!bad} />
+      <Kp k="overlap" label={`겹침 · 같은 길 ${d.near_m} m 안`} v={d.overlap ? `${d.overlap.count} 곳` : NOT_MEASURED} s={d.overlap?.count ? d.overlap.items[0]?.text : undefined} up={!!d.overlap?.count} />
+      <Kp k="dock" label="충전소 입구 몰림 · 1 분 안" v={d.dock ? `${d.dock.count} 번` : NOT_MEASURED} s={d.dock?.count ? d.dock.items[0]?.text : undefined} up={!!d.dock?.count} />
+      <Kp k="battery" label="끝 배터리 · 가장 낮음" v={t.low != null ? `${batPct(t.low)} %` : NOT_MEASURED} s={t.low != null ? `${LOW_BAT} % 아래 ${t.lowN} 번` : undefined} up={!!t.lowN} />
+    </div>
+    <div className="mrep-tblbox"><table className="tbl" aria-label="임무별 실제"><thead><tr><th>임무</th><th className="n">횟수</th><th className="n">완료 · 실패 · 취소</th><th className="n">한 번</th><th className="n">길이</th><th className="n">끝 배터리</th><th>로봇</th><th className="n">처음 ~ 끝</th><th>실패 · 취소 까닭</th></tr></thead>
+      <tbody>{rows.slice(0, max).map((r, i) => { const n = scen(r.scenario_id) === '임무' ? r.name : scen(r.scenario_id), c = codeOf(n), tt = nameIn(n, names).title;
+        return <tr key={r.scenario_id} data-rep-actual={r.scenario_id}><td><Code c={c.code} /><span translate="no">{tt}</span></td><td className="n">{r.count} 번</td><td className="n" data-rep-ends>{ends(r)}</td>
+          <td className="n">{r.minutes != null ? `${r.minutes} 분` : '끝 모름'}</td><td className="n">{r.walk_m != null ? `${Math.round(r.walk_m).toLocaleString('en-US')} m` : NOT_MEASURED}</td>
+          <td className={`n${r.low_battery != null && r.low_battery < LOW_BAT ? ' up' : ''}`}>{r.low_battery != null ? `${batPct(r.low_battery)} %` : '재지 않음'}</td>
+          <td className="mu" translate="no">{robotsText(r.robots)}</td><td className="n mu">{hmOf(r.first)} ~ {r.last ? hmOf(r.last) : '끝 모름'}</td>
+          <td className={r.why.length ? 'up mrep-why' : 'mu mrep-why'} data-rep-why={i}>{r.why.length ? whyText(r.why) : '없음'}</td></tr>; })}
+        {rows.length > max && <tr><td colSpan={9} className="mu" data-rep-more>{`나머지 임무 ${rows.length - max} 개 · 실패 · 취소 까닭 전체 ${whyText(top) || '없음'}`}</td></tr>}
+        {!rows.length && <tr><td colSpan={9} className="mu">그날 이 층에서 시작한 실제 실행이 없습니다.</td></tr>}</tbody></table></div>
+  </>;
+}
+
+const diffN = (a: number | null, b: number | null, unit: string) => (a == null || b == null ? '' : b === a ? '같음' : sign(b - a, unit));
+/** 「예행 | 실제」: 하루 두 보고서를 임무별로 나란히(횟수 · 한 번 걸린 시간 차이) */
+export function BothDayBody({ plan, d, scen, max = 9 }: { plan: MissionReport; d: RunDayReport; scen: (id: string) => string; max?: number }) {
+  const real = actualRows(d), rows = bothRows(plan, real), t = actualTotals(d), chk = (k: string) => plan.checks.find((c) => c.key === k)?.count ?? 0;
+  const planLow = plan.runs.length ? Math.min(...plan.runs.map((x) => x.end_battery_pct ?? 100)) : null;
+  const names = rows.map((r) => r.real && scen(r.scenario_id) === '임무' ? r.real.name : scen(r.scenario_id));
+  const arrow = (a: string, b: string) => `${a} → ${b}`;
+  return <>
+    <div className="mrep-kps">
+      <Kp k="runs" label="출동 · 예행 → 실제" v={arrow(`${plan.runs.length}`, `${t.runs} 번`)} s={diffN(plan.runs.length, t.runs, '번')} up={t.runs < plan.runs.length} />
+      <Kp k="overlap" label="겹침 · 예행 → 실제" v={arrow(`${chk('OVERLAP')}`, d.overlap ? `${d.overlap.count} 곳` : '재지 않음')} s={d.overlap ? diffN(chk('OVERLAP'), d.overlap.count, '곳') : NOT_MEASURED} />
+      <Kp k="dock" label="충전소 입구 몰림 · 예행 → 실제" v={arrow(`${chk('DOCK_CROWD')}`, d.dock ? `${d.dock.count} 번` : '재지 않음')} s={d.dock ? diffN(chk('DOCK_CROWD'), d.dock.count, '번') : NOT_MEASURED} />
+      <Kp k="battery" label="끝 배터리 가장 낮음 · 예행 → 실제" v={arrow(planLow != null ? `${batPct(planLow)}` : '–', t.low != null ? `${batPct(t.low)} %` : '재지 않음')} s={t.low != null && planLow != null ? diffN(batPct(planLow), batPct(t.low), '%p') : undefined} up={t.low != null && planLow != null && t.low < planLow} />
+    </div>
+    <div className="mrep-tblbox"><table className="tbl" aria-label="임무별 예행 | 실제"><thead><tr><th>임무</th><th className="n">예행 횟수</th><th className="n">실제 횟수</th><th className="n">횟수 차이</th>
+      <th className="n">예행 한 번</th><th className="n">실제 한 번</th><th className="n">시간 차이</th><th className="n">완료 · 실패 · 취소</th><th>실패 · 취소 까닭</th></tr></thead>
+      <tbody>{rows.slice(0, max).map((r, i) => { const n = names[i], c = codeOf(n), tt = nameIn(n, names).title, p = r.plan, a = r.real;
+        return <tr key={r.scenario_id} data-rep-both={r.scenario_id}><td><Code c={c.code} /><span translate="no">{tt}</span></td>
+          <td className="n">{p ? `${p.count} 번` : '없음'}</td><td className="n">{a ? `${a.count} 번` : '없음'}</td><td className={`n${(a?.count ?? 0) < (p?.count ?? 0) ? ' up' : ''}`} data-rep-dcount>{diffN(p?.count ?? 0, a?.count ?? 0, '번')}</td>
+          <td className="n">{p?.minutes != null ? `${p.minutes} 분` : '–'}</td><td className="n">{a?.minutes != null ? `${a.minutes} 분` : '–'}</td>
+          <td className={`n${p?.minutes != null && a?.minutes != null && a.minutes > p.minutes ? ' up' : ''}`} data-rep-dmin>{diffN(p?.minutes ?? null, a?.minutes ?? null, '분')}</td>
+          <td className="n">{a ? ends(a) : '–'}</td><td className={a?.why.length ? 'up mrep-why' : 'mu mrep-why'}>{a?.why.length ? whyText(a.why) : a ? '없음' : '실제 출동 없음'}</td></tr>; })}
+        {rows.length > max && <tr><td colSpan={9} className="mu" data-rep-more>{`나머지 임무 ${rows.length - max} 개는 「예행」 · 「실제」 에서 봅니다.`}</td></tr>}</tbody></table></div>
+  </>;
 }
 
 export function RunPanel({ id, robotId, robot, mode, setMode, cancel, exp, toMissions }: { id: string; robotId: string | null; robot: string; mode: Mode; setMode: (m: Mode) => void; cancel?: AbortSignal;
