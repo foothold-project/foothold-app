@@ -12,7 +12,7 @@ export type ReportRun = {
   slot_id: string | null; run_id: string | null; scenario_id: string; robot_id: string;
   /** ISO 시각 */ start: string; end: string | null;
   minutes: number | null; end_battery_pct: number | null; walk_m: number | null;
-  /** 지점별: 도착(출발 뒤 초) · 결과 */ points: { idx: number; name: string | null; arrive_s: number | null; result: 'OK' | 'FAIL' | 'NOT_REACHED' | null }[];
+  /** 지점별: 도착(출발 뒤 초) · 결과 */ points: { idx: number; name: string | null; arrive_s: number | null; result: 'OK' | 'FAIL' | 'NOT_REACHED' | 'SKIPPED' | null }[];
   /** 지점 할 일별 걸린 초(모르면 null) */ tasks: { idx: number; action: string; seconds: number | null; ok: boolean | null }[];
 };
 /** 점검 줄: 겹침 · 충전소 입구 · 끝 배터리 · 늦음 · 물리. count null = 이 보고서에서 재지 않음(「없음」 과 다름) */
@@ -54,7 +54,7 @@ export function rehearsalReport(r: DayResult, o: { id: string; day: string; floo
 
 /** 끝난 실행 기록 하나 → 실제 임무 보고서(같은 양식). 지점 도착은 실행 사건에서(arrive_s = 도착 시각 - 시작) */
 export function actualReport(h: RunHistory, o: { id: string; slot_id: string | null; scenario_id: string; robot_id: string; end_battery_pct: number | null; walk_m: number | null;
-  stops: { idx: number; name: string | null; arrived: string | null; failed: boolean }[]; planned_end?: string | null; now?: number }): MissionReport {
+  stops: { idx: number; name: string | null; arrived: string | null; failed: boolean; /** RUN_WAYPOINT_SKIPPED 까닭(건너뛴 지점) */ skip?: string | null }[]; planned_end?: string | null; now?: number }): MissionReport {
   const t0 = Date.parse(h.started_at), t1 = h.ended_at ? Date.parse(h.ended_at) : null;
   const late = o.planned_end && t1 != null && t1 > Date.parse(o.planned_end) ? [{ t: h.ended_at!, robots: [o.robot_id], text: `예정 끝보다 ${Math.round((t1 - Date.parse(o.planned_end)) / 60000)} 분 늦음` }] : [];
   return {
@@ -63,7 +63,7 @@ export function actualReport(h: RunHistory, o: { id: string; slot_id: string | n
     basis: { speed: 1, source: 'ROBOT_RUN', note: '실행 기록 · 지점 사건' },
     runs: [{ slot_id: o.slot_id, run_id: h.id, scenario_id: o.scenario_id, robot_id: o.robot_id, start: h.started_at, end: h.ended_at, minutes: t1 != null ? Math.round((t1 - t0) / 6000) / 10 : null,
       end_battery_pct: o.end_battery_pct, walk_m: o.walk_m,
-      points: o.stops.map((s) => ({ idx: s.idx, name: s.name, arrive_s: s.arrived ? Math.round((Date.parse(s.arrived) - t0) / 1000) : null, result: s.failed ? 'FAIL' : s.arrived ? 'OK' : 'NOT_REACHED' })), tasks: [] }],
+      points: o.stops.map((s) => ({ idx: s.idx, name: s.name, arrive_s: s.arrived ? Math.round((Date.parse(s.arrived) - t0) / 1000) : null, result: s.failed ? 'FAIL' : s.arrived ? 'OK' : s.skip != null ? 'SKIPPED' : 'NOT_REACHED' })), tasks: [] }],
     checks: [{ key: 'OVERLAP', count: null, items: [] }, { key: 'DOCK_CROWD', count: null, items: [] }, { key: 'LOW_BATTERY', count: o.end_battery_pct == null ? null : o.end_battery_pct < 35 ? 1 : 0, items: [] },
       { key: 'LATE', count: o.planned_end && t1 != null ? late.length : null, items: late }, { key: 'PHYSICS', count: null, items: [] }],
   };
@@ -82,8 +82,9 @@ export function compare(plan: MissionReport, real: MissionReport): RunDiff[] {
       return e?.arrive_s != null && q.arrive_s != null && q.arrive_s > e.arrive_s * SLOW && q.arrive_s - e.arrive_s > SLOW_S ? [{ idx: q.idx, plan_s: e.arrive_s, real_s: q.arrive_s }] : []; }) : [];
     const reasons: string[] = [], next: string[] = [];
     if (!p) reasons.push('같은 칸의 예행 보고서가 없음');
-    const miss = a.points.filter((q) => q.result !== 'OK');
+    const miss = a.points.filter((q) => q.result === 'FAIL' || q.result === 'NOT_REACHED'), skip = a.points.filter((q) => q.result === 'SKIPPED');
     if (miss.length) reasons.push(`지점 ${miss.map((q) => q.idx + 1).join(' · ')} 에서 할 일을 마치지 못함`);
+    if (skip.length) reasons.push(`지점 ${skip.map((q) => q.idx + 1).join(' · ')} 건너뜀`);
     if (late.length) reasons.push(`지점 ${late.map((q) => q.idx + 1).join(' · ')} 도착이 예상보다 늦음`);
     if (p?.minutes != null && a.minutes != null && a.minutes > p.minutes * SLOW) next.push(`이 임무 · 걷기 모드의 걸린 시간을 ${a.minutes} 분으로 잡기 (예상 ${p.minutes} 분)`);
     if (p?.end_battery_pct != null && a.end_battery_pct != null && a.end_battery_pct < p.end_battery_pct - 5) next.push(`끝 배터리를 ${Math.round(a.end_battery_pct)} % 로 잡고 다음 출동 간격 다시 보기`);
@@ -148,7 +149,7 @@ export function planFor(reports: MissionReport[], a: { slot_id: string | null; r
 }
 
 /** r2 · r3 지점 줄: 예행 도착 · 실제 도착 · 차이(초) · 까닭. 까닭은 실제 기록에서(실패 단계 · 이 지점에서 더 늘어남 · 앞 지점 지연이 이어짐) */
-export type SideRow = { idx: number; name: string | null; plan_s: number | null; real_s: number | null; diff_s: number | null; why: string };
+export type SideRow = { idx: number; name: string | null; plan_s: number | null; real_s: number | null; diff_s: number | null; why: string; /** 실제에서 건너뛴 지점(도착 기록 없음과 다름) */ skip: boolean };
 /** 차이를 「같음」 으로 볼 초 · 앞 지점보다 이만큼 더 늘면 그 지점 까닭 */
 export const SAME_S = 30;
 export function sideRows(plan: ReportRun | null, real: ReportRun | null, fails: Record<number, string> = {}): SideRow[] {
@@ -157,14 +158,16 @@ export function sideRows(plan: ReportRun | null, real: ReportRun | null, fails: 
   return idx.map((i) => {
     const p = plan?.points.find((x) => x.idx === i), q = real?.points.find((x) => x.idx === i);
     const plan_s = p?.arrive_s ?? null, real_s = q?.arrive_s ?? null, diff_s = plan_s != null && real_s != null ? real_s - plan_s : null;
-    let why = fails[i] ?? (q?.result === 'FAIL' ? '할 일을 마치지 못함' : q && q.result === 'NOT_REACHED' ? '도착 기록 없음' : '');
+    let why = fails[i] ?? (q?.result === 'FAIL' ? '할 일을 마치지 못함' : q?.result === 'SKIPPED' ? '건너뜀' : q && q.result === 'NOT_REACHED' ? '도착 기록 없음' : '');
     if (!why && diff_s != null && diff_s > SAME_S) why = diff_s - prev > SAME_S ? `이 지점에서 ${Math.round((diff_s - prev) / 6) / 10} 분 더 걸림` : '앞 지점 지연이 이어짐';
     if (diff_s != null) prev = diff_s;
-    return { idx: i, name: p?.name ?? q?.name ?? null, plan_s, real_s, diff_s, why };
+    return { idx: i, name: p?.name ?? q?.name ?? null, plan_s, real_s, diff_s, why, skip: q?.result === 'SKIPPED' };
   });
 }
 /** 처음 늦어진 지점이 표에서 몇 번째 줄인가(1 부터) · 없으면 null */
 export const firstLate = (rows: SideRow[]) => { const i = rows.findIndex((x) => x.diff_s != null && x.diff_s > SAME_S); return i >= 0 ? i + 1 : null; };
+/** 처음 빨라진 지점(예행보다 SAME_S 넘게 일찍 닿음) · 없으면 null. 빠른 것도 「1 분 안」 으로 묻지 않음(K-14 12/07 07:06 · 73 → 35 분) */
+export const firstEarly = (rows: SideRow[]) => { const i = rows.findIndex((x) => x.diff_s != null && x.diff_s < -SAME_S); return i >= 0 ? i + 1 : null; };
 
 /** 저장: 이 브라우저에 먼저 두고 서버(POST /mission-reports)에도 올림. 서버에 칸이 없거나(404) 못 닿으면 이 브라우저에만 */
 /** 서버 저장 한도(apps/contracts/models.py MISSION_REPORT_MAX_BYTES 와 같은 값 · 빈칸 없는 JSON 의 UTF-8 바이트) */

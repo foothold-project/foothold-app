@@ -6,10 +6,10 @@ import type { Event as Ev, RunDayReport, RunHistory, ScheduleSlot } from '../../
 import { api, type ApiFail } from '../api';
 import { batPct, type Robot, type User } from '../fake';
 import { RecordedRouteRecovery } from './missionrun';
-import { PAGES, PER, clock, result, span, stops, useRun } from './runreport';
+import { PAGES, PER, SKIP_WHY, clock, result, span, stops, useRun, withSkips } from './runreport';
 import { RUN_STATUS } from '../run';
 import { codeOf, nameIn } from './missionname';
-import { LOW_BAT, SAME_S, actualReport, actualRows, actualTotals, bothRows, compare, dayRows, failTop, findReports, firstLate, localDay, opsWindow, planFor, runEnd, sideRows, storeReport, REPORT_MAX_BYTES, type ActualRow, type MissionReport, type ReportRun, type SavedAt, type SideRow } from './rehearsereport';
+import { LOW_BAT, SAME_S, actualReport, actualRows, actualTotals, bothRows, compare, dayRows, failTop, findReports, firstEarly, firstLate, localDay, opsWindow, planFor, runEnd, sideRows, storeReport, REPORT_MAX_BYTES, type ActualRow, type MissionReport, type ReportRun, type SavedAt, type SideRow } from './rehearsereport';
 import { CODE_KO } from '../rawcode';
 import './missionreport.css';
 
@@ -125,6 +125,20 @@ export const runEvents = (items: Ev[]) => items.filter((e) => !/^RUN_WAYPOINT_/.
 
 /** 실제 보고서 끝 배터리 · 걸은 거리 = 서버 끝난 실행 점검(RunChecks · LIST 31). 옛 실행 · 진행 중은 null 그대로(짓지 않음) */
 export const measured = (r: Pick<RunHistory, 'checks'>) => ({ end_battery_pct: r.checks?.end_battery_pct ?? null, walk_m: r.checks?.walk_m ?? null });
+/** 한 실행의 예행 → 실제 맞대기 계산(useCompare 의 몸통 · 시험이 같은 길로 부름) */
+export function compareRun(r: RunHistory, items: Ev[], slots: ScheduleSlot[] | null, reports: MissionReport[] | null, id: string, robotId: string | null) {
+  // 건너뛴 지점(RUN_WAYPOINT_SKIPPED · 이어받은 임무의 앞 지점 등)도 줄로: 빼면 표 줄 · 점검 지점 분모가 갈리고 「도착 기록 없음」 으로 보임(K-14 · K-12 12/07)
+  const list = withSkips(stops(items), items), slot = slots?.find((s) => s.run_id === id) ?? null, robot = robotId ?? slot?.robot_id ?? null;
+  const real = actualReport(r, { id: `act-${id}`, slot_id: slot?.id ?? null, scenario_id: slot?.scenario_id ?? r.scenario_version_id ?? '', robot_id: robot ?? '', ...measured(r),
+    stops: list.map((s) => ({ idx: s.idx, name: s.name || null, arrived: s.arrived ?? null, failed: !!s.results?.steps?.some((x) => x.status === 'FAILED'), skip: s.arrived ? null : s.skip ?? null })), planned_end: slot?.end ?? null });
+  const plan = reports ? planFor(reports, { slot_id: slot?.id ?? null, robot_id: robot, start: r.started_at, scenario_id: slot?.scenario_id ?? null }) : null;
+  const fails = Object.fromEntries([...list.filter((s) => !s.arrived && s.skip != null).map((s) => [s.idx, SKIP_WHY[s.skip!] ?? `건너뜀 · ${s.skip || '까닭 없음'}`]),
+    ...list.filter((s) => s.results?.steps?.some((x) => x.status === 'FAILED')).map((s) => [s.idx, result(s.results)])]);
+  const a = real.runs[0], rows = sideRows(plan?.run ?? null, a, fails);
+  const diff = plan ? compare({ ...plan.report, runs: [plan.run] }, { ...real, runs: [{ ...a, slot_id: plan.run.slot_id, scenario_id: plan.run.scenario_id }] })[0] : null;
+  const later = slot?.scenario_id ? (slots ?? []).filter((s) => s.scenario_id === slot.scenario_id && s.start > r.started_at && s.id !== slot.id).sort((x, y) => x.start.localeCompare(y.start)) : [];
+  return { list, slot, real, a, plan, rows, diff, later, events: runEvents(items) };
+}
 export type Compare = ReturnType<typeof useCompare>;
 /** 한 실행의 실제 보고서를 만들고 같은 날 예행 보고서에서 맞댈 출동을 찾는다. 끝난 실행이면 실제 보고서를 한 번 저장 */
 export function useCompare(id: string, robotId: string | null, cancel?: AbortSignal) {
@@ -144,18 +158,7 @@ export function useCompare(id: string, robotId: string | null, cancel?: AbortSig
     return () => { live = false; };
   }, [day]);   // eslint-disable-line react-hooks/exhaustive-deps
   const items = evs && 'ok' in evs ? evs.ok.items : null;
-  const v = useMemo(() => {
-    if (!r || !items) return null;
-    const list = stops(items), slot = slots?.find((s) => s.run_id === id) ?? null, robot = robotId ?? slot?.robot_id ?? null;
-    const real = actualReport(r, { id: `act-${id}`, slot_id: slot?.id ?? null, scenario_id: slot?.scenario_id ?? r.scenario_version_id ?? '', robot_id: robot ?? '', ...measured(r),
-      stops: list.map((s) => ({ idx: s.idx, name: s.name || null, arrived: s.arrived ?? null, failed: !!s.results?.steps?.some((x) => x.status === 'FAILED') })), planned_end: slot?.end ?? null });
-    const plan = reports ? planFor(reports, { slot_id: slot?.id ?? null, robot_id: robot, start: r.started_at, scenario_id: slot?.scenario_id ?? null }) : null;
-    const fails = Object.fromEntries(list.filter((s) => s.results?.steps?.some((x) => x.status === 'FAILED')).map((s) => [s.idx, result(s.results)]));
-    const a = real.runs[0], rows = sideRows(plan?.run ?? null, a, fails);
-    const diff = plan ? compare({ ...plan.report, runs: [plan.run] }, { ...real, runs: [{ ...a, slot_id: plan.run.slot_id, scenario_id: plan.run.scenario_id }] })[0] : null;
-    const later = slot?.scenario_id ? (slots ?? []).filter((s) => s.scenario_id === slot.scenario_id && s.start > r.started_at && s.id !== slot.id).sort((x, y) => x.start.localeCompare(y.start)) : [];
-    return { list, slot, real, a, plan, rows, diff, later, events: runEvents(items) };
-  }, [r, items, slots, reports, id, robotId]);
+  const v = useMemo(() => (r && items ? compareRun(r, items, slots, reports, id, robotId) : null), [r, items, slots, reports, id, robotId]);
   // 끝난 실행: 실제 보고서를 한 번 저장(서버 · 이 브라우저). 같은 id 가 이미 있으면 서버가 409 로 막음
   const kept = useRef(false);
   useEffect(() => {
@@ -185,20 +188,25 @@ export function stopLabel(name: string | null, n: number) {
 }
 /** 지점 표(r2 창 · r3 칸 같은 칸). mode 에 따라 예행 · 실제 칸만 */
 export function PointTable({ rows, mode, running, planless, compact }: { rows: SideRow[]; mode: Mode; running: boolean; planless: boolean; compact?: boolean }) {
-  const P = mode !== 'real', R = mode !== 'plan', B = mode === 'both';
+  const P = mode !== 'real', R = mode !== 'plan', B = mode === 'both', max = compact ? 12 : 8;
+  // 넘치는 지점은 말없이 자르지 않고 마지막 줄에 묶어 셈(K-06 12/07 07:58: 13 지점인데 12 줄만 보이던 것). 줄 수는 그대로라 화면 높이가 늘지 않음
+  const rest = rows.length > max ? rows.slice(max - 1) : [];
   return <table className={`tbl${compact ? ' mrep-t3' : ''}`} aria-label="지점별 예행과 실제"><thead><tr><th>#</th><th>지점</th>{P && <th className="n">예행 도착</th>}{R && <th className="n">실제 도착</th>}{B && <th className="n">차이</th>}{B && <th>까닭</th>}</tr></thead>
-    <tbody>{rows.slice(0, compact ? 12 : 8).map((x) => <tr key={x.idx} data-run-row={x.idx + 1}><td className="mu mrep-no">{rows.indexOf(x) + 1}</td><td translate="no" data-stop-label>{stopLabel(x.name, rows.indexOf(x) + 1)}</td>
+    <tbody>{rows.slice(0, rows.length > max ? max - 1 : max).map((x) => <tr key={x.idx} data-run-row={x.idx + 1}><td className="mu mrep-no">{rows.indexOf(x) + 1}</td><td translate="no" data-stop-label>{stopLabel(x.name, rows.indexOf(x) + 1)}</td>
       {P && <td className={`n${x.plan_s == null ? ' mu' : ''}`}>{x.plan_s != null ? minSec(x.plan_s) : planless ? '예행 보고서 없음' : '예행에 없는 지점'}</td>}
-      {R && <td className={`n${x.real_s == null ? ' mu' : ''}`}>{x.real_s != null ? minSec(x.real_s) : running ? '아직 도착 전' : '도착 기록 없음'}</td>}
+      {R && <td className={`n${x.real_s == null ? ' mu' : ''}`} data-run-real>{x.real_s != null ? minSec(x.real_s) : x.skip ? '건너뜀' : running ? '아직 도착 전' : '도착 기록 없음'}</td>}
       {B && <td className={`n${x.diff_s == null ? ' mu' : Math.abs(x.diff_s) <= SAME_S ? ' ok' : x.diff_s > 0 ? ' up' : ''}`} data-run-diff>{x.diff_s != null ? diffText(x.diff_s) : ''}</td>}
       {B && <td className="mu mrep-why">{x.why}</td>}</tr>)}
+      {rest.length > 0 && <tr data-run-rest><td className="mu mrep-no" /><td colSpan={5} className="mu">{`지점 ${max} ~ ${rows.length} · 나머지 ${rest.length} 개 · ${[
+        `도착 ${rest.filter((x) => x.real_s != null).length}`, rest.some((x) => x.skip) && `건너뜀 ${rest.filter((x) => x.skip).length}`,
+        B && rest.some((x) => x.diff_s != null) && `마지막 차이 ${diffText([...rest].reverse().find((x) => x.diff_s != null)!.diff_s!)}`].filter(Boolean).join(' · ')}`}</td></tr>}
       {!rows.length && <tr><td colSpan={6} className="mu">이 실행에는 지점 기록이 없습니다.</td></tr>}</tbody></table>;
 }
 
 /** 수치 넷(걸린 시간 · 끝 배터리 · 점검 지점 · 사건): 예행 → 실제. 값이 없는 쪽은 할 일 글 */
 export function compareNumbers(c: NonNullable<Compare['v']>, running: boolean) {
   const pm = c.plan?.run.minutes ?? null, rm = c.a.minutes, pb = c.plan?.run.end_battery_pct ?? null, rb = c.a.end_battery_pct;
-  const ok = c.a.points.filter((p) => p.result === 'OK').length, late = firstLate(c.rows);
+  const ok = c.a.points.filter((p) => p.result === 'OK').length, late = firstLate(c.rows), early = firstEarly(c.rows), skip = c.rows.filter((x) => x.skip).length;
   const warn = c.events.filter((e) => e.severity !== 'INFO').length, info = c.events.length - warn;
   // 걸은 거리 = 서버 끝난 실행 점검(walk_m) · 네 칸 배치는 그대로 두고 걸린 시간 아래 줄에(Codex 검증 31)
   const walk = c.a.walk_m != null ? `걸은 거리 ${Math.round(c.a.walk_m).toLocaleString('ko-KR')} m` : '';
@@ -207,7 +215,8 @@ export function compareNumbers(c: NonNullable<Compare['v']>, running: boolean) {
   const bat = pb != null && rb != null ? { v: `${batPct(pb)} → ${batPct(rb)} %`, s: sign(batPct(rb) - batPct(pb), '%'), up: rb < pb - 1 }
     : rb != null ? { v: `${batPct(rb)} %`, s: '예행이 없어 실제 값만', up: false }   // 짝 예행 없음 = 실제 값을 「기록 없음」 으로 가리지 않음(Codex 검증 31)
     : { v: pb != null ? `${batPct(pb)} %` : running ? '임무 끝난 뒤' : '기록 없음', s: running ? '끝 배터리는 임무가 끝나면 나옴' : '이 실행은 배터리 값을 남기지 않음', up: false };
-  const pts = { v: `${ok} / ${c.a.points.length || c.plan?.run.points.filter((p) => p.name).length || 0}`, s: late ? `${late} 번 지점부터 늦어짐` : c.plan ? '예행과 1 분 안' : '', up: !!late };
+  // 분모 = 표 줄과 같은 목록(sideRows: 예행 이름 지점 ∪ 실제 지점 · 건너뜀 포함). 빠른 것도 사실대로(K-14 12/07)
+  const pts = { v: `${ok} / ${c.rows.length}`, s: [skip && `건너뜀 ${skip}`, late ? `${late} 번 지점부터 늦어짐` : early ? `${early} 번 지점부터 빨라짐` : c.plan && c.rows.some((x) => x.diff_s != null) ? '예행과 1 분 안' : ''].filter(Boolean).join(' · '), up: !!late || !!skip };
   const ev = { v: String(c.events.length), s: c.events.length ? [warn && `주의 ${warn}`, info && `정보 ${info}`].filter(Boolean).join(' · ') : '주의 0 · 위험 0' };
   return { took, bat, pts, ev };
 }
@@ -215,7 +224,11 @@ export function compareNumbers(c: NonNullable<Compare['v']>, running: boolean) {
 /** 다음 모의 실행에 반영할 것: 걸린 시간이 1 분 넘게 늘면 그 분으로 · 가장 크게 늘어난 지점에 여유 · 그 밖의 compare 안내(마감 넘김 · 배터리) */
 function more(c: NonNullable<Compare['v']>, code: string) {
   const out: string[] = [], rm = c.a.minutes, pm = c.plan?.run.minutes;
-  if (rm != null && pm != null && rm - pm >= 1) out.push(`${code} 걸린 시간을 ${Math.ceil(rm)} 분으로 잡기`);
+  const skip = c.rows.filter((x) => x.skip);
+  // 건너뛴 지점이 있으면 걸은 길이 예행과 달라 걸린 시간을 다시 잡으라고 하지 않고 그 사실을 먼저 씀
+  if (skip.length) out.push(`지점 ${skip.map((x) => c.rows.indexOf(x) + 1).join(' · ')} 건너뜀(예행과 같은 길이 아님)`);
+  if (rm != null && pm != null && rm - pm >= 1 && !skip.length) out.push(`${code} 걸린 시간을 ${Math.ceil(rm)} 분으로 잡기`);
+  if (rm != null && pm != null && pm - rm >= 1) out.push(`${code} 실제가 예행보다 ${Math.round(pm - rm)} 분 빠름${skip.length ? '' : ` · 걸린 시간을 ${Math.ceil(rm)} 분으로 잡기`}`);
   let best: SideRow | null = null, gain = 0, prev = 0;
   for (const x of c.rows) { if (x.diff_s == null) continue; if (x.diff_s - prev > gain) { gain = x.diff_s - prev; best = x; } prev = x.diff_s; }
   if (best && gain > SAME_S) out.push(`${stopLabel(best.name, c.rows.indexOf(best) + 1)} 에 ${Math.ceil(gain / 60)} 분 여유 두기`);

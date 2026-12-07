@@ -1,0 +1,3575 @@
+{
+ "note": "시연 서버 demo-srv-1207 DB 사본(12/07 하루) 에서 뽑음 · 21:42 저장 예행 보고서와 그날 K-14 07:06 · K-06 07:58 · K-12 08:36 실행",
+ "runs": [
+  {
+   "robot": "K-14",
+   "run": {
+    "id": "5f40a961-521c-5679-b12d-b46c5307a159",
+    "started_at": "2026-12-07T07:06:56.214334+09:00",
+    "ended_at": "2026-12-07T07:41:55.282309+09:00",
+    "status": "COMPLETED",
+    "floor_id": "67c69d63-a76c-5843-8dbd-207da159bd51",
+    "scenario_version_id": "a44aeb72-3219-4261-a08f-8901c6ba8fa6",
+    "scenario_name": "F-E 가스 측정 · 공정 F 가스 설비 둘레",
+    "checks": null
+   },
+   "robot_id": "1dcd6de3-e84b-4e63-a529-248f66678e95",
+   "slot": {
+    "id": "7af377c0-cf64-5d5b-af4e-4be32a52f91f",
+    "run_id": "5f40a961-521c-5679-b12d-b46c5307a159",
+    "robot_id": "1dcd6de3-e84b-4e63-a529-248f66678e95",
+    "scenario_id": "8d443f9d-9e6f-40fb-b7db-27f6810b0810"
+   },
+   "events": [
+    {
+     "id": "156738",
+     "code": "RUN_STARTED",
+     "at": "2026-12-07T07:06:56.214334+09:00",
+     "severity": "INFO",
+     "message": "07:06 K-14에서 사건 RUN_STARTED이(가) 기록되었습니다.",
+     "data": {},
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "156741",
+     "code": "RUN_WAYPOINT_SKIPPED",
+     "at": "2026-12-07T07:06:56.709557+09:00",
+     "severity": "INFO",
+     "message": "07:06 K-14에서 사건 RUN_WAYPOINT_SKIPPED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 0,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "reason": "HANDOVER"
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "156743",
+     "code": "RUN_WAYPOINT_SKIPPED",
+     "at": "2026-12-07T07:06:56.836779+09:00",
+     "severity": "INFO",
+     "message": "07:06 K-14에서 사건 RUN_WAYPOINT_SKIPPED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 1,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "reason": "HANDOVER"
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "156745",
+     "code": "RUN_WAYPOINT_SKIPPED",
+     "at": "2026-12-07T07:06:57.007755+09:00",
+     "severity": "INFO",
+     "message": "07:06 K-14에서 사건 RUN_WAYPOINT_SKIPPED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 2,
+      "mission_name": "v3 가스 normal · c1bea8",
+      "reason": "HANDOVER"
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "156747",
+     "code": "RUN_WAYPOINT_SKIPPED",
+     "at": "2026-12-07T07:06:57.154540+09:00",
+     "severity": "INFO",
+     "message": "07:06 K-14에서 사건 RUN_WAYPOINT_SKIPPED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 3,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "reason": "HANDOVER"
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157146",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T07:21:26.714355+09:00",
+     "severity": "INFO",
+     "message": "07:21 K-14에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 4,
+      "mission_name": "v3 가스 normal · c1bea8"
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157165",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T07:22:26.203133+09:00",
+     "severity": "INFO",
+     "message": "07:22 K-14에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 4,
+      "mission_name": "v3 가스 normal · c1bea8",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [
+        {
+         "gas": {
+          "hz": 1,
+          "spot": "normal",
+          "level": "NORMAL",
+          "trigger": null,
+          "virtual": true,
+          "channels": [
+           {
+            "hi": 20.9,
+            "lo": 20.7,
+            "avg": 20.83,
+            "gas": "O2",
+            "unit": "%",
+            "samples": [
+             20.8,
+             20.867,
+             20.8,
+             20.833,
+             20.867,
+             20.867,
+             20.8,
+             20.8,
+             20.8,
+             20.8,
+             20.9,
+             20.833,
+             20.8,
+             20.833,
+             20.867,
+             20.767,
+             20.767,
+             20.8,
+             20.9,
+             20.833
+            ]
+           },
+           {
+            "hi": 0.05,
+            "lo": 0.03,
+            "avg": 0.04,
+            "gas": "CO2",
+            "unit": "%",
+            "samples": [
+             0.037,
+             0.04,
+             0.043,
+             0.043,
+             0.043,
+             0.043,
+             0.04,
+             0.043,
+             0.043,
+             0.043,
+             0.037,
+             0.043,
+             0.04,
+             0.037,
+             0.047,
+             0.037,
+             0.037,
+             0.04,
+             0.04,
+             0.043
+            ]
+           },
+           {
+            "hi": 0.8,
+            "lo": 0.0,
+            "avg": 0.31,
+            "gas": "H2S",
+            "unit": "ppm",
+            "samples": [
+             0.3,
+             0.467,
+             0.1,
+             0.533,
+             0.4,
+             0.333,
+             0.467,
+             0.4,
+             0.367,
+             0.167,
+             0.4,
+             0.433,
+             0.267,
+             0.333,
+             0.433,
+             0.267,
+             0.233,
+             0.4,
+             0.067,
+             0.267
+            ]
+           },
+           {
+            "hi": 5.0,
+            "lo": 3.0,
+            "avg": 4.167,
+            "gas": "CO",
+            "unit": "ppm",
+            "samples": [
+             4.667,
+             3.667,
+             4.0,
+             3.667,
+             4.0,
+             4.333,
+             4.0,
+             3.333,
+             4.0,
+             4.333,
+             4.333,
+             4.0,
+             4.667,
+             4.333,
+             4.0,
+             3.667,
+             4.667,
+             4.333,
+             3.667,
+             4.0
+            ]
+           },
+           {
+            "hi": 2.0,
+            "lo": 1.0,
+            "avg": 1.3,
+            "gas": "LEL",
+            "unit": "% LEL",
+            "samples": [
+             1.333,
+             1.333,
+             1.333,
+             1.333,
+             1.0,
+             1.667,
+             1.333,
+             1.333,
+             1.333,
+             1.333,
+             1.0,
+             1.333,
+             1.333,
+             1.333,
+             1.333,
+             1.333,
+             1.333,
+             1.0,
+             2.0,
+             1.0
+            ]
+           }
+          ],
+          "sample_s": 3,
+          "window_s": 60,
+          "remeasured": false,
+          "first_level": "NORMAL"
+         },
+         "photo": null,
+         "action": "GAS_MEASURE",
+         "source": null,
+         "status": "SUCCEEDED",
+         "step_idx": 0,
+         "failure_code": null,
+         "failure_reason": null
+        }
+       ],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157201",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T07:24:18.851542+09:00",
+     "severity": "INFO",
+     "message": "07:24 K-14에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 5,
+      "mission_name": "v3 지나가기 (할 일 없음)"
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157205",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T07:24:21.939703+09:00",
+     "severity": "INFO",
+     "message": "07:24 K-14에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 5,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157297",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T07:26:20.647305+09:00",
+     "severity": "INFO",
+     "message": "07:26 K-14에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 6,
+      "mission_name": "v3 가스 normal · c1bea8"
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157418",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T07:28:26.286073+09:00",
+     "severity": "INFO",
+     "message": "07:28 K-14에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 6,
+      "mission_name": "v3 가스 normal · c1bea8",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [
+        {
+         "gas": {
+          "hz": 1,
+          "spot": "normal",
+          "level": "NORMAL",
+          "trigger": null,
+          "virtual": true,
+          "channels": [
+           {
+            "hi": 20.8,
+            "lo": 20.6,
+            "avg": 20.68,
+            "gas": "O2",
+            "unit": "%",
+            "samples": [
+             20.733,
+             20.667,
+             20.667,
+             20.7,
+             20.7,
+             20.633,
+             20.633,
+             20.7,
+             20.667,
+             20.667,
+             20.733,
+             20.667,
+             20.667,
+             20.667,
+             20.667,
+             20.7,
+             20.733,
+             20.633,
+             20.633,
+             20.7
+            ]
+           },
+           {
+            "hi": 0.05,
+            "lo": 0.03,
+            "avg": 0.042,
+            "gas": "CO2",
+            "unit": "%",
+            "samples": [
+             0.043,
+             0.04,
+             0.043,
+             0.043,
+             0.043,
+             0.043,
+             0.043,
+             0.04,
+             0.04,
+             0.04,
+             0.043,
+             0.037,
+             0.043,
+             0.043,
+             0.043,
+             0.04,
+             0.043,
+             0.043,
+             0.037,
+             0.043
+            ]
+           },
+           {
+            "hi": 0.9,
+            "lo": 0.0,
+            "avg": 0.433,
+            "gas": "H2S",
+            "unit": "ppm",
+            "samples": [
+             0.5,
+             0.367,
+             0.333,
+             0.433,
+             0.433,
+             0.367,
+             0.433,
+             0.4,
+             0.533,
+             0.467,
+             0.567,
+             0.267,
+             0.633,
+             0.4,
+             0.167,
+             0.6,
+             0.533,
+             0.533,
+             0.367,
+             0.267
+            ]
+           },
+           {
+            "hi": 3.0,
+            "lo": 1.0,
+            "avg": 1.967,
+            "gas": "CO",
+            "unit": "ppm",
+            "samples": [
+             2.0,
+             2.667,
+             2.0,
+             2.0,
+             1.667,
+             2.0,
+             2.0,
+             2.0,
+             2.333,
+             2.0,
+             2.0,
+             2.0,
+             1.333,
+             2.0,
+             2.0,
+             2.667,
+             2.333,
+             1.667,
+             1.667,
+             2.0
+            ]
+           },
+           {
+            "hi": 2.0,
+            "lo": 0.0,
+            "avg": 0.733,
+            "gas": "LEL",
+            "unit": "% LEL",
+            "samples": [
+             1.0,
+             1.0,
+             1.0,
+             0.667,
+             1.0,
+             1.0,
+             1.0,
+             1.0,
+             1.0,
+             0.667,
+             0.333,
+             1.0,
+             0.667,
+             1.0,
+             1.0,
+             0.0,
+             0.667,
+             0.667,
+             1.0,
+             1.0
+            ]
+           }
+          ],
+          "sample_s": 3,
+          "window_s": 60,
+          "remeasured": false,
+          "first_level": "NORMAL"
+         },
+         "photo": null,
+         "action": "GAS_MEASURE",
+         "source": null,
+         "status": "SUCCEEDED",
+         "step_idx": 0,
+         "failure_code": null,
+         "failure_reason": null
+        }
+       ],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157497",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T07:30:14.800829+09:00",
+     "severity": "INFO",
+     "message": "07:30 K-14에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 7,
+      "mission_name": "v3 지나가기 (할 일 없음)"
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157498",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T07:30:16.385673+09:00",
+     "severity": "INFO",
+     "message": "07:30 K-14에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 7,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157537",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T07:32:19.788581+09:00",
+     "severity": "INFO",
+     "message": "07:32 K-14에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 8,
+      "mission_name": "v3 가스 loading · 사진 · 95518f"
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157539",
+     "code": "PHOTO_STORED",
+     "at": "2026-12-07T07:33:20.316997+09:00",
+     "severity": "INFO",
+     "message": "07:33 K-14 사진을 저장했습니다.",
+     "data": {
+      "mission_name": "v3 가스 loading · 사진 · 95518f"
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157540",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T07:33:20.369755+09:00",
+     "severity": "INFO",
+     "message": "07:33 K-14에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 8,
+      "mission_name": "v3 가스 loading · 사진 · 95518f",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [
+        {
+         "gas": {
+          "hz": 1,
+          "spot": "loading",
+          "level": "NORMAL",
+          "trigger": null,
+          "virtual": true,
+          "channels": [
+           {
+            "hi": 20.9,
+            "lo": 20.7,
+            "avg": 20.847,
+            "gas": "O2",
+            "unit": "%",
+            "samples": [
+             20.833,
+             20.833,
+             20.833,
+             20.833,
+             20.867,
+             20.833,
+             20.867,
+             20.8,
+             20.833,
+             20.867,
+             20.867,
+             20.833,
+             20.8,
+             20.9,
+             20.867,
+             20.833,
+             20.867,
+             20.8,
+             20.867,
+             20.833
+            ]
+           },
+           {
+            "hi": 0.08,
+            "lo": 0.05,
+            "avg": 0.063,
+            "gas": "CO2",
+            "unit": "%",
+            "samples": [
+             0.063,
+             0.06,
+             0.063,
+             0.063,
+             0.063,
+             0.063,
+             0.063,
+             0.063,
+             0.063,
+             0.067,
+             0.06,
+             0.06,
+             0.063,
+             0.07,
+             0.06,
+             0.06,
+             0.063,
+             0.067,
+             0.063,
+             0.063
+            ]
+           },
+           {
+            "hi": 0.7,
+            "lo": 0.0,
+            "avg": 0.31,
+            "gas": "H2S",
+            "unit": "ppm",
+            "samples": [
+             0.367,
+             0.567,
+             0.4,
+             0.533,
+             0.5,
+             0.333,
+             0.433,
+             0.367,
+             0.333,
+             0.3,
+             0.3,
+             0.267,
+             0.133,
+             0.433,
+             0.2,
+             0.433,
+             0.367,
+             0.167,
+             0.4,
+             0.4
+            ]
+           },
+           {
+            "hi": 5.0,
+            "lo": 2.0,
+            "avg": 3.867,
+            "gas": "CO",
+            "unit": "ppm",
+            "samples": [
+             4.0,
+             3.667,
+             4.0,
+             4.333,
+             3.667,
+             4.0,
+             3.333,
+             3.667,
+             4.0,
+             3.667,
+             3.333,
+             4.333,
+             4.0,
+             4.0,
+             3.333,
+             3.667,
+             3.667,
+             4.333,
+             4.0,
+             4.0
+            ]
+           },
+           {
+            "hi": 3.0,
+            "lo": 2.0,
+            "avg": 2.533,
+            "gas": "LEL",
+            "unit": "% LEL",
+            "samples": [
+             2.667,
+             3.0,
+             2.333,
+             2.667,
+             2.667,
+             2.667,
+             2.667,
+             2.333,
+             2.333,
+             2.333,
+             2.333,
+             2.333,
+             2.333,
+             3.0,
+             2.667,
+             2.0,
+             2.333,
+             2.333,
+             3.0,
+             3.0
+            ]
+           }
+          ],
+          "sample_s": 3,
+          "window_s": 60,
+          "remeasured": false,
+          "first_level": "NORMAL"
+         },
+         "photo": null,
+         "action": "GAS_MEASURE",
+         "source": null,
+         "status": "SUCCEEDED",
+         "step_idx": 0,
+         "failure_code": null,
+         "failure_reason": null
+        },
+        {
+         "photo": {
+          "sha256": "b39bf8d605794f8e57794053f21e1d7420c9473d1950e5c22c26c26914efd11a",
+          "source": "rgb",
+          "photo_id": "a85d45b5-96f9-4a9b-bb59-959c10c4f401",
+          "captured_at": "2026-12-06T22:33:20.225778Z"
+         },
+         "action": "PHOTO",
+         "source": "rgb",
+         "status": "SUCCEEDED",
+         "step_idx": 1,
+         "failure_code": null,
+         "failure_reason": null
+        }
+       ],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157564",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T07:36:59.117401+09:00",
+     "severity": "INFO",
+     "message": "07:36 K-14에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 9,
+      "mission_name": "v3 가스 normal · c1bea8"
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157572",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T07:37:58.280983+09:00",
+     "severity": "INFO",
+     "message": "07:37 K-14에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 9,
+      "mission_name": "v3 가스 normal · c1bea8",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [
+        {
+         "gas": {
+          "hz": 1,
+          "spot": "normal",
+          "level": "NORMAL",
+          "trigger": null,
+          "virtual": true,
+          "channels": [
+           {
+            "hi": 20.9,
+            "lo": 20.6,
+            "avg": 20.727,
+            "gas": "O2",
+            "unit": "%",
+            "samples": [
+             20.733,
+             20.7,
+             20.767,
+             20.7,
+             20.7,
+             20.667,
+             20.667,
+             20.733,
+             20.733,
+             20.7,
+             20.667,
+             20.733,
+             20.733,
+             20.733,
+             20.733,
+             20.7,
+             20.733,
+             20.733,
+             20.767,
+             20.733
+            ]
+           },
+           {
+            "hi": 0.07,
+            "lo": 0.05,
+            "avg": 0.056,
+            "gas": "CO2",
+            "unit": "%",
+            "samples": [
+             0.06,
+             0.06,
+             0.057,
+             0.063,
+             0.057,
+             0.053,
+             0.06,
+             0.053,
+             0.053,
+             0.053,
+             0.057,
+             0.053,
+             0.06,
+             0.057,
+             0.06,
+             0.05,
+             0.057,
+             0.053,
+             0.057,
+             0.057
+            ]
+           },
+           {
+            "hi": 1.0,
+            "lo": 0.4,
+            "avg": 0.8,
+            "gas": "H2S",
+            "unit": "ppm",
+            "samples": [
+             0.7,
+             0.7,
+             0.767,
+             0.8,
+             0.733,
+             0.767,
+             0.667,
+             0.733,
+             0.733,
+             0.733,
+             0.9,
+             0.7,
+             0.933,
+             0.8,
+             0.7,
+             0.867,
+             0.767,
+             0.833,
+             0.667,
+             0.833
+            ]
+           },
+           {
+            "hi": 3.0,
+            "lo": 1.0,
+            "avg": 2.1,
+            "gas": "CO",
+            "unit": "ppm",
+            "samples": [
+             2.0,
+             2.333,
+             2.667,
+             2.333,
+             2.333,
+             2.0,
+             2.333,
+             2.0,
+             2.333,
+             2.333,
+             2.0,
+             2.333,
+             2.333,
+             2.667,
+             2.0,
+             2.333,
+             1.667,
+             2.0,
+             1.667,
+             2.0
+            ]
+           },
+           {
+            "hi": 2.0,
+            "lo": 1.0,
+            "avg": 1.267,
+            "gas": "LEL",
+            "unit": "% LEL",
+            "samples": [
+             1.0,
+             1.333,
+             1.667,
+             1.333,
+             1.0,
+             1.333,
+             1.333,
+             1.333,
+             1.333,
+             1.0,
+             1.333,
+             1.0,
+             1.333,
+             1.333,
+             1.0,
+             1.0,
+             1.667,
+             1.667,
+             1.333,
+             1.0
+            ]
+           }
+          ],
+          "sample_s": 3,
+          "window_s": 60,
+          "remeasured": false,
+          "first_level": "NORMAL"
+         },
+         "photo": null,
+         "action": "GAS_MEASURE",
+         "source": null,
+         "status": "SUCCEEDED",
+         "step_idx": 0,
+         "failure_code": null,
+         "failure_reason": null
+        }
+       ],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157575",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T07:39:47.913599+09:00",
+     "severity": "INFO",
+     "message": "07:39 K-14에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 10,
+      "mission_name": "v3 지나가기 (할 일 없음)"
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157576",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T07:39:48.262917+09:00",
+     "severity": "INFO",
+     "message": "07:39 K-14에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 10,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157599",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T07:40:51.067503+09:00",
+     "severity": "INFO",
+     "message": "07:40 K-14에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 11,
+      "mission_name": "v3 지나가기 (할 일 없음)"
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157607",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T07:40:53.011481+09:00",
+     "severity": "INFO",
+     "message": "07:40 K-14에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 11,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157620",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T07:41:22.115141+09:00",
+     "severity": "INFO",
+     "message": "07:41 K-14에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 12,
+      "mission_name": "v3 기록 battery · cd3ee3"
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157644",
+     "code": "RUN_SENSOR_LOG_RECORDED",
+     "at": "2026-12-07T07:41:53.323834+09:00",
+     "severity": "INFO",
+     "message": "07:41 K-14 예행 배터리 표본을 저장했습니다.",
+     "data": {},
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    },
+    {
+     "id": "157645",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T07:41:54.059984+09:00",
+     "severity": "INFO",
+     "message": "07:41 K-14에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 12,
+      "mission_name": "v3 기록 battery · cd3ee3",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [
+        {
+         "photo": null,
+         "action": "SENSOR_LOG",
+         "source": "battery",
+         "status": "SUCCEEDED",
+         "step_idx": 0,
+         "failure_code": null,
+         "sensor_log_id": "a6d90dc8-2669-4f26-a74a-24961dcd3cfb",
+         "failure_reason": null
+        }
+       ],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "5f40a961-521c-5679-b12d-b46c5307a159"
+    }
+   ]
+  },
+  {
+   "robot": "K-06",
+   "run": {
+    "id": "facbada9-f253-513f-8d8b-93d78ab060ff",
+    "started_at": "2026-12-07T07:58:47.883488+09:00",
+    "ended_at": "2026-12-07T08:25:31.067063+09:00",
+    "status": "COMPLETED",
+    "floor_id": "67c69d63-a76c-5843-8dbd-207da159bd51",
+    "scenario_version_id": "a44aeb72-3219-4261-a08f-8901c6ba8fa6",
+    "scenario_name": "F-E 가스 측정 · 공정 F 가스 설비 둘레",
+    "checks": null
+   },
+   "robot_id": "ada508fd-951c-5fd8-be39-3f86df66e9ad",
+   "slot": {
+    "id": "b6858ba8-baf2-4223-8a07-9ede65862302",
+    "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff",
+    "robot_id": "ada508fd-951c-5fd8-be39-3f86df66e9ad",
+    "scenario_id": "8d443f9d-9e6f-40fb-b7db-27f6810b0810"
+   },
+   "events": [
+    {
+     "id": "157899",
+     "code": "RUN_STARTED",
+     "at": "2026-12-07T07:58:47.883488+09:00",
+     "severity": "INFO",
+     "message": "07:58 K-06에서 사건 RUN_STARTED이(가) 기록되었습니다.",
+     "data": {},
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "157900",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T07:58:49.482168+09:00",
+     "severity": "INFO",
+     "message": "07:58 K-06에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 0,
+      "mission_name": "v3 지나가기 (할 일 없음)"
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "157901",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T07:58:49.618148+09:00",
+     "severity": "INFO",
+     "message": "07:58 K-06에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 0,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "157902",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T07:59:13.641007+09:00",
+     "severity": "INFO",
+     "message": "07:59 K-06에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 1,
+      "mission_name": "v3 지나가기 (할 일 없음)"
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "157903",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T07:59:13.807021+09:00",
+     "severity": "INFO",
+     "message": "07:59 K-06에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 1,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "157921",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T08:01:52.190336+09:00",
+     "severity": "INFO",
+     "message": "08:01 K-06에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 2,
+      "mission_name": "v3 가스 normal · c1bea8"
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "157930",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T08:02:51.818582+09:00",
+     "severity": "INFO",
+     "message": "08:02 K-06에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 2,
+      "mission_name": "v3 가스 normal · c1bea8",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [
+        {
+         "gas": {
+          "hz": 1,
+          "spot": "normal",
+          "level": "NORMAL",
+          "trigger": null,
+          "virtual": true,
+          "channels": [
+           {
+            "hi": 20.9,
+            "lo": 20.7,
+            "avg": 20.837,
+            "gas": "O2",
+            "unit": "%",
+            "samples": [
+             20.833,
+             20.833,
+             20.867,
+             20.9,
+             20.867,
+             20.9,
+             20.867,
+             20.8,
+             20.833,
+             20.833,
+             20.867,
+             20.9,
+             20.833,
+             20.867,
+             20.867,
+             20.833,
+             20.833,
+             20.767,
+             20.8,
+             20.8
+            ]
+           },
+           {
+            "hi": 0.08,
+            "lo": 0.06,
+            "avg": 0.071,
+            "gas": "CO2",
+            "unit": "%",
+            "samples": [
+             0.07,
+             0.073,
+             0.073,
+             0.07,
+             0.067,
+             0.07,
+             0.07,
+             0.07,
+             0.063,
+             0.073,
+             0.07,
+             0.067,
+             0.073,
+             0.07,
+             0.077,
+             0.07,
+             0.07,
+             0.067,
+             0.07,
+             0.073
+            ]
+           },
+           {
+            "hi": 0.7,
+            "lo": 0.0,
+            "avg": 0.343,
+            "gas": "H2S",
+            "unit": "ppm",
+            "samples": [
+             0.433,
+             0.133,
+             0.267,
+             0.4,
+             0.3,
+             0.267,
+             0.167,
+             0.133,
+             0.533,
+             0.267,
+             0.4,
+             0.567,
+             0.2,
+             0.333,
+             0.433,
+             0.233,
+             0.267,
+             0.4,
+             0.3,
+             0.3
+            ]
+           },
+           {
+            "hi": 4.0,
+            "lo": 2.0,
+            "avg": 3.067,
+            "gas": "CO",
+            "unit": "ppm",
+            "samples": [
+             3.333,
+             3.0,
+             3.0,
+             3.667,
+             3.333,
+             3.333,
+             3.667,
+             3.0,
+             3.0,
+             3.333,
+             3.0,
+             3.0,
+             2.667,
+             3.0,
+             3.0,
+             3.333,
+             3.333,
+             3.0,
+             3.333,
+             3.0
+            ]
+           },
+           {
+            "hi": 1.0,
+            "lo": 0.0,
+            "avg": 0.267,
+            "gas": "LEL",
+            "unit": "% LEL",
+            "samples": [
+             0.333,
+             0.333,
+             0.667,
+             0.333,
+             0.333,
+             0.333,
+             0.0,
+             0.667,
+             1.0,
+             0.0,
+             0.333,
+             0.0,
+             0.333,
+             0.333,
+             0.333,
+             0.333,
+             0.0,
+             0.0,
+             0.667,
+             0.333
+            ]
+           }
+          ],
+          "sample_s": 3,
+          "window_s": 60,
+          "remeasured": false,
+          "first_level": "NORMAL"
+         },
+         "photo": null,
+         "action": "GAS_MEASURE",
+         "source": null,
+         "status": "SUCCEEDED",
+         "step_idx": 0,
+         "failure_code": null,
+         "failure_reason": null
+        }
+       ],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "157938",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T08:04:52.359917+09:00",
+     "severity": "INFO",
+     "message": "08:04 K-06에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 3,
+      "mission_name": "v3 지나가기 (할 일 없음)"
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "157939",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T08:04:52.541686+09:00",
+     "severity": "INFO",
+     "message": "08:04 K-06에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 3,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "157954",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T08:06:36.583674+09:00",
+     "severity": "INFO",
+     "message": "08:06 K-06에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 4,
+      "mission_name": "v3 가스 normal · c1bea8"
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "157958",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T08:07:35.670230+09:00",
+     "severity": "INFO",
+     "message": "08:07 K-06에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 4,
+      "mission_name": "v3 가스 normal · c1bea8",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [
+        {
+         "gas": {
+          "hz": 1,
+          "spot": "normal",
+          "level": "NORMAL",
+          "trigger": null,
+          "virtual": true,
+          "channels": [
+           {
+            "hi": 20.8,
+            "lo": 20.6,
+            "avg": 20.717,
+            "gas": "O2",
+            "unit": "%",
+            "samples": [
+             20.733,
+             20.7,
+             20.733,
+             20.767,
+             20.7,
+             20.733,
+             20.7,
+             20.733,
+             20.7,
+             20.733,
+             20.767,
+             20.767,
+             20.667,
+             20.7,
+             20.7,
+             20.667,
+             20.767,
+             20.7,
+             20.7,
+             20.733
+            ]
+           },
+           {
+            "hi": 0.06,
+            "lo": 0.04,
+            "avg": 0.05,
+            "gas": "CO2",
+            "unit": "%",
+            "samples": [
+             0.05,
+             0.047,
+             0.053,
+             0.057,
+             0.047,
+             0.057,
+             0.05,
+             0.057,
+             0.05,
+             0.053,
+             0.05,
+             0.05,
+             0.05,
+             0.05,
+             0.047,
+             0.043,
+             0.05,
+             0.05,
+             0.057,
+             0.05
+            ]
+           },
+           {
+            "hi": 0.8,
+            "lo": 0.1,
+            "avg": 0.463,
+            "gas": "H2S",
+            "unit": "ppm",
+            "samples": [
+             0.433,
+             0.5,
+             0.433,
+             0.567,
+             0.4,
+             0.367,
+             0.533,
+             0.433,
+             0.533,
+             0.167,
+             0.4,
+             0.433,
+             0.433,
+             0.533,
+             0.4,
+             0.6,
+             0.4,
+             0.667,
+             0.433,
+             0.333
+            ]
+           },
+           {
+            "hi": 3.0,
+            "lo": 0.0,
+            "avg": 1.6,
+            "gas": "CO",
+            "unit": "ppm",
+            "samples": [
+             2.0,
+             1.667,
+             1.667,
+             1.667,
+             1.333,
+             1.667,
+             1.333,
+             1.667,
+             1.333,
+             1.333,
+             1.667,
+             0.667,
+             1.0,
+             1.333,
+             2.333,
+             2.0,
+             2.0,
+             1.333,
+             2.0,
+             1.667
+            ]
+           },
+           {
+            "hi": 2.0,
+            "lo": 0.0,
+            "avg": 0.867,
+            "gas": "LEL",
+            "unit": "% LEL",
+            "samples": [
+             1.0,
+             0.667,
+             0.667,
+             0.667,
+             1.0,
+             1.0,
+             1.0,
+             0.333,
+             1.0,
+             0.333,
+             1.0,
+             1.0,
+             0.667,
+             0.667,
+             1.0,
+             0.333,
+             1.0,
+             0.667,
+             1.333,
+             1.0
+            ]
+           }
+          ],
+          "sample_s": 3,
+          "window_s": 60,
+          "remeasured": false,
+          "first_level": "NORMAL"
+         },
+         "photo": null,
+         "action": "GAS_MEASURE",
+         "source": null,
+         "status": "SUCCEEDED",
+         "step_idx": 0,
+         "failure_code": null,
+         "failure_reason": null
+        }
+       ],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "157968",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T08:09:27.892281+09:00",
+     "severity": "INFO",
+     "message": "08:09 K-06에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 5,
+      "mission_name": "v3 지나가기 (할 일 없음)"
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "157969",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T08:09:27.951782+09:00",
+     "severity": "INFO",
+     "message": "08:09 K-06에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 5,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "157975",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T08:11:23.193087+09:00",
+     "severity": "INFO",
+     "message": "08:11 K-06에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 6,
+      "mission_name": "v3 가스 normal · c1bea8"
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "157987",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T08:12:22.306560+09:00",
+     "severity": "INFO",
+     "message": "08:12 K-06에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 6,
+      "mission_name": "v3 가스 normal · c1bea8",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [
+        {
+         "gas": {
+          "hz": 1,
+          "spot": "normal",
+          "level": "NORMAL",
+          "trigger": null,
+          "virtual": true,
+          "channels": [
+           {
+            "hi": 20.9,
+            "lo": 20.7,
+            "avg": 20.83,
+            "gas": "O2",
+            "unit": "%",
+            "samples": [
+             20.867,
+             20.9,
+             20.767,
+             20.867,
+             20.8,
+             20.8,
+             20.833,
+             20.833,
+             20.8,
+             20.833,
+             20.833,
+             20.833,
+             20.867,
+             20.833,
+             20.833,
+             20.8,
+             20.833,
+             20.8,
+             20.833,
+             20.833
+            ]
+           },
+           {
+            "hi": 0.08,
+            "lo": 0.06,
+            "avg": 0.066,
+            "gas": "CO2",
+            "unit": "%",
+            "samples": [
+             0.063,
+             0.067,
+             0.07,
+             0.067,
+             0.067,
+             0.067,
+             0.07,
+             0.07,
+             0.067,
+             0.07,
+             0.067,
+             0.063,
+             0.073,
+             0.067,
+             0.067,
+             0.067,
+             0.06,
+             0.063,
+             0.067,
+             0.07
+            ]
+           },
+           {
+            "hi": 0.7,
+            "lo": 0.0,
+            "avg": 0.3,
+            "gas": "H2S",
+            "unit": "ppm",
+            "samples": [
+             0.233,
+             0.167,
+             0.233,
+             0.3,
+             0.267,
+             0.3,
+             0.333,
+             0.3,
+             0.267,
+             0.267,
+             0.267,
+             0.267,
+             0.3,
+             0.2,
+             0.333,
+             0.3,
+             0.267,
+             0.333,
+             0.4,
+             0.333
+            ]
+           },
+           {
+            "hi": 2.0,
+            "lo": 0.0,
+            "avg": 0.933,
+            "gas": "CO",
+            "unit": "ppm",
+            "samples": [
+             1.333,
+             1.0,
+             0.667,
+             0.667,
+             0.667,
+             1.0,
+             1.0,
+             0.333,
+             1.0,
+             0.333,
+             1.333,
+             1.333,
+             1.0,
+             0.667,
+             1.0,
+             0.667,
+             1.0,
+             1.0,
+             0.333,
+             1.0
+            ]
+           },
+           {
+            "hi": 2.0,
+            "lo": 1.0,
+            "avg": 1.767,
+            "gas": "LEL",
+            "unit": "% LEL",
+            "samples": [
+             2.0,
+             2.0,
+             1.667,
+             1.667,
+             1.667,
+             2.0,
+             2.0,
+             1.333,
+             1.333,
+             1.667,
+             2.0,
+             1.667,
+             2.0,
+             1.667,
+             1.667,
+             1.667,
+             1.667,
+             1.333,
+             2.0,
+             2.0
+            ]
+           }
+          ],
+          "sample_s": 3,
+          "window_s": 60,
+          "remeasured": false,
+          "first_level": "NORMAL"
+         },
+         "photo": null,
+         "action": "GAS_MEASURE",
+         "source": null,
+         "status": "SUCCEEDED",
+         "step_idx": 0,
+         "failure_code": null,
+         "failure_reason": null
+        }
+       ],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "157996",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T08:14:08.137396+09:00",
+     "severity": "INFO",
+     "message": "08:14 K-06에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 7,
+      "mission_name": "v3 지나가기 (할 일 없음)"
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "157997",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T08:14:08.222726+09:00",
+     "severity": "INFO",
+     "message": "08:14 K-06에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 7,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "158004",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T08:16:04.166101+09:00",
+     "severity": "INFO",
+     "message": "08:16 K-06에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 8,
+      "mission_name": "v3 가스 loading · 사진 · 95518f"
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "158015",
+     "code": "PHOTO_STORED",
+     "at": "2026-12-07T08:17:04.607563+09:00",
+     "severity": "INFO",
+     "message": "08:17 K-06 사진을 저장했습니다.",
+     "data": {
+      "mission_name": "v3 가스 loading · 사진 · 95518f"
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "158016",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T08:17:04.819878+09:00",
+     "severity": "INFO",
+     "message": "08:17 K-06에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 8,
+      "mission_name": "v3 가스 loading · 사진 · 95518f",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [
+        {
+         "gas": {
+          "hz": 1,
+          "spot": "loading",
+          "level": "NORMAL",
+          "trigger": null,
+          "virtual": true,
+          "channels": [
+           {
+            "hi": 20.8,
+            "lo": 20.6,
+            "avg": 20.7,
+            "gas": "O2",
+            "unit": "%",
+            "samples": [
+             20.633,
+             20.667,
+             20.7,
+             20.733,
+             20.667,
+             20.733,
+             20.7,
+             20.7,
+             20.667,
+             20.667,
+             20.7,
+             20.7,
+             20.633,
+             20.667,
+             20.7,
+             20.667,
+             20.733,
+             20.733,
+             20.7,
+             20.767
+            ]
+           },
+           {
+            "hi": 0.06,
+            "lo": 0.04,
+            "avg": 0.046,
+            "gas": "CO2",
+            "unit": "%",
+            "samples": [
+             0.04,
+             0.047,
+             0.047,
+             0.047,
+             0.047,
+             0.047,
+             0.047,
+             0.05,
+             0.047,
+             0.05,
+             0.043,
+             0.047,
+             0.043,
+             0.05,
+             0.05,
+             0.05,
+             0.043,
+             0.047,
+             0.043,
+             0.047
+            ]
+           },
+           {
+            "hi": 0.9,
+            "lo": 0.1,
+            "avg": 0.413,
+            "gas": "H2S",
+            "unit": "ppm",
+            "samples": [
+             0.433,
+             0.567,
+             0.333,
+             0.433,
+             0.467,
+             0.567,
+             0.233,
+             0.533,
+             0.4,
+             0.333,
+             0.233,
+             0.3,
+             0.533,
+             0.233,
+             0.3,
+             0.433,
+             0.533,
+             0.233,
+             0.8,
+             0.533
+            ]
+           },
+           {
+            "hi": 5.0,
+            "lo": 3.0,
+            "avg": 4.2,
+            "gas": "CO",
+            "unit": "ppm",
+            "samples": [
+             3.667,
+             3.667,
+             3.667,
+             4.333,
+             4.0,
+             3.667,
+             4.0,
+             4.0,
+             4.0,
+             4.333,
+             4.667,
+             4.333,
+             4.333,
+             4.0,
+             4.667,
+             4.0,
+             3.667,
+             4.0,
+             4.0,
+             4.333
+            ]
+           },
+           {
+            "hi": 3.0,
+            "lo": 2.0,
+            "avg": 2.133,
+            "gas": "LEL",
+            "unit": "% LEL",
+            "samples": [
+             2.0,
+             2.0,
+             2.0,
+             2.0,
+             2.0,
+             2.0,
+             2.667,
+             2.0,
+             2.0,
+             2.0,
+             2.333,
+             2.333,
+             2.0,
+             2.0,
+             2.0,
+             2.333,
+             2.333,
+             2.0,
+             2.0,
+             2.0
+            ]
+           }
+          ],
+          "sample_s": 3,
+          "window_s": 60,
+          "remeasured": false,
+          "first_level": "NORMAL"
+         },
+         "photo": null,
+         "action": "GAS_MEASURE",
+         "source": null,
+         "status": "SUCCEEDED",
+         "step_idx": 0,
+         "failure_code": null,
+         "failure_reason": null
+        },
+        {
+         "photo": {
+          "sha256": "19cf82eed79ec2fd4473f49f3f356fbdea2d80593f5d6a9965b99579e7ef336d",
+          "source": "rgb",
+          "photo_id": "f8765d58-8f0e-46ac-bd35-4e6059fd5aa9",
+          "captured_at": "2026-12-06T23:17:04.479793Z"
+         },
+         "action": "PHOTO",
+         "source": "rgb",
+         "status": "SUCCEEDED",
+         "step_idx": 1,
+         "failure_code": null,
+         "failure_reason": null
+        }
+       ],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "158063",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T08:20:43.589996+09:00",
+     "severity": "INFO",
+     "message": "08:20 K-06에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 9,
+      "mission_name": "v3 가스 normal · c1bea8"
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "158075",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T08:21:42.693319+09:00",
+     "severity": "INFO",
+     "message": "08:21 K-06에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 9,
+      "mission_name": "v3 가스 normal · c1bea8",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [
+        {
+         "gas": {
+          "hz": 1,
+          "spot": "normal",
+          "level": "NORMAL",
+          "trigger": null,
+          "virtual": true,
+          "channels": [
+           {
+            "hi": 20.9,
+            "lo": 20.7,
+            "avg": 20.807,
+            "gas": "O2",
+            "unit": "%",
+            "samples": [
+             20.733,
+             20.767,
+             20.833,
+             20.867,
+             20.8,
+             20.767,
+             20.767,
+             20.8,
+             20.833,
+             20.767,
+             20.8,
+             20.8,
+             20.833,
+             20.8,
+             20.833,
+             20.767,
+             20.8,
+             20.833,
+             20.833,
+             20.767
+            ]
+           },
+           {
+            "hi": 0.07,
+            "lo": 0.05,
+            "avg": 0.06,
+            "gas": "CO2",
+            "unit": "%",
+            "samples": [
+             0.06,
+             0.06,
+             0.057,
+             0.057,
+             0.06,
+             0.063,
+             0.063,
+             0.063,
+             0.057,
+             0.06,
+             0.06,
+             0.06,
+             0.06,
+             0.06,
+             0.063,
+             0.063,
+             0.057,
+             0.05,
+             0.067,
+             0.057
+            ]
+           },
+           {
+            "hi": 1.0,
+            "lo": 0.3,
+            "avg": 0.797,
+            "gas": "H2S",
+            "unit": "ppm",
+            "samples": [
+             0.833,
+             0.833,
+             0.7,
+             0.767,
+             0.7,
+             0.767,
+             0.667,
+             0.767,
+             0.733,
+             0.7,
+             0.933,
+             0.733,
+             0.9,
+             0.7,
+             0.767,
+             0.833,
+             0.7,
+             0.767,
+             0.933,
+             0.7
+            ]
+           },
+           {
+            "hi": 2.0,
+            "lo": 0.0,
+            "avg": 1.133,
+            "gas": "CO",
+            "unit": "ppm",
+            "samples": [
+             1.0,
+             1.333,
+             0.667,
+             1.0,
+             1.333,
+             1.0,
+             1.333,
+             1.0,
+             1.333,
+             1.333,
+             1.667,
+             1.333,
+             0.333,
+             1.333,
+             1.333,
+             1.333,
+             1.0,
+             1.0,
+             1.0,
+             1.0
+            ]
+           },
+           {
+            "hi": 2.0,
+            "lo": 0.0,
+            "avg": 1.033,
+            "gas": "LEL",
+            "unit": "% LEL",
+            "samples": [
+             1.333,
+             1.0,
+             1.667,
+             0.667,
+             1.0,
+             0.667,
+             0.333,
+             1.0,
+             1.0,
+             1.667,
+             1.0,
+             0.667,
+             1.0,
+             1.0,
+             1.0,
+             1.333,
+             1.0,
+             1.0,
+             1.333,
+             1.0
+            ]
+           }
+          ],
+          "sample_s": 3,
+          "window_s": 60,
+          "remeasured": false,
+          "first_level": "NORMAL"
+         },
+         "photo": null,
+         "action": "GAS_MEASURE",
+         "source": null,
+         "status": "SUCCEEDED",
+         "step_idx": 0,
+         "failure_code": null,
+         "failure_reason": null
+        }
+       ],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "158086",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T08:23:32.074020+09:00",
+     "severity": "INFO",
+     "message": "08:23 K-06에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 10,
+      "mission_name": "v3 지나가기 (할 일 없음)"
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "158087",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T08:23:32.220174+09:00",
+     "severity": "INFO",
+     "message": "08:23 K-06에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 10,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "158092",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T08:24:34.146236+09:00",
+     "severity": "INFO",
+     "message": "08:24 K-06에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 11,
+      "mission_name": "v3 지나가기 (할 일 없음)"
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "158093",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T08:24:34.221401+09:00",
+     "severity": "INFO",
+     "message": "08:24 K-06에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 11,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "158096",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T08:25:00.886925+09:00",
+     "severity": "INFO",
+     "message": "08:25 K-06에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 12,
+      "mission_name": "v3 기록 battery · cd3ee3"
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "158102",
+     "code": "RUN_SENSOR_LOG_RECORDED",
+     "at": "2026-12-07T08:25:30.966956+09:00",
+     "severity": "INFO",
+     "message": "08:25 K-06 예행 배터리 표본을 저장했습니다.",
+     "data": {},
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    },
+    {
+     "id": "158103",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T08:25:30.996399+09:00",
+     "severity": "INFO",
+     "message": "08:25 K-06에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 12,
+      "mission_name": "v3 기록 battery · cd3ee3",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [
+        {
+         "photo": null,
+         "action": "SENSOR_LOG",
+         "source": "battery",
+         "status": "SUCCEEDED",
+         "step_idx": 0,
+         "failure_code": null,
+         "sensor_log_id": "c7738847-2d82-4a4a-aae5-b3377da99c5e",
+         "failure_reason": null
+        }
+       ],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "facbada9-f253-513f-8d8b-93d78ab060ff"
+    }
+   ]
+  },
+  {
+   "robot": "K-12",
+   "run": {
+    "id": "b6afe12b-10f6-5c83-af40-e5328f3b057a",
+    "started_at": "2026-12-07T08:36:43.696459+09:00",
+    "ended_at": "2026-12-07T09:04:34.561939+09:00",
+    "status": "COMPLETED",
+    "floor_id": "67c69d63-a76c-5843-8dbd-207da159bd51",
+    "scenario_version_id": "a44aeb72-3219-4261-a08f-8901c6ba8fa6",
+    "scenario_name": "F-E 가스 측정 · 공정 F 가스 설비 둘레",
+    "checks": null
+   },
+   "robot_id": "c3a6c6e1-25ad-4dfe-b9cd-83e79c7301b7",
+   "slot": {
+    "id": "c066c25c-fbf9-51b3-aada-b4fef5dd4f2a",
+    "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a",
+    "robot_id": "c3a6c6e1-25ad-4dfe-b9cd-83e79c7301b7",
+    "scenario_id": "8d443f9d-9e6f-40fb-b7db-27f6810b0810"
+   },
+   "events": [
+    {
+     "id": "158202",
+     "code": "RUN_STARTED",
+     "at": "2026-12-07T08:36:43.696459+09:00",
+     "severity": "INFO",
+     "message": "08:36 K-12에서 사건 RUN_STARTED이(가) 기록되었습니다.",
+     "data": {},
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158203",
+     "code": "RUN_WAYPOINT_SKIPPED",
+     "at": "2026-12-07T08:36:43.776116+09:00",
+     "severity": "INFO",
+     "message": "08:36 K-12에서 사건 RUN_WAYPOINT_SKIPPED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 0,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "reason": "HANDOVER"
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158204",
+     "code": "RUN_WAYPOINT_SKIPPED",
+     "at": "2026-12-07T08:36:43.802973+09:00",
+     "severity": "INFO",
+     "message": "08:36 K-12에서 사건 RUN_WAYPOINT_SKIPPED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 1,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "reason": "HANDOVER"
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158205",
+     "code": "RUN_WAYPOINT_SKIPPED",
+     "at": "2026-12-07T08:36:43.839228+09:00",
+     "severity": "INFO",
+     "message": "08:36 K-12에서 사건 RUN_WAYPOINT_SKIPPED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 2,
+      "mission_name": "v3 가스 normal · c1bea8",
+      "reason": "HANDOVER"
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158206",
+     "code": "RUN_WAYPOINT_SKIPPED",
+     "at": "2026-12-07T08:36:43.866956+09:00",
+     "severity": "INFO",
+     "message": "08:36 K-12에서 사건 RUN_WAYPOINT_SKIPPED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 3,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "reason": "HANDOVER"
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158207",
+     "code": "RUN_WAYPOINT_SKIPPED",
+     "at": "2026-12-07T08:36:43.914150+09:00",
+     "severity": "INFO",
+     "message": "08:36 K-12에서 사건 RUN_WAYPOINT_SKIPPED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 4,
+      "mission_name": "v3 가스 normal · c1bea8",
+      "reason": "HANDOVER"
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158208",
+     "code": "RUN_WAYPOINT_SKIPPED",
+     "at": "2026-12-07T08:36:43.953603+09:00",
+     "severity": "INFO",
+     "message": "08:36 K-12에서 사건 RUN_WAYPOINT_SKIPPED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 5,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "reason": "HANDOVER"
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158502",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T08:50:12.290979+09:00",
+     "severity": "INFO",
+     "message": "08:50 K-12에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 6,
+      "mission_name": "v3 가스 normal · c1bea8"
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158507",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T08:51:11.370784+09:00",
+     "severity": "INFO",
+     "message": "08:51 K-12에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 6,
+      "mission_name": "v3 가스 normal · c1bea8",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [
+        {
+         "gas": {
+          "hz": 1,
+          "spot": "normal",
+          "level": "NORMAL",
+          "trigger": null,
+          "virtual": true,
+          "channels": [
+           {
+            "hi": 20.8,
+            "lo": 20.6,
+            "avg": 20.687,
+            "gas": "O2",
+            "unit": "%",
+            "samples": [
+             20.667,
+             20.733,
+             20.7,
+             20.7,
+             20.667,
+             20.7,
+             20.667,
+             20.733,
+             20.667,
+             20.667,
+             20.633,
+             20.7,
+             20.7,
+             20.7,
+             20.6,
+             20.667,
+             20.733,
+             20.733,
+             20.7,
+             20.7
+            ]
+           },
+           {
+            "hi": 0.07,
+            "lo": 0.05,
+            "avg": 0.054,
+            "gas": "CO2",
+            "unit": "%",
+            "samples": [
+             0.053,
+             0.05,
+             0.053,
+             0.057,
+             0.057,
+             0.05,
+             0.053,
+             0.05,
+             0.053,
+             0.057,
+             0.053,
+             0.057,
+             0.053,
+             0.057,
+             0.057,
+             0.053,
+             0.05,
+             0.057,
+             0.053,
+             0.05
+            ]
+           },
+           {
+            "hi": 0.9,
+            "lo": 0.0,
+            "avg": 0.383,
+            "gas": "H2S",
+            "unit": "ppm",
+            "samples": [
+             0.4,
+             0.333,
+             0.533,
+             0.533,
+             0.267,
+             0.5,
+             0.467,
+             0.3,
+             0.433,
+             0.233,
+             0.6,
+             0.4,
+             0.167,
+             0.267,
+             0.4,
+             0.467,
+             0.5,
+             0.167,
+             0.367,
+             0.5
+            ]
+           },
+           {
+            "hi": 5.0,
+            "lo": 3.0,
+            "avg": 3.633,
+            "gas": "CO",
+            "unit": "ppm",
+            "samples": [
+             3.667,
+             3.667,
+             3.667,
+             3.667,
+             4.0,
+             4.0,
+             3.667,
+             4.0,
+             3.667,
+             3.333,
+             3.667,
+             3.667,
+             4.0,
+             3.667,
+             3.667,
+             3.0,
+             3.667,
+             3.667,
+             4.0,
+             3.333
+            ]
+           },
+           {
+            "hi": 2.0,
+            "lo": 1.0,
+            "avg": 1.4,
+            "gas": "LEL",
+            "unit": "% LEL",
+            "samples": [
+             1.333,
+             1.0,
+             1.0,
+             1.333,
+             1.333,
+             1.333,
+             1.333,
+             1.0,
+             1.333,
+             1.0,
+             1.667,
+             1.667,
+             1.333,
+             1.333,
+             1.333,
+             1.333,
+             1.667,
+             1.0,
+             1.667,
+             1.0
+            ]
+           }
+          ],
+          "sample_s": 3,
+          "window_s": 60,
+          "remeasured": false,
+          "first_level": "NORMAL"
+         },
+         "photo": null,
+         "action": "GAS_MEASURE",
+         "source": null,
+         "status": "SUCCEEDED",
+         "step_idx": 0,
+         "failure_code": null,
+         "failure_reason": null
+        }
+       ],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158533",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T08:52:56.890038+09:00",
+     "severity": "INFO",
+     "message": "08:52 K-12에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 7,
+      "mission_name": "v3 지나가기 (할 일 없음)"
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158534",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T08:52:56.970539+09:00",
+     "severity": "INFO",
+     "message": "08:52 K-12에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 7,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158588",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T08:54:53.951817+09:00",
+     "severity": "INFO",
+     "message": "08:54 K-12에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 8,
+      "mission_name": "v3 가스 loading · 사진 · 95518f"
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158592",
+     "code": "PHOTO_STORED",
+     "at": "2026-12-07T08:55:58.187920+09:00",
+     "severity": "INFO",
+     "message": "08:55 K-12 사진을 저장했습니다.",
+     "data": {
+      "mission_name": "v3 가스 loading · 사진 · 95518f"
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158593",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T08:55:59.674737+09:00",
+     "severity": "INFO",
+     "message": "08:55 K-12에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 8,
+      "mission_name": "v3 가스 loading · 사진 · 95518f",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [
+        {
+         "gas": {
+          "hz": 1,
+          "spot": "loading",
+          "level": "NORMAL",
+          "trigger": null,
+          "virtual": true,
+          "channels": [
+           {
+            "hi": 20.9,
+            "lo": 20.6,
+            "avg": 20.777,
+            "gas": "O2",
+            "unit": "%",
+            "samples": [
+             20.8,
+             20.767,
+             20.8,
+             20.767,
+             20.767,
+             20.767,
+             20.767,
+             20.767,
+             20.767,
+             20.733,
+             20.833,
+             20.8,
+             20.767,
+             20.733,
+             20.767,
+             20.767,
+             20.767,
+             20.767,
+             20.8,
+             20.767
+            ]
+           },
+           {
+            "hi": 0.07,
+            "lo": 0.05,
+            "avg": 0.064,
+            "gas": "CO2",
+            "unit": "%",
+            "samples": [
+             0.067,
+             0.067,
+             0.06,
+             0.063,
+             0.067,
+             0.067,
+             0.06,
+             0.063,
+             0.063,
+             0.07,
+             0.063,
+             0.067,
+             0.067,
+             0.067,
+             0.06,
+             0.06,
+             0.07,
+             0.06,
+             0.063,
+             0.067
+            ]
+           },
+           {
+            "hi": 1.0,
+            "lo": 0.0,
+            "avg": 0.603,
+            "gas": "H2S",
+            "unit": "ppm",
+            "samples": [
+             0.467,
+             0.467,
+             0.6,
+             0.733,
+             0.567,
+             0.667,
+             0.633,
+             0.5,
+             0.7,
+             0.333,
+             0.5,
+             0.5,
+             0.633,
+             0.7,
+             0.833,
+             0.533,
+             0.7,
+             0.433,
+             0.7,
+             0.5
+            ]
+           },
+           {
+            "hi": 3.0,
+            "lo": 1.0,
+            "avg": 1.9,
+            "gas": "CO",
+            "unit": "ppm",
+            "samples": [
+             2.0,
+             1.333,
+             1.333,
+             1.333,
+             2.333,
+             1.333,
+             1.667,
+             1.667,
+             2.333,
+             1.333,
+             1.667,
+             1.667,
+             2.0,
+             2.333,
+             2.0,
+             1.667,
+             2.0,
+             2.0,
+             1.667,
+             2.0
+            ]
+           },
+           {
+            "hi": 3.0,
+            "lo": 1.0,
+            "avg": 1.933,
+            "gas": "LEL",
+            "unit": "% LEL",
+            "samples": [
+             2.0,
+             2.0,
+             1.667,
+             1.667,
+             1.667,
+             1.667,
+             2.0,
+             1.667,
+             2.0,
+             2.333,
+             2.0,
+             2.333,
+             1.667,
+             2.0,
+             1.667,
+             2.0,
+             1.667,
+             2.0,
+             2.0,
+             2.0
+            ]
+           }
+          ],
+          "sample_s": 3,
+          "window_s": 60,
+          "remeasured": false,
+          "first_level": "NORMAL"
+         },
+         "photo": null,
+         "action": "GAS_MEASURE",
+         "source": null,
+         "status": "SUCCEEDED",
+         "step_idx": 0,
+         "failure_code": null,
+         "failure_reason": null
+        },
+        {
+         "photo": {
+          "sha256": "9943349cfe43273be03a69bda709162c4d728d1206714408a75c38fae4f98b67",
+          "source": "rgb",
+          "photo_id": "8330f019-ebac-4fcc-ad46-cd05066bcc1e",
+          "captured_at": "2026-12-06T23:55:56.540640Z"
+         },
+         "action": "PHOTO",
+         "source": "rgb",
+         "status": "SUCCEEDED",
+         "step_idx": 1,
+         "failure_code": null,
+         "failure_reason": null
+        }
+       ],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158615",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T08:59:39.276666+09:00",
+     "severity": "INFO",
+     "message": "08:59 K-12에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 9,
+      "mission_name": "v3 가스 normal · c1bea8"
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158661",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T09:00:43.011010+09:00",
+     "severity": "INFO",
+     "message": "09:00 K-12에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 9,
+      "mission_name": "v3 가스 normal · c1bea8",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [
+        {
+         "gas": {
+          "hz": 1,
+          "spot": "normal",
+          "level": "NORMAL",
+          "trigger": null,
+          "virtual": true,
+          "channels": [
+           {
+            "hi": 20.9,
+            "lo": 20.6,
+            "avg": 20.743,
+            "gas": "O2",
+            "unit": "%",
+            "samples": [
+             20.7,
+             20.767,
+             20.8,
+             20.667,
+             20.733,
+             20.767,
+             20.767,
+             20.767,
+             20.8,
+             20.733,
+             20.733,
+             20.8,
+             20.7,
+             20.8,
+             20.7,
+             20.733,
+             20.733,
+             20.733,
+             20.7,
+             20.8
+            ]
+           },
+           {
+            "hi": 0.05,
+            "lo": 0.03,
+            "avg": 0.041,
+            "gas": "CO2",
+            "unit": "%",
+            "samples": [
+             0.04,
+             0.043,
+             0.04,
+             0.04,
+             0.04,
+             0.037,
+             0.04,
+             0.04,
+             0.033,
+             0.043,
+             0.04,
+             0.043,
+             0.043,
+             0.04,
+             0.04,
+             0.043,
+             0.037,
+             0.043,
+             0.04,
+             0.04
+            ]
+           },
+           {
+            "hi": 1.0,
+            "lo": 0.0,
+            "avg": 0.533,
+            "gas": "H2S",
+            "unit": "ppm",
+            "samples": [
+             0.467,
+             0.5,
+             0.633,
+             0.533,
+             0.8,
+             0.6,
+             0.567,
+             0.533,
+             0.733,
+             0.6,
+             0.5,
+             0.5,
+             0.467,
+             0.4,
+             0.633,
+             0.633,
+             0.633,
+             0.3,
+             0.567,
+             0.7
+            ]
+           },
+           {
+            "hi": 2.0,
+            "lo": 0.0,
+            "avg": 0.733,
+            "gas": "CO",
+            "unit": "ppm",
+            "samples": [
+             1.0,
+             1.333,
+             0.667,
+             0.667,
+             0.333,
+             0.667,
+             1.0,
+             1.0,
+             1.0,
+             0.667,
+             0.333,
+             0.667,
+             1.0,
+             1.333,
+             0.667,
+             0.667,
+             0.333,
+             0.333,
+             1.0,
+             1.0
+            ]
+           },
+           {
+            "hi": 2.0,
+            "lo": 0.0,
+            "avg": 1.033,
+            "gas": "LEL",
+            "unit": "% LEL",
+            "samples": [
+             1.0,
+             0.667,
+             1.333,
+             1.0,
+             1.333,
+             0.667,
+             1.0,
+             0.667,
+             1.0,
+             1.0,
+             1.0,
+             1.0,
+             1.0,
+             1.0,
+             1.0,
+             1.333,
+             1.0,
+             1.0,
+             1.0,
+             1.0
+            ]
+           }
+          ],
+          "sample_s": 3,
+          "window_s": 60,
+          "remeasured": false,
+          "first_level": "NORMAL"
+         },
+         "photo": null,
+         "action": "GAS_MEASURE",
+         "source": null,
+         "status": "SUCCEEDED",
+         "step_idx": 0,
+         "failure_code": null,
+         "failure_reason": null
+        }
+       ],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158717",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T09:02:32.530461+09:00",
+     "severity": "INFO",
+     "message": "09:02 K-12에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 10,
+      "mission_name": "v3 지나가기 (할 일 없음)"
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158718",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T09:02:32.659739+09:00",
+     "severity": "INFO",
+     "message": "09:02 K-12에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 10,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158721",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T09:03:35.426817+09:00",
+     "severity": "INFO",
+     "message": "09:03 K-12에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 11,
+      "mission_name": "v3 지나가기 (할 일 없음)"
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158722",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T09:03:36.419346+09:00",
+     "severity": "INFO",
+     "message": "09:03 K-12에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 11,
+      "mission_name": "v3 지나가기 (할 일 없음)",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158733",
+     "code": "RUN_WAYPOINT_ARRIVED",
+     "at": "2026-12-07T09:04:03.803768+09:00",
+     "severity": "INFO",
+     "message": "09:04 K-12에서 사건 RUN_WAYPOINT_ARRIVED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 12,
+      "mission_name": "v3 기록 battery · cd3ee3"
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158750",
+     "code": "RUN_SENSOR_LOG_RECORDED",
+     "at": "2026-12-07T09:04:34.192446+09:00",
+     "severity": "INFO",
+     "message": "09:04 K-12 예행 배터리 표본을 저장했습니다.",
+     "data": {},
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    },
+    {
+     "id": "158751",
+     "code": "RUN_WAYPOINT_RECORDED",
+     "at": "2026-12-07T09:04:34.317887+09:00",
+     "severity": "INFO",
+     "message": "09:04 K-12에서 사건 RUN_WAYPOINT_RECORDED이(가) 기록되었습니다.",
+     "data": {
+      "idx": 12,
+      "mission_name": "v3 기록 battery · cd3ee3",
+      "results": {
+       "mode": "EXECUTED",
+       "steps": [
+        {
+         "photo": null,
+         "action": "SENSOR_LOG",
+         "source": "battery",
+         "status": "SUCCEEDED",
+         "step_idx": 0,
+         "failure_code": null,
+         "sensor_log_id": "f048dc2a-54bb-40c6-b3f1-8f811dcc4d1d",
+         "failure_reason": null
+        }
+       ],
+       "run_contract": "scenario/2",
+       "execution_capability_revision": 1
+      }
+     },
+     "run_id": "b6afe12b-10f6-5c83-af40-e5328f3b057a"
+    }
+   ]
+  }
+ ],
+ "plan_report": {
+  "id": "reh-977c50ed-1488-4ea2-a792-4594fa4826d8-2026-12-07-1796647337471",
+  "kind": "REHEARSAL",
+  "runs": [
+   {
+    "end": "2026-12-06T23:20:00.921Z",
+    "start": "2026-12-06T22:06:48.830Z",
+    "tasks": [],
+    "points": [
+     {
+      "idx": 0,
+      "name": "충전소 2",
+      "result": null,
+      "arrive_s": 0
+     },
+     {
+      "idx": 1,
+      "name": null,
+      "result": null,
+      "arrive_s": 439
+     },
+     {
+      "idx": 2,
+      "name": "공정 F 동쪽",
+      "result": null,
+      "arrive_s": 630
+     },
+     {
+      "idx": 3,
+      "name": null,
+      "result": null,
+      "arrive_s": 1185
+     },
+     {
+      "idx": 4,
+      "name": "공정 F 북쪽",
+      "result": null,
+      "arrive_s": 1311
+     },
+     {
+      "idx": 5,
+      "name": null,
+      "result": null,
+      "arrive_s": 1856
+     },
+     {
+      "idx": 6,
+      "name": "공정 F 서쪽",
+      "result": null,
+      "arrive_s": 1996
+     },
+     {
+      "idx": 7,
+      "name": null,
+      "result": null,
+      "arrive_s": 2533
+     },
+     {
+      "idx": 8,
+      "name": "출하 적재장",
+      "result": null,
+      "arrive_s": 2664
+     },
+     {
+      "idx": 9,
+      "name": "공정 F 남쪽",
+      "result": null,
+      "arrive_s": 3342
+     },
+     {
+      "idx": 10,
+      "name": null,
+      "result": null,
+      "arrive_s": 3883
+     },
+     {
+      "idx": 11,
+      "name": null,
+      "result": null,
+      "arrive_s": 3953
+     },
+     {
+      "idx": 12,
+      "name": "충전소 2",
+      "result": null,
+      "arrive_s": 3977
+     }
+    ],
+    "run_id": null,
+    "walk_m": 697,
+    "minutes": 73.2,
+    "slot_id": "7af377c0-cf64-5d5b-af4e-4be32a52f91f",
+    "robot_id": "1dcd6de3-e84b-4e63-a529-248f66678e95",
+    "scenario_id": "8d443f9d-9e6f-40fb-b7db-27f6810b0810",
+    "end_battery_pct": 56.1
+   },
+   {
+    "end": "2026-12-07T00:18:29.631Z",
+    "start": "2026-12-06T22:58:29.631Z",
+    "tasks": [],
+    "points": [
+     {
+      "idx": 0,
+      "name": "충전소 2",
+      "result": null,
+      "arrive_s": 0
+     },
+     {
+      "idx": 1,
+      "name": null,
+      "result": null,
+      "arrive_s": 497
+     },
+     {
+      "idx": 2,
+      "name": "공정 F 동쪽",
+      "result": null,
+      "arrive_s": 689
+     },
+     {
+      "idx": 3,
+      "name": null,
+      "result": null,
+      "arrive_s": 1302
+     },
+     {
+      "idx": 4,
+      "name": "공정 F 북쪽",
+      "result": null,
+      "arrive_s": 1428
+     },
+     {
+      "idx": 5,
+      "name": null,
+      "result": null,
+      "arrive_s": 2031
+     },
+     {
+      "idx": 6,
+      "name": "공정 F 서쪽",
+      "result": null,
+      "arrive_s": 2171
+     },
+     {
+      "idx": 7,
+      "name": null,
+      "result": null,
+      "arrive_s": 2766
+     },
+     {
+      "idx": 8,
+      "name": "출하 적재장",
+      "result": null,
+      "arrive_s": 2898
+     },
+     {
+      "idx": 9,
+      "name": "공정 F 남쪽",
+      "result": null,
+      "arrive_s": 3633
+     },
+     {
+      "idx": 10,
+      "name": null,
+      "result": null,
+      "arrive_s": 4233
+     },
+     {
+      "idx": 11,
+      "name": null,
+      "result": null,
+      "arrive_s": 4303
+     },
+     {
+      "idx": 12,
+      "name": "충전소 2",
+      "result": null,
+      "arrive_s": 4326
+     }
+    ],
+    "run_id": null,
+    "walk_m": 697,
+    "minutes": 80,
+    "slot_id": "b6858ba8-baf2-4223-8a07-9ede65862302",
+    "robot_id": "ada508fd-951c-5fd8-be39-3f86df66e9ad",
+    "scenario_id": "8d443f9d-9e6f-40fb-b7db-27f6810b0810",
+    "end_battery_pct": 52
+   },
+   {
+    "end": "2026-12-07T00:45:32.276Z",
+    "start": "2026-12-06T23:36:39.181Z",
+    "tasks": [],
+    "points": [
+     {
+      "idx": 0,
+      "name": "충전소 2",
+      "result": null,
+      "arrive_s": 0
+     },
+     {
+      "idx": 1,
+      "name": null,
+      "result": null,
+      "arrive_s": 402
+     },
+     {
+      "idx": 2,
+      "name": "공정 F 동쪽",
+      "result": null,
+      "arrive_s": 593
+     },
+     {
+      "idx": 3,
+      "name": null,
+      "result": null,
+      "arrive_s": 1111
+     },
+     {
+      "idx": 4,
+      "name": "공정 F 북쪽",
+      "result": null,
+      "arrive_s": 1237
+     },
+     {
+      "idx": 5,
+      "name": null,
+      "result": null,
+      "arrive_s": 1745
+     },
+     {
+      "idx": 6,
+      "name": "공정 F 서쪽",
+      "result": null,
+      "arrive_s": 1885
+     },
+     {
+      "idx": 7,
+      "name": null,
+      "result": null,
+      "arrive_s": 2385
+     },
+     {
+      "idx": 8,
+      "name": "출하 적재장",
+      "result": null,
+      "arrive_s": 2516
+     },
+     {
+      "idx": 9,
+      "name": "공정 F 남쪽",
+      "result": null,
+      "arrive_s": 3157
+     },
+     {
+      "idx": 10,
+      "name": null,
+      "result": null,
+      "arrive_s": 3661
+     },
+     {
+      "idx": 11,
+      "name": null,
+      "result": null,
+      "arrive_s": 3731
+     },
+     {
+      "idx": 12,
+      "name": "충전소 2",
+      "result": null,
+      "arrive_s": 3755
+     }
+    ],
+    "run_id": null,
+    "walk_m": 697,
+    "minutes": 68.9,
+    "slot_id": "c066c25c-fbf9-51b3-aada-b4fef5dd4f2a",
+    "robot_id": "c3a6c6e1-25ad-4dfe-b9cd-83e79c7301b7",
+    "scenario_id": "8d443f9d-9e6f-40fb-b7db-27f6810b0810",
+    "end_battery_pct": 58.7
+   }
+  ],
+  "basis": {
+   "note": "오늘 일정 · 임무 지점 · 걷기 모드 속도(시뮬에서 잰 값)로 재생 · 물리 점검 없음",
+   "speed": 60,
+   "source": "WEB_KINEMATIC"
+  },
+  "scope": {
+   "day": "2026-12-07",
+   "run_ids": [],
+   "floor_id": "977c50ed-1488-4ea2-a792-4594fa4826d8",
+   "slot_ids": [
+    "7af377c0-cf64-5d5b-af4e-4be32a52f91f",
+    "b6858ba8-baf2-4223-8a07-9ede65862302",
+    "c066c25c-fbf9-51b3-aada-b4fef5dd4f2a"
+   ]
+  },
+  "checks": [
+   {
+    "key": "OVERLAP",
+    "count": 542,
+    "items": []
+   },
+   {
+    "key": "DOCK_CROWD",
+    "count": 73,
+    "items": []
+   },
+   {
+    "key": "LOW_BATTERY",
+    "count": 0,
+    "items": []
+   },
+   {
+    "key": "LATE",
+    "count": null,
+    "items": []
+   },
+   {
+    "key": "PHYSICS",
+    "count": null,
+    "items": []
+   }
+  ],
+  "format": "fh.mission-report/1",
+  "made_at": "2026-12-07T12:42:17.471Z"
+ }
+}
