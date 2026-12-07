@@ -20,29 +20,9 @@ from foothold_agent.go2_direct.remote import REMOTE_SHOW_S
 from foothold_agent.go2_direct.actions import settled
 from foothold_agent.go2_direct.gait import CLASSIC_STATE
 
-# 출력 길 (정상 · 비상 워커, 정지 길 · STOP 프레임 처리) 이 쓰는 기록기. 산 워커 동안 부른 실은 기록 I/O 를 하지 않고
-# 크기 제한 큐에 넣기만 하며 (가득 차면 버리고 수만 셈), 쓰기는 기록 실 (fh-go2-results) 하나만 한다
-# (Codex VERIFY-SIT 2 · 3 · 4 차: 핸들러 · 표준 오류가 막히면 출력 잠금이 풀리지 않았다).
-OUTPUT_LOGGERS = tuple('foothold_agent.go2_direct.' + name for name in (
-    'sink', 'stop_rpc', 'actions', 'chain', 'gait', 'feedback', 'remote', 'runner_link', 'server', 'sdk', 'phone')) + (
-    'foothold_agent.lock', 'foothold_agent.safety')
+# GO2_ACTION_RESULT 줄만 크기 제한 큐로 기록 실 (fh-go2-results) 이 쓴다. 가득 차면 그 줄만 버리고 수를 센다.
+# 안전 · 정지 · 잠금 기록은 큐에 넣지 않는다 (475b8bf57 그대로 · Codex VERIFY-SIT-5 막음 2).
 LOG_QUEUE_MAX = 512
-_LOG_WAKE = object()
-
-
-class _OutputLogDivert(logging.Filter):
-    def __init__(self, sink):
-        super().__init__()
-        self.sink = sink
-
-    def filter(self, record):
-        s = self.sink
-        me = threading.current_thread()
-        if me is s._log_thread:
-            return True   # 산 워커 동안 이 기록기들의 쓰기는 어느 실에서 왔든 기록 실 하나만 (STOP 프레임을 받는 세션 실 포함)
-        record.msg, record.args = record.getMessage(), None   # 지금 값으로 글을 굳힘 (쓰기는 나중)
-        s._log_put(record)
-        return False
 
 ZERO = (0., 0., 0.)
 DEADLINE_S = .30
@@ -189,12 +169,13 @@ class Go2Sink:
             raise ValueError('separate normal/emergency SDK objects required')
         self.client, self.emergency_client = client, emergency_client
         self._offline_test_mode = offline_test_mode
-        # 기록 실 (start_threads 뒤): 출력 길의 기록 · 결과 줄은 큐로만 (OUTPUT_LOGGERS 위 설명)
+        # 기록 실 (start_threads 뒤): GO2_ACTION_RESULT 줄만 (LOG_QUEUE_MAX 위 설명)
         self._log_thread = None
-        self._log_queue = queue.Queue(maxsize=LOG_QUEUE_MAX)
-        self._log_dropped = 0
+        self._action_queue = queue.Queue(maxsize=LOG_QUEUE_MAX)
+        self._action_dropped = 0
+        self._action_reported = 0
+        self._log_wake = threading.Event()
         self._log_done = threading.Event()
-        self._log_divert = None
         if type(phone_watchdog) is not bool:
             raise ValueError('phone_watchdog must be a boolean')
         self._phone_watchdog = phone_watchdog
@@ -236,7 +217,6 @@ class Go2Sink:
         self._posture_stop_only = False
         self._posture_result = None
         self._posture_log = deque(maxlen=64)
-        self._action_log = deque(maxlen=64)   # GO2_ACTION_RESULT (actions.Actions.result)
         self.posture_result = None
         self.stop_feedback = None
         self.stop_feedback_reason = lambda: '만료'
@@ -739,6 +719,7 @@ class Go2Sink:
                 started = False
             else:
                 started = self._posture_request(request_id, action, lease)
+        self._flush_posture_log()
         self._results_out()
         return started
 
@@ -812,36 +793,42 @@ class Go2Sink:
         self._posture_result = value
 
     def _results_out(self):
-        """쌓인 결과 줄을 내보낸다. 산 워커가 있으면 기록 실을 깨우기만 한다 (부른 실은 기록 I/O 를 기다리지 않음).
-        시험 · 워커 시작 전에는 지금처럼 바로 쓴다."""
+        """쌓인 GO2_ACTION_RESULT 줄을 내보낸다. 산 워커가 있으면 기록 실을 깨우기만 한다 (부른 실은 기록 I/O 를 기다리지 않음).
+        시험 · 워커 시작 전에는 바로 쓴다."""
         if self._log_thread is not None:
-            self._log_put(_LOG_WAKE)
+            self._log_wake.set()
         else:
-            self._flush_posture_log()
+            self._flush_action_log()
 
-    def _log_put(self, item):
+    def _action_line(self, line):
+        """actions.Actions.result 가 부른다 (메모리 잠금 안일 수 있음): 넣기만, 가득 차면 이 줄만 버린다."""
         try:
-            self._log_queue.put_nowait(item)
+            self._action_queue.put_nowait(line)
         except queue.Full:
-            if item is not _LOG_WAKE:
-                self._log_dropped += 1   # 버린 줄 수만 (기록 실이 GO2_LOG_DROPPED 로 알림)
+            self._action_dropped += 1
 
     def _flush_posture_log(self):
         while True:
             try:
                 line = self._posture_log.popleft()
             except IndexError:
-                break
+                return
             logging.getLogger(__name__).warning(
                 'GO2_POSTURE_RESULT request_id=%s action=%s status=%s code=%s', *line)
+
+    def _flush_action_log(self):
         while True:
             try:
-                line = self._action_log.popleft()
-            except IndexError:
-                return
+                line = self._action_queue.get_nowait()
+            except queue.Empty:
+                break
             logging.getLogger(__name__).warning(
                 'GO2_ACTION_RESULT request_id=%s action=%s status=%s code=%s sdk_code=%s '
                 'state=%s motion_state=%s still=%s settled=%s', *line)
+        dropped = self._action_dropped
+        if dropped > self._action_reported:
+            self._action_reported = dropped
+            logging.getLogger(__name__).warning('GO2_ACTION_RESULT_DROPPED count=%d', dropped)
 
     def cancel_posture(self, reason='STOPPED'):
         with self._lock:
@@ -1914,7 +1901,7 @@ class Go2Sink:
         try:
             return self._drain()
         finally:
-            # 결과 기록 (GO2_POSTURE_RESULT · GO2_ACTION_RESULT) 은 출력 잠금 밖 · 산 워커면 기록 실에서 (Codex VERIFY-SIT 막음 4 · 2 차 3)
+            # GO2_ACTION_RESULT 기록은 출력 잠금 밖 · 산 워커면 기록 실에서 (Codex VERIFY-SIT 막음 4 · 2 차 3)
             self._results_out()
 
     def _drain(self):
@@ -1966,6 +1953,7 @@ class Go2Sink:
                 self.actions.runner_acks()
                 with self._lock:
                     self.chain.refresh()
+                self._flush_posture_log()
                 # An in-flight SDK call cannot be cancelled. Compensate on its
                 # own lane immediately after return if STOP/close raced it.
                 with self.lock_log.after_unlock() as emit, self._lock:
@@ -2133,26 +2121,16 @@ class Go2Sink:
                 thread.start()
 
             def results():
-                reported = 0
                 while True:
+                    self._log_wake.wait(.2)
+                    self._log_wake.clear()
+                    done = self._log_done.is_set()
                     try:
-                        item = self._log_queue.get(timeout=.2)
-                    except queue.Empty:
-                        item = None
-                    try:
-                        if item is not None and item is not _LOG_WAKE:
-                            logging.getLogger(item.name).callHandlers(item)
-                        self._flush_posture_log()
-                        if self._log_dropped > reported:
-                            reported = self._log_dropped
-                            logging.getLogger(__name__).warning('GO2_LOG_DROPPED count=%d', reported)
+                        self._flush_action_log()
                     except Exception:   # noqa: BLE001 - 기록 실패가 기록 실을 멈추지 않게
                         pass
-                    if item is None and self._log_done.is_set() and self._log_queue.empty():
+                    if done:
                         return
-            self._log_divert = _OutputLogDivert(self)
-            for name in OUTPUT_LOGGERS:
-                logging.getLogger(name).addFilter(self._log_divert)
             # 출력 워커 둘 (_threads) 과 따로: _require_workers 는 그 둘만 센다
             self._log_thread = threading.Thread(target=results, name='fh-go2-results', daemon=True)
             self._log_thread.start()
@@ -2172,11 +2150,10 @@ class Go2Sink:
             thread.join(timeout=.25)
         if self.runner is not None:
             self.runner.close()
-        if self._log_divert is not None:
-            # 출력 길 기록 돌리기를 거두고, 기록 실이 큐에 남은 줄을 다 쓰고 끝나게 (닫힘 기록도 잃지 않음)
-            for name in OUTPUT_LOGGERS:
-                logging.getLogger(name).removeFilter(self._log_divert)
+        if self._log_thread is not None:
+            # 기록 실이 큐에 남은 결과 줄을 다 쓰고 끝나게
             self._log_done.set()
+            self._log_wake.set()
             self._log_thread.join(timeout=.5)
         if any(t.is_alive() for t in self._threads):
             self._fail(OutputError('SDK worker did not stop; process isolation required'))

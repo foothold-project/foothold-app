@@ -253,9 +253,9 @@ def test_live_output_worker_does_not_wait_for_the_result_log():
     assert len(calls) == 1
 
 
-def test_blocked_log_writer_does_not_hold_the_output_path():
-    """Codex VERIFY-SIT-3 막음 2 · 4 차 막음 2: 기록 쓰기 (핸들러 · 표준 오류) 가 막혀도 앱 STOP 처리와 출력 잠금은 막히지 않는다.
-    출력 길의 기록은 큐로만 가고 쓰기는 기록 실 하나만 한다."""
+def test_blocked_result_log_does_not_hold_the_output_path():
+    """Codex VERIFY-SIT-3 막음 2 · 5 차 범위: GO2_ACTION_RESULT 쓰기가 막혀도 앱 STOP 처리와 출력 잠금은 막히지 않는다.
+    큐에 가는 것은 결과 줄뿐이고, 정지 · 잠금 기록은 475b 그대로 부른 실에서 바로 쓴다."""
     import threading
     clock, sink, normal, _, _, _, measured, frame = rig(0)
     settle(clock, measured, sink, .5)
@@ -263,29 +263,54 @@ def test_blocked_log_writer_does_not_hold_the_output_path():
     send(frame, 'Sit')
     entered, release, writers = threading.Event(), threading.Event(), set()
 
-    class Stuck(logging.Handler):   # 공용 쓰기 (모든 줄이 지나감)
+    class Stuck(logging.Handler):
         def emit(self, record):
-            writers.add(threading.current_thread().name)
-            if 'SDK_ACCEPTED' in record.getMessage():
-                entered.set()
-                release.wait(2)
-    root = logging.getLogger(); stuck = Stuck(); root.addHandler(stuck)
+            if record.getMessage().startswith('GO2_ACTION_RESULT'):
+                writers.add(threading.current_thread().name)
+                if 'SDK_ACCEPTED' in record.getMessage():
+                    entered.set()
+                    release.wait(2)
+    logger = logging.getLogger('foothold_agent.go2_direct.sink'); stuck = Stuck(); logger.addHandler(stuck)
     sink._offline_test_mode = False
     try:
         sink.start_threads()
         assert entered.wait(1), sink.actions.result
         done = threading.Event()
         threading.Thread(target=lambda: (frame('stop', stop_ref=25), done.set())).start()
-        assert done.wait(.15)   # STOP 처리 (정지 길 기록 포함) 가 쓰기를 기다리지 않음
+        assert done.wait(.15)
         got = threading.Event()
         threading.Thread(target=lambda: sink._output.acquire() and (got.set(), sink._output.release())).start()
         assert got.wait(.15)
-        assert not any(name.startswith('Thread-') and name in {t.name for t in sink._threads} for name in writers)
     finally:
         release.set()
         sink.close()
-        root.removeHandler(stuck)
-    assert not ({t.name for t in sink._threads} & writers)   # 출력 워커 실은 한 줄도 직접 쓰지 않음
+        logger.removeHandler(stuck)
+    assert writers == {'fh-go2-results'}
+
+
+def test_full_result_queue_drops_only_result_lines(caplog):
+    """Codex VERIFY-SIT-5 막음 2: 결과 큐가 차도 STOP · 잠금 · 안전 기록은 버리지 않는다. 버리는 것은 결과 줄뿐이고 수를 남긴다."""
+    from foothold_agent.go2_direct import sink as sink_module
+    clock, sink, normal, _, _, _, measured, frame = rig(0)
+    settle(clock, measured, sink, .5)
+    for i in range(sink_module.LOG_QUEUE_MAX + 3):
+        sink._action_line((f'x{i}', 'sit', 'REJECTED', 'BUSY', None, None, None, None, None))
+    with caplog.at_level(logging.INFO):
+        frame('stop', stop_ref=25)
+        sink.close()
+        sink._flush_action_log()
+    lines = [r.getMessage() for r in caplog.records]
+    assert any('GO2_LOCK' in line and 'output_closed' in line for line in lines), lines[-20:]
+    assert sum(line.startswith('GO2_ACTION_RESULT request_id=x') for line in lines) == sink_module.LOG_QUEUE_MAX
+    assert any(line.startswith('GO2_ACTION_RESULT_DROPPED count=3') for line in lines)
+
+
+def key_only(rx):
+    from test_go2_actions import recv_key
+    while True:
+        msg = recv_key(rx)
+        if 'key' in msg:
+            return msg
 
 
 def test_lowlevel_action_waits_for_app_move_target_zero(tmp_path, monkeypatch):
@@ -296,13 +321,36 @@ def test_lowlevel_action_waits_for_app_move_target_zero(tmp_path, monkeypatch):
     try:
         _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, rx.getsockname()[1])
         sink.latched = False
-        sink.pending = (.6, 0., 0.)   # 받은 이동 목표 (앱 · 조이스틱 · 음성 이동)
+        sink.runner.velocity((.6, 0., 0.))   # 실제로 나간 비영 속도 (앱 · 조이스틱 · 음성 이동)
         send(frame, 'Sit')
         assert (sink.actions.result['status'], sink.actions.result['code']) == ('REJECTED', 'MOVING')
         with pytest.raises(socket.timeout):
-            recv_key(rx)
-        sink.pending = (0., 0., 0.); sink._ramp_velocity = (0., 0., 0.)
+            key_only(rx)
+        sink.runner.velocity((0., 0., 0.))
         send(frame, 'Sit', request_id='after')
         assert sink.actions.result['code'] == 'RUNNER_SENT'
+    finally:
+        rx.close()
+
+
+@pytest.mark.parametrize('action', ['Sit', 'StandDown'])
+def test_lowlevel_lowering_after_stop_from_move_is_as_475b(tmp_path, monkeypatch, action):
+    """Codex VERIFY-SIT-5 막음 1: 주행 뒤 사람 STOP 잠금 중 (속도 UDP 는 안 나가 마지막 값이 비영) 앉기 · 엎드리기는
+    475b 처럼 실행기 키로 간다. 잠금 중 다른 동작은 475b 와 같은 LATCHED."""
+    import socket
+    from foothold_agent.go2_direct.actions import LOWLEVEL
+    from test_go2_actions import start_rig, recv_key
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind(('127.0.0.1', 0)); rx.settimeout(.2)
+    try:
+        _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, rx.getsockname()[1])
+        sink.latched = False
+        sink.runner.velocity((.0375, 0., 0.))
+        sink.latched = True   # 사람 STOP
+        sink.actions.lowers = lambda name: name in ('Sit', 'StandDown')   # 실행기 정책 중 서 있음
+        send(frame, action)
+        assert (sink.actions.result['status'], sink.actions.result['code']) == ('SUCCEEDED', 'RUNNER_SENT')
+        assert key_only(rx)['key'] == LOWLEVEL[action]
+        send(frame, 'Stretch', request_id='other')
+        assert (sink.actions.result['status'], sink.actions.result['code']) == ('REJECTED', 'LATCHED')
     finally:
         rx.close()

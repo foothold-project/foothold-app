@@ -101,14 +101,14 @@ class Actions:
     @result.setter
     def result(self, value):
         # 결과가 바뀔 때마다 한 줄 GO2_ACTION_RESULT (그때 몸 상태 포함 · 12/07 앉기 거절 까닭이 어디에도 남지 않음).
-        # 잠금 안에서는 쌓기만 하고 기록은 잠금 밖 (sink._flush_posture_log) 에서 한다. report · runner_acks 둘 다 이 길.
-        log = getattr(self.sink, '_action_log', None)
+        # 잠금 안에서는 크기 제한 큐에 넣기만 하고 기록은 잠금 밖 (sink._flush_action_log) 에서 한다. report · runner_acks 둘 다 이 길.
+        log = getattr(self.sink, '_action_line', None)
         if value is not None and value != self._result and log is not None:
             try:
                 sample = self.sink._posture_sample() or {}
             except Exception:   # noqa: BLE001 - 기록 때문에 결과를 잃지 않는다
                 sample = {}
-            log.append((value['request_id'], value['action'], value['status'], value['code'], value.get('sdk_code'),
+            log((value['request_id'], value['action'], value['status'], value['code'], value.get('sdk_code'),
                         sample.get('state'), sample.get('motion_state'), sample.get('still'), sample.get('settled')))
         self._result = value
 
@@ -162,8 +162,10 @@ class Actions:
                   'NOT_AUTHORIZED' if not s.posture_authorized(lease) else
                   # 앱 · 조이스틱 · 음성 이동 목표가 살아 있으면 실행기 키를 보내지 않는다: 순정 reason() 의 MOVING 과 같은 규칙
                   # (실행기는 앉기 키에 이동 목표를 보지 않고 dog_sitting 으로 넘어간다 · Codex VERIFY-SIT-3 막음 1)
-                  'MOVING' if (s.pending != (0., 0., 0.) or s._ramp_velocity != (0., 0., 0.)
-                               or tuple(getattr(s.runner, 'sent_velocity', (0., 0., 0.))) != (0., 0., 0.)) else
+                  # 잠금 중에는 기다리지 않는다 (아래 LATCHED 관문이 475b 그대로 정함): 실제로 내보낸 마지막 속도가 0 이 아닐 때만
+                  # (STOP 중 속도 UDP 는 나가지 않아 마지막 값이 비영으로 남는다 · Codex VERIFY-SIT-5 막음 1)
+                  'MOVING' if (not s.latched
+                               and tuple(getattr(s.runner, 'sent_velocity', (0., 0., 0.))) != (0., 0., 0.)) else
                   # 잠금 중 (연결 종료 · 출력 고장 · 「조종 시작」 전) 에는 키를 보내지 않는다: 일어서기 관문 (sink C1) 과 같은 규칙.
                   # 제자리에서 낮추는 키 (엎드리기 L2+A · 앉기 R1+B 정책 중) 는 잠금 중에도 보낸다 (팀장 12/06 19:33 · 19:34 「앱에
                   # 엎드리기 있잖아. 왜 못 앉아.」): 실행기는 앱 STOP 중에도 이 키를 받고 (app_input.cpp: START 키만 stopped) 리모컨이
