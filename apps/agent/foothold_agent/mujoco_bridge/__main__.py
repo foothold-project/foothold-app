@@ -525,6 +525,17 @@ def event_handler(bridge, client):
     return handle
 
 
+async def holder_loop(driver, bridge, period=0.2):
+    """Tell the child whether a USER (app) lease is held (bridge.holder, sent on change): a fixed sim (FH_SIM_FIXED)
+    then rights a fallen body where it lies instead of carrying it back to a safe spot."""
+    while True:
+        try:
+            bridge.holder(getattr(driver, 'holder_type', None) == 'USER')
+        except (OSError, ValueError, AttributeError):
+            pass  # child gone or not started: bridge.wait_failure ends the agent
+        await asyncio.sleep(period)
+
+
 def install_battery_gate(observer, posture, bridge):
     """Refuse run.start / resume (observer) and stand_up (posture) while the child is charging or empty.
     The reason comes from the bridge's own parse of the child line (bridge.battery_refusal)."""
@@ -614,7 +625,7 @@ async def run(settings, command, cfg=None):
         client.update_telemetry(bridge.inputs.telemetry.snapshot())
         client.update_devices(bridge.inputs.device_observations())
         tasks = [asyncio.create_task(client.run()), asyncio.create_task(bridge.wait_failure()),
-                 asyncio.create_task(stop.wait())]
+                 asyncio.create_task(stop.wait()), asyncio.create_task(holder_loop(driver, bridge))]
         if hub is not None:
             tasks.append(asyncio.create_task(hub_loop(hub, local, goal)))
         # Drive-media lidar beside the link (media.py); off/unavailable = None. Not in `tasks`:

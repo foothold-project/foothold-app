@@ -508,3 +508,25 @@ def test_map_pose_uses_heading_not_flipped_zyx_yaw():
     assert heading_of({'yaw': 0.2}) == 0.2                    # older child without heading
     assert heading_of({'yaw': 0.2, 'heading': float('nan')}) == 0.2
     assert heading_of({'yaw': 0.2, 'heading': 9.0}) == 0.2
+
+
+def test_holder_line_on_change_and_loop_follows_user_lease():
+    """Codex VERIFY-AME2-GAP 막음 1 (12/07): USER 조종권이면 자식에게 'holder' user=True (바뀔 때만)."""
+    from types import SimpleNamespace
+    from foothold_agent.mujoco_bridge.__main__ import holder_loop
+    node = MujocoNode.__new__(MujocoNode)
+    sent = []
+    node._send = sent.append
+    driver = SimpleNamespace(holder_type=None)
+
+    async def drive():
+        task = asyncio.create_task(holder_loop(driver, node, period=0.01))
+        await asyncio.sleep(0.05)
+        driver.holder_type = 'USER'
+        await asyncio.sleep(0.05)
+        driver.holder_type = 'RUN'
+        await asyncio.sleep(0.05)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    asyncio.run(drive())
+    assert sent == [{'t': 'holder', 'user': False}, {'t': 'holder', 'user': True}, {'t': 'holder', 'user': False}]

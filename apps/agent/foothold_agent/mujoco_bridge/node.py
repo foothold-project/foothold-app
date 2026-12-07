@@ -402,6 +402,14 @@ class MujocoNode:
     def action(self, frame):
         self._send(frame)
 
+    def holder(self, user):
+        """Lease holder line (child.mjs 'holder'): user=True while a USER (app) lease is held, so a fixed sim does not
+        carry a fallen body back to a safe spot under the operator's hands (Codex VERIFY-AME2-GAP 막음 1). Sent on change."""
+        user = bool(user)
+        if getattr(self, '_holder_sent', None) is not user:
+            self._send({'t': 'holder', 'user': user})
+            self._holder_sent = user
+
     def policy(self, name):
         """Walking ONNX line (child.mjs 'gait'): 'start' | 'ame2' (SimGait). Returns its seq: the child's
         policy_ack in policy_report reaches it once the child has read this line."""

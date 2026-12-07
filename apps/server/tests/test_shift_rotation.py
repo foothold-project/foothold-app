@@ -566,6 +566,15 @@ def test_charge_minutes_follow_the_sim_charger():
     assert shift.FIXED_SWAP == timedelta(minutes=5) < shift.charge_minutes(94)  # 고정 시뮬은 충전이 아니라 교체 (12/07)
 
 
+def test_fixed_swap_only_for_listed_robots(monkeypatch):
+    """Codex VERIFY-AME2-GAP 막음 2 (12/07): FH_SIM_FIXED_ROBOTS 에 없는 고정 시뮬은 예전 그대로 다 찰 때까지 충전."""
+    rid = '439a0ab4-ea6b-4b65-a3da-23fb93d2edf0'
+    monkeypatch.delenv('FH_SIM_FIXED_ROBOTS', raising=False)
+    assert not shift.fixed_swap(rid)
+    monkeypatch.setenv('FH_SIM_FIXED_ROBOTS', f' {rid} ,735aa9ac-5d96-4aaa-94f5-23f2df6a2884')
+    assert shift.fixed_swap(rid) and not shift.fixed_swap('00000000-0000-0000-0000-000000000000')
+
+
 def started(seeded, slot_id):
     engine = create_engine(seeded['urls']['migrate'])
     with DBSession(engine) as db:

@@ -245,11 +245,13 @@ test('고정 시뮬 넘어짐 되돌리기는 STOP 중에는 하지 않는다 ·
     c.send({ t: 'event', kind: 'FALL', value: null });
     await c.until((s) => s.fallen === true, 10000);
     const later = await c.until((s) => s.sim_t > stopped.sim_t + 8, 20000);
-    assert.equal(later.fallen, true, 'STOP 동안 넘어진 채');
+    // fallen · 자세는 기울기와 몸이 놓인 꼴에 따라 (LYING · UNKNOWN · 굴러 바로 섬) 갈린다 (Codex VERIFY-AME2-GAP 단언 틀림):
+    // STOP 동안 지킬 것은 적용 속도 0 과 아래 되돌리기 · 일으키기 사건 없음
+    assert.deepEqual(later.cmd_applied, [0, 0, 0], `STOP 동안 멈춤 (${later.posture} · fallen ${later.fallen})`);
     assert.doesNotMatch(c.stderr(), /"event":"fall_(return|idle|right|stand)"/);
-    c.send({ t: 'resume' });   // 조종 시작 뒤에야 되돌려 세운다
+    c.send({ t: 'resume' });   // 조종 시작 뒤에야 되돌려 세운다 (STOP 동안 굴러 바로 선 몸은 되돌릴 것이 없다)
     await c.until((s) => s.posture === 'STANDING' && !s.fallen && s.tilt_deg < 10, 30000);
-    assert.match(c.stderr(), /"event":"fall_return"/);
+    if (later.posture !== 'STANDING' || later.fallen) assert.match(c.stderr(), /"event":"fall_return"/);
   } finally { c.p.kill(); }
   const plain = startChild(['--map', 'sim-empty']);
   try {
@@ -291,4 +293,40 @@ test('고정 시뮬은 72 °C 에서 미리 엎드려 쉰다 · 근무조 시뮬
       assert.ok(Math.max(...later.joint_temp_c) < 80);
     } finally { c.p.kill(); }
   }
+});
+
+// 앱 조종 중 (USER 조종권, 'holder' 줄) 고정 시뮬은 안전 자리로 옮기지 않고 그 자리에서 일으킨다 (Codex VERIFY-AME2-GAP 막음 1, 12/07 09:36).
+test('고정 시뮬은 앱 조종 중 넘어지면 되돌리지 않고 그 자리에서 일어선다', { skip, timeout: 120000 }, async () => {
+  const c = startChild(['--map', 'sim-empty'], { FH_SIM_FIXED: '1' });
+  try {
+    c.send({ t: 'holder', user: true });
+    await walkThenFall(c, 6);
+    let tick = null;
+    try {
+      for (let k = 0; k < 3 && !/"event":"fall_(right|stand)"/.test(c.stderr()); k++) {   // 정책이 굴림을 버텨 내면 다시
+        c.send({ t: 'event', kind: 'FALL', value: null });
+        if (!await c.until((s) => s.fallen === true, 10000).catch(() => null)) continue;
+        tick ??= setInterval(() => c.send({ t: 'cmd', v: [0.5, 0, 0] }), 50);  // 조종 입력은 넘어진 뒤에도 이어짐
+        await c.until((s) => !s.fallen || !s.policy_running, 10000);
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+      await c.until((s) => s.posture === 'STANDING' && !s.fallen && s.tilt_deg < 10, 30000);
+    } finally { clearInterval(tick); }
+    assert.match(c.stderr(), /"event":"fall_(right|stand)"/, '넘어졌다가 그 자리에서 일으킴');
+    assert.doesNotMatch(c.stderr(), /"event":"fall_return"/);
+  } finally { c.p.kill(); }
+});
+
+// 교체는 칸 끝까지 마쳤을 때만 100 % (Codex VERIFY-AME2-GAP 막음 3): 칸 도중 off 줄 (사람 조종 전 충전 끄기) 은 교체가 아니다.
+test('고정 시뮬 배터리 교체를 도중에 끄면 100 % 가 되지 않는다', { skip, timeout: 60000 }, async () => {
+  const c = startChild(['--map', 'sim-empty', '--battery-start', '27'], { FH_SIM_FIXED: '1' });
+  try {
+    await c.until(() => true);
+    c.send({ t: 'charge', on: true, for_s: 30, seq: 1 });
+    const on = await c.until((s) => s.battery_charging && s.charge_ack === 1, 5000);
+    await c.until((s) => s.sim_t > on.sim_t + 2, 10000);
+    c.send({ t: 'charge', on: false, seq: 2 });
+    const off = await c.until((s) => !s.battery_charging && s.charge_ack === 2, 5000);
+    assert.ok(off.battery_soc < 50, `도중 끔 ${off.battery_soc} %`);
+  } finally { c.p.kill(); }
 });

@@ -124,7 +124,12 @@ const RIGHT_UPRIGHT = 0.9, RIGHT_S = 1.2;
 const FALL_RETURN = process.env.FH_SIM_FIXED === '1';
 // 고정 시뮬 배터리 교체 (조정 12/07 07:56, 실기 Go2 X 는 켠 채 충전되지 않고 배터리를 빼서 바꾼다): 서버 충전 칸 (shift.FIXED_SWAP
 // 5 분) 동안은 전원 없음으로 엎드려 있고, 칸이 끝나면 (for_s 다 됨 · 끝 무렵 off 줄) 다 찬 배터리로 바뀐다. 근무조 시뮬은 충전 그대로.
-const SWAP = FALL_RETURN, SWAP_EARLY_S = 30;
+// 앱 조종 (USER 조종권) 중에는 안전 자리 되돌리기를 하지 않고 근무조 시뮬처럼 그 자리에서 일으킨다 (Codex VERIFY-AME2-GAP 막음 1,
+// 12/07 09:36). 'holder' 줄 { user } 은 에이전트 (mujoco_bridge.node.holder) 가 조종권이 바뀔 때마다 보낸다.
+let userHeld = false;
+const returnOK = () => FALL_RETURN && !userHeld;
+// 교체는 칸 끝까지 마쳤을 때만 100 % (막음 3): 서버 칸 끝 off 줄이 자식 시계보다 조금 먼저 닿는 몫만 봐 준다.
+const SWAP = FALL_RETURN, SWAP_EARLY_S = 3;
 // 고정 시뮬 미리 쉬기 (조정 12/07 09:05): 30 분 재생에서 경기장 계단 · 판 위를 이어 걸으면 관절이 80 °C 과열 보호에 닿아 엎드렸고
 // 그 엎드림 중 계단 위에서 뒤집혔다. 고정 시뮬만 그 앞 REST_SIT_C 에서 같은 길 (힘 빼고 엎드려 식힘 · STOP 아니면 스스로 일어섬) 로
 // 쉬고 REST_STAND_C 아래로 식으면 이어 걷는다. 열 모형 tauS 약 3000 s 로 72 → 60 °C 약 15 분 (55 °C 면 약 23 분). 실기 · 근무조
@@ -186,6 +191,7 @@ function onLine(line) {
     chargeUntil = now() + m.for_s; vitals.setCharging(true); if (Number.isInteger(m.seq)) chargeAck = m.seq;
   }
   else if (kind === 'event') simEvent(m);
+  else if (kind === 'holder' && typeof m.user === 'boolean') userHeld = m.user;
   else if (kind === 'goal' && m.clear === true) goal = null;
   else if (kind === 'goal' && validGoal(m)) { if (!stopRequested && !resetting) { goal = { x: m.x, y: m.y, yaw: m.yaw }; goalAt = now(); } }
   else if (kind === 'resume') { if (!resetting) { stopRequested = false; cmd = Z; cmdAt = -Infinity; } }
@@ -333,7 +339,7 @@ const loop = setInterval(async () => {
       }
       // 엎드림 · 붙잡힘 (STOP 으로 멈춘 일어서기) 둘 다 posture.request 가 받는다. 옮기는 중이면 거절이라 다음 걸음에 다시 본다.
       // 고정 시뮬: 전원 없음 (과열 · 교체) 동안 뒤집힌 몸은 그 자리 일어서기 대신 넘어짐 길 (안전 자리로 되돌려 세우기, 조정 09:05)
-      if (FALL_RETURN && !off && poweredDown && !stopRequested && !resetting && posture.state === 'LYING' && world.upright() < FALL_UPRIGHT) {
+      if (returnOK() && !off && poweredDown && !stopRequested && !resetting && posture.state === 'LYING' && world.upright() < FALL_UPRIGHT) {
         poweredDown = false; posture.fallen(); process.stderr.write(JSON.stringify({ event: 'fall_powered' }) + '\n');
       }
       if (!off && poweredDown && !stopRequested && !resetting && posture.request('stand_up')) { poweredDown = false; autoRising = true; }
@@ -342,12 +348,12 @@ const loop = setInterval(async () => {
       // 곧추 엎드렸으면 일어선다 (반듯이 서기 → 명령이 오면 정책). 일어서기는 autoRising 이라 STOP 이 오면 그 자리에서 붙잡고
       // (stop 줄 처리 · Codex 12/07 04:29 막음 1), 조종 시작 (resume) 뒤에 poweredDown 길로 마저 선다.
       // 전원 없음 (충전 · 빈 배터리 · 과열 보호) · STOP · 리셋 동안은 엎드린 채 기다린다 (힘을 뺐으니 관절은 식는다).
-      if (FALL_RETURN && !righting && !off && !stopRequested && !resetting && !posture.fell && !posture.actionBusy && !posture.policy) {
+      if (returnOK() && !righting && !off && !stopRequested && !resetting && !posture.fell && !posture.actionBusy && !posture.policy) {
         lowS = world.upright() < FALL_UPRIGHT ? lowS + POLICY_DT : 0;
         if (lowS >= FALL_RETURN_S - 1e-9) { lowS = 0; posture.fallen(); process.stderr.write(JSON.stringify({ event: 'fall_idle' }) + '\n'); }
       } else lowS = 0;
       if (!righting && posture.fell && posture.state === 'LYING' && !off && !stopRequested && !resetting) {
-        const back = FALL_RETURN && !returned ? safeSpot() : null;
+        const back = returnOK() && !returned ? safeSpot() : null;
         if (back) {
           righting = { plan: world.rightPlan(LIE_MJ, back), t: 0, back };
           process.stderr.write(JSON.stringify({ event: 'fall_return', from: [+sim.d.qpos[0].toFixed(2), +sim.d.qpos[1].toFixed(2)],
@@ -355,7 +361,7 @@ const loop = setInterval(async () => {
         } else if (world.upright() < RIGHT_UPRIGHT) righting = { plan: world.rightPlan(LIE_MJ), t: 0 };
         else if (posture.standFromFall()) { returned = false; autoRising = true; process.stderr.write(JSON.stringify({ event: 'fall_stand' }) + '\n'); }
       }
-      if (righting && (off || stopRequested || resetting)) { righting = null; posture.settle(); }
+      if (righting && (off || stopRequested || resetting || (righting.back && userHeld))) { righting = null; posture.settle(); }
       else if (righting) {
         righting.t += POLICY_DT;
         world.rightPlace(righting.plan, Math.min(1, righting.t / RIGHT_S));
