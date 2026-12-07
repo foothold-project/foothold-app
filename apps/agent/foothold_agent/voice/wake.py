@@ -40,6 +40,17 @@ ECHO_EXTRA_S = 0.3  # 들린 말이 낸 말 (voiced_s) 보다 이보다 길면 �
 STOP_FULL_MAX_S = 1.2  # 정지만 듣는 동안 Whisper 는 이보다 짧은 말에만 (긴 말은 Runner._roll_stop 이 말 도중에 본다)
 
 
+# Whisper (runner.Local) 에 미리 주는 글 (initial_prompt) 의 낱말. 말이 거의 없는 조각에서 Whisper 가 이것을 되읽는다
+# (Go2 X 12/07 16:51:13 「전진, 정지, 전진, 앞으로 가.」 헛 정지 · voice-1654/REPORT.md 7 절).
+PROMPT_WORDS = ('멈춰', '정지', '전진', '앞으로가', '뒤로가')
+
+
+def prompt_echo(text):
+    """서로 다른 prompt 낱말이 셋 이상이면 True (prompt 되읽기). 사람의 「멈춰」 · 「정지 멈춰」 는 둘 이하."""
+    f = flat(text)
+    return sum(w in f for w in PROMPT_WORDS) >= 3
+
+
 def stop_anywhere(text):
     """정지 낱말 (STOP_ANY) 이 말 어디에든 있으면 True."""
     return any(w in flat(text) for w in STOP_ANY)
@@ -369,7 +380,8 @@ class Flow:
                 return True, heard
         if len(utterance) / 2 / RATE <= STOP_FULL_MAX_S:  # 짧은 말만 정확한 받아쓰기로 한 번 더 (빠른 글이 「멈춰」 를 「먼저」 로)
             again = self._full(utterance)
-            if again is not None and self.stop_in(again, utterance):
+            # Whisper 가 prompt 를 되읽은 글은 정지로 보지 않는다 (빠른 글 · SenseVoice 길은 그대로)
+            if again is not None and not prompt_echo(again) and self.stop_in(again, utterance):
                 return True, again
         return False, heard
 

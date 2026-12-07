@@ -18,7 +18,7 @@ from .. import cores
 from . import GOAL_FAILS, sound
 from .actor import Actor
 from .relay import Relay, RelayError, origin_from_ws
-from .wake import FRAME, RATE as WAKE_RATE, STOP_WORDS, Flow, Segmenter, flat, match, stop_said, voiced_s
+from .wake import FRAME, RATE as WAKE_RATE, STOP_WORDS, Flow, Segmenter, flat, match, prompt_echo, stop_said, voiced_s
 
 log = logging.getLogger('foothold.voice')
 # 잠금 · 정지 관련 대답 소리 (say) 의 글 (voice-replies/make.py 와 같은 글). 메아리 창 (Flow.own_echo) 에 알린다.
@@ -236,7 +236,6 @@ def local_minute():
 # 그래서 20 초 창은 FOOTHOLD_VOICE_DECIDE_FRAMES=2000 으로만 켠다 (팀장 판단 · 기본 끔).
 DECIDE_FRAMES = 3000
 NEAR = 0.5   # 이 점수 넘게 「헤이 <이름>」 비슷하면 (깨움 문턱 아래) 30 초 창으로 다시
-_PROMPT_WORDS = ('멈춰', '정지', '전진', '앞으로가', '뒤로가')   # Local.prompt 낱말 (셋 넘게 나오면 되읽음)
 WAKE_MAX_TOKENS = 64   # 6 초 말에 넉넉함. 창이 짧아 같은 말을 되풀이할 때 끝없이 이어 쓰지 않게 (온도 재시도는 그대로)
 
 
@@ -247,7 +246,7 @@ def doubtful(text, names, threshold=0.75):
     """짧은 창 글을 믿지 않을 때 (30 초 창으로 다시): 되풀이 · 안내 글 되읽기 · 정지 낱말이 있는데 정지로 안 봄 · 빈 글 ·
     깨움 문턱 아래 이름 비슷함 · 이름 뒤 한 글자."""
     f = flat(text)
-    if sum(w in f for w in _PROMPT_WORDS) >= 3 or re.search(r'(.{2,})\1', f):
+    if prompt_echo(text) or re.search(r'(.{2,})\1', f):
         return True
     if stop_said(text, names, threshold):
         return False
