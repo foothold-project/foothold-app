@@ -2118,7 +2118,7 @@ describe('공개 앱 로봇 설정 · 점검 차이(PUBLIC-GAP 12/07 23:19 A1 ~ 
     expect(maintNote({ kind: 'maint', text: '정비', until: null })).toBe('정비');
     expect(MAINT_WORD).toBe('점검 중');
   });
-  it('A1: 점검 중 로봇(GET /robots/availability MAINTENANCE)은 점검 탭 표 맨 위에 회색 「점검 중」 줄, 로봇 설정 운용 묶음에 「점검 상태」 줄 · 새 단추 없음', async () => {
+  it('A1: 점검 중 로봇(GET /robots/availability MAINTENANCE)은 점검 탭 표 맨 위에 회색 「점검 중」 줄, 로봇 설정 운용 묶음 머리 줄에 「점검 중 · 정비」 · 새 단추 없음', async () => {
     const av = vi.spyOn(api, 'availability').mockImplementation(() => Promise.resolve({ items: [
       { robot_id: 'r7', state: 'MAINTENANCE', demo: false, location_label: null, busy_slot_id: null, busy_label: '정비', busy_until: null },
     ] }) as never);
@@ -2131,9 +2131,10 @@ describe('공개 앱 로봇 설정 · 점검 차이(PUBLIC-GAP 12/07 23:19 A1 ~ 
     expect($('[data-readycheck-list]')!.firstElementChild).toBe(row);
     expect(row.querySelector('button')).toBeNull();
     tab('로봇 설정');
-    const set = $('[data-u4-settings] [data-u4-row="점검 상태"]')!;
-    expect(text(set.querySelector('[data-u4-maint]'))).toBe('점검 중정비');
+    const set = $('[data-u4-settings] [data-u4-group="ops"]')!;   // 운용 묶음 머리 줄 오른쪽(줄을 더하지 않음)
+    expect(text(set.querySelector('[data-u4-maint]'))).toBe('점검 중 · 정비');
     expect(set.querySelector('button')).toBeNull();
+    expect($$('[data-u4-settings] .srow').map((x) => x.getAttribute('data-u4-row'))).not.toContain('점검 상태');
     av.mockRestore();
   });
 });

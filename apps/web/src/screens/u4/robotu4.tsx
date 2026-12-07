@@ -1316,10 +1316,9 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
         : assignable && assign && <div className="smore" data-u4-assign-row><AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>)
         : row('담당', <div className={r.owner ? 'fld' : 'fld mu2'} data-u4-owner>{own ? '나' : r.owner ? ownerName(r) : '총괄이 지정합니다'}</div>)}
     </div>
-    <div className="sgrp" data-u4-group="ops">운용</div>
+    {/* 점검 상태(PUBLIC-GAP A1 · G25): 정비 칸 안일 때만 운용 묶음 머리 줄 오른쪽 회색 글 · 단추 없음 · 줄을 더하지 않음(충전 자리 그림이 있는 로봇도 1080 안 · 운용 조 줄이 칸 밖으로 밀리던 것) */}
+    <div className="sgrp" data-u4-group="ops">운용{maint && <span className="smaint" data-u4-maint>{MAINT_WORD} · {maintNote(maint)}</span>}</div>
     <div className="mrow">
-      {/* 점검 상태(PUBLIC-GAP A1 · G25): 정비 칸 안일 때만 회색 한 줄 · 단추 없음 */}
-      {maint && row('점검 상태', <b className="sval mu2" data-u4-maint>{MAINT_WORD}<small>{maintNote(maint)}</small></b>)}
       {row('기본 걷기 모드', r.defaultGait === undefined ? <div className="fld mu2" data-u4-gait>기본값</div>
         : <div className="seg2 gait4" role="radiogroup" aria-label="기본 걷기 모드" aria-disabled={!may || busy || undefined} title={may ? undefined : not} data-u4-gait>
           {/* 값 없음(null) = 기본 운행 모드 START 로 보임(팀장 14:52 「기본 운행 모드는 START」 · 조정 17:33). 고른 칸을 다시 눌러도 그대로 */}
