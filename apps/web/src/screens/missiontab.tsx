@@ -23,6 +23,7 @@ import { keptMission } from './keep';
 import { oldScenario } from '../menu';   // 11-29 keep.ts 로(App 이 이 화면 없이 쓰게)
 import { KIND_NAME, robotKind } from '../fleetorder';
 import { RELOAD_MS, transient } from './field-settings';
+import { OPS_TZ, opsDate } from './rehearsereport';
 /** 목록 한 쪽을 기다리는 한도(ms): 넘으면 TIMEOUT 으로 끊고 위 간격으로 다시 받는다 */
 const LIST_MS = 20_000;
 export { keptMission };
@@ -623,10 +624,11 @@ export const previewBody = (b: ScenarioWrite): ScenarioWrite => (b.name.trim() ?
 export function useOpsDay(from: number, to: number) {
   const [slots, setSlots] = useState<ScheduleSlot[] | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0);
   useEffect(() => {
-    const ab = new AbortController(), key = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+    const ab = new AbortController();
     setSlots(null); setErr('');
-    const days = [...new Set([key(from), key(to - 1)])];
-    Promise.all(days.map((d) => api.schedule(d, zone(), ab.signal))).then((rs) => {
+    // 운영일은 서울 기준(opsDay) → 걸친 날도 서울 날짜 · 서울 시간대로 받음(단말 시간대와 무관 · Codex 검증 2)
+    const days = [...new Set([opsDate(from), opsDate(to - 1)])];
+    Promise.all(days.map((d) => api.schedule(d, OPS_TZ, ab.signal))).then((rs) => {
       const seen = new Set<string>();
       setSlots(rs.flatMap((r) => r.slots).filter((s) => { if (seen.has(s.id)) return false; seen.add(s.id); return Date.parse(s.end) > from && Date.parse(s.start) < to; }));
     }, (e: ApiFail) => { if (e.code !== 'CANCELED') setErr(e.message || '연결 실패'); });

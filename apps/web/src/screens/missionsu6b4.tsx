@@ -20,7 +20,7 @@ import { IC, Ic, RouteStage, Why } from './missionsu6';
 import { DupAsk, useRunGate } from './missionsu6pre';
 import { useRouteView } from './missionsu6map3d';
 import { runPts } from '../screenline';
-import { LOW_BAT, fleetAt, idleSpans, opsDay, rehearseDay, type DayResult, type FleetState } from './dayrehearse';
+import { LOW_BAT, fleetAt, idleSpans, opsDate, opsDay, rehearseDay, type DayResult, type FleetState } from './dayrehearse';
 import { Pager } from './pageturn';
 import { rehearsalReport, storeReport, type MissionReport, type SavedAt } from './rehearsereport';
 import { RehearsalWin, openInHistory } from './missionreport';
@@ -322,7 +322,7 @@ export function DayRehearse({ scens, robots, route, floor, mapName, draft, close
     <button type="button" className="btn" onClick={() => setWin(true)} data-report-open>보고서 보기</button></span> : null);
   // 계산(rehearseDay)은 일정을 받는 순간 끝난다 · 재생은 화면 보기일 뿐. 그래서 보고서는 재생 100 % 를 기다리지 않고 사용자가 시작한 순간 저장한다
   // (팀장 12/05 19:46 · 조정 20:25: 창을 열기만 해서는 저장하지 않음 · 다른 탭으로 가도 결과가 기록 탭에 남음). 창은 재생이 끝나거나 「결과 바로 보기」 때 연다
-  const d0 = new Date(day0), dayKey = `${d0.getFullYear()}-${two(d0.getMonth() + 1)}-${two(d0.getDate())}`;   // 운영일 시작(07:00) 날 · 이 브라우저 시각
+  const dayKey = opsDate(day0);   // 운영일 시작(서울 07:00) 날 · 하루 실제 보고서 조회(opsWindow)와 같은 날
   useEffect(() => {   // 이어 온 모의 실행: 같은 id 의 보고서(같은 계산)를 다시 그림 · 다시 저장하지 않음
     // 저장본이 있으면 지금 일정으로 돌릴 수 없어도(오른쪽 입력만 예행 · 복귀 때 입력 없음) 그 보고서를 씀(재검수 막음 2)
     if (report || !back0?.reportId || (!can && !back0.report)) return;

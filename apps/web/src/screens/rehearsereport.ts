@@ -201,6 +201,10 @@ export const localDay = (ms: number) => new Date(ms).toLocaleDateString('sv');
 
 /** 운영일 [07:00, 다음 날 07:00) 의 ISO 두 끝. 경계는 서버 일정과 같은 Asia/Seoul(+09:00, 서머타임 없음) 로 못박음:
  *  브라우저 시간대를 따르면 UTC 단말에서 9 시간 밀려 같은 예행의 실제가 179 → 77 건이 됨(Codex 검증 1). 예행 보고서 scope.day 가 운영일 시작 날 */
+/** 운영일 기준 시간대(서버 일정 · GET /runs/day-report 와 같음 · 한국 표준시 +09:00 일광 절약 없음) */
+export const OPS_TZ = 'Asia/Seoul';
+/** 그 시각의 서울 날짜 yyyy-mm-dd (운영일 시작 ms → 예행 scope.day · 일정 요청 날 · 단말 시간대와 무관) */
+export const opsDate = (ms: number) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10);
 export function opsWindow(day: string): [string, string] {
   const a = Date.parse(`${day}T07:00:00+09:00`);
   return [new Date(a).toISOString(), new Date(a + 864e5).toISOString()];
