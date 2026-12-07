@@ -261,10 +261,24 @@ class Flow:
         self.said = []  # 로봇이 낸 말 (글, 길이 s, 메아리로 볼 끝 시각)
         self.utterance = None  # 지금 판정하는 말 (메아리 길이 비교용)
 
-    def robot_said(self, text, seconds):
-        """로봇이 말 하나를 냄 (Runner._cue). 그 길이 + ECHO_TAIL_S 동안 같은 글은 메아리."""
+    def robot_said(self, text, seconds, queued=False):
+        """로봇이 말 하나를 냄 (Runner._cue). 그 길이 + ECHO_TAIL_S 동안 같은 글은 메아리.
+        queued: 스피커 줄에 넣기만 함. 내기 시작할 때 (robot_playing) 까지 창을 닫지 않고, 끝 시각은 그때부터 잰다
+        (Codex 12/07 b02e: 앞 소리 때문에 1.5 s 넘게 밀린 해제 안내음 메아리가 큐 입장 기준 창 뒤에 들어와 다시 잠김).
+        돌려준 항목을 robot_playing · robot_dropped 에 넘긴다."""
         now = self.now()
-        self.said = [s for s in self.said if s[2] > now] + [(flat(text), seconds, now + seconds + ECHO_TAIL_S)]
+        entry = [flat(text), seconds, math.inf if queued else now + seconds + ECHO_TAIL_S]
+        self.said = [s for s in self.said if s[2] > now] + [entry]
+        return entry
+
+    def robot_playing(self, entry):
+        """줄에 있던 말을 스피커가 꺼내 내기 시작함: 지금부터 길이 + ECHO_TAIL_S."""
+        entry[2] = self.now() + entry[1] + ECHO_TAIL_S
+
+    def robot_dropped(self, entry):
+        """내지 못하고 버려진 말 (줄 비우기 · 닫힘): 열어 둔 창을 닫는다."""
+        if entry[2] == math.inf:
+            entry[2] = self.now()
 
     def own_echo(self, heard, utterance=None, partial=False):
         """들린 글이 로봇이 지금 낸 말과 똑같으면 True (partial: 말 도중 조각이면 그 말 안에 든 글이면 True).

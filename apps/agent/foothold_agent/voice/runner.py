@@ -521,7 +521,7 @@ class Speaker:
         self.playing = None  # 지금 내는 소리: None (쉼) · True (사람 STOP, urgent 말이 끊지 않음) · False (그 밖)
         threading.Thread(target=self._run, name='fh-voice-say', daemon=True).start()
 
-    def put(self, pcm, worker, done, urgent=False, keep=False):
+    def put(self, pcm, worker, done, urgent=False, keep=False, start=None):
         """urgent (동작 시작 말 · 앱 STOP): 줄에 선 말을 버리고, 지금 내는 소리의 끝 기다림을 끊어 곧바로 낸다.
         keep (사람 STOP 말): 뒤에 온 urgent 말이 버리거나 끊지 못한다. STOP 은 그 앞에 그대로 남는다 (Codex 18:27 반려 STOP 우선순위).
         끊기는 줄에 넣는 것과 같은 잠금 안에서, 그때 내던 (이 말보다 앞선) 소리에만 건다. 실이 이 말을 꺼내 내기 시작하려면 같은 잠금을
@@ -530,7 +530,7 @@ class Speaker:
             self.clear()
         with self.lock:
             self.pending += 1
-            self.q.put((pcm, worker, done, keep))
+            self.q.put((pcm, worker, done, keep, start))
             if urgent and self.playing is False and self.interrupt is not None:
                 try:
                     self.interrupt()
@@ -572,11 +572,13 @@ class Speaker:
             item = self.q.get()
             if item is None:
                 return
-            pcm, worker, done, keep = item
+            pcm, worker, done, keep, start = item
             with self.lock:
                 self.playing = keep
             ok = True
             try:
+                if start is not None:  # 꺼내 내기 시작하는 순간 (메아리 창은 여기서 잰다)
+                    start()
                 self.play(pcm)
             except Exception as error:  # 스피커가 안 돼도 명령 흐름은 이어 간다
                 ok = False
@@ -691,12 +693,12 @@ class Runner:
             return True
         return self._play(self.replies.pcm(*names, chime=chime), worker)
 
-    def _play(self, pcm, worker=False, done=None, urgent=False, keep=False):
+    def _play(self, pcm, worker=False, done=None, urgent=False, keep=False, start=None):
         """소리 하나. 없으면 False. 따로 실이면 줄에 넣고 곧 True (끝 처리 _played · done 은 그 실에서)."""
         if pcm is None:
             return False
         if self.speaker is not None:
-            self.speaker.put(pcm, worker, done, urgent, keep)
+            self.speaker.put(pcm, worker, done, urgent, keep, start)
             return True
         ok = True
         try:
@@ -738,10 +740,19 @@ class Runner:
         self.cue_at[name] = self.now()
         self.cue_log.append(name)
         said = getattr(self.flow, 'robot_said', None)
+        start = None
         if pcm and text and said is not None:  # 이 말의 메아리는 글이 똑같을 때만 버린다 (Flow.own_echo · Codex 12/07 10:06)
-            said(text, voiced_s(pcm))
+            entry = said(text, voiced_s(pcm), queued=self.speaker is not None)
+            if self.speaker is not None and entry is not None:
+                # 메아리 창은 스피커가 실제로 꺼내 낼 때부터 (줄에서 기다리는 동안은 닫지 않음 · Codex 12/07 b02e)
+                start, after = (lambda: self.flow.robot_playing(entry)), done
+                def done(ok, after=after):
+                    if not ok:
+                        self.flow.robot_dropped(entry)
+                    if after is not None:
+                        after(ok)
         log.warning('voice cue %s queued', name)  # 낸 말도 한 줄 (결과는 go2_dds 「voice play ok · failed · busy」 줄, 조정 12/03 18:28)
-        if not self._play(pcm, done=done, urgent=urgent, keep=name == 'stop'):
+        if not self._play(pcm, done=done, urgent=urgent, keep=name == 'stop', start=start):
             if name not in self.missing:  # 주기 알림이 같은 줄을 되풀이하지 않게 이름마다 한 번
                 self.missing.add(name)
                 log.info('voice cue %s (%s): no sound file %s.wav', name, text, files[0])

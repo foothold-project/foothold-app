@@ -585,7 +585,7 @@ def test_stop_line_is_kept_against_a_following_stand(tmp_path):
     puts = []
 
     class Box:
-        def put(self, pcm, worker, done, urgent=False, keep=False):
+        def put(self, pcm, worker, done, urgent=False, keep=False, start=None):
             puts.append((urgent, keep))
             if done is not None:
                 done(True)
