@@ -1423,7 +1423,9 @@ class Runner:
             if why and not ack_only and not retry_ok:
                 # 앞 명령이 서버를 기다리거나 움직이는 중: 마이크는 정지 말만 듣는다 (SF-02 · Codex P1). 다른 말은 버림.
                 t0 = self.now()
-                said, heard = self._unlocked(self.flow.stop_heard, utterance)
+                # 로봇이 말하는 중 · 메아리 창: 빠른 글 (SenseVoice) 만 정지로 본다 (Whisper 는 안내음 조각을 정지로 지어냄)
+                own = bool({'speaking', 'echo'} & set(why))
+                said, heard = self._unlocked(lambda u: self.flow.stop_heard(u, whisper=not own), utterance)
                 self._trace('stop' if said else 'stop_only_ignored', t0, why)
                 if said:
                     self._stop_now(heard)
