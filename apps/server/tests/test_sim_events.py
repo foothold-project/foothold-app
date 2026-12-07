@@ -325,3 +325,39 @@ def test_replacement_accepted_between_check_and_delete_survives(monkeypatch, pat
     assert [f['kind'] for f in sent] == ([] if path == 'expiry' else ['FALL'])
     asyncio.run(S.tick(sched, at + timedelta(minutes=5), items))
     assert [f['kind'] for f in sent][-1] == 'PUSH' and sched.sim_event_forced == {}
+
+
+class _IterGapDict(dict):
+    """틱이 예약 사전을 돌다 첫 항목을 읽은 순간 다른 스레드가 총괄 API 길 (put_forced) 로 다른 로봇 예약을 넣게 한다.
+    잠금 밖에서 공유 사전을 그대로 돌면 RuntimeError (dictionary changed size during iteration) 가 난다."""
+    def arm(self, put):
+        self.put, self.writer = put, None
+        return self
+
+    def items(self):
+        for pair in super().items():
+            yield pair
+            if self.writer is None:
+                import threading
+                self.writer = threading.Thread(target=self.put)
+                self.writer.start()
+                self.writer.join(0.2)
+
+
+def test_another_robot_booking_while_the_tick_walks_the_bookings_does_not_break_the_tick(monkeypatch):
+    """Codex 12/07 09:38 막음: 틱이 예약을 도는 사이 다른 로봇 예약이 202 로 들어와도 틱이 멈추지 않고 (뒤이은 근무조 처리도
+    그대로), 새 예약은 남아 제 시각에 나간다."""
+    asyncio, S, at, sent, rows, sched, items = _forced_rig(monkeypatch, lambda f: True)
+    from types import SimpleNamespace
+    sched.rt.agents['b'] = SimpleNamespace(closing=False, simulation=True, state={
+        'reported_run': {'run_id': 'run-b', 'status': 'MOVING', 'progress': {'done': 1, 'total': 9}}, 'battery': {'soc': 70}})
+    items.append(dict(slot_id='s-b', robot_id='b', run_id='run-b', run_at=at - timedelta(minutes=5),
+                      end_at=at + timedelta(minutes=60), lost=False))
+    new_b = dict(kind='PUSH', at=at + timedelta(minutes=5), n=1, user_id=None)
+    forced = _IterGapDict(a=dict(kind='OVERHEAT', at=at, n=3, user_id=None)).arm(lambda: S.put_forced(sched, 'b', new_b))
+    sched.sim_event_forced = forced
+    asyncio.run(S.tick(sched, at, items))
+    forced.writer.join(5)
+    assert [f['kind'] for f in sent] == ['OVERHEAT'] and sched.sim_event_forced == {'b': new_b}
+    asyncio.run(S.tick(sched, at + timedelta(minutes=5), items))
+    assert [f['kind'] for f in sent] == ['OVERHEAT', 'PUSH'] and sched.sim_event_forced == {}
