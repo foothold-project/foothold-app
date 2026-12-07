@@ -137,9 +137,11 @@ export const PV_AZ_OF: Record<string, { az: number; near: number; fwd: number; e
   '2987c054-7286-41ec-a863-35bf2558d9f8': MAZE_PV,   // Go2 EDU 조선대-L1 v3 (L2 틀 맞춤)
   '1c897c19-ff23-47ba-8ae1-96cb8d391329': MAZE_PV,   // Go2 EDU 조선대-HESAI v2 (L2 틀 맞춤)
 };
-/** 판의 미리 보기 방위 줄: 그 판 → 편집 · 되돌리기로 이어진 앞 판(copied_from_id · base_version_id). 없으면 undefined(PV_AZ) */
+const MAZE_IDS = new Set(['4434ba65-2a07-4ec9-b5ca-33fe06755c08', '2987c054-7286-41ec-a863-35bf2558d9f8', '1c897c19-ff23-47ba-8ae1-96cb8d391329']);
+/** 판의 미리 보기 방위 줄: 그 판 자신. 편집 · 되돌리기로 이어진 앞 판(copied_from_id · base_version_id)의 줄은 미로 세 층일 때만 이어 씀.
+ *  다른 지도(조선대 6 층 포함)의 편집 판은 지금처럼 기본(PV_AZ) · 팀장 말 없이 구도를 바꾸지 않음(Codex 06:27 막음) */
 export const pvKey = (v: { id: string; copied_from_id?: string | null; base_version_id?: string | null }) =>
-  [v.id, v.copied_from_id, v.base_version_id].find((k): k is string => !!k && !!PV_AZ_OF[k]) ?? v.id;
+  PV_AZ_OF[v.id] ? v.id : [v.copied_from_id, v.base_version_id].find((k): k is string => !!k && MAZE_IDS.has(k)) ?? v.id;
 /** previewShot + 판별 방위 · 가까이(near = 거리 배율) · fwd = 보는 방향(땅 위)으로 카메라 · 바라보는 점을 함께 옮김(m · 그림이 아래로) */
 export function pvShot(id: string, box: THREE.Box3, floor: number, aspect: number) {
   const o = PV_AZ_OF[id], s = previewShot(box, floor, aspect, o?.az, o?.el);

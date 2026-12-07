@@ -16,6 +16,15 @@ describe('미로 세 층 미리 보기 첫 시점', () => {
     expect(pvKey({ id: 'edit-1', base_version_id: L1 })).toBe(L1);
     expect(pvKey({ id: 'copy-1', copied_from_id: HESAI, base_version_id: 'x' })).toBe(HESAI);
   });
+  it('다른 지도의 편집 판은 앞 판 줄을 잇지 않음 (조선대 6 층 편집 승인 판 = 기본 PV_AZ · 5489b0575 과 같은 첫 시점)', () => {
+    const CHOSUN = '30c833db-a918-4936-a9a0-39f059fbfeae';
+    expect(pvKey({ id: CHOSUN })).toBe(CHOSUN);
+    expect(pvKey({ id: 'edit-c', base_version_id: CHOSUN })).toBe('edit-c');
+    expect(pvKey({ id: 'copy-c', copied_from_id: CHOSUN })).toBe('copy-c');
+    const box = new THREE.Box3(new THREE.Vector3(-20, -6, 0), new THREE.Vector3(20, 6, 3));
+    const a = pvShot(pvKey({ id: 'edit-c', base_version_id: CHOSUN }), box, 0, 1.6), b = pvShot('edit-c', box, 0, 1.6);
+    expect(a.position.toArray()).toEqual(b.position.toArray()); expect(a.target.toArray()).toEqual(b.target.toArray());
+  });
   it('카메라는 판 동쪽(+x)에서 서쪽(−x)을 봄', () => {
     const box = new THREE.Box3(new THREE.Vector3(-5, -4.2, 0), new THREE.Vector3(1.4, 4, 0.9));
     const s = pvShot(L2, box, 0, 1);
