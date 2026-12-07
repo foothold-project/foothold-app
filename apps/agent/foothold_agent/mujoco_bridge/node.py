@@ -71,11 +71,11 @@ def battery_refusal(raw):
 
 
 def sim_charge(frame, now=None):
-    """Server AgentSimCharge (scheduler.py, demo BATTERY_SWAP slot) -> (on, for_s), else None.
+    """Server AgentSimCharge (scheduler.py, demo BATTERY_SWAP slot) -> (on, for_s, slot, swapped), else None.
 
     on needs the slot end (until): for_s = seconds left, so a missed off frame never extends charging.
-    A deadline already past is off. The server's slot-end off (done: true, scheduler.Scheduler.charge) is
-    (False, None, True): a fixed sim's battery swap is complete (Codex VERIFY-AME2-C4)."""
+    A deadline already past is off. slot = the on's slot end (its id), swapped = the server's last completed swap
+    slot (scheduler.Scheduler.swaps_ended), passed as is: the child decides once per id (Codex VERIFY-AME2-C5)."""
     if isinstance(frame, (str, bytes)):
         if b'sim.charge' not in (frame if isinstance(frame, bytes) else frame.encode('utf-8', 'replace')):
             return None
@@ -85,8 +85,9 @@ def sim_charge(frame, now=None):
             return None
     if not isinstance(frame, dict) or frame.get('t') != 'sim.charge' or type(frame.get('on')) is not bool:
         return None
+    swapped = frame.get('swapped') if isinstance(frame.get('swapped'), str) else None
     if not frame['on']:
-        return (False, None, True) if frame.get('done') is True else (False, None)
+        return False, None, None, swapped
     try:
         until = datetime.fromisoformat(str(frame.get('until')).replace('Z', '+00:00'))
         left = (until - (now or datetime.now(timezone.utc))).total_seconds()
@@ -94,7 +95,7 @@ def sim_charge(frame, now=None):
         return None
     if until.tzinfo is None or not math.isfinite(left):
         return None
-    return (True, left) if left > 0 else (False, None)
+    return (True, left, str(frame['until']), swapped) if left > 0 else (False, None, None, swapped)
 
 
 SIM_EVENT_VALUE = {'BATTERY_DRAIN': ('soc_pct', 1, 100), 'OVERHEAT': ('temp_c', 1, 150), 'LINK_DROP': ('seconds', 1, 120),
@@ -430,17 +431,18 @@ class MujocoNode:
         self._send({'t': 'gait', 'policy': name, 'seq': self._policy_seq})
         return self._policy_seq
 
-    def charge(self, on, for_s=None, done=False):
+    def charge(self, on, for_s=None, slot=None, swapped=None):
         """Charger on/off line (child.mjs): the sim battery rises at the charger rate and the body lies still.
-        on needs for_s (seconds to the slot end); the child stops charging by itself after it. done passes the
-        server's verdict (sim_charge): only a done off completes a fixed sim's battery swap."""
+        on needs for_s (seconds to the slot end); the child stops charging by itself after it. slot (the on's slot
+        id) and swapped (the server's last completed swap slot, sim_charge) are relayed as is: a fixed sim's child
+        completes a swap once, for the slot it charged for (Codex VERIFY-AME2-C5). The bridge measures nothing."""
         self._charge_seq += 1
         if on:
             self.charge_sent = self._charge_seq  # gate stand_up at once, before the child confirms it
-            self._send({'t': 'charge', 'on': True, 'for_s': float(for_s), 'seq': self._charge_seq})
+            self._send({'t': 'charge', 'on': True, 'for_s': float(for_s), 'slot': slot, 'swapped': swapped,
+                        'seq': self._charge_seq})
             return
-        # The server decides the swap end (Codex VERIFY-AME2-C4): the bridge only relays it, measuring nothing.
-        self._send({'t': 'charge', 'on': False, 'done': done is True, 'seq': self._charge_seq})
+        self._send({'t': 'charge', 'on': False, 'swapped': swapped, 'seq': self._charge_seq})
 
     def event(self, kind, value=None):
         """현실 사건 모의 줄 (child.mjs 'event'): BATTERY_DRAIN 배터리를 value % 로 · OVERHEAT 가장 뜨거운 관절을 value °C 로 ·

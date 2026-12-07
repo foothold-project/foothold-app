@@ -1242,6 +1242,7 @@ FIXED_COOLDOWN = SEAT_COOLDOWN  # 실패한 걷기 칸 뒤 새 칸까지
 # 고정 시뮬 충전 칸 = 배터리 교체 (조정 12/07 07:56: 대신 맡을 로봇이 없어 27 % 에서 80 %/h 충전 55 분을 근무 중 앉아 있었다).
 # 실기 Go2 X 처럼 꺼서 배터리를 바꿔 끼우는 시간 [가정 5 분] 뒤 100 % (apps/simagent/child.mjs SWAP · simmgr FH_SIM_FIXED_ROBOTS)
 FIXED_SWAP = timedelta(minutes=5)
+SWAP_REFLECT = timedelta(minutes=1)  # 끝난 교체가 state 에 닿기를 기다리는 동안 (fixed_walk)
 
 
 def fixed_swap(robot_id):
@@ -1392,8 +1393,14 @@ async def fixed_walk(sched, at):
                 or (run is not None and run not in ACTIVE_DONE) or rid in getattr(rt, 'scheduled_runs', {})
                 or any(str(p.get('robot_id')) == rid for p in sched.pending.values())):
             continue
-        last[rid] = at
         kind = 'charge' if soc < settings.run_min_battery_pct else 'walk'
+        # 방금 끝난 교체 (Scheduler.swaps_ended, 이 틱 앞에서 기록) 가 아직 state 에 닿지 않은 낮은 SoC 로 다음 교체 칸을
+        # 열지 않는다 (Codex VERIFY-AME2-C5 막음 1: 21.6 % 로 두 번째 칸이 열려 완료가 가려짐). 완료는 이 틱 끝 sim.charge 로
+        # 간다. SWAP_REFLECT 안에 닿지 않으면 (끊김 등) 예전처럼 연다 (그 ON 도 완료를 싣는다).
+        swapped = sched.__dict__.get('_swap_done', {}).get(rid)
+        if kind == 'charge' and swapped is not None and at - swapped[1] < SWAP_REFLECT:
+            continue
+        last[rid] = at
         opened = await asyncio.to_thread(fixed_write, sched.factory, sched.org_id, rid, at, kind, soc)
         if opened is not None:
             log_.info('fixed sim %s opened %s %s', rid, kind, opened)

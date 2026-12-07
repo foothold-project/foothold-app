@@ -66,11 +66,11 @@ def test_resume_is_refused_with_the_battery_code(cloud):
 
 def test_sim_charge_frame_parse():
     soon = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
-    on, for_s = sim_charge({'t': 'sim.charge', 'on': True, 'until': soon})
-    assert on is True and 590 < for_s <= 600
-    assert sim_charge(json.dumps({'t': 'sim.charge', 'on': False, 'until': None})) == (False, None)
+    on, for_s, slot, swapped = sim_charge({'t': 'sim.charge', 'on': True, 'until': soon})
+    assert on is True and 590 < for_s <= 600 and slot == soon and swapped is None
+    assert sim_charge(json.dumps({'t': 'sim.charge', 'on': False, 'until': None})) == (False, None, None, None)
     past = (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat()
-    assert sim_charge({'t': 'sim.charge', 'on': True, 'until': past}) == (False, None)  # already over: off
+    assert sim_charge({'t': 'sim.charge', 'on': True, 'until': past}) == (False, None, None, None)  # already over: off
     assert sim_charge({'t': 'sim.charge', 'on': True}) is None  # on needs a deadline (a missed off cannot extend it)
     assert sim_charge({'t': 'sim.charge', 'on': 1, 'until': soon}) is None
     assert sim_charge({'t': 'stop'}) is None and sim_charge('not json') is None and sim_charge(b'\xff') is None

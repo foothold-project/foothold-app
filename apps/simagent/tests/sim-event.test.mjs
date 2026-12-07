@@ -263,19 +263,19 @@ test('고정 시뮬 넘어짐 되돌리기는 STOP 중에는 하지 않는다 ·
   } finally { plain.p.kill(); }
 });
 
-// 고정 시뮬 배터리 교체 (조정 12/07 07:56 · Codex VERIFY-AME2-C4): 교체 끝은 서버가 칸 끝에 낸 off 줄 (done) 로만 100 %.
-// 자식 칸 끝 시계 (for_s 다 됨) 는 충전만 끈다. 그 뒤 (만료 뒤 재연결) 에 온 done 도 100 %. 근무조 시뮬 (FH_SIM_FIXED 없음) 은 교체 없음.
-test('고정 시뮬 충전 칸은 배터리 교체: 서버 칸 끝 off (done) 에 100 % · 자식 시계 만료만으로는 아님 · 근무조 시뮬은 교체 없음', { skip, timeout: 60000 }, async () => {
+// 고정 시뮬 배터리 교체 (조정 12/07 07:56 · Codex VERIFY-AME2-C4 · C5): 교체 끝은 서버가 기록한 완료 칸 (swapped) 으로만 100 %.
+// 자식 칸 끝 시계 (for_s 다 됨) 는 충전만 끈다. 그 뒤 (만료 뒤 재연결) 에 온 완료 칸도 100 %. 근무조 시뮬 (FH_SIM_FIXED 없음) 은 교체 없음.
+test('고정 시뮬 충전 칸은 배터리 교체: 서버 완료 칸 (swapped) 에 100 % · 자식 시계 만료만으로는 아님 · 근무조 시뮬은 교체 없음', { skip, timeout: 60000 }, async () => {
   for (const [env, swapped] of [[{ FH_SIM_FIXED: '1' }, true], [{}, false]]) {
     const c = startChild(['--map', 'sim-empty', '--battery-start', '27'], env);
     try {
       await c.until(() => true);
-      c.send({ t: 'charge', on: true, for_s: 3, seq: 1 });
+      c.send({ t: 'charge', on: true, for_s: 3, slot: 'A', swapped: null, seq: 1 });
       const on = await c.until((s) => s.battery_charging && s.charge_ack === 1, 5000);
       assert.ok(on.battery_soc < 28);
       const expired = await c.until((s) => !s.battery_charging && s.sim_t > on.sim_t + 2.5, 15000);
       assert.ok(expired.battery_soc < 50, `자식 시계 만료 ${expired.battery_soc} %`);
-      c.send({ t: 'charge', on: false, done: true, seq: 2 });
+      c.send({ t: 'charge', on: false, swapped: 'A', seq: 2 });
       const off = await c.until((s) => s.charge_ack === 2, 5000);
       assert.equal(off.battery_soc >= 99.9, swapped, `칸 끝 off ${off.battery_soc} %`);
     } finally { c.p.kill(); }
@@ -322,28 +322,56 @@ test('고정 시뮬은 앱 조종 중 넘어지면 되돌리지 않고 그 자�
   } finally { c.p.kill(); }
 });
 
-// 교체 끝 = 서버 off 의 done 표시 (Codex VERIFY-AME2-C4): 자식은 머문 시간 · 끄는 시각을 재지 않는다.
-test('고정 시뮬 배터리 교체는 done 표시로만: 칸 끝 off 는 100 % · done 없는 2 초 전 · 사람 끄기는 100 % 아님', { skip, timeout: 120000 }, async () => {
+// 교체 끝 = 서버가 기록한 완료 칸 (swapped, Codex VERIFY-AME2-C4 · C5): 자식은 머문 시간 · 끄는 시각을 재지 않는다.
+// 완료 없는 off 는 옛 완료 칸을 실어도 100 % 아님 (같은 id 는 한 번).
+test('고정 시뮬 배터리 교체는 완료 칸으로만: 칸 끝 off 는 100 % · 2 초 전 · 사람 끄기는 100 % 아님', { skip, timeout: 120000 }, async () => {
   const c = startChild(['--map', 'sim-empty', '--battery-start', '27'], { FH_SIM_FIXED: '1' });
   try {
     await c.until(() => true);
-    let seq = 0;
+    let seq = 0, last = null;
     const trial = async (stayS, done) => {
+      const slot = `slot-${seq}`;
       c.send({ t: 'event', kind: 'BATTERY_DRAIN', value: 27 });
-      c.send({ t: 'charge', on: true, for_s: 10, seq: ++seq });
+      c.send({ t: 'charge', on: true, for_s: 10, slot, swapped: last, seq: ++seq });
       const on = await c.until((s) => s.battery_charging && s.charge_ack === seq, 5000);
       await new Promise((r) => setTimeout(r, stayS * 1000));
-      c.send({ t: 'charge', on: false, done, seq: ++seq });
+      if (done) last = slot;
+      c.send({ t: 'charge', on: false, swapped: last, seq: ++seq });
       const off = await c.until((s) => !s.battery_charging && s.charge_ack === seq, 5000);
       return { on: on.battery_soc, off: off.battery_soc };
     };
     for (const stayS of [0.3, 3]) {   // 머문 시간과 무관
       const r = await trial(stayS, true);
-      assert.ok(r.off >= 99.9, `done off (${stayS} 초): ${r.off} %`);
+      assert.ok(r.off >= 99.9, `완료 off (${stayS} 초): ${r.off} %`);
     }
-    const early = await trial(1, false);   // 이른 중단
+    const early = await trial(1, false);   // 이른 중단 (앞 칸 완료 id 를 그대로 실음)
     assert.ok(early.off < 50, `2 초 전 끄기 ${early.off} %`);
     const human = await trial(0.3, false); // 사람 조종 전 끄기
     assert.ok(human.off < 50, `사람 끄기 ${human.off} %`);
   } finally { c.p.kill(); }
+});
+
+// Codex VERIFY-AME2-C5 막음 1: 앞 칸 완료가 다음 칸 on 에 실려 오면 앞 칸 완료를 먼저 쓴다 (100 %) · 같은 id 다시는 안 씀.
+// 그 칸 on 을 받지 않은 새 자식 (재기동) 은 옛 완료 칸으로 100 % 를 만들지 않는다.
+test('고정 시뮬 완료 칸은 한 번만: 다음 칸 on 에 실린 앞 칸 완료 100 % · 같은 id 다시 · 새 자식의 옛 id 는 100 % 아님', { skip, timeout: 60000 }, async () => {
+  const c = startChild(['--map', 'sim-empty', '--battery-start', '15'], { FH_SIM_FIXED: '1' });
+  try {
+    await c.until(() => true);
+    c.send({ t: 'charge', on: true, for_s: 10, slot: 'A', swapped: null, seq: 1 });
+    await c.until((s) => s.battery_charging && s.charge_ack === 1, 5000);
+    c.send({ t: 'charge', on: true, for_s: 10, slot: 'B', swapped: 'A', seq: 2 });
+    const next = await c.until((s) => s.charge_ack === 2, 5000);
+    assert.ok(next.battery_soc >= 99.9 && next.battery_charging, `다음 칸 on 의 앞 칸 완료 ${next.battery_soc} %`);
+    c.send({ t: 'event', kind: 'BATTERY_DRAIN', value: 40 });
+    c.send({ t: 'charge', on: false, swapped: 'A', seq: 3 });   // 재연결로 다시 온 같은 완료 칸
+    const again = await c.until((s) => s.charge_ack === 3 && s.battery_soc < 50, 5000);
+    assert.ok(again.battery_soc < 50, `같은 id 다시 ${again.battery_soc} %`);
+  } finally { c.p.kill(); }
+  const fresh = startChild(['--map', 'sim-empty', '--battery-start', '40'], { FH_SIM_FIXED: '1' });
+  try {
+    await fresh.until(() => true);
+    fresh.send({ t: 'charge', on: false, swapped: 'A', seq: 1 });
+    const s = await fresh.until((x) => x.charge_ack === 1, 5000);
+    assert.ok(s.battery_soc < 50, `새 자식 옛 완료 ${s.battery_soc} %`);
+  } finally { fresh.p.kill(); }
 });

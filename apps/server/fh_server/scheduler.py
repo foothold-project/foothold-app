@@ -501,6 +501,7 @@ class Scheduler:
         await sim_events.tick(self, at, items)  # 현실 사건 모의 (끄면 아무것도 하지 않는다)
         failed, self.failed_runs = self.failed_runs, {}
         await self.fixed_ended(outcomes, at)  # DB 에 쓰기 (write) 전, shift.tick 의 fixed_walk 보다 먼저
+        self.swaps_ended(at)  # 끝난 교체 칸을 fixed_walk 보다 먼저 기록 (다음 칸을 바로 열지 않게, Codex VERIFY-AME2-C5 막음 1)
         outcomes += await shift.tick(self, at, items, failed)
         await self.fixed_ended(outcomes, at)  # shift.tick 이 더한 끝 (이미 기록된 칸은 그대로)
         if outcomes:
@@ -560,18 +561,35 @@ class Scheduler:
         lease = self.rt.arbiter.robot(rid)
         return bool((lease.holder and lease.holder.holder_type == 'USER') or lease.request or lease.transfer)
 
-    def charge(self, states, poses=None, at=None, blocked=()):
-        """sim.charge to each connected demo simulation agent: once per connection and on every change (on/off or
-        a new slot end). on carries the slot end, so a missed off frame (link down past the end) never extends it.
+    @property
+    def swap_done(self):
+        """robot id -> (slot end of its last completed battery swap, server time recorded). Memory only: after a
+        restart nothing is resent, so an old swap never makes a false 100 % (Codex VERIFY-AME2-C5)."""
+        return self.__dict__.setdefault('_swap_done', {})
 
-        The swap verdict is made here only (Codex VERIFY-AME2-C4): the off that follows an on whose end has been
-        reached carries done=true (a fixed sim's battery swap is complete). Any other off (a person takes control,
-        blocked, an early stop) has done=false. A robot whose last frame was on stays in this loop after its slot
-        drops out of `states` (a fixed sim leaves charging() when its slot ends), so that off is always sent, also
-        to a connection made after the end."""
+    def swaps_ended(self, at):
+        """The swap verdict is made here only (Codex VERIFY-AME2-C4 · C5): an on whose slot end has been reached is a
+        completed swap, recorded once per slot. An off sent before it (a person takes control, blocked, an early stop)
+        replaced that on in charge_sent, so it never completes one."""
+        for rid, (_, last) in self.charge_sent.items():
+            if (last.get('on') is True and self.swap_done.get(rid, (None,))[0] != last['until']
+                    and at >= datetime.fromisoformat(last['until'])):
+                self.swap_done[rid] = (last['until'], at)
+
+    def charge(self, states, poses=None, at=None, blocked=()):
+        """sim.charge to each connected demo simulation agent: once per connection and on every change (on/off,
+        a new slot end or a new completed swap). on carries the slot end, so a missed off frame (link down past the
+        end) never extends it.
+
+        Every frame carries swapped, the robot's last completed swap (swaps_ended) as a state: a lost frame or a
+        connection closed after the queue took it is made good by the frame resent on the next connection, and an
+        on for the next slot carries it too (Codex VERIFY-AME2-C5). A robot whose last frame was on, or that has a
+        completed swap, stays in this loop after its slot drops out of `states` (a fixed sim leaves charging() when
+        its slot ends)."""
         now = at if at is not None else self.clock()
+        self.swaps_ended(now)
         ended = {rid: None for rid, (_, last) in self.charge_sent.items() if last.get('on') is True}
-        for rid, until in {**ended, **states}.items():
+        for rid, until in {**{rid: None for rid in self.swap_done}, **ended, **states}.items():
             peer = self.rt.agents.get(rid)
             if peer is None or peer.closing or not peer.simulation:
                 continue
@@ -597,11 +615,10 @@ class Scheduler:
                 until = pose_charge(state, poses.get(rid), at, charging_now=on_now or rid in self.charge_held)
             if not starting and (until is None or on_now):
                 self.charge_held.discard(rid)  # 도크를 떠났거나 다시 켰다
-            done = (until is None and last is not None and last[1].get('on') is True
-                    and now >= datetime.fromisoformat(last[1]['until']))
-            frame = C.AgentSimCharge(on=until is not None, until=until, done=done).model_dump(mode='json')
-            if last is not None and last[0] is peer and (last[1] == frame or not (frame['on'] or last[1]['on'])):
-                continue  # an off after an off is no change (done or not)
+            frame = C.AgentSimCharge(on=until is not None, until=until,
+                                     swapped=self.swap_done.get(rid, (None,))[0]).model_dump(mode='json')
+            if last is not None and last[0] is peer and last[1] == frame:
+                continue
             if self.rt.put(peer, frame):
                 self.charge_sent[rid] = (peer, frame)
 
@@ -611,7 +628,7 @@ class Scheduler:
         last = self.charge_sent.get(rid)
         if peer is None or last is None or last[0] is not peer or last[1].get('on') is not True:
             return
-        frame = C.AgentSimCharge(on=False, until=None).model_dump(mode='json')
+        frame = C.AgentSimCharge(on=False, until=None, swapped=self.swap_done.get(rid, (None,))[0]).model_dump(mode='json')
         self.charge_held.discard(rid)
         if self.rt.put(peer, frame):
             self.charge_sent[rid] = (peer, frame)

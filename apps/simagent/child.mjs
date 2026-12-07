@@ -128,10 +128,16 @@ const FALL_RETURN = process.env.FH_SIM_FIXED === '1';
 // 12/07 09:36). 'holder' 줄 { user } 은 에이전트 (mujoco_bridge.node.holder) 가 조종권이 바뀔 때마다 보낸다.
 let userHeld = false;
 const returnOK = () => FALL_RETURN && !userHeld;
-// 교체가 끝났는지는 서버 예약기 한 곳이 정한다 (Codex VERIFY-AME2-C4): 칸 끝 시각에 닿아 낸 off 줄만 done: true 를 싣고
-// (scheduler.Scheduler.charge), 그 줄을 받으면 다 찬 배터리. done 없는 off (사람 조종 · 대신 맡기 · 이른 중단) 와
-// 자식 칸 끝 시계 (for_s 다 됨) 는 충전만 끈다. 자식은 머문 시간 · 끄는 시각을 재지 않는다.
+// 교체가 끝났는지는 서버 예약기 한 곳이 정한다 (Codex VERIFY-AME2-C4 · C5): 모든 charge 줄이 서버의 마지막 완료 교체 칸
+// (swapped, 칸 끝 = 칸 id, scheduler.Scheduler.swaps_ended) 을 상태로 싣는다. 그 칸이 이 자식이 on 으로 받은 칸 (chargeSlot)
+// 이고 아직 쓰지 않았으면 그때 다 찬 배터리 (같은 id 는 한 번). 다음 칸 on 에 실려 와도 앞 칸 완료를 먼저 쓴다.
+// 그 칸의 on 을 받지 않은 새 자식 (재기동 뒤) 은 옛 완료로 100 % 를 만들지 않는다. 완료 없는 off (사람 조종 · 대신 맡기 ·
+// 이른 중단) 와 자식 칸 끝 시계 (for_s 다 됨) 는 충전만 끈다. 자식은 머문 시간 · 끄는 시각을 재지 않는다.
 const SWAP = FALL_RETURN;
+let chargeSlot = null, swapApplied = null;
+const swapDone = (id) => {
+  if (SWAP && typeof id === 'string' && id === chargeSlot && id !== swapApplied) { swapApplied = id; vitals.swap(); }
+};
 // 고정 시뮬 미리 쉬기 (조정 12/07 09:05): 30 분 재생에서 경기장 계단 · 판 위를 이어 걸으면 관절이 80 °C 과열 보호에 닿아 엎드렸고
 // 그 엎드림 중 계단 위에서 뒤집혔다. 고정 시뮬만 그 앞 REST_SIT_C 에서 같은 길 (힘 빼고 엎드려 식힘 · STOP 아니면 스스로 일어섬) 로
 // 쉬고 REST_STAND_C 아래로 식으면 이어 걷는다. 열 모형 tauS 약 3000 s 로 72 → 60 °C 약 15 분 (55 °C 면 약 23 분). 실기 · 근무조
@@ -186,10 +192,12 @@ function onLine(line) {
     if (autoRising) { autoRising = false; if (posture.halt()) poweredDown = true; }
   }
   else if (kind === 'charge' && m.on === false) {
-    if (SWAP && m.done === true) vitals.swap(); // 서버가 칸 끝에 낸 off: 교체 끝 (재연결 · 자식 교체 뒤 충전 중이 아니어도)
+    swapDone(m.swapped); // 서버가 기록한 완료 칸 (재연결 · 만료 뒤에도, 충전 중이 아니어도)
     vitals.setCharging(false); if (Number.isInteger(m.seq)) chargeAck = m.seq;
   }
   else if (kind === 'charge' && m.on === true && Number.isFinite(m.for_s) && m.for_s > 0) {
+    swapDone(m.swapped); // 앞 칸 완료를 먼저
+    if (typeof m.slot === 'string') chargeSlot = m.slot;
     chargeUntil = now() + m.for_s; vitals.setCharging(true); if (Number.isInteger(m.seq)) chargeAck = m.seq;
   }
   else if (kind === 'event') simEvent(m);
