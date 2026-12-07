@@ -43,6 +43,7 @@
 import asyncio
 import hashlib
 import os
+import threading
 from datetime import datetime, timedelta
 from uuid import UUID, uuid5
 
@@ -65,6 +66,24 @@ HEAT_WATCH = timedelta(minutes=30)   # 과열 주입 뒤 대신 맡기를 기다
 COOL_BELOW_WARNING_C = 5               # 대신 맡긴 로봇은 경고 온도보다 이만큼 아래까지 식는다 (빨간 관절이 풀림)
 REFRESH = timedelta(seconds=60)    # 그날 고른 칸을 다시 읽는 간격 (사람이 칸을 더하거나 지움)
 FORCE_WAIT = timedelta(minutes=15)  # 운영자 지정 사건이 걷는 실행을 기다리는 동안
+# 지정 요청 쓰기 (총괄 API, 동기 요청 작업 스레드) 와 스케줄러의 「지금 값이 그 요청이면 지움」 을 같은 잠금으로 묶는다.
+# 묶지 않으면 확인과 지움 사이에 202 로 받은 교체가 지워졌다 (Codex 12/07 09:10 막음). 잠금 안에서는 await 하지 않는다.
+FORCED_LOCK = threading.Lock()
+
+
+def put_forced(sched, rid, entry):
+    """총괄 API 가 로봇 rid 의 지정 요청을 넣거나 바꾼다."""
+    with FORCED_LOCK:
+        sched.__dict__.setdefault('sim_event_forced', {})[rid] = entry
+
+
+def drop_forced(forced, rid, entry):
+    """지금 값이 entry 일 때만 지운다 (그 사이 바뀐 요청은 남김). 지웠으면 True."""
+    with FORCED_LOCK:
+        if forced.get(rid) is not entry:
+            return False
+        del forced[rid]
+        return True
 
 
 def config(env=None):
@@ -225,9 +244,8 @@ async def tick(sched, at, items):
     fired.intersection_update(i['slot_id'] for i in items)  # 끝난 칸은 잊는다 (며칠 돌아도 늘지 않게 · DB 사건이 다시 막음)
     for rid, f in list(forced.items()):
         # 앞 만료를 저장하는 (await) 사이 총괄 API 가 이 로봇의 요청을 바꿨으면 옛 요청은 바뀐 것이지 만료가 아니다. 새 요청을
-        # 지우지 않는다 (Codex 12/07 08:52 막음: 202 로 받은 미래 예약이 사라짐)
-        if forced.get(rid) is f and at - f['at'] > FORCE_WAIT:
-            forced.pop(rid)
+        # 지우지 않는다 (Codex 12/07 08:52 막음: 202 로 받은 미래 예약이 사라짐). 확인과 지움은 FORCED_LOCK 안에서 한 번에 (09:10 막음)
+        if at - f['at'] > FORCE_WAIT and drop_forced(forced, rid, f):
             await asyncio.to_thread(note_expired, sched.factory, sched.org_id, rid, at, f)
     wanted = {rid for rid, f in forced.items() if at >= f['at']}  # 거르기만: 쓸 때 아래에서 다시 읽는다
     live = [i for i in items if not i['lost'] and (i['slot_id'] not in fired or i['robot_id'] in wanted)]
@@ -272,8 +290,8 @@ async def tick(sched, at, items):
                 manual['refused'] = manual.get('refused', 0) + 1
             continue
         fired.add(item['slot_id'])
-        if manual is not None and forced.get(rid) is manual:
-            forced.pop(rid)
+        if manual is not None:
+            drop_forced(forced, rid, manual)
         soc = (peer.state.get('battery') or {}).get('soc')
         await asyncio.to_thread(record, sched.factory, sched.org_id, item['slot_id'], at, 'SIM_EVENT_INJECTED',
                                 kind=p['kind'], action=LABEL[p['kind']], reason=p['kind'], seed=seed, rate=rate,
@@ -326,7 +344,6 @@ def install(app, DB, Identity, fail):
         if when <= now and (peer is None or run.get('status') not in WALKING):
             fail(409, 'SIM_EVENT_NOT_WALKING', '이 로봇은 지금 임무를 걷고 있지 않습니다. 걷는 로봇을 고르거나 시각을 주세요.')
         n = int(hashlib.sha256(f'{rid}:{when.isoformat()}'.encode()).hexdigest()[:2], 16)
-        app.state.scheduler.__dict__.setdefault('sim_event_forced', {})[rid] = dict(
-            kind=body.kind, at=when, n=n, user_id=user.id)
+        put_forced(app.state.scheduler, rid, dict(kind=body.kind, at=when, n=n, user_id=user.id))
         return dict(robot_id=rid, kind=body.kind, at=when.isoformat(), walking=run.get('status') in WALKING,
                     run_id=run.get('run_id'))

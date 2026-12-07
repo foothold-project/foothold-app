@@ -289,3 +289,39 @@ def test_expiry_keeps_a_replacement_accepted_while_another_expiry_is_saved(monke
     assert rows == [('EXPIRED', 'z', 'OVERHEAT')] and sched.sim_event_forced == {'a': new_b} and sent == []
     asyncio.run(S.tick(sched, at + timedelta(minutes=5), items))
     assert [f['kind'] for f in sent] == ['PUSH'] and rows[1][0] == 'SIM_EVENT_INJECTED' and sched.sim_event_forced == {}
+
+
+class _GapDict(dict):
+    """스케줄러가 「지금 값이 그 요청인가」 를 읽는 순간 (get) 다른 스레드가 총괄 API 길 (put_forced) 로 교체를 넣게 한다.
+    교체 스레드를 0.2 초까지 기다린다: 잠금이 없으면 그 사이 교체가 끝나 뒤이은 지움이 새 요청을 지운다."""
+    def arm(self, rid, old, put):
+        self.rid, self.old, self.put, self.writer = rid, old, put, None
+        return self
+
+    def get(self, key, default=None):
+        value = super().get(key, default)
+        if key == self.rid and value is self.old and self.writer is None:
+            import threading
+            self.writer = threading.Thread(target=self.put)
+            self.writer.start()
+            self.writer.join(0.2)
+        return value
+
+
+@pytest.mark.parametrize('path', ['expiry', 'sent'])
+def test_replacement_accepted_between_check_and_delete_survives(monkeypatch, path):
+    """Codex 12/07 09:10 막음: 만료 (또는 보낸 뒤 치우기) 가 지금 값을 확인한 뒤 지우기 전에 총괄 API 가 202 로 받은 교체가
+    사라지면 안 된다. API 쓰기와 확인 · 지움이 같은 잠금 (sim_events.FORCED_LOCK) 이라 교체는 지움 뒤에 들어가 남는다."""
+    asyncio, S, at, sent, rows, sched, items = _forced_rig(monkeypatch, lambda f: True)
+    monkeypatch.setattr(S, 'note_expired', lambda *a: rows.append(('EXPIRED', a[2], a[4]['kind'])))
+    old = dict(kind='FALL', at=at - S.FORCE_WAIT - timedelta(minutes=1) if path == 'expiry' else at, n=0, user_id=None)
+    new = dict(kind='PUSH', at=at + timedelta(minutes=5), n=1, user_id=None)
+    forced = _GapDict(a=old).arm('a', old, lambda: S.put_forced(sched, 'a', new))
+    sched.sim_event_forced = forced
+    asyncio.run(S.tick(sched, at, items))
+    forced.writer.join(5)
+    assert sched.sim_event_forced == {'a': new}
+    assert [r[0] for r in rows] == (['EXPIRED'] if path == 'expiry' else ['SIM_EVENT_INJECTED'])
+    assert [f['kind'] for f in sent] == ([] if path == 'expiry' else ['FALL'])
+    asyncio.run(S.tick(sched, at + timedelta(minutes=5), items))
+    assert [f['kind'] for f in sent][-1] == 'PUSH' and sched.sim_event_forced == {}
