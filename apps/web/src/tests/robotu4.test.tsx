@@ -82,8 +82,8 @@ const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' '
 const lastAxes = () => { const a = w.of('cmd'); return (a[a.length - 1]?.axes as number[] | undefined)?.join(); };
 /** 조종 시작 → 잠금 풀린 서 있는 로봇 */
 function drive() {
+  act(() => { push('r7', { latched: false }); });   // 12/07: 잠긴 채 받으면 「조종 시작」 이 풀기까지 하므로 풀린 로봇을 받는다(같은 끝 상태 · unlock 0)
   click($('[data-u4-drive="take"]')!);
-  act(() => { push('r7', { latched: false }); });
   tick(100);
   // 11/30 00:53: 조종권을 받으면 큰 보기(뒤 2 m)가 열림 · 이 묶음의 옛 시험은 평소 화면에서 보므로 닫고 시작(열림 자체는 u4unlockresume 「조종 큰 보기」)
   if ($('.right')?.hasAttribute('data-u4-zoom')) { act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); }); tick(50); }
@@ -405,7 +405,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     key('keydown', 'Space'); key('keyup', 'Space');
     expect(w.of('stop').filter((m) => m.robot === 'r7').length).toBe(2);
     // 다시 시작 = 잠금 해제 요청 → 해제 대기 → 풀리면 정지 칸이 다시
-    click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!);   // 시안 u4_10 확인 창 뒤
+    click($('[data-u4-drive-unlock]')!);   // 12/07: 창 없이 한 번
     expect(w.of('unlock').map((m) => m.robot)).toEqual(['r7']);
     expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 중입니다. 잠금을 푸는 중입니다. 로봇 확인을 기다리고 있습니다.');   // W181: 관제 타일과 같은 함수(latchLine)
     tick(3000);
@@ -1606,47 +1606,39 @@ describe('로봇 탭 · 시뮬 로봇 조종 열림', () => {
   });
 });
 
-// 시안 u4_10: 「다시 시작」 은 확인 창 뒤에만 잠금 풀기를 보낸다. 취소 = 아무것도 안 보냄
-describe('로봇 탭 · 다시 시작 확인 창', () => {
-  it('다시 시작 → 「K을 일으킬까요?」 · 취소는 보내지 않음 · 일어서기만 unlock 1 회', () => {
+// 팀장 12/07 실기 21:11 (owner-test-2101): 「조종 시작」 은 확인 창 없이 한 번에 풀기(옛 시안 u4_10 「풀고 조종 시작」 창 없앰). 정지 확인 · 세대 묶음(검토 H1)은 그대로
+describe('로봇 탭 · 조종 시작 = 창 없이 풀기', () => {
+  it('정지 잠금 · 「조종 시작」 한 번 = unlock 1 회 · 창 없음', () => {
     mount('u-park'); serve('r7'); drive();
     click($('.views .vstop')!);
     click($('[data-u4-drive-unlock]')!);
-    expect(w.of('unlock')).toEqual([]);
-    expect(text($('[data-u4-restart-ask] .ttl'))).toBe('Go2-7 정지 잠금을 풀고 조종을 시작할까요?');   // W95: 「조종 시작」 이 여는 같은 창(풀기만)
-    expect(text($('[data-u4-restart-ask] p'))).toBe('그 자리에서 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.');
-    expect(text($('[data-u4-restart-go]'))).toBe('풀고 조종 시작');
-    click($('[data-u4-restart-cancel]')!);
-    expect($('[data-u4-restart-ask]')).toBeNull(); expect(w.of('unlock')).toEqual([]);
-    click($('[data-u4-drive-unlock]')!);
-    click($('[data-u4-restart-go]')!);
     expect($('[data-u4-restart-ask]')).toBeNull();
     expect(w.of('unlock').map((m) => m.robot)).toEqual(['r7']);
   });
 
-  // 검토 H1(11/28 20:25): 연 창은 그때의 STOP(stop_gen) 하나에만. 잠금이 다른 곳에서 풀리거나 세대가 바뀌면 창 자체를 닫는다
-  it('창을 연 뒤 다른 곳에서 풀림 → 새 STOP(stop_gen +1) 이 와도 창이 저절로 다시 뜨지 않고 unlock 0', () => {
+  // 검토 H1(11/28 20:25): 누른 풀기는 그때의 STOP(stop_gen) 하나에만. 기다리는 동안 다른 곳에서 풀리거나 세대가 바뀌면 보내지 않는다
+  it('정지 확인 전에 누른 뒤 다른 곳에서 풀림 → 새 STOP(stop_gen +1) 이 와도 저절로 풀지 않고 unlock 0', () => {
     mount('u-park'); serve('r7'); drive();
     click($('.views .vstop')!);
+    act(() => push('r7', { speed: 0.4 }));   // 아직 움직임 = 풀기 대기
     click($('[data-u4-drive-unlock]')!);
-    expect($('[data-u4-restart-ask]')).not.toBeNull();
     const g = st.r7.stop_gen ?? 0;
-    act(() => push('r7', { latched: false }));   // 다른 화면에서 풀림
-    expect($('[data-u4-restart-ask]')).toBeNull();
+    act(() => push('r7', { latched: false, speed: 0 }));   // 다른 화면에서 풀림
     act(() => push('r7', { latched: true, stop_gen: g + 1 }));   // 누군가의 새 STOP
+    tick(2000);
     expect($('[data-u4-restart-ask]')).toBeNull();
-    expect($('[data-u4-restart-go]')).toBeNull();
     expect(w.of('unlock')).toEqual([]);
   });
 
-  it('창이 열린 채 잠금은 그대로인데 세대만 바뀌면(새 STOP) 창을 닫음 · 다시 열어 누르면 새 세대로 1 회', () => {
+  it('누른 뒤 정지 확인 전에 세대만 바뀌면(새 STOP) 보내지 않음 · 다시 누르면 새 세대로 1 회', () => {
     mount('u-park'); serve('r7'); drive();
     click($('.views .vstop')!);
+    act(() => push('r7', { speed: 0.4 }));
     click($('[data-u4-drive-unlock]')!);
     const g = st.r7.stop_gen ?? 0;
-    act(() => push('r7', { latched: true, stop_gen: g + 1 }));
-    expect($('[data-u4-restart-ask]')).toBeNull(); expect(w.of('unlock')).toEqual([]);
-    click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!);
+    act(() => push('r7', { latched: true, stop_gen: g + 1, speed: 0 })); tick(500);
+    expect(w.of('unlock')).toEqual([]);
+    click($('[data-u4-drive-unlock]')!); tick(100);
     expect(w.of('unlock').map((m) => [m.robot, m.stop_gen])).toEqual([['r7', g + 1]]);
   });
 
@@ -1656,15 +1648,6 @@ describe('로봇 탭 · 다시 시작 확인 창', () => {
     expect($('[data-u4-damp]')!.tagName).toBe('BUTTON'); expect($('[data-u4-damp]')!.getAttribute('type')).toBe('button');
     expect($('[data-u4-drive-unlock]')!.tagName).toBe('BUTTON'); expect($('[data-u4-drive-unlock]')!.tabIndex).toBe(0);   // W133: 풀기 = 섬 「조종 시작」(진짜 button)
     expect(u4css).toContain(':where(.u4 .vslot) button{border:0;padding:0;font-family:inherit;cursor:pointer}');
-  });
-
-  it('확인 창 단추는 진짜 <button> (키보드 Enter 로 누를 수 있음)', () => {
-    mount('u-park'); serve('r7'); drive();
-    click($('.views .vstop')!);
-    click($('[data-u4-drive-unlock]')!);
-    expect($('[data-u4-restart-cancel]')!.tagName).toBe('BUTTON');
-    expect($('[data-u4-restart-go]')!.tagName).toBe('BUTTON');
-    expect($('[data-u4-restart-go]')!.getAttribute('type')).toBe('button');
   });
 });
 

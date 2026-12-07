@@ -77,7 +77,7 @@ const info = (age = 0.05) => ({ source: 'GO2_DDS', attitude: { roll: 0, pitch: 0
 
 /** 이 화면의 자리: 조종 시작 단추 · 다시 시작(잠금 해제) · STOP · 조종 붙음 표시 · 끊김 안내 */
 const begin = () => $('[data-u4-drive]')!;
-// W95: 「조종 시작」 이 잠금도 풂. 받기 뒤 정지 확인이면 시뮬 · 데모는 저절로 풀리고(이미 풀렸으면 누를 것 없음) 실기는 확인 창 「풀고 조종 시작」
+// W95 · 12/07: 「조종 시작」 이 잠금도 풂. 받기 뒤 정지 확인이면 시뮬 · 데모 · 실기 모두 저절로 풀림(이미 풀렸으면 누를 것 없음 · 확인 창 없음)
 const unlock = () => { const b = $('[data-u4-isle-go][data-u4-drive-unlock]'); if (b && b.getAttribute('aria-busy') !== 'true' && !$('[data-u4-restart-go]')) click(b); const go = $('[data-u4-restart-go]'); if (go) click(go); };
 const stop = () => $('.views .vstop');
 const can = () => $('[data-u4-can]');
@@ -284,7 +284,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     mount('u-park'); serve('r7');
     expect(stop()!.className).toBe('vstop stop');
     click(begin());
-    expect($('[data-u4-restart]')).not.toBeNull();   // 잠긴 채 조종권을 받으면 시안 u4_9 정지됨 칸(다시 시작 · Damping)
+    expect($('[data-u4-restart]')).toBeNull(); expect(w.of('unlock')).toHaveLength(1);   // 12/07: 잠긴 채 「조종 시작」 = 받기 + 정지 확인 뒤 풀기 한 번 → 정지됨 칸 없이 바로 조종
     unlock(); tick(100);
     expect(stop()).not.toBeNull();
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
@@ -1248,14 +1248,14 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     tick(3000);   // 누른 뒤 잠깐 뜨는 말풍선(say 2.6 s)이 지나면 다시 한 곳
     expect($('[data-u4-resume-wait]')).toBeNull(); expect(once()).toBe(1);
   });
-  it('4: 조종권이 있으면 기존 길 그대로(실기 = 「일으킬까요?」 창 · 꺼진 재개 없음)', () => {
+  it('4: 조종권이 있으면 기존 길 그대로(실기도 창 없이 풀기 한 번 · 12/07 · 꺼진 재개 없음)', () => {
     mount('u-park'); serve('r7');
     act(() => push('r7', { latched: false }));
     click(begin()); tick(50);
     act(() => push('r7', { latched: true, stop_gen: 5, stop_applied: true, applied: [0, 0, 0], speed: 0 }));
     expect($('[data-u4-resume-wait]')).toBeNull();
     click($('[data-u4-drive-unlock]')!);
-    expect($('[data-u4-restart-ask]')).not.toBeNull();
+    expect($('[data-u4-restart-ask]')).toBeNull(); expect(w.of('unlock')).toMatchObject([{ robot: 'r7', stop_gen: 5 }]);
   });
   it('5: 관절 경고는 큰 보기 카드에도 · 말풍선과 같은 글 · 12:52 실측 두 관절 묶음', () => {
     mount('u-park', NODRIVE); serve('r7');

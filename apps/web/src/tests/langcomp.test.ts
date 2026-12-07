@@ -122,9 +122,6 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('Shift + 1 ~ 4 걷기 모드')).toBe('Shift + 1 ~ 4 walking mode');
     expect(en('W ↑ 앞 · S ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다')).toBe('W ↑ forward · S ↓ back · ← → strafe · hold forward with A or D to turn while moving forward');
     expect(en('W S 위 아래 좌 우 이동 · A D 돌기 · Space 정지 · 1~4 작은 칸 · Shift 1~4 모드')).toBe('W S Up Down Left Right move · A D turn · Space stop · 1~4 small view · Shift 1~4 mode');   // W95 GUARD 5: 두 곳 같은 글
-    expect(en('그 자리에서 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.')).toBe('Driving and actions turn back on where it stands. Check that no one is nearby.');
-    expect(en('Go2-7 정지 잠금을 풀고 조종을 시작할까요?')).toBe('Release the stop lock on Go2-7 and start driving?');
-    expect(en('풀고 조종 시작')).toBe('Release and drive');
     for (const k of ['이동', '회전', '앞 카메라', '제자리 돌기']) expect(en(k), k).not.toBeNull();
   });
   it('규칙 겹침 정리(reviewer · Codex 4 차): 구체 규칙 먼저 · 같은 뜻 한 낱말 · 이름 대소문자 그대로', () => {

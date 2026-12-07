@@ -78,7 +78,7 @@ describe('워커 멈춤 · 누른 채', () => {
     mount(true, '#/drive/r7', ROBOTS.map((r) => ({ ...r, serverDrive: true })));
     serve('r7');
     click(btn('조종'));
-    click(btn('조종 시작')); click($('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종 시작')); tick(100);
     const after = stallWhileHeld('KeyW');
     expect(after.length).toBeGreaterThan(0);
     expect(after[0]).toEqual([1.5, 0, 0]);
@@ -90,7 +90,7 @@ describe('워커 멈춤 · 누른 채', () => {
     mount(true, '#/drive/r7', ROBOTS.map((r) => ({ ...r, serverDrive: true })), 'u-kim');
     serve('r3', 'r7', 'r1');
     click(btn('조종'));
-    click(btn('조종 시작')); click($('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종 시작')); tick(100);
     const after = stallWhileHeld('KeyW');
     expect(after.length).toBeGreaterThan(0);
     expect(after[0]).toEqual([1.5, 0, 0]);
@@ -101,20 +101,20 @@ describe('워커 멈춤 · 누른 채', () => {
     mount(true, '#/drive/r7', ROBOTS.map((r) => ({ ...r, serverDrive: true })), 'u-kim');
     serve('r3', 'r7', 'r1');
     click(btn('조종'));
-    click(btn('조종 시작')); click($('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종 시작')); tick(100);
     act(() => { push('r7', { latched: true, latch_reason: 'STOP_LATCHED' } as never); }); tick(100);
     expect($('.u1-chip .u1-st')!.textContent).toBe('정지 잠금');   // W128 이름 하나
     const again = btn('조종 시작');
     expect(again).toBeTruthy(); expect(again.disabled).toBe(false);
     const n = w.of('unlock').length;
-    click(again); click($('[data-restart-ask] button.dpri')!);
+    click(again);
     expect(w.of('unlock').length).toBe(n + 1);
   });
   it('PC 로봇 탭: 풀린 뒤 첫 cmd 가 0 이 아님(누른 값) · 그 사이 0 없음 · 손을 떼면 0', () => {
     mount(false, '#/fleet', ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r)));
     serve('r3', 'r7');
     click($('[data-u4-drive]')!);
-    click($('[data-u4-drive-unlock]')!); const go = $('[data-u4-restart-go]'); if (go) click(go);
+    const un = $('[data-u4-drive-unlock]'); if (un) click(un);   // 12/07: 「조종 시작」 이 받기와 풀기를 한 번에(이미 풀렸으면 누를 것 없음)
     tick(200);
     const after = stallWhileHeld('ArrowUp');
     expect(after.length).toBeGreaterThan(0);

@@ -690,18 +690,15 @@ describe('로봇 탭 「조종 시작」 = 잠금 풀기(W95)', () => {
       act(() => root?.unmount()); root = null; box.remove();
     }
   });
-  it('실기: 받은 뒤 정지 확인이면 확인 창 「풀고 조종 시작」 · 창에서 누른 뒤에야 unlock · 취소면 0', () => {
+  it('실기: 「조종 시작」 한 번 = 받기 → 정지 확인이면 창 없이 unlock 한 번(팀장 12/07 21:11) · 자세 명령 0', () => {
     u4(R('k1', {}));
     expect(btn()?.textContent).toBe('조종 시작');
     click(btn()!); tick(100);
     expect(of('k1')).toContain('lease.take');
-    expect($('[data-u4-restart-ask]')).not.toBeNull(); expect(of('k1')).not.toContain('unlock');
-    expect($('[data-u4-restart-go]')!.textContent).toBe('풀고 조종 시작');
-    click($('[data-u4-restart-cancel]')!); tick(10); expect(of('k1')).not.toContain('unlock');
-    click(btn()!); tick(10);
-    expect($('[data-u4-restart-ask]')).not.toBeNull();
-    click($('[data-u4-restart-go]')!); tick(10);
+    expect($('[data-u4-restart-ask]')).toBeNull();
     expect(of('k1').filter((x) => x === 'unlock')).toHaveLength(1);
+    expect(of('k1').filter((x) => x === 'posture' || x === 'action')).toHaveLength(0);
+    tick(2000); expect(of('k1').filter((x) => x === 'unlock')).toHaveLength(1);
   });
   it('멈춘 임무가 있어도 「조종 시작」 은 풀기만(resume 없음) · 풀린 뒤 「임무 이어 가기」 가 임무 단추 맨 위', () => {
     u4(R('s1', { sim: true, demo: false }), true, true);

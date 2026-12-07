@@ -592,6 +592,9 @@ function Screen(c: Ctx) {
   //  보냄 → 「푸는 중」 · 서버 거절 글은 rt notice 띠(l.notice) 하나 · UNLOCK_WAIT_MS 안에 안 풀리면 「풀리지 않음」(서버 거절 까닭 unlock_refused 가 있으면 그 까닭 · PC 섬과 같은 latchLine 꼬리)
   const [unlockAt, setUnlockAt] = useState<{ at: number; gen: number | null | undefined } | null>(null), [, unlockKick] = useState(0);
   const unlockGo = () => { setUnlockAt({ at: rt.now(), gen: l.state?.stop_gen }); rt.unlock(r.id); };
+  // 팀장 12/07 실기 21:11 (owner-test-2101 · 11/30 「풀기는 「조종 시작」」): 잠금 띠 · 정지 자리 「조종 시작」 한 번 = 확인 창 없이 옛 창 「일어서기」 와 같은 unlockGo 하나.
+  //  몸은 그대로(자세 명령 없음) · 누른 때의 stop_gen 을 싣고 서버 · 에이전트 관문(정지 확인 · 리모컨 우선)은 그대로. 결과는 아래 unlockNote 한 줄
+  const startUnlock = unlockGo;
   const unlockLive = !!unlockAt && mine && l.state?.latched === true && l.state?.stop_gen === unlockAt.gen;
   useEffect(() => { if (unlockAt && !unlockLive) setUnlockAt(null); }, [unlockAt, unlockLive]);
   useEffect(() => { if (!unlockLive) return; const t = window.setTimeout(() => unlockKick((k) => k + 1), Math.max(0, UNLOCK_WAIT_MS - (rt.now() - unlockAt!.at)) + 10); return () => clearTimeout(t); }, [unlockLive, unlockAt]);
@@ -785,8 +788,8 @@ function Screen(c: Ctx) {
         <Ic s={18}>{PLAY}</Ic><span translate="no">{r.sim ? (en ? 'Resume' : '이어 가기') : (en ? 'Take over' : '조종 받기')}</span></button>}   {/* 실기는 받은 뒤에도 화면에서 잇지 못함(runGate) → 하는 일(조종권 받기) 그대로 「조종 받기」 (검토 65d8fae1 짚을 것 1) */}
     </div>
     {PHONE_V4.on && modeOpen && !(gaitCur == null && (scanOn || down)) && <ModeList cur={gaitCur} avail={gait.avail} light={light} close={() => setModeOpen(false)} pick={(g) => gaitRef.current(g)} />}
-    {/* 「다시 시작」(시안 u1_3 자리 · 정지 위 92 × 48) = 잠금 해제. PC 로봇 탭처럼 확인 창(u4_10 글)을 거친다. 엎드림(u1_5)이면 정지 자리의 큰 초록 단추가 대신 */}
-    {/* 4 판 정지 잠금 섬(시안 d4 .isle.full.warn.cs): 자물쇠 · 잠금 문장(PC 섬 · 관제 타일과 같은 latchLine) · 섬 안 「조종 시작」(= 옛 오른쪽 「다시 시작」 과 같은 확인 창) */}
+    {/* 「조종 시작」(시안 u1_3 자리 · 정지 위 92 × 48) = 잠금 해제 한 번(12/07: 확인 창 없음 · startUnlock = 옛 창 「일어서기」 와 같은 unlockGo). 엎드림(u1_5)이면 정지 자리의 큰 초록 단추(「일으킬까요?」 창)가 대신 */}
+    {/* 4 판 정지 잠금 섬(시안 d4 .isle.full.warn.cs): 자물쇠 · 잠금 문장(PC 섬 · 관제 타일과 같은 latchLine) · 섬 안 「조종 시작」(= 오른쪽 「조종 시작」 과 같은 startUnlock) */}
     {/* 폰 4 판 d5 장애물 섬(시안 d5 · mai 12/03 판정 2 · 5): 계약에 장애물 거리 · 방향이 없어 거리 없는 완전한 문장. 자료 = 임무 길 막힘(NAV_GOAL_REJECTED) · 목표점 막힘(BLOCKED · STALL) */}
     {PHONE_V4.on && !stopLatched(r, l) && l.state?.latched !== true && (blockedRun && routeShut !== blockedRun.run_id || (goalNow?.reason === 'BLOCKED' || goalNow?.reason === 'STALL') && !!goalRow) && <div className="p4-isle caution" role="status" data-u1-route data-p4-obstacle>
       <span className="iic"><Ic s={15}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4M12 17h.01" /></Ic></span>
@@ -795,8 +798,8 @@ function Screen(c: Ctx) {
     {PHONE_V4.on && (stopLatched(r, l) || (mine && l.state?.latched === true && !lying)) && <div className="p4-isle warn" role="status" data-stop-band data-u1-latch={r.name}>
       <span className="iic"><Ic s={15}><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></Ic></span>
       <span className="tx">{latchLine({ why: refusedText(l.state?.unlock_refused) })}</span>
-      {mine && !lying && <button type="button" className="ib u1-unlock" onClick={restart.open}>조종 시작</button>}</div>}
-    {!PHONE_V4.on && mine && l.state?.latched !== false && !lying && <button type="button" className="g dk btn u1-unlock" style={{ right: '12px', bottom: '88px', width: '92px', height: '48px', borderRadius: '14px', zIndex: 5 }} onClick={restart.open}>
+      {mine && !lying && <button type="button" className="ib u1-unlock" onClick={startUnlock}>조종 시작</button>}</div>}
+    {!PHONE_V4.on && mine && l.state?.latched !== false && !lying && <button type="button" className="g dk btn u1-unlock" style={{ right: '12px', bottom: '88px', width: '92px', height: '48px', borderRadius: '14px', zIndex: 5 }} onClick={startUnlock}>
       <Ic s={18}>{PLAY}</Ic>조종 시작</button>}
     {lyingStop && <button type="button" className="go u1-rise" style={{ right: '12px', bottom: '88px', width: '92px', height: '68px', zIndex: 5 }} onClick={restart.open} data-u1-rise>
       <Ic s={20}>{PLAY}</Ic>조종 시작<small>일어섭니다</small></button>}
