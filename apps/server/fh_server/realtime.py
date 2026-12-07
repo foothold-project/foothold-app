@@ -75,6 +75,9 @@ SIM_RECONNECT_GRACE_S = 30.0
 DB_READ_TIMEOUT = 2.0
 POSE_BUFFER = 600     # 로봇마다 쌓아 둘 자취 점 (1 초 1 점 · 10 분)
 POSE_FLUSH_S = .5
+POSE_CLOSE_S = 3.      # 끌 때 남은 자취 점을 쓰려 기다리는 한도 · 넘으면 파일로
+REPORT_HOLD_S = 10.      # 저장이 잠깐 막히면 RETRY 대신 서버가 이만큼 다시 한다 (에이전트는 RETRY 에 링크를 다시 붙임)
+REPORT_RETRY_PAUSE_S = .25
 REPORT_LOCK_WAIT_MS = 50   # 링크 보고가 남이 잡은 실행 행을 기다리는 한도 (넘으면 RETRY · 보고 연결 둘을 잡아 두지 않게)
 # 화면에 로봇 프레임을 보내는 순간 (writer) 의 ROBOT_READ 확인이 받아 주는 권한 스냅숏 나이 (8830 12/06 send_queue_full).
 # 3 절에서 2 초로 늘렸다가, 권한을 뺏긴 화면이 최대 약 2 초 더 보이는 것을 줄이려 예전 0.5 초로 되돌림 (5 차 검증 12/06).
@@ -374,6 +377,16 @@ def lease_request_names(factory, org_id, rid):
 
 
 NOTICE_FRAMES = ('lease', 'lease.result', 'lease.requested', 'lease.offered', 'lease.give.result', 'lease.give.people')
+
+
+def transient_storage(exc):
+    """다시 하면 될 저장 실패: 행 잠금 기한 · 문장 취소 · 연결 대기 · 끊긴 연결 · 읽기 기한 넘김."""
+    if isinstance(exc, (asyncio.TimeoutError, PoolTimeout)):
+        return True
+    if isinstance(exc, DBAPIError):
+        code = getattr(getattr(exc, 'orig', None), 'sqlstate', None) or getattr(getattr(exc, 'orig', None), 'pgcode', None)
+        return exc.connection_invalidated or code in ('55P03', '57014', '40001', '40P01')
+    return False
 
 
 @dataclass
@@ -688,6 +701,8 @@ class Realtime:
             # another realtime authority or accept a STOP they cannot deliver.
             self.failed = True
         self.watch_stop_invalidations()
+        if acquired:
+            self.restore_pose()
         self.tasks = [asyncio.create_task(self.ticker()), asyncio.create_task(self.auditor()),
                       asyncio.create_task(self.ownership_watch()), asyncio.create_task(self.read_summary()),
                       asyncio.create_task(self.loop_lag_watch())]
@@ -750,17 +765,21 @@ class Realtime:
             log.warning('Run path sample dropped (%s), link kept: %s · %d dropped on this link',
                         exc if isinstance(exc, str) else type(exc).__name__, self.peer_label(peer), peer.pose_drops)
 
-    def queue_pose(self, rid, peer, pose, at):
+    def queue_pose(self, rid, peer, pose, at, run_id=None):
         """자취 점을 로봇별 버퍼에 쌓는다. 쓰기는 pose_writer 한 작업이 따로 한 연결로 한다: 행이 잠겨 늦어도 점을
         버리지 않고 (자취가 끊겨 보이지 않게), 링크 · 보고 큐와 실행 보고 연결을 막지 않는다."""
         path = self.pose_paths.get(rid)
         if path is None:
             path = self.pose_paths[rid] = SimpleNamespace(points=deque(maxlen=POSE_BUFFER), seq=0, write=None,
                                                          log_at=float('-inf'))
-        if len(path.points) == POSE_BUFFER:
+        if len(path.points) == POSE_BUFFER and peer is not None:
             self.note_pose_drop(peer, 'buffer_full')   # DB 가 10 분 넘게 못 받을 때만 가장 오랜 점부터
+        if run_id is None:   # 받은 순간 서버가 아는 이 로봇의 끝나지 않은 실행: 끝 보고가 먼저 커밋돼도 그 실행에 붙인다
+            from .runs import TERMINAL
+            run = (self.__dict__.get('runs') or {}).get(rid) or {}
+            run_id = run.get('run_id') if run.get('status') not in TERMINAL else None
         path.seq += 1
-        path.points.append((path.seq, pose, at))
+        path.points.append((path.seq, pose, at, str(run_id) if run_id else None))
         if self.pose_task is None or self.pose_task.done():
             self.pose_task = asyncio.create_task(self.pose_writer())
 
@@ -777,7 +796,7 @@ class Realtime:
         batch = list(path.points)
         last = batch[-1][0]
         task = asyncio.ensure_future(asyncio.to_thread(sample_paths, self.pose_factory, self.settings.org_id, rid,
-                                                       [(pose, at) for _, pose, at in batch], wait=wait))
+                                                       [(pose, at, run) for _, pose, at, run in batch], wait=wait))
 
         def done(task):
             if task.cancelled():
@@ -807,6 +826,92 @@ class Realtime:
                 if task is not None:
                     with suppress(Exception):
                         await asyncio.shield(task)
+
+    def pose_spool(self):
+        from pathlib import Path
+        return Path(self.settings.files_root) / 'run-path-spool' / f'{self.settings.org_id}.json'
+
+    async def settle_pose(self):
+        """수명 주기 끝: 남은 자취 점을 잠금을 기다려 한 번 더 쓰고 (POSE_CLOSE_S 안), 그래도 못 쓴 점은 파일로 넘긴다.
+        다음 기동이 그 파일을 읽어 다시 쌓는다 (Codex VERIFY-1013 2 차 2 절: 행 잠금 중 재시작에 점 유실)."""
+        if self.pose_task is not None:
+            self.pose_task.cancel()
+            await settle([self.pose_task])
+            self.pose_task = None
+        with suppress(Exception):
+            async with asyncio.timeout(POSE_CLOSE_S):
+                for rid in list(self.pose_paths):
+                    for _ in range(2):   # 도는 쓰기를 기다린 뒤 잠금을 기다리는 쓰기 한 번
+                        task = self.flush_pose(rid, wait=True)
+                        if task is None:
+                            break
+                        with suppress(Exception):
+                            await asyncio.shield(task)
+        left = {rid: [[pose, at.isoformat(), run] for _, pose, at, run in path.points]
+                for rid, path in self.pose_paths.items() if path.points}
+        self.pose_paths = {}
+        if not left:
+            return
+        spool = self.pose_spool()
+        try:
+            def write():
+                held = json.loads(spool.read_text()) if spool.exists() else {}
+                for rid, points in left.items():
+                    held[rid] = [*held.get(rid, []), *points]
+                spool.parent.mkdir(parents=True, exist_ok=True)
+                part = spool.with_suffix('.part')
+                part.write_text(json.dumps(held))
+                part.replace(spool)
+            await asyncio.to_thread(write)
+            log.warning('Run path points kept for next start: %d robots, %d points', len(left),
+                        sum(map(len, left.values())))
+        except Exception as exc:
+            log.error('Run path points lost at shutdown (%s): %d robots, %d points', type(exc).__name__, len(left),
+                      sum(map(len, left.values())))
+
+    def restore_pose(self):
+        """앞 수명 주기가 넘긴 자취 점을 다시 쌓는다 (쓰기는 pose_writer · 1 초 간격 거르기로 겹친 점은 빠짐)."""
+        spool = self.pose_spool()
+        try:
+            if not spool.exists():
+                return
+            held = json.loads(spool.read_text())
+            spool.unlink()
+        except Exception as exc:
+            log.error('Run path spool unreadable (%s): %s', type(exc).__name__, spool)
+            return
+        for rid, points in held.items():
+            for pose, at, run in points:
+                self.queue_pose(rid, None, pose, datetime.fromisoformat(at), run_id=run or '')
+        log.warning('Run path points restored: %d robots, %d points', len(held), sum(map(len, held.values())))
+
+    async def store_report(self, rid, peer, store, payload, capabilities):
+        """실행 · 사건 보고 저장. 행 잠금 · 연결 대기 · 기한 넘김 같은 잠깐의 실패는 REPORT_HOLD_S 동안 서버가 다시 한다:
+        제품 에이전트는 RETRY 를 받으면 링크를 다시 붙이고 실행을 PAUSED · LINK_LOST 로 세운다 (Codex VERIFY-1013 2 차 3 절).
+        그 뒤에도 안 되면 예전처럼 예외를 넘겨 RETRY. 앞 시도가 스레드에서 아직 돌면 끝나기를 기다린 뒤 다시 한다."""
+        deadline, pause = self.clock() + REPORT_HOLD_S, REPORT_RETRY_PAUSE_S
+        while True:
+            task = asyncio.ensure_future(asyncio.to_thread(store, self.run_factory, self.settings.org_id, rid, payload,
+                                                           capabilities))
+            try:
+                return await self.pending_read(task)
+            except Exception as exc:
+                if not transient_storage(exc) or self.clock() >= deadline or self.agents.get(rid) is not peer or peer.closing:
+                    raise
+                cause = type(exc).__name__
+                if not task.done():
+                    try:   # 기한을 넘긴 시도가 아직 돈다: 겹쳐 쓰지 않게 끝을 본다
+                        async with asyncio.timeout(max(.1, deadline - self.clock())):
+                            return await asyncio.shield(task)
+                    except Exception as late:
+                        if not transient_storage(late) or self.clock() >= deadline:
+                            raise
+            note = peer.__dict__.get('report_hold_log_at', float('-inf'))
+            if self.clock() - note >= 60:
+                peer.report_hold_log_at = self.clock()
+                log.warning('Run report storage busy (%s), retrying in server: %s', cause, self.peer_label(peer))
+            await asyncio.sleep(pause)
+            pause = min(1., pause * 2)   # 잠긴 로봇 여럿이 다시 하느라 보고 연결 둘을 차지하지 않게
 
     async def drain_pose(self, rid):
         """끝 보고 앞: 쌓인 점을 먼저 붙인다 (끝 배터리 표지 뒤에 앞선 점이 오거나, 끝난 실행이라 버려지지 않게)."""
@@ -976,10 +1081,7 @@ class Realtime:
         self.stop_listeners.clear()
         self.audit_engine.dispose()
         self.phone_ack_engine.dispose()
-        if self.pose_task is not None:
-            self.pose_task.cancel()
-            await settle([self.pose_task])
-            self.pose_task = None
+        await self.settle_pose()
         self.run_engine.dispose()
         self.pose_engine.dispose()
         self.read_engine.dispose()
@@ -4022,6 +4124,13 @@ class Realtime:
                 store, proof = partial(record, lock_wait_ms=REPORT_LOCK_WAIT_MS), None
                 record_abandoned = None
                 raw = payload if isinstance(payload, dict) else payload.model_dump(mode='json', exclude_unset=True)
+                key = (raw.get('agent_instance_id'), raw.get('report_seq'))
+                acked = peer.__dict__.setdefault('acked_reports', OrderedDict())
+                if None not in key and key in acked:
+                    # 서버가 다시 하는 동안 같은 소켓으로 거듭 온 같은 보고: 저장은 끝났다. 같은 ACK 만 다시 (DB 연결 안 씀)
+                    if self.agents.get(rid) is peer and not peer.closing:
+                        self.put(peer, acked[key])
+                    continue
                 if raw.get('t') == 'run.update' and raw.get('status') in TERMINAL:
                     await self.drain_pose(rid)
                 if not peer.simulation and raw.get('code') == 'RUN_STARTED':
@@ -4037,7 +4146,7 @@ class Realtime:
                 if at is not None:   # 'report' 의 셋째 칸 = 받은 순간 로봇 soc (끝 배터리 · Codex 재검증 31)
                     store = partial(store, end_soc=at)
                 try:
-                    receipt = await self.read(store, self.run_factory, self.settings.org_id, rid, payload,
+                    receipt = await self.store_report(rid, peer, store, payload,
                         execution_capabilities(self, rid, peer=peer))
                 finally:
                     if record_abandoned is not None:
@@ -4062,6 +4171,10 @@ class Realtime:
                         self.put(peer, receipt)
                 elif receipt and self.agents.get(rid) is peer and not peer.closing:
                     self.put(peer, receipt)
+                if receipt and receipt['t'] == 'run.recorded' and None not in key:
+                    acked[key] = receipt
+                    while len(acked) > 64:
+                        acked.popitem(last=False)
                 if receipt and receipt['t'] == 'run.report_rejected':
                     if proof is not None and receipt['disposition'] == 'QUARANTINE':
                         proof.phase = 'refused'

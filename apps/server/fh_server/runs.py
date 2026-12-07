@@ -940,32 +940,92 @@ def append_path(points):
     return func.coalesce(Run.path_actual, func.jsonb_build_array()).op('||')(bindparam(None, points, type_=JSONB))
 
 
+def insert_path(points):
+    """끝난 실행에 늦게 쓰는 점: 끝 표지 (end) 가 마지막이면 그 앞에 넣는다 (끝 배터리 = 마지막 요소 그대로)."""
+    from sqlalchemy import bindparam, case, literal
+    from sqlalchemy.dialects.postgresql import JSONB
+    pts, last = bindparam(None, points, type_=JSONB), Run.path_actual[-1]
+    return case((last['end'].as_boolean().is_(True),
+                 Run.path_actual.op('-', return_type=JSONB)(literal(-1)).op('||', return_type=JSONB)(pts)
+                 .op('||', return_type=JSONB)(func.jsonb_build_array(last))),
+                else_=append_path(points))
+
+
+def path_points(items, floor, version, started, ended, tail):
+    """(pose, 받은 시각) 가운데 이 실행 것: 같은 층 · 지도판, 시작 뒤 (ended 를 주면 끝 전), 앞 점에서 1 초 이상."""
+    last = next((p.get('received_s') for p in tail if isinstance(p, dict) and not p.get('end')), None)
+    points = []
+    for pose, at in items:
+        if str(floor) != pose['floor_id'] or str(version) != pose['map_version_id']:
+            continue
+        if (started is not None and at < started) or (ended is not None and at > ended):
+            continue
+        if last is None or at.timestamp() - last >= 1:
+            points.append(dict(pose, at=at.isoformat(), received_s=at.timestamp()))
+            last = at.timestamp()
+    return points
+
+
 def sample_paths(factory, org_id, rid, items, *, wait=False):
-    """쌓인 자취 점 (pose, 받은 시각) 을 한 번에 붙인다. 실행 행이 잠겨 있으면 wait=False 는 기다리지 않고
-    'locked' 를 돌려준다 (점은 부르는 쪽 버퍼에 남아 다음에 붙는다 · 자취 끊김 없음). 1 초 간격 · 층 · 지도판 맞춤은 그대로."""
+    """쌓인 자취 점 (pose, 받은 시각[, 받을 때의 실행]) 을 한 번에 붙인다. 실행 행이 잠겨 있으면 wait=False 는 기다리지
+    않고 'locked' 를 돌려준다 (점은 부르는 쪽 버퍼에 남아 다음에 붙는다 · 자취 끊김 없음). 1 초 간격 · 층 · 지도판 맞춤은 그대로.
+    받을 때 실행을 알면 그 실행에, 모르면 그 시각에 돌던 실행에 붙인다. 이미 끝난 실행이면 끝 표지 앞에 넣는다: 자취 연결이
+    막힌 동안 끝 보고가 먼저 커밋돼도 점을 잃지 않는다 (Codex VERIFY-1013 2 차 2 절)."""
     keys = ('x', 'y', 'yaw', 'floor_id', 'map_version_id')
-    items = [(pose, at) for pose, at in items if all(pose.get(k) is not None for k in keys)]
+    items = sorted(((i[0], i[1], i[2] if len(i) > 2 else None) for i in items
+                    if all(i[0].get(k) is not None for k in keys)), key=lambda i: i[1])
     if not items:
         return None
-    alive = (Run.org_id == org_id, Run.robot_id == UUID(rid), Run.status.not_in(TERMINAL))
+    robot = (Run.org_id == org_id, Run.robot_id == UUID(rid))
+    cols = (Run.id, Run.floor_id, Run.map_version_id, Run.started_at, Run.ended_at, Run.path_actual[-1], Run.path_actual[-2])
+    lock = dict(of=Run, skip_locked=not wait)
     with factory.begin() as db:
-        row = db.execute(select(Run.id, Run.floor_id, Run.map_version_id, Run.started_at, Run.path_actual[-1])
-            .where(*alive).with_for_update(of=Run, skip_locked=not wait)).first()
-        if row is None:
-            return 'locked' if not wait and db.scalar(select(Run.id).where(*alive).limit(1)) else None
-        run_id, floor, version, started, previous = row
-        last = (previous or {}).get('received_s') if isinstance(previous, dict) else None
-        points = []
-        for pose, at in sorted(items, key=lambda item: item[1]):
-            if str(floor) != pose['floor_id'] or str(version) != pose['map_version_id']:
+        live = db.execute(select(*cols).where(*robot, Run.status.not_in(TERMINAL)).with_for_update(**lock)).first()
+        if live is None and not wait and db.scalar(select(Run.id).where(*robot, Run.status.not_in(TERMINAL)).limit(1)):
+            return 'locked'
+        mine, tagged, early = [], {}, []
+        for pose, at, run in items:
+            if live is not None and (run == str(live.id) or (run is None and live.started_at is not None
+                                                             and at >= live.started_at)):
+                mine.append((pose, at))
+            elif run is not None and (live is None or run != str(live.id)):
+                tagged.setdefault(run, []).append((pose, at))
+            else:
+                early.append((pose, at))
+        for run, group in tagged.items():   # 받을 때 돌던 실행 · 그 뒤 끝남
+            try:
+                key = UUID(run)
+            except ValueError:
                 continue
-            if started is not None and at < started:
-                continue   # 시작 보고 앞에 쌓였던 점은 이 실행 것이 아니다
-            if last is None or at.timestamp() - last >= 1:
-                points.append(dict(pose, at=at.isoformat(), received_s=at.timestamp()))
-                last = at.timestamp()
-        if points:
-            db.execute(update(Run).where(Run.id == run_id).values(path_actual=append_path(points)))
+            ended = db.execute(select(*cols).where(*robot, Run.id == key).with_for_update(**lock)).first()
+            if ended is None:
+                if not wait and db.scalar(select(Run.id).where(*robot, Run.id == key)):
+                    return 'locked'
+                continue
+            points = path_points(group, ended.floor_id, ended.map_version_id, ended.started_at, None, (ended[5], ended[6]))
+            if points:
+                db.execute(update(Run).where(Run.id == ended.id).values(path_actual=insert_path(points)))
+        if early and not db.scalar(select(Run.id).where(*robot, Run.ended_at >= early[0][1]).limit(1)):
+            early = []   # 실행 없이 받은 점 (대기 · 충전 중): 예전처럼 버림 · 질의 하나로
+        while early:   # 실행을 모르고 받은 점: 그 시각에 돌던 실행 (로봇당 한 번에 하나) · 없으면 어느 실행 것도 아님
+            at = early[0][1]
+            covering = (*robot, Run.status.in_(TERMINAL), Run.started_at <= at, Run.ended_at >= at)
+            ended = db.execute(select(*cols).where(*covering).limit(1).with_for_update(**lock)).first()
+            if ended is None:
+                if not wait and db.scalar(select(Run.id).where(*covering).limit(1)):
+                    return 'locked'
+                early = early[1:]
+                continue
+            group = [i for i in early if i[1] <= ended.ended_at]
+            early = early[len(group):]
+            points = path_points(group, ended.floor_id, ended.map_version_id, ended.started_at, ended.ended_at,
+                                 (ended[5], ended[6]))
+            if points:
+                db.execute(update(Run).where(Run.id == ended.id).values(path_actual=insert_path(points)))
+        if live is not None:
+            points = path_points(mine, live.floor_id, live.map_version_id, live.started_at, None, (live[5],))
+            if points:
+                db.execute(update(Run).where(Run.id == live.id).values(path_actual=append_path(points)))
     return None
 
 

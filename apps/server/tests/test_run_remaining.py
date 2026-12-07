@@ -318,3 +318,98 @@ def test_end_marker_appends_after_a_concurrent_path_point(scenario):  # noqa: F8
         db.flush()
     path = stored(s)[0].path_actual[before:]
     assert [p.get('x') for p in path] == [1., None] and path[-1]['end'] is True
+
+
+def test_report_waits_out_a_short_row_lock_without_retry(scenario):  # noqa: F811
+    """Codex VERIFY-1013 2 차 3 절: 제품 에이전트는 RETRY 에 링크를 다시 붙여 실행을 PAUSED · LINK_LOST 로 세운다.
+    실행 행이 잠깐 (0.6 초) 잠겨도 서버가 스스로 다시 해 RETRY 없이 ACK 한다."""
+    import threading
+    from sqlalchemy import text
+    from .test_runs import save, stored
+    s = scenario
+    save(s, event(s))
+    held, release = threading.Event(), threading.Event()
+
+    def hold():
+        with s['factory'].begin() as db:
+            db.execute(text('SELECT id FROM runs WHERE id = :id FOR UPDATE'), {'id': s['started']['run_id']})
+            held.set()
+            release.wait(.6)
+    locker = threading.Thread(target=hold)
+    with agent(s['client'], s['seeded']) as ws:
+        locker.start()
+        assert held.wait(2)
+        ws.send_json(update(s, seq=2).model_dump(mode='json', exclude_unset=True))
+        seen = receive(ws, predicate=lambda f: f.get('t') in ('run.recorded', 'run.report_rejected'), timeout=8)
+        locker.join()
+        assert seen['t'] == 'run.recorded' and seen['report_seq'] == 2, seen
+    assert stored(s)[0].status == 'MOVING'
+
+
+def test_late_path_points_join_the_ended_run_before_its_end_marker(scenario):  # noqa: F811
+    """Codex VERIFY-1013 2 차 2 절: 자취 연결이 막힌 동안 끝 보고가 먼저 커밋돼도, 그 실행이 돌던 때 받은 점은 끝 표지
+    앞에 붙는다. 끝난 뒤 받은 점은 어느 실행 것도 아니다."""
+    from datetime import datetime, timedelta, timezone
+    from .test_runs import save, stored
+    s = scenario
+    save(s, event(s))
+    rid = str(s['seeded']['robots']['mine'])
+    before = len(stored(s)[0].path_actual)
+    during = datetime.now(timezone.utc)
+    pose = dict(floor_id=s['started']['floor_id'], map_version_id=s['started']['map_version_id'], yaw=0.)
+    assert R.record(s['factory'], s['seeded']['org'], rid, update(s, seq=2, status='FAILED', fail_code='ACTION_FAILED'),
+                    end_soc=70.)['t'] == 'run.recorded'
+    after = datetime.now(timezone.utc) + timedelta(seconds=2)
+    items = [(dict(pose, x=1., y=0.), during), (dict(pose, x=1.1, y=0.), during + timedelta(seconds=.3)),
+             (dict(pose, x=9., y=9.), after)]
+    assert R.sample_paths(s['factory'], s['seeded']['org'], rid, items) is None
+    assert R.sample_paths(s['factory'], s['seeded']['org'], rid, items) is None   # 다시 써도 겹치지 않음
+    path = stored(s)[0].path_actual[before:]
+    assert [p.get('x') for p in path] == [1., None] and path[-1] == {**path[-1], 'end': True, 'soc': 70.}
+
+
+def test_unwritten_path_points_survive_a_restart(scenario, tmp_path):  # noqa: F811
+    """Codex VERIFY-1013 2 차 2 절: 행이 잠긴 채 서버를 끄면 못 쓴 점을 파일로 넘기고, 다음 기동이 다시 써서 잃지 않는다."""
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.orm import sessionmaker
+    from apps.server.fh_server import realtime as RT
+    from .test_runs import save, stored
+    s = scenario
+    save(s, event(s))
+    rid = str(s['seeded']['robots']['mine'])
+    before = len(stored(s)[0].path_actual)
+    engine = create_engine(s['client'].app.state.engine.url,
+                           connect_args={'options': '-c lock_timeout=300 -c statement_timeout=2000'})
+
+    def instance():
+        rt = Realtime.__new__(Realtime)
+        rt.pose_paths, rt.pose_task, rt.clock = {}, None, time.monotonic
+        rt.pose_factory = sessionmaker(engine, expire_on_commit=False)
+        rt.settings = SimpleNamespace(org_id=s['seeded']['org'], files_root=str(tmp_path))
+        return rt
+    first = instance()
+    first.pose_task = SimpleNamespace(done=lambda: False, cancel=lambda: None)   # queue_pose 가 쓰기 작업을 띄우지 않게
+    t0 = datetime.now(timezone.utc) + timedelta(seconds=1)
+    pose = dict(floor_id=s['started']['floor_id'], map_version_id=s['started']['map_version_id'], yaw=0.)
+    for k in range(3):
+        Realtime.queue_pose(first, rid, None, dict(pose, x=float(k), y=0.), t0 + timedelta(seconds=k))
+    first.pose_task = None
+    try:
+        with s['factory'].begin() as db:
+            db.execute(text('SELECT id FROM runs WHERE id = :id FOR UPDATE'), {'id': s['started']['run_id']})
+            asyncio.run(first.settle_pose())
+        assert len(stored(s)[0].path_actual) == before and first.pose_paths == {}
+        assert first.pose_spool().exists()
+        second = instance()
+        second.pose_task = SimpleNamespace(done=lambda: False)
+
+        async def boot():
+            Realtime.restore_pose(second)
+            return await Realtime.flush_pose(second, rid)
+        assert asyncio.run(boot()) is None and not second.pose_spool().exists()
+        assert [p['x'] for p in stored(s)[0].path_actual[before:]] == [0., 1., 2.]
+    finally:
+        engine.dispose()
+    assert RT.POSE_CLOSE_S > 0
