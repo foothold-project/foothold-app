@@ -12,7 +12,7 @@ from anyio import from_thread
 from fastapi import Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
@@ -568,12 +568,17 @@ def rejection(raw, code, expected=None):
 HISTORY_KEYS = frozenset({'sim_history', 'joint_log'})
 
 
-def record(factory, org_id, rid, msg, capabilities=None, *, history_at=None, real_start=None, real_guard=None, end_soc=None):
+def record(factory, org_id, rid, msg, capabilities=None, *, history_at=None, real_start=None, real_guard=None, end_soc=None,
+           lock_wait_ms=None):
     """ACK/quarantine only after commit; robot lock serializes all replay decisions.
 
     history_at: only sim_history.write_run (never the agent link) passes a past receive time.
-    It keeps HISTORY_KEYS and appends no notifications (past runs do not ring today's bell)."""
+    It keeps HISTORY_KEYS and appends no notifications (past runs do not ring today's bell).
+    lock_wait_ms: 링크 보고만. 남이 잡은 행을 그만큼만 기다리고 RETRY 로 돌려준다 (에이전트가 1.2 초 뒤 다시 보냄).
+    오래 기다리면 보고 연결 둘을 잡아 잠기지 않은 다른 로봇의 보고까지 RETRY 가 된다 (Codex VERIFY-1013 2 절)."""
     with factory.begin() as db:
+        if lock_wait_ms is not None:
+            db.execute(text(f"SET LOCAL lock_timeout = '{int(lock_wait_ms)}ms'"))
         result = record_in(db, org_id, rid, msg, capabilities, history_at=history_at,
                            real_start=real_start, real_guard=real_guard, end_soc=end_soc)
         if real_guard is not None and result and result['t'] == 'run.recorded':
@@ -585,7 +590,7 @@ def record(factory, org_id, rid, msg, capabilities=None, *, history_at=None, rea
         if db.in_transaction():
             return result
     # Persist the quarantine as its own transaction after rolling back the run.
-    return record(factory, org_id, rid, msg, capabilities)
+    return record(factory, org_id, rid, msg, capabilities, lock_wait_ms=lock_wait_ms)
 
 
 def record_in(db, org_id, rid, msg, capabilities=None, *, history_at=None, real_start=None, real_guard=None, end_soc=None):
@@ -765,7 +770,8 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
             run.wait_reason = None
             if isinstance(end_soc, (int, float)) and math.isfinite(end_soc):
                 # 끝 배터리 = 끝 보고를 받은 그 순간 로봇 상태의 soc (위치 표본과 따로 · x 가 없어 경로에는 안 섞임 · Codex 재검증 31)
-                run.path_actual = [*(run.path_actual or []), {'at': received.isoformat(), 'received_s': received.timestamp(), 'soc': float(end_soc), 'end': True}]
+                run.path_actual = append_path([{'at': received.isoformat(), 'received_s': received.timestamp(), 'soc': float(end_soc), 'end': True}])
+                db.flush()   # 식으로 붙인다: 그사이 커밋된 자취 점을 덮지 않음 · 뒤 읽기는 DB 값
     elif msg.t == 'event':
         from . import run_confirmations
         if msg.code == 'RUN_SENSOR_LOG_RECORDED':
@@ -926,17 +932,45 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
             append_for_event(db, ev)
 
 
-def sample_path(factory, org_id, rid, pose, at):
-    if any(pose.get(k) is None for k in ('x', 'y', 'yaw', 'floor_id', 'map_version_id')):
-        return
+def append_path(points):
+    """path_actual 끝에 붙이는 SQL 식. 배열 전체를 읽어 다시 쓰지 않는다: 같은 행을 다른 트랜잭션이 바꿔도
+    (자취 쓰기 · 끝 보고) 앞서 커밋된 점이 사라지지 않는다 (Codex VERIFY-1013 2 절 lost update)."""
+    from sqlalchemy import bindparam
+    from sqlalchemy.dialects.postgresql import JSONB
+    return func.coalesce(Run.path_actual, func.jsonb_build_array()).op('||')(bindparam(None, points, type_=JSONB))
+
+
+def sample_paths(factory, org_id, rid, items, *, wait=False):
+    """쌓인 자취 점 (pose, 받은 시각) 을 한 번에 붙인다. 실행 행이 잠겨 있으면 wait=False 는 기다리지 않고
+    'locked' 를 돌려준다 (점은 부르는 쪽 버퍼에 남아 다음에 붙는다 · 자취 끊김 없음). 1 초 간격 · 층 · 지도판 맞춤은 그대로."""
+    keys = ('x', 'y', 'yaw', 'floor_id', 'map_version_id')
+    items = [(pose, at) for pose, at in items if all(pose.get(k) is not None for k in keys)]
+    if not items:
+        return None
+    alive = (Run.org_id == org_id, Run.robot_id == UUID(rid), Run.status.not_in(TERMINAL))
     with factory.begin() as db:
-        run = db.scalar(select(Run).where(Run.org_id == org_id, Run.robot_id == UUID(rid),
-            Run.status.not_in(TERMINAL)).with_for_update())
-        if run is None or str(run.floor_id) != pose['floor_id'] or str(run.map_version_id) != pose['map_version_id']:
-            return
-        previous = run.path_actual[-1] if run.path_actual else None
-        if previous is None or at.timestamp() - previous['received_s'] >= 1:
-            run.path_actual = [*run.path_actual, dict(pose, at=at.isoformat(), received_s=at.timestamp())]
+        row = db.execute(select(Run.id, Run.floor_id, Run.map_version_id, Run.started_at, Run.path_actual[-1])
+            .where(*alive).with_for_update(of=Run, skip_locked=not wait)).first()
+        if row is None:
+            return 'locked' if not wait and db.scalar(select(Run.id).where(*alive).limit(1)) else None
+        run_id, floor, version, started, previous = row
+        last = (previous or {}).get('received_s') if isinstance(previous, dict) else None
+        points = []
+        for pose, at in sorted(items, key=lambda item: item[1]):
+            if str(floor) != pose['floor_id'] or str(version) != pose['map_version_id']:
+                continue
+            if started is not None and at < started:
+                continue   # 시작 보고 앞에 쌓였던 점은 이 실행 것이 아니다
+            if last is None or at.timestamp() - last >= 1:
+                points.append(dict(pose, at=at.isoformat(), received_s=at.timestamp()))
+                last = at.timestamp()
+        if points:
+            db.execute(update(Run).where(Run.id == run_id).values(path_actual=append_path(points)))
+    return None
+
+
+def sample_path(factory, org_id, rid, pose, at):
+    return sample_paths(factory, org_id, rid, [(pose, at)], wait=True)
 
 
 def returning_marks(factory, org_id):

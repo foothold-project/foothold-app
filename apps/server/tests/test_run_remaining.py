@@ -240,64 +240,81 @@ def test_route_never_written_to_closed_or_replaced_peer():
     assert peer.route == ROUTE   # 같은 시험 틀에서 열린 peer 에는 쓴다
 
 
-def test_pose_sample_storage_timeout_keeps_the_link(scenario, monkeypatch):  # noqa: F811
-    """8830 12/07: 자취 점 DB 쓰기가 2 초 기한을 넘으면 run_report_writer 가 로그 없이 1013 으로 닫았다
-    (뒤따른 보내기 실패가 send_failed 로 이름 붙음). 점 하나만 버리고 링크와 다음 보고는 그대로여야 한다."""
+def test_pose_write_failure_keeps_the_points_and_the_link(scenario, monkeypatch):  # noqa: F811
+    """8830 12/07: 자취 점 쓰기가 2 초 기한을 넘으면 로그 없이 1013 으로 닫았다 (send_failed 1,479). 그 뒤 고침은 점을
+    버려 자취가 끊겨 보였다 (VERIFY-1013 잠금 15/16). 이제 쓰기가 실패해도 점은 버퍼에 남고 링크 · 보고는 그대로."""
     import asyncio
+    from datetime import datetime, timezone
     s = scenario
     rid = str(s['seeded']['robots']['mine'])
     calls = []
 
-    def slow(*args):
+    def slow(*args, **kw):
         calls.append(args)
-        raise asyncio.TimeoutError()   # Realtime.read 의 2 초 기한 초과와 같은 예외
-    monkeypatch.setattr(R, 'sample_path', slow)
+        raise asyncio.TimeoutError()
+    monkeypatch.setattr(R, 'sample_paths', slow)
     realtime = s['client'].app.state.realtime
     with agent(s['client'], s['seeded']) as ws:
         peer = realtime.agents[rid]
 
-        async def drop_two():
-            from datetime import datetime, timezone
+        async def two():
             for _ in range(2):
-                peer.run_reports.put_nowait(('pose', dict(at(1.0, 2.0), soc=50.0), datetime.now(timezone.utc)))
-            await asyncio.wait_for(peer.run_reports.join(), 2)
-        s['client'].portal.call(drop_two)
-        assert len(calls) == 2
+                realtime.queue_pose(rid, peer, dict(at(1.0, 2.0), soc=50.0), datetime.now(timezone.utc))
+            with pytest.raises(asyncio.TimeoutError):
+                await realtime.flush_pose(rid)
+        s['client'].portal.call(two)
+        assert len(calls) == 1 and len(realtime.pose_paths[rid].points) == 2   # 버리지 않음 · 다음에 다시
         assert realtime.agents[rid] is peer and not peer.closing and peer.close_reason is None
-        assert peer.pose_drops == 2
+        assert peer.run_reports.qsize() == 0   # 자취 점은 보고 큐를 쓰지 않는다
         ws.send_json(event(s).model_dump(mode='json', exclude_unset=True))
         assert receive(ws, 'run.recorded')['report_seq'] == 1
 
 
-def test_pose_sample_skips_while_the_timed_out_write_still_runs(scenario, monkeypatch):  # noqa: F811
-    """기한을 넘긴 자취 점 쓰기가 스레드에서 아직 돌면 다음 점은 쓰지 않고 건너뛴다 (쓰기가 쌓이지 않음)."""
+def test_pose_points_wait_out_a_locked_run_row_without_a_gap(scenario):  # noqa: F811
+    """실행 행이 잠겨 있으면 자취 쓰기는 기다리지 않고 (SKIP LOCKED) 점을 남긴다. 풀리면 1 초 간격 그대로 다 붙는다."""
     import asyncio
-    import threading
-    from apps.server.fh_server import realtime as RT
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import text
+    from .test_runs import save, stored
     s = scenario
+    save(s, event(s))
     rid = str(s['seeded']['robots']['mine'])
-    release, calls = threading.Event(), []
+    before = len(stored(s)[0].path_actual)
+    ns = SimpleNamespace(pose_paths={}, pose_task=SimpleNamespace(done=lambda: False), pose_factory=s['factory'],
+                         settings=SimpleNamespace(org_id=s['seeded']['org']), clock=time.monotonic)
+    t0 = datetime.now(timezone.utc) + timedelta(seconds=1)
+    pose = dict(floor_id=s['started']['floor_id'], map_version_id=s['started']['map_version_id'], yaw=0.)
+    for k, offset in enumerate((0, 1, 2, 2.5)):
+        Realtime.queue_pose(ns, rid, None, dict(pose, x=float(k), y=0.), t0 + timedelta(seconds=offset))
 
-    def stuck(*args):
-        calls.append(args)
-        release.wait(5)
-    monkeypatch.setattr(R, 'sample_path', stuck)
-    monkeypatch.setattr(RT, 'DB_READ_TIMEOUT', .2)
-    realtime = s['client'].app.state.realtime
-    try:
-        with agent(s['client'], s['seeded']) as ws:
-            peer = realtime.agents[rid]
+    async def flush():
+        return await Realtime.flush_pose(ns, rid)
+    with s['factory'].begin() as db:
+        db.execute(text('SELECT id FROM runs WHERE id = :id FOR UPDATE'), {'id': s['started']['run_id']})
+        started = time.monotonic()
+        assert asyncio.run(flush()) == 'locked'
+        assert time.monotonic() - started < .9   # 잠금 기한 (1 초) 을 기다리지 않음
+    assert len(ns.pose_paths[rid].points) == 4 and len(stored(s)[0].path_actual) == before
+    assert asyncio.run(flush()) is None
+    path = stored(s)[0].path_actual[before:]
+    assert [p['x'] for p in path] == [0., 1., 2.] and rid not in ns.pose_paths
 
-            async def three():
-                from datetime import datetime, timezone
-                for _ in range(3):
-                    peer.run_reports.put_nowait(('pose', at(1.0, 2.0), datetime.now(timezone.utc)))
-                await asyncio.wait_for(peer.run_reports.join(), 2)
-            s['client'].portal.call(three)
-            assert len(calls) == 1 and peer.pose_drops == 3   # 기한 넘김 1 + 건너뜀 2
-            assert realtime.agents[rid] is peer and not peer.closing
-            release.set()
-            ws.send_json(event(s).model_dump(mode='json', exclude_unset=True))
-            assert receive(ws, 'run.recorded')['report_seq'] == 1
-    finally:
-        release.set()
+
+def test_end_marker_appends_after_a_concurrent_path_point(scenario):  # noqa: F811
+    """끝 보고가 읽은 뒤 커밋된 자취 점을 끝 표지가 덮지 않는다 (VERIFY-1013 2 절 lost update)."""
+    from datetime import datetime, timedelta, timezone
+    from apps.server.fh_server.models import Run
+    from .test_runs import save, stored
+    s = scenario
+    save(s, event(s))
+    rid = str(s['seeded']['robots']['mine'])
+    before = len(stored(s)[0].path_actual)
+    pose = dict(floor_id=s['started']['floor_id'], map_version_id=s['started']['map_version_id'], x=1., y=2., yaw=0.)
+    with s['factory'].begin() as db:
+        run = db.get(Run, UUID(s['started']['run_id']))
+        assert len(run.path_actual) == before   # 끝 보고가 먼저 읽음
+        R.sample_path(s['factory'], s['seeded']['org'], rid, pose, datetime.now(timezone.utc) + timedelta(seconds=1))
+        run.path_actual = R.append_path([{'soc': 70., 'end': True}])
+        db.flush()
+    path = stored(s)[0].path_actual[before:]
+    assert [p.get('x') for p in path] == [1., None] and path[-1]['end'] is True
