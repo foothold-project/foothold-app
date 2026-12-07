@@ -775,7 +775,7 @@ def test_each_utterance_leaves_one_line_with_stt_time_backlog_and_window(caplog)
     assert any(line.startswith('voice utterance kind=command stt_ms=2500 backlog_s=3.2 stop_only=-')
                for line in lines), lines
     assert [line for line in lines if 'fast=' in line] == [
-        'voice utterance kind=wake stt_ms=2500 backlog_s=3.2 stop_only=- window=6.0s fast=헤이풋홀드']
+        'voice utterance kind=wake stt_ms=2500 backlog_s=3.2 stop_only=- window=6.0s fast=#5:1.00']  # 글은 기본으로 남기지 않음 (Codex f3a3)
     assert not [line for line in lines if '앞으로 가' in line]
 
 

@@ -5,6 +5,7 @@
 5 자세 명령의 알아들음 말은 결과 뒤 (거절이면 거절 까닭 하나만).
 """
 import logging
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -31,8 +32,8 @@ def test_wake_decision_line_carries_the_heard_texts(caplog):
             r._trace('ignore', flow.now(), ())
             r._trace('stop_only_ignored', flow.now(), ('busy',))
     lines = [rec.getMessage() for rec in caplog.records]
-    # 깨움 비슷한 글은 그 부분만, 다른 말은 글 없이 글자 수만 (Codex a2d9 막음: 명령 · 일상 글이 남음)
-    assert lines[0].endswith('fast=#2|#2|#40 whisper=헤이홀드'), lines[0]
+    # 받아쓴 글은 기본으로 하나도 남기지 않고 글자 수 · 깨움 비슷함 점수만 (Codex a2d9 · f3a3 막음)
+    assert re.search(r' fast=#2:\d\.\d\d\|#2:\d\.\d\d\|#40:\d\.\d\d whisper=#6:\d\.\d\d$', lines[0]), lines[0]
     assert 'fast=' not in lines[1], '한 판정의 글은 한 줄에만'
 
 
@@ -48,23 +49,47 @@ def test_wake_only_alias(text, kind):
     assert '포톨트' not in R.sense_names(NAMES) and stop_said(text, flow.names) == (kind == 'stop')
 
 
-def test_one_breath_command_logs_only_the_wake_words():
-    # Codex 3ede 막음 4: 「헤이 풋홀드 앉아」 의 명령 글이 기록에 남음
+def test_one_breath_command_logs_only_the_wake_words(monkeypatch):
+    # Codex 3ede 막음 4: 「헤이 풋홀드 앉아」 의 명령 글이 기록에 남음 (깨움 글 모으기를 켠 때도 깨움 부분만)
+    monkeypatch.setenv('FOOTHOLD_VOICE_LOG_WAKE_TEXT', '1')
     flow = Flow(lambda pcm: '헤이 풋홀드 앉아', R.sense_names(NAMES), now=Clock())
     assert flow.step(b'x')[0] == 'command'
     assert flow.heard_log == (['헤이풋홀드'], None)
     flow = Flow(lambda pcm: '멈춰', R.sense_names(NAMES), now=Clock())
-    assert flow.step(b'x')[0] == 'stop' and flow.heard_log == (['#2'], None)
+    assert flow.step(b'x')[0] == 'stop' and flow.heard_log[0][0].startswith('#2:')
 
 
 @pytest.mark.parametrize('text, logged', [
     ('엎드려.', '#3'), ('The weather is nice today', '#21'), ('오늘 날씨가 좋아요.', '#8'), ('멈추려.', '#3'),
     ('헤이 포톨트 앉아', '헤이포톨트'), ('이 포톨트 그만', '이포톨트'), ('데이프톨린!', '데이프톨린'), ('에이프 돌.', '에이프돌')])
-def test_log_keeps_only_wake_like_text(text, logged):
-    # Codex a2d9 막음: 닫힌 창 ignore 줄에 단독 명령 · 일상 문장 · 「헤이 포톨트 앉아」 의 명령 글이 남음
+def test_log_keeps_only_wake_like_text(text, logged, monkeypatch):
+    # Codex a2d9 막음: 닫힌 창 ignore 줄에 단독 명령 · 일상 문장 · 「헤이 포톨트 앉아」 의 명령 글이 남음.
+    # 깨움 글 모으기 (FOOTHOLD_VOICE_LOG_WAKE_TEXT=1) 를 켠 때만 깨움 비슷한 부분이 남고, 기본은 글이 하나도 없다 (Codex f3a3)
+    monkeypatch.setenv('FOOTHOLD_VOICE_LOG_WAKE_TEXT', '1')
     flow = Flow(lambda pcm: text, R.sense_names(NAMES), now=Clock())
     flow.step(b'x')
-    assert flow.heard_log[0][0] == logged
+    assert flow.heard_log[0][0] == logged or (logged.startswith('#') and flow.heard_log[0][0].startswith(logged + ':'))
+    monkeypatch.delenv('FOOTHOLD_VOICE_LOG_WAKE_TEXT')
+    flow = Flow(lambda pcm: text, R.sense_names(NAMES), now=Clock())
+    flow.step(b'x')
+    assert re.fullmatch(r'#\d+:\d\.\d\d', flow.heard_log[0][0]), flow.heard_log
+
+
+@pytest.mark.parametrize('first', ['앞으로 가', '오늘 일정은 끝나고 꼭 확인해 주세요', '이 표를 출력해 주세요'])
+def test_fast_wake_peek_logs_no_text(first):
+    # Codex f3a3 막음 2: 빠른 깨움 (peek) 의 첫 STT 글이 글자 수 변환 없이 판정 줄에 남음
+    flow = Flow(R.Dual(Shifted(first, ['헤이 풋홀드']), Stt('')), R.sense_names(NAMES), now=Clock())
+    assert flow.step(b'x', peek=True) == ('wake', None)
+    fast, full = flow.heard_log
+    assert full is None and all(re.fullmatch(r'#\d+:\d\.\d\d', t) for t in fast), fast
+
+
+@pytest.mark.parametrize('text', ['이 표를 출력해 주세요', '헤이 풋홀드', '앞으로 가'])
+def test_no_names_logs_length_only(text):
+    # Codex f3a3 막음 3: 이름 없이 안내만 켜는 모드 (FOOTHOLD_SETUP_VOICE=1) 에서 self.names[0] IndexError 로 음성 입력이 닫힘
+    flow = Flow(lambda pcm: text, [], now=Clock())
+    assert flow.step(b'x')[0] == 'ignore'
+    assert flow.heard_log == ([f'#{len(text.replace(" ", ""))}'], None)
 
 
 @pytest.mark.parametrize('heard, kind, rest', [

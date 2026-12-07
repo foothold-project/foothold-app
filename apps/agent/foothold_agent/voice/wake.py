@@ -5,6 +5,7 @@
 """
 from difflib import SequenceMatcher
 import math
+import os
 import re
 from array import array
 
@@ -291,6 +292,9 @@ class Flow:
         # 깨움 판정에 쓴 글 (빠른 글들, Whisper 글 또는 None). Runner._trace 가 한 줄로 남기고 비운다
         # (12/07 16:49 실기: 깨움 다섯 번이 모두 Whisper 로 3 초, 빠른 글이 없어 별칭을 못 더함 · REPORT voice-1654)
         self.heard_log = None
+        # 받아쓴 글 자체는 기본으로 기록하지 않는다 (Codex f3a3 막음: 일상 말 앞부분 · 빠른 깨움의 첫 글이 남음).
+        # 깨움 오인식을 모을 때만 FOOTHOLD_VOICE_LOG_WAKE_TEXT=1, 그때도 깨움 비슷한 부분만 (_log_text)
+        self.log_wake_text = os.environ.get('FOOTHOLD_VOICE_LOG_WAKE_TEXT') == '1'
 
     def robot_said(self, text, seconds, queued=False):
         """로봇이 말 하나를 냄 (Runner._cue). 그 길이 + ECHO_TAIL_S 동안 같은 글은 메아리.
@@ -385,18 +389,22 @@ class Flow:
         return 'wake'
 
     def _log_text(self, text):
-        """기록에 남길 글: 「헤이 <이름>」 으로 읽히면 그 부분, 깨움과 비슷하면 (near_wake ≥ WHISPER_WAKE_NEAR) 가장 비슷한 앞부분,
-        아니면 글 없이 '#<글자 수>'."""
+        """기록에 남길 것: 기본은 글 없이 '#<글자 수>:<깨움 비슷함 점수>' (이름이 없으면 '#<글자 수>').
+        log_wake_text 일 때만 「헤이 <이름>」 으로 읽힌 부분, 또는 깨움과 비슷하면 (near_wake ≥ WHISPER_WAKE_NEAR) 가장 비슷한 앞부분."""
         f = flat(text)
-        hit = match(text, self.wake_names, self.threshold, greeting=True)
-        if hit is not None:
-            return f[:len(f) - len(hit[1])]
-        whole = jamo('헤이' + flat(self.names[0]))
-        best = max(range(1, min(len(f), len(self.names[0]) + 5) + 1),
-                   key=lambda cut: SequenceMatcher(None, whole, jamo(f[:cut])).ratio(), default=0)
-        if best and near_wake(f, self.names[0]) >= WHISPER_WAKE_NEAR:
-            return f[:best]
-        return f'#{len(f)}'
+        if not self.names:  # 이름 없이 안내만 켜는 설치 모드 (FOOTHOLD_SETUP_VOICE=1): 비슷함 계산을 건너뜀 (Codex f3a3 IndexError)
+            return f'#{len(f)}'
+        near = near_wake(f, self.names[0])
+        if self.log_wake_text:
+            hit = match(text, self.wake_names, self.threshold, greeting=True)
+            if hit is not None:
+                return f[:len(f) - len(hit[1])]
+            if near >= WHISPER_WAKE_NEAR:
+                whole = jamo('헤이' + flat(self.names[0]))
+                best = max(range(1, min(len(f), len(self.names[0]) + 5) + 1),
+                           key=lambda cut: SequenceMatcher(None, whole, jamo(f[:cut])).ratio())
+                return f[:best]
+        return f'#{len(f)}:{near:.2f}'
 
     def step(self, utterance, peek=False):
         """peek=True: 말 도중 미리 본 조각 (Segmenter.take_peek). 깨움 (「헤이 <이름>」 뒤 아무것도 없음) 일 때만 'wake',
@@ -414,7 +422,7 @@ class Flow:
                     break
             else:
                 return 'pending', None
-            self.heard_log, self.retry_said = (tried, None), None
+            self.heard_log, self.retry_said = ([self._log_text(t) for t in tried], None), None
             self.last = {'heard': heard, 'score': hit[0]}
             self.until = self.now() + self.listen_s
             return 'wake', None
