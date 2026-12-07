@@ -375,6 +375,7 @@ export interface AgentSimCharge {
   t: "sim.charge";
   on: boolean;
   until: string | null;
+  done: boolean;
 }
 
 export interface AgentSimEvent {

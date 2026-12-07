@@ -1376,8 +1376,13 @@
     },
     "AgentSimCharge": {
       "additionalProperties": false,
-      "description": "Demo simulation robot on the charger (S16, 11/29): scheduler.py sends it while a BATTERY_SWAP slot covers\nnow (same rule as RobotAvailability CHARGING), once per connection and on every change. on=true carries the\nslot end (until) so a missed off frame never extends charging; on=false has until null. The MuJoCo agent turns\nit into the child's charge line (apps/simagent/README.md). Other agents ignore it.",
+      "description": "Demo simulation robot on the charger (S16, 11/29): scheduler.py sends it while a BATTERY_SWAP slot covers\nnow (same rule as RobotAvailability CHARGING), once per connection and on every change. on=true carries the\nslot end (until) so a missed off frame never extends charging; on=false has until null. done=true only on the\noff the scheduler sends once the slot end is reached: a fixed sim's battery swap is complete (100 %); an off\nwithout it (a person takes control, an early stop) is not. The MuJoCo agent turns it into the child's charge\nline (apps/simagent/README.md). Other agents ignore it.",
       "properties": {
+        "done": {
+          "default": false,
+          "title": "Done",
+          "type": "boolean"
+        },
         "on": {
           "title": "On",
           "type": "boolean"
@@ -1404,7 +1409,8 @@
       "required": [
         "t",
         "on",
-        "until"
+        "until",
+        "done"
       ],
       "title": "AgentSimCharge",
       "type": "object"

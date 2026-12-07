@@ -562,8 +562,16 @@ class Scheduler:
 
     def charge(self, states, poses=None, at=None, blocked=()):
         """sim.charge to each connected demo simulation agent: once per connection and on every change (on/off or
-        a new slot end). on carries the slot end, so a missed off frame (link down past the end) never extends it."""
-        for rid, until in states.items():
+        a new slot end). on carries the slot end, so a missed off frame (link down past the end) never extends it.
+
+        The swap verdict is made here only (Codex VERIFY-AME2-C4): the off that follows an on whose end has been
+        reached carries done=true (a fixed sim's battery swap is complete). Any other off (a person takes control,
+        blocked, an early stop) has done=false. A robot whose last frame was on stays in this loop after its slot
+        drops out of `states` (a fixed sim leaves charging() when its slot ends), so that off is always sent, also
+        to a connection made after the end."""
+        now = at if at is not None else self.clock()
+        ended = {rid: None for rid, (_, last) in self.charge_sent.items() if last.get('on') is True}
+        for rid, until in {**ended, **states}.items():
             peer = self.rt.agents.get(rid)
             if peer is None or peer.closing or not peer.simulation:
                 continue
@@ -589,9 +597,11 @@ class Scheduler:
                 until = pose_charge(state, poses.get(rid), at, charging_now=on_now or rid in self.charge_held)
             if not starting and (until is None or on_now):
                 self.charge_held.discard(rid)  # 도크를 떠났거나 다시 켰다
-            frame = C.AgentSimCharge(on=until is not None, until=until).model_dump(mode='json')
-            if last is not None and last[0] is peer and last[1] == frame:
-                continue
+            done = (until is None and last is not None and last[1].get('on') is True
+                    and now >= datetime.fromisoformat(last[1]['until']))
+            frame = C.AgentSimCharge(on=until is not None, until=until, done=done).model_dump(mode='json')
+            if last is not None and last[0] is peer and (last[1] == frame or not (frame['on'] or last[1]['on'])):
+                continue  # an off after an off is no change (done or not)
             if self.rt.put(peer, frame):
                 self.charge_sent[rid] = (peer, frame)
 

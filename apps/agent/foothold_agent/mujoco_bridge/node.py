@@ -74,7 +74,8 @@ def sim_charge(frame, now=None):
     """Server AgentSimCharge (scheduler.py, demo BATTERY_SWAP slot) -> (on, for_s), else None.
 
     on needs the slot end (until): for_s = seconds left, so a missed off frame never extends charging.
-    A deadline already past is off."""
+    A deadline already past is off. The server's slot-end off (done: true, scheduler.Scheduler.charge) is
+    (False, None, True): a fixed sim's battery swap is complete (Codex VERIFY-AME2-C4)."""
     if isinstance(frame, (str, bytes)):
         if b'sim.charge' not in (frame if isinstance(frame, bytes) else frame.encode('utf-8', 'replace')):
             return None
@@ -85,7 +86,7 @@ def sim_charge(frame, now=None):
     if not isinstance(frame, dict) or frame.get('t') != 'sim.charge' or type(frame.get('on')) is not bool:
         return None
     if not frame['on']:
-        return False, None
+        return (False, None, True) if frame.get('done') is True else (False, None)
     try:
         until = datetime.fromisoformat(str(frame.get('until')).replace('Z', '+00:00'))
         left = (until - (now or datetime.now(timezone.utc))).total_seconds()
@@ -429,17 +430,17 @@ class MujocoNode:
         self._send({'t': 'gait', 'policy': name, 'seq': self._policy_seq})
         return self._policy_seq
 
-    def charge(self, on, for_s=None):
+    def charge(self, on, for_s=None, done=False):
         """Charger on/off line (child.mjs): the sim battery rises at the charger rate and the body lies still.
-        on needs for_s (seconds to the slot end); the child stops charging by itself after it."""
+        on needs for_s (seconds to the slot end); the child stops charging by itself after it. done passes the
+        server's verdict (sim_charge): only a done off completes a fixed sim's battery swap."""
         self._charge_seq += 1
         if on:
             self.charge_sent = self._charge_seq  # gate stand_up at once, before the child confirms it
             self._send({'t': 'charge', 'on': True, 'for_s': float(for_s), 'seq': self._charge_seq})
             return
-        # A fixed sim's battery swap completes by the child's own measured stay (child.mjs SWAP_S), whatever the
-        # off's path or timing (Codex VERIFY-AME2-C3): the off carries no verdict.
-        self._send({'t': 'charge', 'on': False, 'seq': self._charge_seq})
+        # The server decides the swap end (Codex VERIFY-AME2-C4): the bridge only relays it, measuring nothing.
+        self._send({'t': 'charge', 'on': False, 'done': done is True, 'seq': self._charge_seq})
 
     def event(self, kind, value=None):
         """현실 사건 모의 줄 (child.mjs 'event'): BATTERY_DRAIN 배터리를 value % 로 · OVERHEAT 가장 뜨거운 관절을 value °C 로 ·

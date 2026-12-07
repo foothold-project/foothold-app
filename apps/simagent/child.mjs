@@ -123,17 +123,15 @@ const RIGHT_UPRIGHT = 0.9, RIGHT_S = 1.2;
 //  STOP (앱 · 음성) · 리셋 · 전원 없음 동안은 하지 않는다 (엎드린 채 기다림, 넘어짐 일으키기와 같은 조건).
 const FALL_RETURN = process.env.FH_SIM_FIXED === '1';
 // 고정 시뮬 배터리 교체 (조정 12/07 07:56, 실기 Go2 X 는 켠 채 충전되지 않고 배터리를 빼서 바꾼다): 서버 충전 칸 (shift.FIXED_SWAP
-// 5 분) 동안은 전원 없음으로 엎드려 있고, 칸이 끝나면 (for_s 다 됨 · 끝 무렵 off 줄) 다 찬 배터리로 바뀐다. 근무조 시뮬은 충전 그대로.
+// 5 분) 동안은 전원 없음으로 엎드려 있고, 서버가 칸 끝에 낸 off 줄 (done) 로 다 찬 배터리로 바뀐다. 근무조 시뮬은 충전 그대로.
 // 앱 조종 (USER 조종권) 중에는 안전 자리 되돌리기를 하지 않고 근무조 시뮬처럼 그 자리에서 일으킨다 (Codex VERIFY-AME2-GAP 막음 1,
 // 12/07 09:36). 'holder' 줄 { user } 은 에이전트 (mujoco_bridge.node.holder) 가 조종권이 바뀔 때마다 보낸다.
 let userHeld = false;
 const returnOK = () => FALL_RETURN && !userHeld;
-// 교체는 실제로 교체에 머문 시간 (자식 시계, 충전 켠 때부터) 이 교체 시간 SWAP_S (서버 shift.FIXED_SWAP 5 분) 이상일 때만 100 %.
-// 끄는 길 (칸 끝 off · 사람 조종 · 대신 맡기 · 자식 칸 끝 시계) 과 무관한 판정 하나 (Codex VERIFY-AME2-C3: 끄는 시각 비교는
-// 15 ms 지연에도 정상 끝을 놓쳤음). 모자라면 배터리 그대로.
-const SWAP = FALL_RETURN, SWAP_S = Number(process.env.FH_SIM_SWAP_S) || 300;
-let swapFrom = null;
-const swapEnd = () => { if (SWAP && vitals.charging() && swapFrom !== null && now() - swapFrom >= SWAP_S) vitals.swap(); swapFrom = null; };
+// 교체가 끝났는지는 서버 예약기 한 곳이 정한다 (Codex VERIFY-AME2-C4): 칸 끝 시각에 닿아 낸 off 줄만 done: true 를 싣고
+// (scheduler.Scheduler.charge), 그 줄을 받으면 다 찬 배터리. done 없는 off (사람 조종 · 대신 맡기 · 이른 중단) 와
+// 자식 칸 끝 시계 (for_s 다 됨) 는 충전만 끈다. 자식은 머문 시간 · 끄는 시각을 재지 않는다.
+const SWAP = FALL_RETURN;
 // 고정 시뮬 미리 쉬기 (조정 12/07 09:05): 30 분 재생에서 경기장 계단 · 판 위를 이어 걸으면 관절이 80 °C 과열 보호에 닿아 엎드렸고
 // 그 엎드림 중 계단 위에서 뒤집혔다. 고정 시뮬만 그 앞 REST_SIT_C 에서 같은 길 (힘 빼고 엎드려 식힘 · STOP 아니면 스스로 일어섬) 로
 // 쉬고 REST_STAND_C 아래로 식으면 이어 걷는다. 열 모형 tauS 약 3000 s 로 72 → 60 °C 약 15 분 (55 °C 면 약 23 분). 실기 · 근무조
@@ -188,11 +186,10 @@ function onLine(line) {
     if (autoRising) { autoRising = false; if (posture.halt()) poweredDown = true; }
   }
   else if (kind === 'charge' && m.on === false) {
-    swapEnd(); // 끄기: 머문 시간이 교체 시간 이상이면 교체 끝
+    if (SWAP && m.done === true) vitals.swap(); // 서버가 칸 끝에 낸 off: 교체 끝 (재연결 · 자식 교체 뒤 충전 중이 아니어도)
     vitals.setCharging(false); if (Number.isInteger(m.seq)) chargeAck = m.seq;
   }
   else if (kind === 'charge' && m.on === true && Number.isFinite(m.for_s) && m.for_s > 0) {
-    if (!vitals.charging()) swapFrom = now();  // 다시 보낸 on (재연결) 은 머문 시간을 새로 세지 않음
     chargeUntil = now() + m.for_s; vitals.setCharging(true); if (Number.isInteger(m.seq)) chargeAck = m.seq;
   }
   else if (kind === 'event') simEvent(m);
@@ -323,7 +320,7 @@ const loop = setInterval(async () => {
     if (wantPolicy !== walkingPolicy) switchPolicy();
     const due = Math.min(Math.floor((now() - start) / POLICY_DT), steps + 10);
     for (; steps < due; steps++) {
-      if (vitals.charging() && now() >= chargeUntil) { swapEnd(); vitals.setCharging(false); }
+      if (vitals.charging() && now() >= chargeUntil) vitals.setCharging(false);
       if (heatRamp !== null) {
         const h = vitals.hottestC();
         if (heatDown || Math.abs(h - heatRamp) <= 0.01) heatRamp = null;
