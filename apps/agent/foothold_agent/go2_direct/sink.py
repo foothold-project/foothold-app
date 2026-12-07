@@ -205,6 +205,7 @@ class Go2Sink:
         self._posture_stop_only = False
         self._posture_result = None
         self._posture_log = deque(maxlen=64)
+        self._action_log = deque(maxlen=64)   # GO2_ACTION_RESULT (actions.Actions.result)
         self.posture_result = None
         self.stop_feedback = None
         self.stop_feedback_reason = lambda: '만료'
@@ -784,9 +785,17 @@ class Go2Sink:
             try:
                 line = self._posture_log.popleft()
             except IndexError:
-                return
+                break
             logging.getLogger(__name__).warning(
                 'GO2_POSTURE_RESULT request_id=%s action=%s status=%s code=%s', *line)
+        while True:
+            try:
+                line = self._action_log.popleft()
+            except IndexError:
+                return
+            logging.getLogger(__name__).warning(
+                'GO2_ACTION_RESULT request_id=%s action=%s status=%s code=%s sdk_code=%s '
+                'state=%s motion_state=%s still=%s settled=%s', *line)
 
     def cancel_posture(self, reason='STOPPED'):
         with self._lock:

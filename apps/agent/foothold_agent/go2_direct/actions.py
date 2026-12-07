@@ -91,8 +91,26 @@ class Actions:
         # 몸 멈춤 (finished) 으로 끝난 동작의 정지 세대: 그 동작 앞 정지 묶음 (action requested) 은 동작이 끝났다고
         # 몸에 StopMove 를 새로 내지 않는다 (final9c · Codex LIVE9 막음 2). 새 세대 (사람 STOP 등) 면 무관
         self.done_generation = None
-        self.result = None
+        self._result = None
         self.seen = deque(maxlen=256)
+
+    @property
+    def result(self):
+        return self._result
+
+    @result.setter
+    def result(self, value):
+        # 결과가 바뀔 때마다 한 줄 GO2_ACTION_RESULT (그때 몸 상태 포함 · 12/07 앉기 거절 까닭이 어디에도 남지 않음).
+        # 잠금 안에서는 쌓기만 하고 기록은 잠금 밖 (sink._flush_posture_log) 에서 한다. report · runner_acks 둘 다 이 길.
+        log = getattr(self.sink, '_action_log', None)
+        if value is not None and value != self._result and log is not None:
+            try:
+                sample = self.sink._posture_sample() or {}
+            except Exception:   # noqa: BLE001 - 기록 때문에 결과를 잃지 않는다
+                sample = {}
+            log.append((value['request_id'], value['action'], value['status'], value['code'], value.get('sdk_code'),
+                        sample.get('state'), sample.get('motion_state'), sample.get('still'), sample.get('settled')))
+        self._result = value
 
     @property
     def busy(self):
@@ -309,9 +327,22 @@ class Actions:
                     self.done_generation = active['generation']
             if self.job is not None:
                 if self.sink.now() >= self.job['deadline']:
-                    self.cancel('TIMEOUT')
+                    # 몸이 멈추기를 기다리다 (step 의 MOVING) 시한이 지나면 그 까닭으로 끝낸다 (음성 why-moving 이 맞게)
+                    self.cancel(self.job.get('waiting') or 'TIMEOUT')
                 elif not self.sink.posture_authorized(self.job['lease']):
                     self.cancel('AUTHORITY_LOST')
+
+    def _wait_still(self, job, reason):
+        """받은 일감의 다시 확인이 몸 흔들림 (MOVING) 만이면 거절하지 않고 다음 틱에 다시 본다 (시한 TIMEOUT_S 안).
+        12/07 실기: 앱 일어서기 뒤 몸이 1002 (서서 잠금) 일 때 동작 앞 정지 StopMove 가 몸을 1002 → 100 으로 바꿔
+        settled 가 잠깐 거짓이 되고, 앉기가 자기 앞 정지에 걸려 MOVING 으로 거절됐다 (sit-refuse-1624).
+        앱 · 음성 이동 입력 (pending · 램프) 이 있으면 지금처럼 바로 MOVING (사람 입력이 이긴다). 새 정지는 걸지 않는다."""
+        s = self.sink
+        if reason != 'MOVING' or s.pending != (0., 0., 0.) or s._ramp_velocity != (0., 0., 0.):
+            job.pop('waiting', None)
+            return False
+        job['waiting'] = 'MOVING'
+        return True
 
     def step(self):
         s = self.sink
@@ -321,6 +352,8 @@ class Actions:
             if job is None or self.inflight:
                 return
             reason = self.reason(job['lease'], job['action'], job['confirmed'])
+            if self._wait_still(job, reason):
+                return
             if reason:
                 self.cancel(reason)
                 return
@@ -331,7 +364,7 @@ class Actions:
                 return
             self.inflight = True
         code, mode, enabled, failure = None, None, None, None
-        motion = False
+        motion = deferred = False
         try:
             send = getattr(s.client, FACTORY_SDK.get(job['action'], job['action']))
 
@@ -351,6 +384,9 @@ class Actions:
                 if self.job is not job:
                     return
                 reason = self.reason(job['lease'], job['action'], job['confirmed'])
+                if self._wait_still(job, reason):
+                    deferred = True
+                    return
                 if reason:
                     self.cancel(reason)
                     return
@@ -383,7 +419,7 @@ class Actions:
                     s._motion_returned()
                 self.inflight = False
                 self.poll()
-                if self.job is job:
+                if self.job is job and not deferred:
                     self.job = None
                     valid = type(code) is int
                     ok = valid and code == 0 and failure is None

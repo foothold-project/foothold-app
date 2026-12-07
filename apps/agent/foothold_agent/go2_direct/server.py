@@ -444,12 +444,14 @@ class DriveSession(Session):
                         and 1 <= len(request_id) <= 128 and self.posture_sink.body_unsettled()):
                     # 몸이 아직 움직이면 멈춘 뒤에만. START 실행기 길은 actions.request 가 moving 을 보지 않아 여기서 거절한다
                     self.posture_sink.actions.report(request_id, frame['action'], 'REJECTED', 'MOVING')
+                    self.posture_sink._flush_posture_log()   # GO2_ACTION_RESULT 를 다음 출력 틱 전에 (잠금 밖)
                     return self._finish(state=True)
                 if self.posture_sink.actions.request(frame.get('request_id'), frame.get('action'),
                         frame.get('params', {}), frame.get('lease_id'), frame.get('confirmed', False),
                         moving=trial_blocked or self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.)):
                     self.core.stop('action requested')
                     self.posture_sink.actions.core_hold(self.core.stop_gen)
+                self.posture_sink._flush_posture_log()
                 return self._finish(state=True)
             if frame.get('t') == 'posture' and self.posture_sink is not None:
                 super().receive({'t': 'ping'})
