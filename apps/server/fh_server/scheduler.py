@@ -270,7 +270,11 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False, skipped=No
                 user_id=row.confirmed_by, assignment_id=row.assignment_id, scenario_id=row.scenario_id,
                 scenario_version=row.scenario_version, floor_id=version.floor_ids[0],
                 map_version_id=version.map_version_ids[0], gait=row.gait or robot_gait(db, robot), preempt=True,
-                duty=shift.duty_slot(robot, row), fixed=row.memo == shift.FIXED_MEMO))
+                duty=shift.duty_slot(robot, row), fixed=row.memo == shift.FIXED_MEMO,
+                # 무인 표지는 칸의 출처 (서버가 만든 근무조 칸) 로만 정한다. 자리 배정기가 충전 · 쉬기마다 로봇 조를
+                # ON_DUTY ↔ STANDBY 로 바꾸므로 시작 순간의 조로 정하면 대기조 몫이 된 근무조 칸 (12/07 14:30 K-04) 이
+                # 운영자 확인 120 초 무응답에서 ACTION_FAILED 로 실행 전체가 끝났다. 받는 쪽 검사 (runs · unanswered_matches) 와 같은 값.
+                unattended=shift.duty_slot(robot, row, started=True)))
     if ends is not None:  # 놓침 · 건너뜀 · 재시작으로 닫은 칸: 닫은 이 틱 시각 (shift.fixed_ended)
         for sid, rid in db.info.pop('fixed_ended', ()):
             shift.fixed_ended(ends, sid, rid, at)
@@ -959,7 +963,7 @@ class Scheduler:
                     map_version_id=p['map_version_id'], assignment_id=p['assignment_id'],
                     start_from=p.get('start_from'),
                     # 근무조 칸 (schedule_slots.duty) 만: 운영자 확인 무응답을 「확인 없음」 으로 넘기라는 서버 값
-                    unattended=True if p.get('duty') else None).model_dump(mode='json')
+                    unattended=True if p.get('unattended') else None).model_dump(mode='json')
                 if rt.blocked_agent_control(peer, body):
                     return self._end(slot_id, p, 'SKIPPED', 'RUN_NOT_ALLOWED')
                 rt.put(peer, body)

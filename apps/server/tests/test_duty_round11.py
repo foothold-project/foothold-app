@@ -197,6 +197,30 @@ def test_first_existing_slot_frames(demo, seeded, mark_first):
               f'run.start unattended={frame.get("unattended")} state=STARTED')
 
 
+@pytest.mark.parametrize('group', ['STANDBY', 'ON_DUTY'])
+def test_duty_slot_is_unattended_whatever_the_seat_group_at_start(demo, seeded, group):
+    """12/07 14:30 K-04: 자리 배정기가 근무조 칸을 맡긴 로봇은 시작 순간 STANDBY 일 수 있다. 무인 표지는 칸 출처 (duty) 로
+    정해져야 운영자 확인 무응답이 실행 전체 실패가 되지 않는다 (받는 쪽 unanswered_matches 와 같은 판정)."""
+    client, sched, clock = demo
+    at = kst(3, 10, 50)
+    good = synthetic_assignment(seeded)
+    set_robots(seeded, mine=dict(simulation=True, demo=True, shift_crew='DAY', shift_group=group))
+    slot = add_slot(seeded, good, start=at)
+    marked = client.post(f'/api/v1/schedule/duty-slots/{slot}/duty', headers=auth(client), json={'duty': True})
+    assert marked.status_code == 200
+    clock[0] = at
+    with agent_ws(client, seeded, 'mine') as ws:
+        ws.send_json(hello())
+        agent = Worker(ws, soc=80., floor=(good['floor_id'], good['map_version_id']))
+        for _ in range(12):
+            run_ticks(client, sched, agent)
+            clock[0] += timedelta(seconds=1)
+            if slot_row(seeded, slot)['state'] == 'STARTED':
+                break
+        frame = next(f for f in agent.seen if f['t'] == 'run.start')
+        assert frame.get('unattended') is True
+
+
 def test_one_state_and_then_stale_same_connection(demo, seeded, monkeypatch):
     client, sched, clock = demo
     at = kst(3, 10, 50)
