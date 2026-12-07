@@ -595,6 +595,21 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(s.textContent).not.toContain('담당 없음');
   });
 
+  it('PUBLIC-GAP A2 · A5 (12/07 23:19): 데모도 망 이름 · 신호(서버 데모 자료) · 실기 날 숫자 기체번호는 「확인 중」(날 값은 마우스를 올리면)', async () => {
+    const again = () => { act(() => root?.unmount()); root = null; box.remove(); };
+    const wifi = () => $('[data-u4-settings] [data-u4-wifi]')!, serial = () => $('[data-u4-settings] [data-u4-serial]')!;
+    serve(signedIn(LEE, [RA, robot('d-2', 'K-02', LEE, { simulation: true, demo: true, connection: 'ONLINE', status: 'IDLE', last_ssid: 'FACTORY-5G', wifi_signal: 'GOOD', agent_version: '1.4' } as Partial<RobotSummary>)]));
+    await open('#/fleet'); await detail('K-02');
+    act(() => { FakeWS.last.open(); FakeWS.last.recv(state('d-2')); });
+    await settings();
+    expect([wifi().childNodes[0].textContent, wifi().querySelector('small')!.textContent]).toEqual(['FACTORY-5G', '지금 연결됨 · 신호 좋음']);
+    expect(serial().textContent).toBe('연결 때 받음');   // 데모는 기체번호 없음 = 연결 때 받음
+    again();
+    serve(signedIn(LEE, [{ ...RA, robot_serial: '4294934045-1969288585' } as RobotSummary]));
+    await open('#/fleet'); await settings();
+    expect([serial().textContent, serial().className, serial().dataset.u4Serial, serial().title]).toEqual(['확인 중', 'sval mu2', 'raw', '로봇이 보낸 값 4294934045-1969288585']);
+  });
+
   it('B2.3 마지막 연결 시각 꼴 = 시안 m5 「12/01 20:52」(이 브라우저 시각) · 읽지 못하면 빈 글', () => {
     expect(seenText(new Date(2026, 11, 1, 20, 52).toISOString())).toBe('12/01 20:52');
     expect(seenText(new Date(2026, 0, 5, 7, 3).toISOString())).toBe('01/05 07:03');

@@ -701,6 +701,8 @@
 .u4 .mapv [data-u4-weak]{opacity:.32}
 /* B2 순서 점검(팀장 12/02 16:38): 위에서부터 한 줄씩 · 처음 막힌 줄은 붉은 바탕 + 그 아래 까닭과 할 일(proto u2_4 결) · 안 잰 줄 · 값 없는 줄은 흐리게 */
 .u4 .chk div.r.wait,.u4 .chk div.r.off{color:var(--mu2)}
+/* 점검 중(정비 칸 · G25 「점검 중 = 쉐이딩」 · PUBLIC-GAP A1): 표 맨 위 회색 바탕 한 줄 · 막힘 줄과 같은 둥근 바탕, 색만 회색 */
+.u4 .chk div.r.maint{background:rgba(255,255,255,.05);border-radius:12px;color:var(--mu)}
 .u4 .chk div.r.bad{background:rgba(255,77,79,.08);border-radius:12px;color:#ff6b6b}
 .u4 .chk div.r.bad small{color:#ff6b6b}
 .u4 .chk div.r.run small{color:var(--pr3)}
