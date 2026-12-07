@@ -128,13 +128,21 @@ export function northShot(box: THREE.Box3, floor: number, aspect: number) {
  *  높이각 FULL_EL · 화각 SITE_FOV 는 northShot 과 같고, 방위는 z01 처럼 남서에서 북동을 봄(PV_AZ · 가까운 왼쪽 아래 모서리가 크게).
  *  판 여덟 모서리를 화면 좌표로 재서 좌우 ±PV_X 안 · 위 ≤ PV_TOP · 아래 ≥ PV_BOT(아래 제목 줄 위)에 드는 가장 가까운 거리(mai 12/05 16:50 · 16:55) */
 export const PV_AZ = 16;
+const MAZE_PV = { az: 270, near: 0.95, fwd: 0.9 };   // 미로 세 층: 팀장 12/08 05:53 공개 앱 그림 img5 구도(로컬 재현 촬영으로 맞춘 값 · owner-0553/app-persp)
 /** 판마다 정한 미리 보기 방위(팀장이 그림으로 고른 것만 · 나머지는 PV_AZ 그대로) */
-export const PV_AZ_OF: Record<string, { az: number; near: number; fwd: number }> = {
+export const PV_AZ_OF: Record<string, { az: number; near: number; fwd: number; el?: number }> = {
   '30c833db-a918-4936-a9a0-39f059fbfeae': { az: 40, near: 0.74, fwd: 2.5 },   // 조선대 6 층: 오른쪽 위로 뻗는 긴 복도를 비스듬히 내려다봄 · 칸을 거의 꽉 채움(팀장 12/07 00:51 그림 362)
+  // 테스트 미로 세 층(같은 L2 틀 · 같은 판): 판 동쪽(+x)에서 서쪽을 봄 · 횡단보도가 오른쪽(팀장 12/08 05:53 공개 앱 그림 img4 · img5 「지도 퍼스펙 이렇게」)
+  '4434ba65-2a07-4ec9-b5ca-33fe06755c08': MAZE_PV,   // Go2 X-L2 v5 (미로 · L2 기준 틀)
+  '2987c054-7286-41ec-a863-35bf2558d9f8': MAZE_PV,   // Go2 EDU 조선대-L1 v3 (L2 틀 맞춤)
+  '1c897c19-ff23-47ba-8ae1-96cb8d391329': MAZE_PV,   // Go2 EDU 조선대-HESAI v2 (L2 틀 맞춤)
 };
+/** 판의 미리 보기 방위 줄: 그 판 → 편집 · 되돌리기로 이어진 앞 판(copied_from_id · base_version_id). 없으면 undefined(PV_AZ) */
+export const pvKey = (v: { id: string; copied_from_id?: string | null; base_version_id?: string | null }) =>
+  [v.id, v.copied_from_id, v.base_version_id].find((k): k is string => !!k && !!PV_AZ_OF[k]) ?? v.id;
 /** previewShot + 판별 방위 · 가까이(near = 거리 배율) · fwd = 보는 방향(땅 위)으로 카메라 · 바라보는 점을 함께 옮김(m · 그림이 아래로) */
 export function pvShot(id: string, box: THREE.Box3, floor: number, aspect: number) {
-  const o = PV_AZ_OF[id], s = previewShot(box, floor, aspect, o?.az);
+  const o = PV_AZ_OF[id], s = previewShot(box, floor, aspect, o?.az, o?.el);
   if (o) {
     s.position.sub(s.target).multiplyScalar(o.near).add(s.target);
     const f = new THREE.Vector3(s.target.x - s.position.x, s.target.y - s.position.y, 0).normalize().multiplyScalar(o.fwd);
@@ -143,8 +151,8 @@ export function pvShot(id: string, box: THREE.Box3, floor: number, aspect: numbe
   return s;
 }
 const PV_TOP = 0.84, PV_X = 0.97, PV_BOT = -0.56;
-export function previewShot(box: THREE.Box3, floor: number, aspect: number, azDeg = PV_AZ) {
-  const el = (FULL_EL * Math.PI) / 180, az = (azDeg * Math.PI) / 180, cam = new THREE.PerspectiveCamera(SITE_FOV, aspect, 0.1, 1e6), p = new THREE.Vector3();
+export function previewShot(box: THREE.Box3, floor: number, aspect: number, azDeg = PV_AZ, elDeg = FULL_EL) {
+  const el = (elDeg * Math.PI) / 180, az = (azDeg * Math.PI) / 180, cam = new THREE.PerspectiveCamera(SITE_FOV, aspect, 0.1, 1e6), p = new THREE.Vector3();
   cam.up.set(0, 0, 1);
   const c = box.getCenter(new THREE.Vector3()), fx = Math.sin(az), fy = Math.cos(az), pts: THREE.Vector3[] = [];   // (fx, fy) = 보는 방향(땅 위)
   for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) pts.push(new THREE.Vector3(x, y, z));
@@ -232,7 +240,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
             orbit.update(); draw(); return;
           }
           // 미리 보기(still)도 지도 열기 3D 보기와 같은 첫 시점(팀장 12/04 05:06 정한 각도 · 12/05 16:30 「처음에 두고 3D 로 볼 수 있게」)
-          const north = !top ? (still || pane ? pvShot(v.id, box, z, cam.aspect) : northShot(box, z, cam.aspect)) : null;
+          const north = !top ? (still || pane ? pvShot(pvKey(v), box, z, cam.aspect) : northShot(box, z, cam.aspect)) : null;
           if (top) cam.position.set(c.x, c.y - 0.01, z + d * 1.1);
           else cam.position.copy(north!.position);
           if (north) orbit.target.copy(north.target);
@@ -245,7 +253,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         let fly = 0;
         const home = () => {
           cancelAnimationFrame(fly);
-          const goal = shot ? { position: new THREE.Vector3(...shot.pos), target: new THREE.Vector3(...shot.at) } : (still || pane ? pvShot(v.id, box, z, cam.aspect) : northShot(box, z, cam.aspect)), p0 = cam.position.clone(), t0 = orbit.target.clone(), t1 = performance.now();
+          const goal = shot ? { position: new THREE.Vector3(...shot.pos), target: new THREE.Vector3(...shot.at) } : (still || pane ? pvShot(pvKey(v), box, z, cam.aspect) : northShot(box, z, cam.aspect)), p0 = cam.position.clone(), t0 = orbit.target.clone(), t1 = performance.now();
           const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
           const step = () => {
             const k = calm ? 1 : Math.min(1, (performance.now() - t1) / 1000), e = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2;
