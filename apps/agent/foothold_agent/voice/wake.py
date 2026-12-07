@@ -38,10 +38,12 @@ ECHO_TAIL_S = 1.5   # 낸 말 길이 뒤로 이만큼까지 메아리로 본다 
 ECHO_SIM = 0.6  # 정지 낱말이 든 안내음의 메아리 비슷함 문턱 (echo_score)
 ECHO_EXTRA_S = 0.3  # 들린 말이 낸 말 (voiced_s) 보다 이보다 길면 사람 말이 붙은 것: 메아리 아님
 STOP_FULL_MAX_S = 1.2  # 정지만 듣는 동안 Whisper 는 이보다 짧은 말에만 (긴 말은 Runner._roll_stop 이 말 도중에 본다)
-# 정지만 듣는 동안 시작 위치를 바꾼 빠른 글 (SenseVoice.again, 2 번 더 계산) 도 이보다 짧은 말에만. 긴 말은 Runner._roll_stop 이
-# 말 도중 2 s 창으로 이미 본다. Go2 X 12/07 21:0x: 로봇 안내 중 긴 말 하나에 정지 판정만 14 ~ 27 s (backlog 10 s · 마이크 버림)
-# 가 걸려 뒤 「헤이 풋홀드」 가 밀렸다 (owner-test-2101/CAUSE.md 2 절).
+# 정지만 듣는 동안 시작 위치를 바꾼 빠른 글 (SenseVoice.again, 2 번 더 계산) 은 r3 처럼 늘 한다 (STOP 을 놓치지 않는 쪽이 먼저,
+# Codex VERIFY-2101-R3 막음: 긴 말 3.02 · 4.0 s 에서 그것에만 보이는 「멈춰」). 다만 마이크 줄이 STOP_AGAIN_BACKLOG_S 넘게
+# 밀렸고 말이 STOP_AGAIN_MAX_S 보다 길면 빠른 글 한 번만 (Go2 X 12/07 21:0x: 긴 말 하나에 정지 판정 14 ~ 27 s · backlog 10 s ·
+# 마이크 버림, owner-test-2101/CAUSE.md 2 절). 밀림은 Runner 가 io.backlog_s 로 알려 준다 (Flow.backlog). 조정 12/07 22:48 결정.
 STOP_AGAIN_MAX_S = 3.0
+STOP_AGAIN_BACKLOG_S = 1.0
 
 
 # Whisper (runner.Local) 에 미리 주는 글 (initial_prompt) 의 낱말. 말이 거의 없는 조각에서 Whisper 가 이것을 되읽는다
@@ -304,6 +306,7 @@ class Flow:
 
     def __init__(self, local, names, *, now, listen_s=6.0, threshold=0.75):
         self.local, self.names, self.now = local, list(names), now
+        self.backlog = None   # 마이크 줄에 쌓인 소리 (초) 를 돌려주는 함수 (Runner 가 io.backlog_s 로 채움). 없으면 밀림 없음
         self.wake_names = self.names + [a for n in self.names for a in WAKE_ALIASES.get(n, ()) if a not in self.names]
         self.retry_said = None  # 다시 묻는 말 (Runner._reopen): 다시 연 창 안에서 그 메아리를 앞에서 뗀다
         self.listen_s, self.threshold = listen_s, threshold
@@ -382,11 +385,20 @@ class Flow:
         full = getattr(self.local, 'full', None)
         return None if full is None else full(utterance)
 
+    def _behind(self, utterance):
+        """긴 말이고 마이크 줄이 STOP_AGAIN_BACKLOG_S 넘게 밀렸나 (그때만 시작 위치를 바꾼 받아쓰기를 건너뜀)."""
+        if len(utterance) / 2 / RATE <= STOP_AGAIN_MAX_S or self.backlog is None:
+            return False
+        try:
+            return float(self.backlog()) > STOP_AGAIN_BACKLOG_S
+        except Exception:
+            return False
+
     def stop_heard(self, utterance):
         """정지만 듣는 동안: (정지인가, 글). 빠른 글, 그다음 시작 위치만 바꾼 빠른 글. 정확한 받아쓰기 (Whisper) 는 기다리지 않는다
         (Codex 12/07 10:06: 긴 말의 Whisper 되묻기가 11 s 걸려 뒤 「멈춰」 가 23 s 늦게 잠김). 짧은 말만 Whisper 로 한 번 더."""
         heard = None
-        texts = self._texts(utterance) if len(utterance) / 2 / RATE <= STOP_AGAIN_MAX_S else (self.hear(utterance),)
+        texts = (self.hear(utterance),) if self._behind(utterance) else self._texts(utterance)
         for heard in texts:
             if self.stop_in(heard, utterance):
                 return True, heard

@@ -161,15 +161,20 @@ def test_dual_stop_only_checks_whisper_too():
     assert flow.stop_heard(b'x') == (True, '멈춰')
 
 
-def test_stop_only_long_speech_skips_shifted_again_short_keeps_it():
-    # Go2 X 12/07 21:0x: 안내 중 긴 말 하나의 정지 판정이 14 ~ 27 s. 긴 말 (STOP_AGAIN_MAX_S 넘음) 은 빠른 글 한 번만,
-    # 짧은 말은 예전처럼 시작 위치를 바꿔 한 번 더 (「멈춰」 를 놓치지 않게).
-    from foothold_agent.voice.wake import STOP_AGAIN_MAX_S, RATE
+def test_stop_only_long_speech_skips_shifted_again_only_when_mic_is_behind():
+    # Go2 X 12/07 21:0x: 안내 중 긴 말 하나의 정지 판정이 14 ~ 27 s (backlog 10 s). 마이크 줄이 1 s 넘게 밀린 긴 말만 빠른 글 한 번.
+    # 밀리지 않았으면 r3 처럼 시작 위치를 바꿔 한 번 더 (Codex VERIFY-2101-R3: 3.02 · 4.0 s 에서 그것에만 보이는 「멈춰」).
+    from foothold_agent.voice.wake import STOP_AGAIN_MAX_S, STOP_AGAIN_BACKLOG_S, RATE
     fast = Shifted('먼저.', ['멈춰', '멈춰'])
     flow = Flow(R.Dual(fast, Stt('x')), NAMES, now=Clock())
     long = b'xx' * int(RATE * (STOP_AGAIN_MAX_S + 1))
-    assert flow.stop_heard(long) == (False, '먼저.') and fast.again_calls == 0
-    assert flow.stop_heard(b'xx' * int(RATE * 1.0)) == (True, '멈춰') and fast.again_calls == 1
+    assert flow.stop_heard(long) == (True, '멈춰') and fast.again_calls == 1          # 밀림 정보 없음: r3 그대로
+    lag = [0.0]
+    flow.backlog = lambda: lag[0]
+    assert flow.stop_heard(long) == (True, '멈춰') and fast.again_calls == 2          # 밀리지 않음
+    lag[0] = STOP_AGAIN_BACKLOG_S + 0.1
+    assert flow.stop_heard(long) == (False, '먼저.') and fast.again_calls == 2        # 밀림: 빠른 글 한 번 (남는 위험)
+    assert flow.stop_heard(b'xx' * int(RATE * 1.0)) == (True, '멈춰') and fast.again_calls == 3   # 짧은 말은 밀려도
 
 
 def test_dual_switches_to_whisper_for_good_when_sensevoice_fails():

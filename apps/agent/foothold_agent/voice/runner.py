@@ -683,6 +683,7 @@ class Runner:
     def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic, timeout_s=20.0,
                  local_minute=local_minute, ready_delay_s=0.0, speaker_thread=False, app_reply=None, wake_default=True):
         self.io, self.flow, self.relay, self.actor, self.loop = io, flow, relay, actor, loop
+        flow.backlog = self._backlog_s   # 밀렸을 때만 긴 말의 시작 위치 바꾼 받아쓰기를 건너뜀 (wake.STOP_AGAIN_BACKLOG_S)
         # 깨움 듣기 (서버 voice.wake · 팀장 12/07 13:07): 서버가 아직 안 알렸을 때의 값. attach (실기) 도 True: 깨움 기능이 없는 서버 (8830 7f6f58dca) 에서도 「헤이 풋홀드」 가 되게 (12/07 16:31). 서버가 enabled=false 를 보내면 꺼짐
         self.wake_default = wake_default
         self.cmd_wake_key = None  # 지금 명령 스레드의 말을 받아쓰기 전 _wake_key (handle 이 봄)
@@ -851,14 +852,17 @@ class Runner:
             self.spoke = (self.spoke + [(self.speak_from, t)])[-SPOKE_KEEP:]
             self.speak_from = None
 
-    def _recorded_end(self):
-        """지금 받은 조각의 녹음 끝 시각: 지금 - 마이크 줄에 남은 소리 (io.backlog_s, 없으면 0)."""
+    def _backlog_s(self):
+        """마이크 줄에 남은 소리 (초, io.backlog_s, 없거나 못 읽으면 0)."""
         backlog = getattr(self.io, 'backlog_s', None)
         try:
-            lag = float(backlog()) if callable(backlog) else 0.0
+            return max(0.0, float(backlog())) if callable(backlog) else 0.0
         except Exception:
-            lag = 0.0
-        return self.now() - max(0.0, lag)
+            return 0.0
+
+    def _recorded_end(self):
+        """지금 받은 조각의 녹음 끝 시각: 지금 - 마이크 줄에 남은 소리 (io.backlog_s, 없으면 0)."""
+        return self.now() - self._backlog_s()
 
     def _guarded(self, seconds):
         """녹음 구간 [끝 - seconds, 끝] 이 재생 구간 (+ ECHO_GUARD_S) 과 겹치는가."""
