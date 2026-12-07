@@ -38,19 +38,26 @@ ROBOT_STOP_SAYS = ('정지했습니다', '정지하였습니다', '동작을 멈
                    '정지 잠금 모드가 활성화되어 있습니다.')
 
 
-def stop_anywhere(text):
-    """정지 낱말 (STOP_ANY) 이 말 어디에든 있고, 로봇 자기 말 (ROBOT_STOP_SAYS) 의 메아리가 아니면 True."""
+def robot_echo(text):
+    """정지 낱말이 든 로봇 자기 말 (ROBOT_STOP_SAYS) 의 메아리면 True: 들린 정지 낱말이 모두 그 로봇 말에 있고,
+    들린 글 자모의 70 % 이상이 차례대로 들어 있음. 사람 「멈춰」 가 겹치면 그 낱말이 로봇 말에 없어 메아리가 아니다."""
     f = flat(text)
-    if not any(w in f for w in STOP_ANY):
+    words = [w for w in STOP_ANY if w in f]
+    if not words:
         return False
-    heard, words = jamo(f), [w for w in STOP_ANY if w in f]
-    for say in ROBOT_STOP_SAYS:   # 들린 정지 낱말이 모두 그 로봇 말에 있고, 들린 글 자모의 70 % 이상이 차례대로 들어 있으면 메아리
+    heard = jamo(f)
+    for say in ROBOT_STOP_SAYS:
         if not all(w in flat(say) for w in words):
             continue
         blocks = SequenceMatcher(None, heard, jamo(flat(say)), autojunk=False).get_matching_blocks()
         if sum(b.size for b in blocks) >= 0.7 * len(heard):
-            return False
-    return True
+            return True
+    return False
+
+
+def stop_anywhere(text):
+    """정지 낱말 (STOP_ANY) 이 말 어디에든 있고, 로봇 자기 말 (ROBOT_STOP_SAYS) 의 메아리가 아니면 True."""
+    return any(w in flat(text) for w in STOP_ANY) and not robot_echo(text)
 
 
 def stop_said(text, names, threshold=0.75):
@@ -317,6 +324,17 @@ class Flow:
                 self.last = {'heard': heard, 'score': None}
                 return 'echo', None
             self.last = {'heard': rest, 'score': None}
+            if not stop_phrase(rest) and robot_echo(rest):
+                # 로봇 자기 안내음 (「정지 잠금을 해제했습니다」 · 「정지하였습니다」) 메아리: 서버로 보내지 않는다. 서버가 「정지」 를
+                # 읽어 STOP 을 걸었다 (Codex 12/07 09:16). 창은 그대로, 사람이 겹쳐 말한 「멈춰」 는 메아리가 아니라 아래에서 정지.
+                # 빠른 글이 사람 말을 묻었을 수 있어 정확한 받아쓰기로 한 번 더 (메아리 아닌 정지 낱말이면 정지).
+                again = self._full(utterance)
+                again = None if again is None else strip_ack(again)  # 대답 메아리는 떼고 본다
+                if again is not None and stop_said(again, self.names, self.threshold):
+                    self.last = {'heard': again, 'score': None}
+                    return 'stop', utterance
+                self.until = until
+                return 'echo', None
             if stop_said(rest, self.names, self.threshold):  # 「헤이 <이름> 멈춰」 도 (Codex 6 차 P2)
                 return 'stop', utterance
             return 'command', utterance

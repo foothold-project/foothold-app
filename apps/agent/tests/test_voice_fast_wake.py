@@ -314,3 +314,24 @@ def test_every_reply_with_a_stop_word_is_a_known_echo():
     says = {t for t in re.findall(r"'([^'\n]*[가-힣][^'\n]*)'", make) if any(w in flat(t) for w in STOP_ANY)}
     assert says and {flat(t) for t in says} <= {flat(t) for t in ROBOT_STOP_SAYS}
     assert not any(stop_anywhere(t) for t in says)
+
+
+@pytest.mark.parametrize('heard', ['정지 참금 해제했습니다.', '정지하 였 습니다.', '네 말씀하세요 정지하였습니다'])
+def test_robot_cue_echo_right_after_wake_is_not_sent_to_the_server(heard):
+    # Codex 12/07 09:16: 깨운 직후 unlatched.wav · cue-stop.wav 메아리가 명령으로 서버에 가서 「정지」 로 읽혀 STOP 을 걸었다
+    fast, full = Stt(heard), Stt(heard)
+    flow = Flow(R.Dual(fast, full), R.sense_names(NAMES), now=Clock())
+    flow.until = flow.now() + 6.0
+    assert flow.step(b'x') == ('echo', None)
+    assert flow.until is not None, '메아리를 버려도 깨운 창은 그대로 (다음 명령을 듣는다)'
+
+
+@pytest.mark.parametrize('fast_text, full_text', [
+    ('정지하였습니다 멈춰', '정지하였습니다 멈춰'),             # 빠른 글에 사람 「멈춰」 가 들림
+    ('정지 잠금을 해제했습니다', '정지 잠금을 해제했습니다 멈춰 주세요'),  # 빠른 글이 사람 말을 묻음: 정확한 받아쓰기가 잡음
+    ('정지', '정지'),                                           # 말 전체가 정지 말이면 메아리 여부 없이 정지
+])
+def test_a_person_stop_over_the_robot_cue_still_stops(fast_text, full_text):
+    flow = Flow(R.Dual(Stt(fast_text), Stt(full_text)), R.sense_names(NAMES), now=Clock())
+    flow.until = flow.now() + 6.0
+    assert flow.step(b'x') == ('stop', b'x')
