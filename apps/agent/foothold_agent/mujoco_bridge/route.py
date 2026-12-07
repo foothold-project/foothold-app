@@ -17,6 +17,7 @@ Velocity values stay inside SIMULATION_LIMITS (vx <= .6, |wz| <= .5). No pose
 """
 from foothold_agent import USER_AGENT
 import heapq
+import logging
 import math
 import time
 
@@ -256,6 +257,8 @@ class LocalNav:
         self.progress = self.backout_until = None
         self.short = False
         self.replans, self.goal_xy, self.goal_grid = 0, None, None
+        self.moved = False  # the active goal is a retargeted point (_retarget)
+        self.retargets = {'moved': 0, 'skip': 0}  # AME-2 arena waypoints moved into a trained bay · skipped (_retarget)
         self.target_yaw = self.yaw_deadline = None
         self.yaw_aligning = False
         # Walking mode now (__main__: SimGait.current) and whether a goal is the run's last one (ScenarioRun step).
@@ -297,12 +300,18 @@ class LocalNav:
             self.follower.reset()
             self.target_yaw, self.yaw_deadline = point.get('yaw'), None
             self.yaw_aligning = False
+            self.moved = False
             if pose is None:
                 self._finish(binding, 'ABORTED', 'NO_POSE')
                 return
             grid = self.grids.get(binding.map_sha)
             if grid is not None and self.gait() == 'ame2':
                 grid = getattr(grid, 'ame2', grid)  # terrain the AME-2 policy climbs stays open (__main__.shape_grid)
+                retarget = getattr(grid, 'retarget', None)  # obstacle-arena only (__main__.ame2_retarget)
+                if retarget is not None:
+                    point = self._retarget(binding, retarget, point)
+                    if point is None:
+                        return
             self.replans = 0
             self._plan(binding, grid, pose, (point['x'], point['y']))
         if self.active is None:
@@ -384,6 +393,29 @@ class LocalNav:
             self._finish(self.active, 'SUCCEEDED', dict(pose=pose[1:4]))
             return
         self._intent(velocity, self._target(pose) if ame2 and any(velocity) else None)
+
+    def _retarget(self, binding, retarget, point):
+        """AME-2 on the obstacle arena: a waypoint inside a bay the policy never trained on is moved into the nearest
+        trained bay (a new point), or skipped as STUCK when that is too far (None). The moved point is never reported as
+        the waypoint's arrival (ScenarioRun proves arrival at the mission's own point): reaching it ends the goal as STUCK,
+        which the sim run skips as ROUTE_RECOVERY and goes on (_finish). Counts stay in
+        self.retargets and every change is one log line (agent.log AME2_RETARGET) and one self.log entry."""
+        got = retarget(point['x'], point['y'])
+        if got[0] == 'keep':
+            return point
+        self.retargets[got[0]] += 1
+        detail = dict(at=(point['x'], point['y']), bay=got[-1] if got[0] == 'skip' else got[3])
+        if got[0] == 'moved':
+            detail.update(to=(got[1], got[2]), into=got[4])
+            point = dict(point, x=got[1], y=got[2])
+            self.moved, self.target_yaw = True, None  # the waypoint's own heading means nothing at the moved point
+        self.log.append(('retarget', binding.run_id, binding.goal_id, dict(detail, kind=got[0])))
+        logging.getLogger(__name__).info('AME2_RETARGET %s run_id=%s goal=%s %s moved=%d skipped=%d', got[0], binding.run_id,
+                                         binding.goal_id, detail, self.retargets['moved'], self.retargets['skip'])
+        if got[0] == 'skip':
+            self._finish(binding, 'ABORTED', 'STUCK')
+            return None
+        return point
 
     def _intent(self, velocity, target=None):
         self._world(target)
@@ -508,6 +540,10 @@ class LocalNav:
         return True
 
     def _finish(self, binding, result, detail):
+        if result == 'SUCCEEDED' and self.moved:  # walked the trained bay instead of the waypoint: skipped, not arrived
+            self.log.append(('retarget_reached', binding.run_id, binding.goal_id, detail))
+            result, detail = 'ABORTED', 'STUCK'
+        self.moved = False
         self._world(None)
         self.nav.feedback(binding, detail if detail in ('NO_PATH', 'STUCK') else result)
         self.progress = self.backout_until = None

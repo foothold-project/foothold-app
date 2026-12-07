@@ -569,3 +569,43 @@ def test_ame2_last_vertex_shown_no_nearer_than_lead_so_the_policy_walks_into_the
     assert abs(math.atan2(y - 1.95, x + 2.83) - math.atan2(2.35 - 1.95, -2.9 + 2.83)) < 1e-9  # same line, past it
     assert local._target((0, -2.9, 1.0, 1.95))[:2] == (-2.9, 2.35)  # 1.35 m off: the vertex itself
     assert local.AME2_LEAD_M > local.AME2_REACH_M
+
+
+@pytest.mark.parametrize('gait', ['ame2', 'start'])
+def test_ame2_arena_retarget_moves_the_waypoint_for_ame2_only(r, gait):
+    """12/07 조정 07:42: 경기장 grid.ame2.retarget (__main__.ame2_retarget) 은 AME-2 걸음일 때만 경유점을 바꾸고 개수 · 기록을 남긴다.
+    다른 걸음은 같은 지도에서도 임무 경유점 그대로 (plain grid 에는 retarget 이 없다)."""
+    sim, local = rig(r, [(8., 3.)])
+    local.gait = lambda: gait
+    plain = room_with_door()
+    plain.ame2 = room_with_door()
+    plain.ame2.retarget = lambda x, y: ('moved', 2., 4., 'oa-31', 'oa-14')
+    local.grids[SHA] = plain
+    r.data['waypoints'][0].pop('yaw')
+    start(r)
+    assert advance(r, sim, local, 60, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    goal = next(e[3]['goal'] for e in local.log if e[0] == 'goal')
+    moved = [e for e in local.log if e[0] == 'retarget']
+    if gait == 'ame2':
+        assert goal == (2., 4.) and local.retargets == {'moved': 1, 'skip': 0}
+        assert moved[0][3] == dict(at=(8., 3.), bay='oa-31', to=(2., 4.), into='oa-14', kind='moved')
+        assert math.hypot(sim.x - 2., sim.y - 4.) < .5
+        assert any(e[0] == 'retarget_reached' for e in local.log)                   # 옮긴 점 도착은 도착 아님
+        assert any(e[0] == 'result' and e[3] == dict(result='ABORTED', detail='STUCK') for e in local.log)
+    else:
+        assert goal == (8., 3.) and local.retargets == {'moved': 0, 'skip': 0} and not moved
+
+
+def test_ame2_arena_retarget_skip_ends_the_waypoint_as_stuck(r):
+    sim, local = rig(r, [(8., 3.), (2., 4.)])
+    local.gait = lambda: 'ame2'
+    local.stuck_maps = frozenset({SHA})
+    plain = room_with_door()
+    plain.ame2 = room_with_door()
+    plain.ame2.retarget = lambda x, y: ('skip', 'oa-01') if x > 5 else ('keep', x, y)
+    local.grids[SHA] = plain
+    start(r)
+    assert advance(r, sim, local, 60, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    assert local.retargets == {'moved': 0, 'skip': 1}
+    assert any(e[0] == 'result' and e[3]['detail'] == 'STUCK' for e in local.log)
+    assert math.hypot(sim.x - 2., sim.y - 4.) < .5
