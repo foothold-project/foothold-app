@@ -167,6 +167,10 @@ class Go2Sink:
         # 결과 기록 실 (start_threads 뒤): 출력 워커는 기록을 기다리지 않는다 (Codex VERIFY-SIT 2 차 막음 3)
         self._log_wake = threading.Event()
         self._log_thread = None
+        # 기록 실 전용 출력 (산 워커에서만): 정지 길 (GO2_STOP_RESULT 등) 이 쓰는 공용 핸들러와 잠금을 나누지 않는다.
+        # 공용 핸들러가 결과 줄을 쓰다 막히면 출력 잠금을 쥔 정상 워커의 정지 기록도 막혔다 (Codex VERIFY-SIT-3 막음 2).
+        # 에이전트는 루트 핸들러 없이 (lastResort · 표준 오류 · 글만) 기록하므로 같은 꼴로 쓴다.
+        self._results_log = None
         if type(phone_watchdog) is not bool:
             raise ValueError('phone_watchdog must be a boolean')
         self._phone_watchdog = phone_watchdog
@@ -797,14 +801,14 @@ class Go2Sink:
                 line = self._posture_log.popleft()
             except IndexError:
                 break
-            logging.getLogger(__name__).warning(
+            (self._results_log or logging.getLogger(__name__)).warning(
                 'GO2_POSTURE_RESULT request_id=%s action=%s status=%s code=%s', *line)
         while True:
             try:
                 line = self._action_log.popleft()
             except IndexError:
                 return
-            logging.getLogger(__name__).warning(
+            (self._results_log or logging.getLogger(__name__)).warning(
                 'GO2_ACTION_RESULT request_id=%s action=%s status=%s code=%s sdk_code=%s '
                 'state=%s motion_state=%s still=%s settled=%s', *line)
 
@@ -2106,6 +2110,11 @@ class Go2Sink:
                     except Exception:   # noqa: BLE001 - 기록 실패가 출력 길을 멈추지 않게
                         pass
                 self._flush_posture_log()
+            results_log = logging.getLogger(__name__ + '.results.%x' % id(self))
+            results_log.propagate = False
+            results_log.setLevel(logging.WARNING)
+            results_log.handlers = [logging.StreamHandler(sys.stderr)]
+            self._results_log = results_log
             # 출력 워커 둘 (_threads) 과 따로: _require_workers 는 그 둘만 센다
             self._log_thread = threading.Thread(target=results, name='fh-go2-results', daemon=True)
             self._log_thread.start()

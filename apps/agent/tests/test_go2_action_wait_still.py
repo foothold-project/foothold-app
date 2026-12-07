@@ -238,16 +238,72 @@ def test_live_output_worker_does_not_wait_for_the_result_log():
         if entered.is_set():
             following.set()
         return original()
-    logger = logging.getLogger('foothold_agent.go2_direct.sink')
-    blocking = Blocking(); logger.addHandler(blocking)
+    blocking = Blocking()
     sink.drain = counted
     sink._offline_test_mode = False
     try:
         sink.start_threads()
+        sink._results_log.addHandler(blocking)   # 산 워커의 결과 줄은 기록 실 전용 핸들러로 간다
         assert entered.wait(1), sink.actions.result
         assert following.wait(.15)   # 기록이 막혀도 정상 출력 다음 틱은 돈다
     finally:
         release.set()
-        logger.removeHandler(blocking)
         sink.close()
     assert len(calls) == 1
+
+
+def test_blocked_result_log_does_not_hold_the_stop_path_handler():
+    """Codex VERIFY-SIT-3 막음 2: 결과 줄을 쓰다 막혀도 정지 길 기록 (공용 핸들러) 과 출력 잠금은 막히지 않는다."""
+    import threading
+    clock, sink, normal, _, _, _, measured, frame = rig(0)
+    settle(clock, measured, sink, .5)
+    normal.Sit = lambda: 0
+    send(frame, 'Sit')
+    entered, release, stop_logged = threading.Event(), threading.Event(), threading.Event()
+
+    class Shared(logging.Handler):
+        def emit(self, record):
+            if record.msg.startswith('GO2_STOP_RESULT') and entered.is_set():
+                stop_logged.set()
+            assert not record.msg.startswith('GO2_ACTION_RESULT')   # 결과 줄은 공용 핸들러를 거치지 않음
+
+    class Blocking(logging.Handler):
+        def emit(self, record):
+            if 'SDK_ACCEPTED' in record.getMessage():
+                entered.set()
+                release.wait(2)
+    root = logging.getLogger(); shared = Shared(); root.addHandler(shared)
+    sink._offline_test_mode = False
+    try:
+        sink.start_threads()
+        sink._results_log.addHandler(Blocking())
+        assert entered.wait(1), sink.actions.result
+        threading.Thread(target=frame, args=('stop',), kwargs={'stop_ref': 25}).start()
+        assert stop_logged.wait(.15)
+        got = threading.Event()
+        threading.Thread(target=lambda: sink._output.acquire() and (got.set(), sink._output.release())).start()
+        assert got.wait(.15)
+    finally:
+        release.set()
+        root.removeHandler(shared)
+        sink.close()
+
+
+def test_lowlevel_action_waits_for_app_move_target_zero(tmp_path, monkeypatch):
+    """Codex VERIFY-SIT-3 막음 1: START 에서 앱 · 음성 이동 목표가 살아 있으면 실행기 키를 보내지 않는다 (순정 MOVING 과 같은 규칙)."""
+    import socket
+    from test_go2_actions import start_rig, recv_key
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind(('127.0.0.1', 0)); rx.settimeout(.05)
+    try:
+        _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, rx.getsockname()[1])
+        sink.latched = False
+        sink.pending = (.6, 0., 0.)   # 받은 이동 목표 (앱 · 조이스틱 · 음성 이동)
+        send(frame, 'Sit')
+        assert (sink.actions.result['status'], sink.actions.result['code']) == ('REJECTED', 'MOVING')
+        with pytest.raises(socket.timeout):
+            recv_key(rx)
+        sink.pending = (0., 0., 0.); sink._ramp_velocity = (0., 0., 0.)
+        send(frame, 'Sit', request_id='after')
+        assert sink.actions.result['code'] == 'RUNNER_SENT'
+    finally:
+        rx.close()
