@@ -74,6 +74,25 @@ def blocked(g, x, y):
 
 
 
+def walk_len(mine):
+    """걸은 거리 = 같은 지도 판 자취 점 사이 거리 합 · 점 2 개 미만 None"""
+    return sum(math.dist(a[1:3], b[1:3]) for a, b in zip(mine, mine[1:]) if a[3] == b[3]) if len(mine) >= 2 else None
+
+
+def end_soc(path, end):
+    """끝 배터리 = 끝난 시각의 값 또는 가장 가까운 뒤 값 (서버가 끝 보고를 받은 순간 적은 끝 표본 · runs.apply_report).
+    끝 앞 위치 표본의 soc 는 59 초 전이라도 끝 값이 아님 = 없으면 None (Codex 재검증 31)"""
+    for p in sorted((p for p in path or [] if isinstance(p, dict) and isinstance(p.get('soc'), (int, float))),
+                    key=lambda p: str(p.get('at'))):
+        try:
+            after = datetime.fromisoformat(p['at']) >= end
+        except (TypeError, ValueError):
+            after = False
+        if after:
+            return float(p['soc'])
+    return None
+
+
 def run_checks(db, run, files_root):
     """C.RunChecks of a finished run, or None while it runs."""
     if run.ended_at is None:
@@ -126,19 +145,7 @@ def run_checks(db, run, files_root):
         Event.code == 'ROBOT_FALL_OBSERVED', Event.at >= start, Event.at <= end + timedelta(seconds=5))).all())
     if run.fail_code == 'ROBOT_FALLEN' and not falls:
         falls = 1
-    walk = sum(math.dist(a[1:3], b[1:3]) for a, b in zip(mine, mine[1:]) if a[3] == b[3]) if len(mine) >= 2 else None
-    # 끝 배터리 = 끝난 시각의 값 또는 가장 가까운 뒤 값 (서버가 끝 보고를 받은 순간 적은 끝 표본 · runs.apply_report).
-    # 끝 앞 위치 표본의 soc 는 59 초 전이라도 끝 값이 아님 = 없으면 null (Codex 재검증 31)
-    soc = None
-    for p in sorted((p for p in run.path_actual or [] if isinstance(p, dict) and isinstance(p.get('soc'), (int, float))),
-                    key=lambda p: str(p.get('at'))):
-        try:
-            after = datetime.fromisoformat(p['at']) >= end
-        except (TypeError, ValueError):
-            after = False
-        if after:
-            soc = float(p['soc'])
-            break
+    walk, soc = walk_len(mine), end_soc(run.path_actual, end)
     return C.RunChecks(walk_m=round(walk, 1) if walk is not None else None, end_battery_pct=round(soc, 1) if soc is not None else None,
         path_samples=len(mine), peers_checked=peers, overlap_m=OVERLAP_M, contact_m=CONTACT_M,
         closest_m=round(closest[0], 2) if closest else None, closest_robot=closest[1] if closest else None,
