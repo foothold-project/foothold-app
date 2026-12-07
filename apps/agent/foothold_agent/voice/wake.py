@@ -371,16 +371,14 @@ class Flow:
         full = getattr(self.local, 'full', None)
         return None if full is None else full(utterance)
 
-    def stop_heard(self, utterance, whisper=True):
+    def stop_heard(self, utterance):
         """정지만 듣는 동안: (정지인가, 글). 빠른 글, 그다음 시작 위치만 바꾼 빠른 글. 정확한 받아쓰기 (Whisper) 는 기다리지 않는다
-        (Codex 12/07 10:06: 긴 말의 Whisper 되묻기가 11 s 걸려 뒤 「멈춰」 가 23 s 늦게 잠김). 짧은 말만 Whisper 로 한 번 더.
-        whisper=False (로봇이 말하는 중 · 메아리 창): Whisper 단독 정지는 받지 않는다 (안내음 조각을 「초, 초, 멈춰」 · 「풋홀드, 정지」
-        로 받아씀 · Codex VERIFY-ECHO · voice-1654 7 절 안 2). 빠른 글 (SenseVoice) 이 정지 낱말을 들으면 그대로 정지."""
+        (Codex 12/07 10:06: 긴 말의 Whisper 되묻기가 11 s 걸려 뒤 「멈춰」 가 23 s 늦게 잠김). 짧은 말만 Whisper 로 한 번 더."""
         heard = None
         for heard in self._texts(utterance):
             if self.stop_in(heard, utterance):
                 return True, heard
-        if whisper and len(utterance) / 2 / RATE <= STOP_FULL_MAX_S:  # 짧은 말만 정확한 받아쓰기로 한 번 더 (빠른 글이 「멈춰」 를 「먼저」 로)
+        if len(utterance) / 2 / RATE <= STOP_FULL_MAX_S:  # 짧은 말만 정확한 받아쓰기로 한 번 더 (빠른 글이 「멈춰」 를 「먼저」 로)
             again = self._full(utterance)
             # Whisper 가 prompt 를 되읽은 글은 정지로 보지 않는다 (빠른 글 · SenseVoice 길은 그대로)
             if again is not None and not prompt_echo(again) and self.stop_in(again, utterance):
