@@ -774,14 +774,16 @@ class Realtime:
                                                          log_at=float('-inf'))
         if len(path.points) == POSE_BUFFER and peer is not None:
             self.note_pose_drop(peer, 'buffer_full')   # DB 가 10 분 넘게 못 받을 때만 가장 오랜 점부터
+        got = None
         if run_id is None:   # 받은 순간 서버가 아는 이 로봇의 끝나지 않은 실행: 끝 보고가 먼저 커밋돼도 그 실행에 붙인다
             from .runs import TERMINAL
+            got = datetime.now(timezone.utc)   # 끝 보고보다 늦게 받은 점은 그 실행에서 뺀다 (sample_paths · Codex 4 차 1)
             run = (self.__dict__.get('runs') or {}).get(rid) or {}
             run_id = run.get('run_id') if run.get('status') not in TERMINAL else None
             if run_id is not None and str(run_id) in self.__dict__.get('closed_runs', ()):
                 run_id = None   # 끝 보고는 커밋됐는데 화면 상태가 아직 옛 값: 그 실행 것으로 적지 않음 (Codex 3 차 1)
         path.seq += 1
-        path.points.append((path.seq, pose, at, str(run_id) if run_id else None))
+        path.points.append((path.seq, pose, at, str(run_id) if run_id else None, got))
         if self.pose_task is None or self.pose_task.done():
             self.pose_task = asyncio.create_task(self.pose_writer())
 
@@ -798,7 +800,7 @@ class Realtime:
         batch = list(path.points)
         last = batch[-1][0]
         task = asyncio.ensure_future(asyncio.to_thread(sample_paths, self.pose_factory, self.settings.org_id, rid,
-                                                       [(pose, at, run) for _, pose, at, run in batch], wait=wait))
+                                                       [(pose, at, run, got) for _, pose, at, run, got in batch], wait=wait))
 
         def done(task):
             if task.cancelled():
@@ -855,11 +857,12 @@ class Realtime:
                             break
                         with suppress(Exception):
                             await asyncio.shield(task)
-        left = {rid: [[pose, at.isoformat(), run] for _, pose, at, run in path.points]
+        left = {rid: [[pose, at.isoformat(), run] for _, pose, at, run, _ in path.points]
                 for rid, path in self.pose_paths.items() if path.points}
         self.pose_paths = {}
         if not left:
             return
+        self.spool_restored = {}   # 새 파일이 앞 복원분까지 담는다: 늦게 끝난 앞 복원 쓰기가 이 파일을 지우지 않게 (Codex 4 차 2)
         spool = self.pose_spool()
         try:
             def write():

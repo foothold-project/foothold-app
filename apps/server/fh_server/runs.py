@@ -972,7 +972,7 @@ def sample_paths(factory, org_id, rid, items, *, wait=False):
     받을 때 실행을 알면 그 실행에, 모르면 그 시각에 돌던 실행에 붙인다. 이미 끝난 실행이면 끝 표지 앞에 넣는다: 자취 연결이
     막힌 동안 끝 보고가 먼저 커밋돼도 점을 잃지 않는다 (Codex VERIFY-1013 2 차 2 절)."""
     keys = ('x', 'y', 'yaw', 'floor_id', 'map_version_id')
-    items = sorted(((i[0], i[1], i[2] if len(i) > 2 else None) for i in items
+    items = sorted(((i[0], i[1], i[2] if len(i) > 2 else None, i[3] if len(i) > 3 else None) for i in items
                     if all(i[0].get(k) is not None for k in keys)), key=lambda i: i[1])
     if not items:
         return None
@@ -984,12 +984,12 @@ def sample_paths(factory, org_id, rid, items, *, wait=False):
         if live is None and not wait and db.scalar(select(Run.id).where(*robot, Run.status.not_in(TERMINAL)).limit(1)):
             return 'locked'
         mine, tagged, early = [], {}, []
-        for pose, at, run in items:
+        for pose, at, run, got in items:
             if live is not None and (run == str(live.id) or (run is None and live.started_at is not None
                                                              and at >= live.started_at)):
                 mine.append((pose, at))
             elif run is not None and (live is None or run != str(live.id)):
-                tagged.setdefault(run, []).append((pose, at))
+                tagged.setdefault(run, []).append((pose, at, got))
             else:
                 early.append((pose, at))
         for run, group in tagged.items():   # 받을 때 돌던 실행 · 그 뒤 끝남
@@ -1002,6 +1002,8 @@ def sample_paths(factory, org_id, rid, items, *, wait=False):
                 if not wait and db.scalar(select(Run.id).where(*robot, Run.id == key)):
                     return 'locked'
                 continue
+            group = [(pose, at) for pose, at, got in group   # 끝 보고 받은 뒤 서버가 받은 점은 그 실행 것이 아님 (Codex 4 차 1)
+                     if got is None or ended.ended_at is None or got <= ended.ended_at]
             points = path_points(group, ended.floor_id, ended.map_version_id, ended.started_at, None, (ended[5], ended[6]))
             if points:
                 db.execute(update(Run).where(Run.id == ended.id).values(path_actual=insert_path(points)))
