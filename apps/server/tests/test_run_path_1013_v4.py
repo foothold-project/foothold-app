@@ -4,7 +4,9 @@ spool-race.py). 도움 함수는 Codex pose_lifecycle.py 의 것을 그대로 �
 2. 앞 복원 쓰기가 늦게 끝나도, 그 사이 끌 때 저장한 spool 대체 파일을 지우지 않는다.
 3. 종료 뒤 받은 점이 spool 로 넘어가 다음 기동에 복원돼도 끝난 실행에 넣지 않는다.
 4. Codex 6 차 sixth/probe-spool-compat.py: 받은 시각이 없는 예전 3 칸 spool 점은 시각으로만 붙는다. 끝 시각 안의 점은
-   끝 표지 앞에 남고, 끝난 뒤 점은 끝난 실행에 들어가지 않는다 (탐침의 mixed 기대값만 이 규칙으로 바꿈)."""
+   끝 표지 앞에 남고, 끝난 뒤 점은 끝난 실행에 들어가지 않는다 (탐침의 mixed 기대값만 이 규칙으로 바꿈).
+5. Codex 배포 검증 probe_mixed_spool.py: 같은 끝난 실행의 앞 점 (예전 3 칸 · 꼬리표 없음) 과 뒤 점 (꼬리표) 이 함께
+   복원돼도 앞 점이 버려지지 않고 시각 순서로 끝 표지 앞에 남는다."""
 from datetime import datetime, timedelta, timezone
 import json
 import threading
@@ -277,3 +279,46 @@ def test_spool_startup_compatibility(seeded, tmp_path, format_and_result):
                   "REPLAY", xs(state), "SPOOL_REMOVED", not spool.exists())
     finally:
         app.state.engine.dispose()
+
+
+@pytest.mark.parametrize("first_format", ["all_tagged_control", "legacy_3_fields", "current_no_tag"])
+def test_replaying_valid_early_and_late_points(seeded, tmp_path, first_format):
+    fixture = maps.__wrapped__(seeded, tmp_path)
+    metadata = next(fixture)
+    state = scenario.__wrapped__(metadata, seeded)
+    try:
+        moving(state)
+        with agent(state["client"], seeded) as websocket:
+            websocket.send_json(wire_state(state, 0.0))
+            until(lambda: xs(state) == [0.0])
+            time.sleep(1.1)
+            early = datetime.now(timezone.utc)
+            time.sleep(1.1)
+            late = datetime.now(timezone.utc)
+            send_terminal(state, websocket)
+            assert xs(state) == [0.0, None]
+            with state["factory"]() as db:
+                run = db.get(Run, UUID(state["started"]["run_id"]))
+                assert run.started_at < early < late < run.ended_at
+    finally:
+        fixture.close()
+
+    settings = Settings(seeded["urls"]["app"], seeded["org"], files_root=str(metadata[2]))
+    reboot = create_app(settings)
+    spool = reboot.state.realtime.pose_spool()
+    rid = str(seeded["robots"]["mine"])
+    run_id = state["started"]["run_id"]
+    first = [wire_state(state, 7.0)["pose"], early.isoformat(), run_id]
+    if first_format != "legacy_3_fields":
+        first += [early.isoformat()]
+    if first_format == "current_no_tag":
+        first[2] = None
+    second = [wire_state(state, 8.0)["pose"], late.isoformat(), run_id, late.isoformat()]
+    spool.parent.mkdir(parents=True, exist_ok=True)
+    spool.write_text(json.dumps({rid: [first, second]}))
+    try:
+        with TestClient(reboot, base_url="https://testserver"):
+            until(lambda: not spool.exists() and not reboot.state.realtime.pose_paths)
+            assert xs(state) == [0.0, 7.0, 8.0, None]
+    finally:
+        reboot.state.engine.dispose()
