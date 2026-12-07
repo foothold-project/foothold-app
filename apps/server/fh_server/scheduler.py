@@ -338,7 +338,7 @@ def started(factory, org_id, at):
 
 def charging(factory, org_id, at, ids=None):
     """{robot_id: slot end or None} for demo simulation robots (S16): the end while a BATTERY_SWAP slot covers `at`.
-    ids (a dict) gets robot_id -> that slot's id (the one with the latest end), the sim.charge slot.
+    ids (a dict) gets robot_id -> (that slot's id, its start) (the one with the latest end), the sim.charge slot.
 
     Same rule as GET /robots/availability state CHARGING (schedule.py). The agent passes it to the MuJoCo
     child, whose battery then rises at the charger rate (apps/simagent/vitals.mjs CHARGER)."""
@@ -354,19 +354,21 @@ def charging(factory, org_id, at, ids=None):
         if not robots:
             return {}
         ends = {}
-        for sid, rid, end in db.execute(select(ScheduleSlot.id, ScheduleSlot.robot_id, ScheduleSlot.end_at).where(
+        for sid, rid, start, end in db.execute(select(ScheduleSlot.id, ScheduleSlot.robot_id, ScheduleSlot.start_at,
+                ScheduleSlot.end_at).where(
                 ScheduleSlot.org_id == org_id, ScheduleSlot.robot_id.in_(robots), ScheduleSlot.kind == 'BATTERY_SWAP',
                 ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).order_by(ScheduleSlot.end_at)):
             ends[rid] = end  # overlapping swap slots: the latest end
             if ids is not None:
-                ids[str(rid)] = str(sid)
+                ids[str(rid)] = (str(sid), start)
         return {str(rid): ends.get(rid) for rid in robots}
 
 
 def slot_ends(factory, org_id, slot_ids):
-    """{slot id: end_at} of the BATTERY_SWAP rows still in the DB (Scheduler.swaps_ended)."""
+    """{slot id: (robot id, start_at, end_at)} of the BATTERY_SWAP rows still in the DB (Scheduler.swaps_ended)."""
     with factory() as db:
-        return {str(sid): end for sid, end in db.execute(select(ScheduleSlot.id, ScheduleSlot.end_at).where(
+        return {str(sid): (str(rid), start, end) for sid, rid, start, end in db.execute(select(
+            ScheduleSlot.id, ScheduleSlot.robot_id, ScheduleSlot.start_at, ScheduleSlot.end_at).where(
             ScheduleSlot.org_id == org_id, ScheduleSlot.kind == 'BATTERY_SWAP',
             ScheduleSlot.id.in_([UUID(i) for i in slot_ids])))}
 
@@ -378,6 +380,8 @@ def in_maintenance(factory, org_id, at):
             ScheduleSlot.kind == 'MAINTENANCE', ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at))}
 
 
+SWAP_ON_SLACK = timedelta(seconds=2)     # 교체 칸 첫 on 이 칸 시작보다 늦어도 되는 만큼 (틱 1 초 + 여유)
+SWAP_PLANNED_KEEP = timedelta(hours=1)   # 판정 못 한 첫 on 기록을 칸 끝 뒤 이만큼만 둔다
 CHARGE_REACH_M = 0.8      # 충전 자리에 닿았다고 보는 거리 (데모 시뮬, mai 11/30)
 CHARGE_START_BELOW = 90   # 이 아래에서만 새로 꽂는다 (서기 · 엎드리기 깜빡임 막기)
 CHARGE_FULL = 95          # 여기까지 차면 뺀다
@@ -581,32 +585,35 @@ class Scheduler:
 
     @property
     def swap_planned(self):
-        """slot id -> the end its first on carried (charge). A slot ending before it (shift.end_charge, a schedule
-        PATCH, connected or not) was ended early or shortened: not a completed swap (Codex VERIFY-AME2-C6)."""
+        """slot id -> (robot id, start, end, server time) of the slot's first on (charge). Dropped once judged, or an
+        hour after its end (SWAP_PLANNED_KEEP), so it does not grow per slot (Codex VERIFY-AME2-C7)."""
         return self.__dict__.setdefault('_swap_planned', {})
 
-    @property
-    def swap_checked(self):
-        """slot ids whose swap verdict is final (complete or not): looked up once."""
-        return self.__dict__.setdefault('_swap_checked', set())
-
     def swaps_due(self, at):
-        """[(robot id, slot id)] whose last frame is an on for a schedule slot whose end (that on's until) is reached."""
+        """[(robot id, slot id)] whose last frame is an on for a schedule slot whose end (that on's until) is reached.
+        Also forgets first-on records an hour past their end (an early off left them, never due)."""
+        for slot, (*_, end, _on) in list(self.swap_planned.items()):
+            if end < at - SWAP_PLANNED_KEEP:
+                self.swap_planned.pop(slot, None)
         return [(rid, last['slot']) for rid, (_, last) in self.charge_sent.items()
-                if last.get('on') is True and last.get('slot') and last['slot'] not in self.swap_checked
+                if last.get('on') is True and last.get('slot') in self.swap_planned
                 and at >= datetime.fromisoformat(last['until'])]
 
-    def swaps_record(self, due, ends, at):
-        """The swap verdict is made here only (Codex VERIFY-AME2-C4 · C5 · C6): a slot is a completed swap when its
-        DB row (ends: slot id -> end_at) still ends at or after the end its first on carried (not ended early or
-        shortened) and that end is reached. An off sent before the end (a person takes control, blocked, an early
-        stop) replaced the on in charge_sent, so it is never due. Recorded once per slot id."""
+    def swaps_record(self, due, rows, at):
+        """The swap verdict is made here only (Codex VERIFY-AME2-C4 · C5 · C6 · C7), once per slot id: a completed
+        swap is a slot whose DB row (rows: slot id -> (robot id, start, end)) still has the robot, start and end its
+        first on saw (not moved, postponed, ended early, shortened or lengthened, not deleted), is at least a full
+        swap long (shift.FIXED_SWAP, also against a slot cut before its first on), and was charged from its first on
+        for all of it (less one tick, SWAP_ON_SLACK). Anything else is not a swap: the battery stays. An off sent
+        before the end (a person takes control, blocked, an early stop) replaced the on in charge_sent, so it is never
+        due."""
         for rid, slot in due:
-            end, planned = ends.get(slot), self.swap_planned.get(slot)
-            if end is not None and planned is not None and end >= planned and at < end:
-                continue  # 늘어난 칸: 새 끝에 다시 본다
-            self.swap_checked.add(slot)
-            if end is not None and planned is not None and end >= planned:
+            planned = self.swap_planned.pop(slot, None)
+            if planned is None:
+                continue
+            robot, start, end, on_at = planned
+            if (rows.get(slot) == (robot, start, end) and robot == rid and end - start >= shift.FIXED_SWAP
+                    and end - on_at >= end - start - SWAP_ON_SLACK):
                 self.swap_done[rid] = (slot, at)
 
     async def swaps_ended(self, at):
@@ -654,9 +661,10 @@ class Scheduler:
                 until = pose_charge(state, poses.get(rid), at, charging_now=on_now or rid in self.charge_held)
             if not starting and (until is None or on_now):
                 self.charge_held.discard(rid)  # 도크를 떠났거나 다시 켰다
-            slot = (slots or {}).get(rid) if until is not None and until == states.get(rid) else None
+            slot, start = (slots or {}).get(rid) if until is not None and until == states.get(rid) else None, None
             if slot is not None:
-                self.swap_planned.setdefault(slot, until)
+                slot, start = slot
+                self.swap_planned.setdefault(slot, (rid, start, until, at if at is not None else self.clock()))
             frame = C.AgentSimCharge(on=until is not None, until=until, slot=slot,
                                      swapped=self.swap_done.get(rid, (None,))[0]).model_dump(mode='json')
             if last is not None and last[0] is peer and last[1] == frame:
