@@ -1,7 +1,8 @@
-"""Codex VERIFY-1013 4 차 탐침 두 개를 그대로 옮긴 시험 (/home/jay/data/foothold/verify-1013-fix3/fourth/post-commit.py ·
+"""Codex VERIFY-1013 4 차 탐침 두 개 · 5 차 탐침 하나 (fifth/.../_verify_v5_spool_late.py)를 그대로 옮긴 시험 (/home/jay/data/foothold/verify-1013-fix3/fourth/post-commit.py ·
 spool-race.py). 도움 함수는 Codex pose_lifecycle.py 의 것을 그대로 둔다.
 1. 끝 보고가 DB 에 커밋된 뒤 ACK 전에 받은 점은 끝난 실행 자취에 붙지 않는다.
-2. 앞 복원 쓰기가 늦게 끝나도, 그 사이 끌 때 저장한 spool 대체 파일을 지우지 않는다."""
+2. 앞 복원 쓰기가 늦게 끝나도, 그 사이 끌 때 저장한 spool 대체 파일을 지우지 않는다.
+3. 종료 뒤 받은 점이 spool 로 넘어가 다음 기동에 복원돼도 끝난 실행에 넣지 않는다."""
 from datetime import datetime, timedelta
 import json
 import threading
@@ -9,6 +10,7 @@ import time
 from uuid import UUID
 
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 
 from apps.server.fh_server import runs
 from apps.server.fh_server.api import Settings, create_app
@@ -161,3 +163,71 @@ def test_inflight_restore_must_not_delete_replacement_spool(seeded, tmp_path, mo
 async def wait_for_callbacks():
     import asyncio
     await asyncio.sleep(.25)
+
+
+def test_late_pose_stays_out_of_ended_run_after_spool_replay(seeded, tmp_path, monkeypatch):
+    maps_fixture = maps.__wrapped__(seeded, tmp_path)
+    meta = next(maps_fixture)
+    s = scenario.__wrapped__(meta, seeded)
+    rt = s['client'].app.state.realtime
+    rid = str(seeded['robots']['mine'])
+    run_id = s['started']['run_id']
+    committed = threading.Event()
+    release = threading.Event()
+    record = runs.record
+
+    def pending_receipt(factory, org, robot, message, *args, **kwargs):
+        receipt = record(factory, org, robot, message, *args, **kwargs)
+        raw = message if isinstance(message, dict) else message.model_dump(mode='json')
+        if raw.get('t') == 'run.update' and raw.get('status') == 'FAILED':
+            assert receipt['t'] == 'run.recorded'
+            committed.set()
+            assert release.wait(12)
+        return receipt
+
+    engine = create_engine(seeded['urls']['migrate'])
+    monkeypatch.setattr(runs, 'record', pending_receipt)
+    try:
+        with agent(s['client'], seeded) as ws:
+            ws.send_json(event(s).model_dump(mode='json', exclude_unset=True))
+            until(lambda: rt.runs.get(rid, {}).get('run_id') == run_id)
+            ws.send_json(update(s, seq=2).model_dump(mode='json', exclude_unset=True))
+            until(lambda: rt.runs.get(rid, {}).get('status') == 'MOVING')
+            ws.send_json(wire_state(s, 0.))
+            until(lambda: xs(s) == [0.])
+            time.sleep(1.10)
+            ws.send_json(update(s, seq=3, status='FAILED', fail_code='ACTION_FAILED')
+                         .model_dump(mode='json', exclude_unset=True))
+            assert committed.wait(3)
+            with s['factory']() as db:
+                run = db.get(Run, UUID(run_id))
+                assert run.status == 'FAILED'
+                ended_at = run.ended_at
+            with engine.begin() as db:
+                db.execute(text('SELECT id FROM runs WHERE id=:run FOR UPDATE'), {'run': run_id})
+                assert rt.runs[rid]['status'] == 'MOVING'
+                ws.send_json(wire_state(s, 99.))
+                until(lambda: rt.agents[rid].record_pose.get('x') == 99.)
+                until(lambda: rid in rt.pose_paths)
+                queued = list(rt.pose_paths[rid].points)
+                assert len(queued) == 1
+                _, pose, at, tag, got = queued[0]
+                assert pose['x'] == 99. and tag == run_id and got > ended_at
+                s['client'].portal.call(rt.settle_pose)
+                payload = json.loads(rt.pose_spool().read_text())[rid]
+                print('POST_COMMIT_SPOOLED', 'received', got.isoformat(), 'ended', ended_at.isoformat(),
+                      'spool', [(sample[0]['x'], *sample[1:]) for sample in payload])
+                assert [p.get('x') for p in path(s)] == [0., None]
+            release.set()
+            receive(ws, 'run.recorded', predicate=lambda f: f['report_seq'] == 3, timeout=8)
+    finally:
+        release.set()
+        maps_fixture.close()
+        engine.dispose()
+    reboot = create_app(Settings(seeded['urls']['app'], seeded['org'], files_root=str(meta[2])))
+    with TestClient(reboot, base_url='https://testserver'):
+        until(lambda: not reboot.state.realtime.pose_paths)
+    reboot.state.engine.dispose()
+    observed = [p.get('x') for p in path(s)]
+    print('POST_COMMIT_REPLAYED', observed)
+    assert observed == [0., None], 'spool replay inserted a pose received after the terminal commit'

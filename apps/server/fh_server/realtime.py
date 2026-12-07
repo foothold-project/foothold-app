@@ -765,7 +765,7 @@ class Realtime:
             log.warning('Run path sample dropped (%s), link kept: %s · %d dropped on this link',
                         exc if isinstance(exc, str) else type(exc).__name__, self.peer_label(peer), peer.pose_drops)
 
-    def queue_pose(self, rid, peer, pose, at, run_id=None):
+    def queue_pose(self, rid, peer, pose, at, run_id=None, got=None):
         """자취 점을 로봇별 버퍼에 쌓는다. 쓰기는 pose_writer 한 작업이 따로 한 연결로 한다: 행이 잠겨 늦어도 점을
         버리지 않고 (자취가 끊겨 보이지 않게), 링크 · 보고 큐와 실행 보고 연결을 막지 않는다."""
         path = self.pose_paths.get(rid)
@@ -774,7 +774,6 @@ class Realtime:
                                                          log_at=float('-inf'))
         if len(path.points) == POSE_BUFFER and peer is not None:
             self.note_pose_drop(peer, 'buffer_full')   # DB 가 10 분 넘게 못 받을 때만 가장 오랜 점부터
-        got = None
         if run_id is None:   # 받은 순간 서버가 아는 이 로봇의 끝나지 않은 실행: 끝 보고가 먼저 커밋돼도 그 실행에 붙인다
             from .runs import TERMINAL
             got = datetime.now(timezone.utc)   # 끝 보고보다 늦게 받은 점은 그 실행에서 뺀다 (sample_paths · Codex 4 차 1)
@@ -857,7 +856,8 @@ class Realtime:
                             break
                         with suppress(Exception):
                             await asyncio.shield(task)
-        left = {rid: [[pose, at.isoformat(), run] for _, pose, at, run, _ in path.points]
+        left = {rid: [[pose, at.isoformat(), run, got and got.isoformat()]   # 받은 시각도 넘긴다 (Codex 5 차)
+                      for _, pose, at, run, got in path.points]
                 for rid, path in self.pose_paths.items() if path.points}
         self.pose_paths = {}
         if not left:
@@ -892,8 +892,9 @@ class Realtime:
             return
         restored = self.spool_restored = {}
         for rid, points in held.items():
-            for pose, at, run in points:
-                self.queue_pose(rid, None, pose, datetime.fromisoformat(at), run_id=run or '')
+            for pose, at, run, *got in points:   # 받은 시각이 있으면 복원 뒤에도 끝난 실행 거르기를 받는다
+                self.queue_pose(rid, None, pose, datetime.fromisoformat(at), run_id=run or '',
+                                got=datetime.fromisoformat(got[0]) if got and got[0] else None)
             if rid in self.pose_paths:
                 restored[rid] = self.pose_paths[rid].seq
         if not restored:
