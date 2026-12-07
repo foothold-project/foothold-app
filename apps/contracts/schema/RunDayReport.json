@@ -1,0 +1,281 @@
+{
+  "$defs": {
+    "RunDayCheck": {
+      "additionalProperties": false,
+      "description": "count = 전체 수 · items = 앞 RUN_DAY_ITEMS 개 (시각 순)",
+      "properties": {
+        "count": {
+          "minimum": 0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/RunDayHit"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "count",
+        "items"
+      ],
+      "title": "RunDayCheck",
+      "type": "object"
+    },
+    "RunDayHit": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "robots": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Robots",
+          "type": "array"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "at",
+        "robots",
+        "text",
+        "x",
+        "y"
+      ],
+      "title": "RunDayHit",
+      "type": "object"
+    },
+    "RunDayItem": {
+      "additionalProperties": false,
+      "description": "하루 실제 보고서의 실행 한 줄 (GET /runs/day-report · 팀장 12/08 02:41).\nend_battery_pct · walk_m 은 RunChecks 와 같은 셈 (끝 표본 soc · 같은 지도 판 자취 점 사이 거리 합). 재지 못하면 null.",
+      "properties": {
+        "end_battery_pct": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "End Battery Pct"
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ended At"
+        },
+        "fail_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fail Code"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "path_samples": {
+          "minimum": 0,
+          "title": "Path Samples",
+          "type": "integer"
+        },
+        "robot_id": {
+          "format": "uuid",
+          "title": "Robot Id",
+          "type": "string"
+        },
+        "robot_name": {
+          "title": "Robot Name",
+          "type": "string"
+        },
+        "scenario_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Scenario Id"
+        },
+        "scenario_name": {
+          "title": "Scenario Name",
+          "type": "string"
+        },
+        "simulation": {
+          "title": "Simulation",
+          "type": "boolean"
+        },
+        "started_at": {
+          "format": "date-time",
+          "title": "Started At",
+          "type": "string"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "enum": [
+                "QUEUED",
+                "PREPARING",
+                "MOVING",
+                "AT_WAYPOINT",
+                "PERFORMING",
+                "WAIT_CONFIRM",
+                "PAUSED",
+                "COMPLETED",
+                "FAILED",
+                "CANCELED"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "ABORTED",
+              "type": "string"
+            }
+          ],
+          "title": "Status"
+        },
+        "walk_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Walk M"
+        }
+      },
+      "required": [
+        "id",
+        "robot_id",
+        "robot_name",
+        "scenario_id",
+        "scenario_name",
+        "status",
+        "simulation",
+        "started_at",
+        "ended_at",
+        "end_battery_pct",
+        "walk_m",
+        "fail_code",
+        "path_samples"
+      ],
+      "title": "RunDayItem",
+      "type": "object"
+    }
+  },
+  "$id": "fh-app/1/RunDayReport",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "한 층 · 한 운영일 [from_at, to_at) 에 시작한 실행 묶음 (읽기 전용).\n층 = 실행이 돈 층 또는 그 실행 시나리오 판의 층 (같은 이름의 층이 둘이어도 시나리오 쪽으로 묶임).\noverlap · dock 는 실제 자취 (runs.path_actual) 로 웹 예행 (dayrehearse) 과 같은 규칙으로 잼:\n겹침 = near_m 안 · 둘 중 하나 움직임 · 같은 두 로봇은 300 초 안에 한 번 · 6 초 간격 표본.\n입구 몰림 = 서로 다른 로봇의 첫 · 끝 자리가 dock_m 안 · dock_s 초 안. 자취가 있는 실행이 하나도 없으면 null (재지 않음).",
+  "properties": {
+    "dock": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RunDayCheck"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "dock_m": {
+      "title": "Dock M",
+      "type": "number"
+    },
+    "dock_s": {
+      "title": "Dock S",
+      "type": "integer"
+    },
+    "floor_id": {
+      "format": "uuid",
+      "title": "Floor Id",
+      "type": "string"
+    },
+    "from_at": {
+      "format": "date-time",
+      "title": "From At",
+      "type": "string"
+    },
+    "near_m": {
+      "title": "Near M",
+      "type": "number"
+    },
+    "overlap": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RunDayCheck"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "runs": {
+      "items": {
+        "$ref": "#/$defs/RunDayItem"
+      },
+      "title": "Runs",
+      "type": "array"
+    },
+    "to_at": {
+      "format": "date-time",
+      "title": "To At",
+      "type": "string"
+    },
+    "trail_runs": {
+      "minimum": 0,
+      "title": "Trail Runs",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "floor_id",
+    "from_at",
+    "to_at",
+    "runs",
+    "trail_runs",
+    "near_m",
+    "dock_m",
+    "dock_s",
+    "overlap",
+    "dock"
+  ],
+  "title": "RunDayReport",
+  "type": "object"
+}

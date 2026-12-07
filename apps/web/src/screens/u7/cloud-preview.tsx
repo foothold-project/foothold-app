@@ -79,7 +79,7 @@ export function CloudPreview({ cloud, bare }: { cloud: CloudFile; bare?: boolean
   return <section className={bare ? 'u7-cloud u7-cloud-bare' : 'pane u7-register-preview u7-cloud'} aria-label="지도 파일 미리 보기">
     <header className="row">
       <div><h2 className="ttl">지도 파일 미리 보기</h2><p className="mu2" translate="no">{cloud.file.name}</p></div>
-      <div className="seg2" role="group" aria-label="보기">
+      <div className="seg2" role="group" aria-label="보기" data-dim-seg>
         {(['2d', '3d'] as const).map((item) => <button key={item} type="button" className={view === item ? 'on' : ''} aria-pressed={view === item}
           onClick={() => setView(item)}>{item.toUpperCase()}</button>)}
       </div>

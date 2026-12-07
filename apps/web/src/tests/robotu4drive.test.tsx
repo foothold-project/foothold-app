@@ -26,7 +26,7 @@ import pickSrc from '../screens/u7/pick.tsx?raw';
 import mapsSrc from '../screens/maps.tsx?raw';
 import { DriveLine, HOT_TOP } from '../proto/u11';
 import { barChipText } from '../screens/u4/barchip';
-import { ISLAND_PEEK_MS, KEYS_MINE, KEYS_READY, KEYS_REOPEN, KEY_SHOW_MS, KeyLine, PEEK_START, PEEK_TAKE, continueShown, releaseShown } from '../screens/u4/robotu4';
+import { ISLAND_PEEK_MS, KEYS_MINE, KEYS_READY, KEYS_REOPEN, KEY_SHOW_MS, KeyLine, MEAS_LOCK, PEEK_START, PEEK_TAKE, continueShown, releaseShown } from '../screens/u4/robotu4';
 import { REPORT_STALE_MS, TEMP_STALE_S, go2Pose, go2Temps } from '../go2model';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -77,7 +77,7 @@ const info = (age = 0.05) => ({ source: 'GO2_DDS', attitude: { roll: 0, pitch: 0
 
 /** 이 화면의 자리: 조종 시작 단추 · 다시 시작(잠금 해제) · STOP · 조종 붙음 표시 · 끊김 안내 */
 const begin = () => $('[data-u4-drive]')!;
-// W95: 「조종 시작」 이 잠금도 풂. 받기 뒤 정지 확인이면 시뮬 · 데모는 저절로 풀리고(이미 풀렸으면 누를 것 없음) 실기는 확인 창 「풀고 조종 시작」
+// W95 · 12/07: 「조종 시작」 이 잠금도 풂. 받기 뒤 정지 확인이면 시뮬 · 데모 · 실기 모두 저절로 풀림(이미 풀렸으면 누를 것 없음 · 확인 창 없음)
 const unlock = () => { const b = $('[data-u4-isle-go][data-u4-drive-unlock]'); if (b && b.getAttribute('aria-busy') !== 'true' && !$('[data-u4-restart-go]')) click(b); const go = $('[data-u4-restart-go]'); if (go) click(go); };
 const stop = () => $('.views .vstop');
 const can = () => $('[data-u4-can]');
@@ -284,7 +284,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     mount('u-park'); serve('r7');
     expect(stop()!.className).toBe('vstop stop');
     click(begin());
-    expect($('[data-u4-restart]')).not.toBeNull();   // 잠긴 채 조종권을 받으면 시안 u4_9 정지됨 칸(다시 시작 · Damping)
+    expect($('[data-u4-restart]')).toBeNull(); expect(w.of('unlock')).toHaveLength(1);   // 12/07: 잠긴 채 「조종 시작」 = 받기 + 정지 확인 뒤 풀기 한 번 → 정지됨 칸 없이 바로 조종
     unlock(); tick(100);
     expect(stop()).not.toBeNull();
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
@@ -966,6 +966,40 @@ describe('고정 속도 측정 단추', () => {
     expireAuth();
     expect(measureFeature.get()).toBe(false);
   });
+  it('조종권 없는 총괄도 점검 머리 「측정」 자리는 회색 잠금 · 누르면 까닭 (시안 B2 · 숨기지 않음)', () => {
+    mount('u-kim', DEMO); serveAs(KIM, 'r3', 'r7');
+    click($('.rail .rcard[data-r="Go2-7"]')!);
+    click($('[data-seg="점검"]')!);
+    const b = $('.chk [data-u4-measure="lock"] [data-u4-meas-open]')!;
+    expect(b).not.toBeNull(); expect(b.getAttribute('aria-disabled')).toBe('true'); expect(b.title).toBe(MEAS_LOCK);
+    expect($('[data-u4-meas-lock]')).toBeNull();
+    expect(b.querySelector('svg')).not.toBeNull(); expect(b.textContent).toBe('측정');   // 자물쇠로 잠김이 보임(공개 어두운 판에서 「상세」 와 같은 단추로 보였음 · 12/07 11:35)
+    click(b);
+    expect($('[data-u4-meas-lock]')!.textContent).toBe(MEAS_LOCK);
+    expect($('.chk [data-u4-meas-pane]')).toBeNull(); expect($('.chk [data-readycheck-list]')).not.toBeNull();   // 잠금이면 측정 보기로 바뀌지 않음
+  });
+  it('측정 잠금은 실제 조종권 기준: 연결 전 · 연결 뒤 조종권 없음(can 참 · lease 없음) = 회색 잠금 · 조종권을 받으면 열림 (Codex RSC-0702 막음)', () => {
+    mount('u-kim', DEMO); serveAs(KIM, 'r3', 'r7');
+    click($('.rail .rcard[data-r="Go2-7"]')!);
+    click($('[data-seg="점검"]')!);
+    const locked = () => { const b = $('.chk [data-u4-measure="lock"] [data-u4-meas-open]')!; expect(b).not.toBeNull(); expect(b.getAttribute('aria-disabled')).toBe('true'); expect(b.title).toBe(MEAS_LOCK); click(b); expect($('[data-u4-meas-lock]')!.textContent).toBe(MEAS_LOCK); expect($('.chk [data-u4-meas-pane]')).toBeNull(); };
+    // 1 연결 전: 조종 화면을 붙일 수 없음(can 거짓)
+    expect($('.right[data-u4-can]')).toBeNull();
+    locked();
+    // 2 연결 뒤 조종 시작 전: can 참 · rt lease 없음 → 여전히 잠금
+    act(() => { w.recv({ ...lease('r7', null), lease_actions: 'take' }); });
+    expect($('.right[data-u4-can]')).not.toBeNull(); expect(rt.get('r7').lease).toBeFalsy();
+    click($('[data-seg="점검"]')!);   // 조종 화면이 붙으면 탭이 처음으로 돌아감
+    locked();
+    // 3 조종권을 받음: 잠금 풀림 · 누르면 점검 칸 안 측정 보기
+    click($('[data-seg="조종"]')!); click(begin()); unlock(); tick(200);
+    expect(rt.get('r7').lease).toBeTruthy();
+    click($('[data-seg="점검"]')!);
+    const b = $('.chk [data-u4-measure] [data-u4-meas-open]')!;
+    expect($('.chk [data-u4-measure="lock"]')).toBeNull(); expect(b.getAttribute('aria-disabled')).toBeNull();
+    click(b);
+    expect(b.getAttribute('aria-expanded')).toBe('true'); expect($('.chk [data-u4-meas-pane]')).not.toBeNull(); expect($('[data-u4-meas-lock]')).toBeNull();
+  });
   it('운영자(담당) 화면에는 측정 칸이 없음', () => {
     mount('u-park', DEMO); serveAs(PARK, 'r3', 'r7');
     click($('.rail .rcard[data-r="Go2-7"]')!);
@@ -1214,14 +1248,14 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     tick(3000);   // 누른 뒤 잠깐 뜨는 말풍선(say 2.6 s)이 지나면 다시 한 곳
     expect($('[data-u4-resume-wait]')).toBeNull(); expect(once()).toBe(1);
   });
-  it('4: 조종권이 있으면 기존 길 그대로(실기 = 「일으킬까요?」 창 · 꺼진 재개 없음)', () => {
+  it('4: 조종권이 있으면 기존 길 그대로(실기도 창 없이 풀기 한 번 · 12/07 · 꺼진 재개 없음)', () => {
     mount('u-park'); serve('r7');
     act(() => push('r7', { latched: false }));
     click(begin()); tick(50);
     act(() => push('r7', { latched: true, stop_gen: 5, stop_applied: true, applied: [0, 0, 0], speed: 0 }));
     expect($('[data-u4-resume-wait]')).toBeNull();
     click($('[data-u4-drive-unlock]')!);
-    expect($('[data-u4-restart-ask]')).not.toBeNull();
+    expect($('[data-u4-restart-ask]')).toBeNull(); expect(w.of('unlock')).toMatchObject([{ robot: 'r7', stop_gen: 5 }]);
   });
   it('5: 관절 경고는 큰 보기 카드에도 · 말풍선과 같은 글 · 12:52 실측 두 관절 묶음', () => {
     mount('u-park', NODRIVE); serve('r7');

@@ -1,0 +1,138 @@
+{
+  "$id": "fh-app/1/RunDayItem",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "하루 실제 보고서의 실행 한 줄 (GET /runs/day-report · 팀장 12/08 02:41).\nend_battery_pct · walk_m 은 RunChecks 와 같은 셈 (끝 표본 soc · 같은 지도 판 자취 점 사이 거리 합). 재지 못하면 null.",
+  "properties": {
+    "end_battery_pct": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "End Battery Pct"
+    },
+    "ended_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Ended At"
+    },
+    "fail_code": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Fail Code"
+    },
+    "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+    },
+    "path_samples": {
+      "minimum": 0,
+      "title": "Path Samples",
+      "type": "integer"
+    },
+    "robot_id": {
+      "format": "uuid",
+      "title": "Robot Id",
+      "type": "string"
+    },
+    "robot_name": {
+      "title": "Robot Name",
+      "type": "string"
+    },
+    "scenario_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Scenario Id"
+    },
+    "scenario_name": {
+      "title": "Scenario Name",
+      "type": "string"
+    },
+    "simulation": {
+      "title": "Simulation",
+      "type": "boolean"
+    },
+    "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+    },
+    "status": {
+      "anyOf": [
+        {
+          "enum": [
+            "QUEUED",
+            "PREPARING",
+            "MOVING",
+            "AT_WAYPOINT",
+            "PERFORMING",
+            "WAIT_CONFIRM",
+            "PAUSED",
+            "COMPLETED",
+            "FAILED",
+            "CANCELED"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "ABORTED",
+          "type": "string"
+        }
+      ],
+      "title": "Status"
+    },
+    "walk_m": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Walk M"
+    }
+  },
+  "required": [
+    "id",
+    "robot_id",
+    "robot_name",
+    "scenario_id",
+    "scenario_name",
+    "status",
+    "simulation",
+    "started_at",
+    "ended_at",
+    "end_battery_pct",
+    "walk_m",
+    "fail_code",
+    "path_samples"
+  ],
+  "title": "RunDayItem",
+  "type": "object"
+}

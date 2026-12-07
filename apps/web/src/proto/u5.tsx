@@ -132,7 +132,7 @@ const GAIT_NAME = Object.fromEntries(GAITS.map((g) => [g.g, g.name])) as Record<
 const stateOf = (x: Robot): ScreenState | null => (x.unknown === 'summary' ? null : rt.get(x.id).state);
 /** 지금 시각의 가용 한 줄: 데모(RobotAvailability.demo) · 구역 이름(location_label) · 충전(state CHARGING 만)
  *  · 하는 일(job): 점검 = state MAINTENANCE, 배터리 교체 = 지금 걸친 일정 칸 kind BATTERY_SWAP. 글은 서버 busy_label 그대로(없으면 «점검 중» · «배터리 교체») */
-export type Job = { kind: 'maint' | 'swap'; text: string };
+export type Job = { kind: 'maint' | 'swap'; text: string; /** 그 칸 끝(서버 busy_until · ISO) · 없으면 없음 */ until?: string | null };
 /** 값 없음 = 줄표 하나(규칙 C3 · 로봇 탭 robotu4 EMPTY · metrics NONE 과 같은 '–' · em dash 아님 · W139) */
 export const NONE_VAL = '–', NO_PLACE = '위치 없음';
 export type Avail = { demo: boolean; label: string | null; charging: boolean; job: Job | null };
@@ -152,7 +152,7 @@ const availLoad = () => {
     const kind = new Map((day?.slots ?? []).map((s) => [s.id, s.kind]));
     availPut(new Map(a.items.map((r: RobotAvailability) => [r.robot_id, {
       demo: r.demo, label: r.location_label, charging: r.state === 'CHARGING',
-      job: (r.state as string) === 'MAINTENANCE' ? { kind: 'maint', text: r.busy_label || '점검 중' }
+      job: (r.state as string) === 'MAINTENANCE' ? { kind: 'maint', text: r.busy_label || '점검 중', until: r.busy_until }
         : r.busy_slot_id && kind.get(r.busy_slot_id) === 'BATTERY_SWAP' ? { kind: 'swap', text: r.busy_label || '배터리 교체' } : null } as Avail])));
   }, () => { if (availHub.subs.size) availPut(null); });
 };

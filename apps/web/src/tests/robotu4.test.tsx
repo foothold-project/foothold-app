@@ -13,8 +13,8 @@ import { simTune } from '../phone';
 import { COMBO_BLOCK, SIDE_BLOCK, axesOf, canDrive, tokStick } from '../serverdrive';
 import { deadzone, keyStick, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { keyAxes } from '../simdrive';
-import { IDLE_MISSION, NO_MAP_HERE, forgetBoards, barChipText, checkHead, checkLooks, driveLabel, hotBub, jointTip, railOrder, sideLabel, simTok, splatFrame } from '../screens/u4/robotu4';
-import { seqLines } from '../screens/readycheck';
+import { MAINT_WORD, maintNote, IDLE_MISSION, NO_MAP_HERE, forgetBoards, barChipText, checkHead, checkLooks, driveLabel, hotBub, jointTip, railOrder, sideLabel, simTok, splatFrame } from '../screens/u4/robotu4';
+import { seqLines, serialReadable } from '../screens/readycheck';
 import { EN } from '../lang.en';
 import { en, setLang } from '../lang';
 import { mountSplat } from '../screens/u4/splatview';
@@ -82,8 +82,8 @@ const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' '
 const lastAxes = () => { const a = w.of('cmd'); return (a[a.length - 1]?.axes as number[] | undefined)?.join(); };
 /** 조종 시작 → 잠금 풀린 서 있는 로봇 */
 function drive() {
+  act(() => { push('r7', { latched: false }); });   // 12/07: 잠긴 채 받으면 「조종 시작」 이 풀기까지 하므로 풀린 로봇을 받는다(같은 끝 상태 · unlock 0)
   click($('[data-u4-drive="take"]')!);
-  act(() => { push('r7', { latched: false }); });
   tick(100);
   // 11/30 00:53: 조종권을 받으면 큰 보기(뒤 2 m)가 열림 · 이 묶음의 옛 시험은 평소 화면에서 보므로 닫고 시작(열림 자체는 u4unlockresume 「조종 큰 보기」)
   if ($('.right')?.hasAttribute('data-u4-zoom')) { act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); }); tick(50); }
@@ -405,7 +405,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     key('keydown', 'Space'); key('keyup', 'Space');
     expect(w.of('stop').filter((m) => m.robot === 'r7').length).toBe(2);
     // 다시 시작 = 잠금 해제 요청 → 해제 대기 → 풀리면 정지 칸이 다시
-    click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!);   // 시안 u4_10 확인 창 뒤
+    click($('[data-u4-drive-unlock]')!);   // 12/07: 창 없이 한 번
     expect(w.of('unlock').map((m) => m.robot)).toEqual(['r7']);
     expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 중입니다. 잠금을 푸는 중입니다. 로봇 확인을 기다리고 있습니다.');   // W181: 관제 타일과 같은 함수(latchLine)
     tick(3000);
@@ -567,7 +567,7 @@ describe('순서 점검(팀장 12/02 B2): 위에서부터 한 줄씩 · 처음 �
   it('서버가 값을 보내지 않는 줄은 회색 「서버 값 없음」 · 멈추지 않음', () => {
     const r = { id: 'r', name: 'Go2 X', online: true, status: 'IDLE', battery: 50 } as unknown as Robot;
     const l = seqLines(r, true, { metrics: {} }, false);
-    expect(l[2]).toMatchObject({ state: 'none', value: '받기 전' });
+    expect(l[2]).toMatchObject({ state: 'none', value: '연결됨 · 망 이름 확인 중' });   // 연결된 로봇은 로봇 설정과 같은 말(PUBLIC-GAP A3)
     expect(l[3]).toMatchObject({ state: 'none', value: '받기 전' });
     expect(checkHead(l, '09:00', null)).toMatch(/^09:00 · \d 곳 받기 전$/);
   });
@@ -1606,47 +1606,39 @@ describe('로봇 탭 · 시뮬 로봇 조종 열림', () => {
   });
 });
 
-// 시안 u4_10: 「다시 시작」 은 확인 창 뒤에만 잠금 풀기를 보낸다. 취소 = 아무것도 안 보냄
-describe('로봇 탭 · 다시 시작 확인 창', () => {
-  it('다시 시작 → 「K을 일으킬까요?」 · 취소는 보내지 않음 · 일어서기만 unlock 1 회', () => {
+// 팀장 12/07 실기 21:11 (owner-test-2101): 「조종 시작」 은 확인 창 없이 한 번에 풀기(옛 시안 u4_10 「풀고 조종 시작」 창 없앰). 정지 확인 · 세대 묶음(검토 H1)은 그대로
+describe('로봇 탭 · 조종 시작 = 창 없이 풀기', () => {
+  it('정지 잠금 · 「조종 시작」 한 번 = unlock 1 회 · 창 없음', () => {
     mount('u-park'); serve('r7'); drive();
     click($('.views .vstop')!);
     click($('[data-u4-drive-unlock]')!);
-    expect(w.of('unlock')).toEqual([]);
-    expect(text($('[data-u4-restart-ask] .ttl'))).toBe('Go2-7 정지 잠금을 풀고 조종을 시작할까요?');   // W95: 「조종 시작」 이 여는 같은 창(풀기만)
-    expect(text($('[data-u4-restart-ask] p'))).toBe('그 자리에서 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.');
-    expect(text($('[data-u4-restart-go]'))).toBe('풀고 조종 시작');
-    click($('[data-u4-restart-cancel]')!);
-    expect($('[data-u4-restart-ask]')).toBeNull(); expect(w.of('unlock')).toEqual([]);
-    click($('[data-u4-drive-unlock]')!);
-    click($('[data-u4-restart-go]')!);
     expect($('[data-u4-restart-ask]')).toBeNull();
     expect(w.of('unlock').map((m) => m.robot)).toEqual(['r7']);
   });
 
-  // 검토 H1(11/28 20:25): 연 창은 그때의 STOP(stop_gen) 하나에만. 잠금이 다른 곳에서 풀리거나 세대가 바뀌면 창 자체를 닫는다
-  it('창을 연 뒤 다른 곳에서 풀림 → 새 STOP(stop_gen +1) 이 와도 창이 저절로 다시 뜨지 않고 unlock 0', () => {
+  // 검토 H1(11/28 20:25): 누른 풀기는 그때의 STOP(stop_gen) 하나에만. 기다리는 동안 다른 곳에서 풀리거나 세대가 바뀌면 보내지 않는다
+  it('정지 확인 전에 누른 뒤 다른 곳에서 풀림 → 새 STOP(stop_gen +1) 이 와도 저절로 풀지 않고 unlock 0', () => {
     mount('u-park'); serve('r7'); drive();
     click($('.views .vstop')!);
+    act(() => push('r7', { speed: 0.4 }));   // 아직 움직임 = 풀기 대기
     click($('[data-u4-drive-unlock]')!);
-    expect($('[data-u4-restart-ask]')).not.toBeNull();
     const g = st.r7.stop_gen ?? 0;
-    act(() => push('r7', { latched: false }));   // 다른 화면에서 풀림
-    expect($('[data-u4-restart-ask]')).toBeNull();
+    act(() => push('r7', { latched: false, speed: 0 }));   // 다른 화면에서 풀림
     act(() => push('r7', { latched: true, stop_gen: g + 1 }));   // 누군가의 새 STOP
+    tick(2000);
     expect($('[data-u4-restart-ask]')).toBeNull();
-    expect($('[data-u4-restart-go]')).toBeNull();
     expect(w.of('unlock')).toEqual([]);
   });
 
-  it('창이 열린 채 잠금은 그대로인데 세대만 바뀌면(새 STOP) 창을 닫음 · 다시 열어 누르면 새 세대로 1 회', () => {
+  it('누른 뒤 정지 확인 전에 세대만 바뀌면(새 STOP) 보내지 않음 · 다시 누르면 새 세대로 1 회', () => {
     mount('u-park'); serve('r7'); drive();
     click($('.views .vstop')!);
+    act(() => push('r7', { speed: 0.4 }));
     click($('[data-u4-drive-unlock]')!);
     const g = st.r7.stop_gen ?? 0;
-    act(() => push('r7', { latched: true, stop_gen: g + 1 }));
-    expect($('[data-u4-restart-ask]')).toBeNull(); expect(w.of('unlock')).toEqual([]);
-    click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!);
+    act(() => push('r7', { latched: true, stop_gen: g + 1, speed: 0 })); tick(500);
+    expect(w.of('unlock')).toEqual([]);
+    click($('[data-u4-drive-unlock]')!); tick(100);
     expect(w.of('unlock').map((m) => [m.robot, m.stop_gen])).toEqual([['r7', g + 1]]);
   });
 
@@ -1656,15 +1648,6 @@ describe('로봇 탭 · 다시 시작 확인 창', () => {
     expect($('[data-u4-damp]')!.tagName).toBe('BUTTON'); expect($('[data-u4-damp]')!.getAttribute('type')).toBe('button');
     expect($('[data-u4-drive-unlock]')!.tagName).toBe('BUTTON'); expect($('[data-u4-drive-unlock]')!.tabIndex).toBe(0);   // W133: 풀기 = 섬 「조종 시작」(진짜 button)
     expect(u4css).toContain(':where(.u4 .vslot) button{border:0;padding:0;font-family:inherit;cursor:pointer}');
-  });
-
-  it('확인 창 단추는 진짜 <button> (키보드 Enter 로 누를 수 있음)', () => {
-    mount('u-park'); serve('r7'); drive();
-    click($('.views .vstop')!);
-    click($('[data-u4-drive-unlock]')!);
-    expect($('[data-u4-restart-cancel]')!.tagName).toBe('BUTTON');
-    expect($('[data-u4-restart-go]')!.tagName).toBe('BUTTON');
-    expect($('[data-u4-restart-go]')!.getAttribute('type')).toBe('button');
   });
 });
 
@@ -2106,5 +2089,52 @@ describe('왼쪽 3D 칸 두 번 누름 = 화면 가득(팀장 12/06 04:32 · 발
   });
   it('CSS: 화면 가득 자리는 오른쪽 큰 보기(.views)와 같음 · 머리줄 아래 1920 폭', () => {
     expect(u4css).toMatch(/\.u4 \.stage3d\[data-u4-stagebig\]\{position:fixed;left:0;top:64px;width:1920px;height:1016px/);
+  });
+});
+
+describe('공개 앱 로봇 설정 · 점검 차이(PUBLIC-GAP 12/07 23:19 A1 ~ A5)', () => {
+  const joints = { temperature: { joints: Array.from({ length: 12 }, () => 34), age_s: 0 } };
+  const live = { metrics: { gait_mode: 'start', rtt_ms: 41, lidar_hz: 2, imu_hz: 20 }, posture: { state: 'STANDING' } };
+  it('A2 · A4: 데모 로봇에 서버 데모 자료(망 이름 · 신호 · 판)가 오면 Wi-Fi 「FACTORY-5G · 신호 좋음」 · foothold-robot 「켜짐 · 판 1.4」 · 머리 「모두 통과」(시안 B2 m1)', () => {
+    const r = { id: 'r', name: 'K-02', sim: true, demo: true, online: true, status: 'IDLE', battery: 53, robotInfo: joints, lastSsid: 'FACTORY-5G', wifiSignal: 'GOOD', agentVersion: '1.4' } as unknown as Robot;
+    const l = seqLines(r, true, live, false);
+    expect(l[1].value).toBe('켜짐 · 판 1.4 · 응답 41 ms');
+    expect(l[2]).toMatchObject({ state: 'ok', value: 'FACTORY-5G · 신호 좋음' });
+    expect(checkHead(l, '15:42', null)).toBe('15:42 · 모두 통과');
+  });
+  it('A3: 망 이름을 못 받은 연결된 실기 = 점검도 「연결됨 · 망 이름 확인 중」(설정 「연결됨」 + 「망 이름 확인 중」 과 같은 말) · 끊기면 「받기 전」', () => {
+    const r = { id: 'r', name: 'Go2 X', online: true, status: 'IDLE', battery: 13 } as unknown as Robot;
+    expect(seqLines(r, true, live, false)[2]).toMatchObject({ state: 'none', value: '연결됨 · 망 이름 확인 중' });
+    expect(seqLines({ ...r, online: false } as Robot, true, null, false)[2]).toMatchObject({ state: 'none', value: '받기 전' });
+  });
+  it('A5: 기체번호 날 숫자(DDS 두 값 「4294934045-1969288585」 · 0-0)는 읽을 수 없어 null(화면 「확인 중」) · 글자 번호는 그대로', () => {
+    expect(serialReadable('4294934045-1969288585')).toBeNull();
+    expect(serialReadable('0-0')).toBeNull();
+    expect(serialReadable(null)).toBeNull();
+    expect(serialReadable('B42D40000P61')).toBe('B42D40000P61');
+  });
+  it('A1: 정비 칸 한 줄 = 「정비 · HH:MM 까지」(끝 시각을 못 읽으면 뺌)', () => {
+    expect(maintNote({ kind: 'maint', text: '정비', until: new Date(2026, 11, 7, 15, 30).toISOString() })).toBe('정비 · 15:30 까지');
+    expect(maintNote({ kind: 'maint', text: '정비', until: null })).toBe('정비');
+    expect(MAINT_WORD).toBe('점검 중');
+  });
+  it('A1: 점검 중 로봇(GET /robots/availability MAINTENANCE)은 점검 탭 표 맨 위에 회색 「점검 중」 줄, 로봇 설정 운용 묶음 머리 줄에 「점검 중 · 정비」 · 새 단추 없음', async () => {
+    const av = vi.spyOn(api, 'availability').mockImplementation(() => Promise.resolve({ items: [
+      { robot_id: 'r7', state: 'MAINTENANCE', demo: false, location_label: null, busy_slot_id: null, busy_label: '정비', busy_until: null },
+    ] }) as never);
+    mount('u-park'); serve('r7');
+    await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+    const tab = (t: string) => click($$('.hdr .seg2 span').find((x) => text(x) === t)!);
+    tab('점검');
+    const row = $('[data-readycheck-list] [data-u4-maint]')!;
+    expect([row.className, text(row)]).toEqual(['r maint', '점검 중정비']);
+    expect($('[data-readycheck-list]')!.firstElementChild).toBe(row);
+    expect(row.querySelector('button')).toBeNull();
+    tab('로봇 설정');
+    const set = $('[data-u4-settings] [data-u4-group="ops"]')!;   // 운용 묶음 머리 줄 오른쪽(줄을 더하지 않음)
+    expect(text(set.querySelector('[data-u4-maint]'))).toBe('점검 중 · 정비');
+    expect(set.querySelector('button')).toBeNull();
+    expect($$('[data-u4-settings] .srow').map((x) => x.getAttribute('data-u4-row'))).not.toContain('점검 상태');
+    av.mockRestore();
   });
 });

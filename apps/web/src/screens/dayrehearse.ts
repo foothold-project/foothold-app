@@ -117,12 +117,21 @@ export function robotsAt(r: DayResult, t: number) {
 
 /** 승인 운영일 시작 시(07:00 → 다음 07:00 · 일정 정본 07–19 · 19–07) */
 export const OPS_HOUR = 7;
-/** 그 시각이 든 운영일 [시작, 끝) ms · 07 시 앞이면 어제 07:00 부터 */
+const OPS_OFF = 9 * 3600_000;   // 운영일 기준 Asia/Seoul(+09:00 · 일광 절약 없음) · 정본 rehearsereport OPS_TZ
+/** 그 시각이 든 운영일 [시작, 끝) ms · 서울 07 시 앞이면 어제 07:00 부터. 단말 시간대(UTC 등)와 무관(Codex 검증 2: UTC 단말 예행이 현지 07 시로 저장돼 실제 조회와 9 시간 어긋남) */
 export function opsDay(now = Date.now()): [number, number] {
-  const a = new Date(now); if (a.getHours() < OPS_HOUR) a.setDate(a.getDate() - 1); a.setHours(OPS_HOUR, 0, 0, 0);
-  const b = new Date(a); b.setDate(b.getDate() + 1);
-  return [a.getTime(), b.getTime()];
+  const k = new Date(now + OPS_OFF), h = k.getUTCHours() < OPS_HOUR ? -1 : 0;
+  const a = Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate() + h, OPS_HOUR) - OPS_OFF;
+  return [a, a + 864e5];
 }
+/** 하루 모의 실행이 돌 운영일: 이어 온 재생이면 그 재생의 운영일, 오른쪽 입력이 있으면 그 시작이 든 서울 운영일, 없으면 지금.
+ *  서버 실제 집계는 그 기간에 시작한 실행만 세므로 입력 시작 기준(Codex 검증 3: UTC 단말 22:30 입력 = 서울 다음 날 07:30 이 전날 예행에 저장됨) */
+export function rehearseOpsDay(draftStart?: string | null, backT0?: number | null, now = Date.now()): [number, number] {
+  if (backT0 != null) return opsDay(backT0);
+  const d = draftStart ? Date.parse(draftStart) : NaN;
+  return opsDay(Number.isFinite(d) ? d : now);
+}
+export { OPS_TZ, opsDate } from './rehearsereport';
 
 export type FleetState = 'on' | 'wait' | 'done';
 /** 그 시각 모든 로봇(하루에 칸이 있는 로봇)의 자리와 상태: on = 칸 안(이동 · 작업) · wait = 다음 칸을 기다림(지난 칸 끝 자리, 처음이면 첫 칸 출발 자리) · done = 오늘 칸을 다 끝냄(마지막 칸 끝 자리) */

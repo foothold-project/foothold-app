@@ -54,6 +54,9 @@ const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
 const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const key = (type: 'keydown' | 'keyup', code: string) => act(() => { window.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true })); });
 const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r)), ...p }; act(() => { w.recv(st[r]); }); };
+
+/** 12/07 Codex 막음 2: 폰 「조종 시작」 은 정지 확인(stop_applied true · 출력 · 속도 0) 뒤에만 풂 → 누르기 전 이 고정 상태에 정지 적용 보고를 넣는다 */
+const confirmStop = () => { Object.keys(st).forEach((id) => { if (st[id]?.latched === true) push(id, { stop_applied: true } as Partial<ScreenState>); }); };
 function serve(sock: FakeWS) {
   w = sock; st = {};
   w.auto = (m: Msg) => {
@@ -79,8 +82,7 @@ function readyReal() {
   mountPc(); serve(rtSock());
   push('r7', { stop_applied: true } as Partial<ScreenState>);
   click(fleetRow(box, 'Go2-7'));
-  click($('[data-u4-drive="take"]')!); tick(100);
-  click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!); tick(100);
+  click($('[data-u4-drive="take"]')!); tick(100);   // 12/07: 받기 + 정지 확인 뒤 풀기 한 번
   key('keydown', 'ArrowUp'); tick(100); expect(lastCmd()).toEqual(TABLE.up); key('keyup', 'ArrowUp'); tick(100); expect(lastCmd()).toEqual([0, 0, 0]);
 }
 const line = () => $('[data-u4-why]')?.textContent ?? '';
@@ -194,7 +196,7 @@ describe('W62 로봇 마이크 몸 명령 · 폰 조종 화면', () => {
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<App user={USERS.find((x) => x.id === 'u-park')!} robots={ROBOTS.map((r) => ({ ...r, serverDrive: true, ...(r.id === 'r7' ? r7 : {}) })) as never} />); });
     serve(FakeWS.last);
-    click(btn('조종')); click(btn('조종 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종')); (confirmStop(), click(btn('조종 시작'))); tick(100);
     hear(FWD, 'L-other'); tick(200); expect(lastCmd()).toEqual([0, 0, 0]);
     hear(FWD);
     noDialog();

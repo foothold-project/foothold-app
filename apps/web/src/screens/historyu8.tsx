@@ -542,7 +542,7 @@ export function RehearsalList({ c, sel, open, pg, setPg, robotOf, mis = null, pi
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const picked = sel ? list?.find((x) => x.id === sel) : undefined;
   if (picked && mis) return <RehearsalMission rep={picked} scenarioId={mis} name={scens[mis] ?? '임무'} robotOf={robotOf} c={c} openReal={openReal ?? (() => {})} />;
-  if (sel) return <RehearsalPanel rep={picked} busy={list == null} scens={scens} robotOf={robotOf} toMissions={() => c.go('missions')} pick={pickMis} />;
+  if (sel) return <RehearsalPanel rep={picked} busy={list == null} scens={scens} robotOf={robotOf} toMissions={() => c.go('missions')} pick={pickMis} cancel={c.cancel} />;
   const rows = list ?? [], pages = Math.max(1, Math.ceil(rows.length / REPORT_ROWS));
   return <ListShell title="예행 보고서" sub={`저장된 하루 모의 실행 ${rows.length} 건 · 고르면 그날 임무마다 예행 값을 봅니다`} label="예행 보고서 목록" pages={pages} pg={pg} setPg={setPg}>
     <table className="tbl" aria-label="예행 보고서"><thead><tr><th>운영일</th><th>임무</th><th className="n">출동</th><th className="n">끝 배터리 · 가장 낮음</th><th className="n">저장</th></tr></thead>

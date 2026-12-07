@@ -2,14 +2,15 @@
  *  r1 RehearsalWin = 임무 탭 하루 모의 실행이 끝나면 뜨는 창 · r2 CompareBody = 기록 탭 「실행 기록 보기」 창 몸통 · r3 = 기록 탭 보고서 쪽(목록에서 고른 하나 · RehearsalPanel · RunPanel).
  *  꼴은 기록 탭 u15_3 창(.md · .kp · .tbl)을 그대로 쓰고(missionreport.css 가 같은 값을 .mrep 한 겹으로), 값은 rehearsereport 의 저장 형식에서 셈. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Event as Ev, RunHistory, ScheduleSlot } from '../../../contracts/ts';
+import type { Event as Ev, RunDayReport, RunHistory, ScheduleSlot } from '../../../contracts/ts';
 import { api, type ApiFail } from '../api';
 import { batPct, type Robot, type User } from '../fake';
 import { RecordedRouteRecovery } from './missionrun';
-import { PAGES, PER, clock, result, span, stops, useRun } from './runreport';
+import { PAGES, PER, SKIP_WHY, clock, result, span, stops, useRun, withSkips } from './runreport';
 import { RUN_STATUS } from '../run';
 import { codeOf, nameIn } from './missionname';
-import { LOW_BAT, SAME_S, actualReport, compare, dayRows, findReports, firstLate, localDay, planFor, sideRows, storeReport, REPORT_MAX_BYTES, type MissionReport, type ReportRun, type SavedAt, type SideRow } from './rehearsereport';
+import { LOW_BAT, SAME_S, actualReport, actualRows, actualTotals, bothRows, compare, dayRows, failTop, findReports, firstEarly, firstLate, localDay, opsRuns, opsWindow, planFor, runEnd, sideRows, storeReport, REPORT_MAX_BYTES, type ActualRow, type MissionReport, type ReportRun, type SavedAt, type SideRow } from './rehearsereport';
+import { CODE_KO } from '../rawcode';
 import './missionreport.css';
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -65,7 +66,7 @@ export function DayBody({ report, scen, robot, draft = 0, max = 12, notes = true
 /** r1 창: 하루 모의 실행이 끝나면(임무 탭). 「기록 탭에서 보기」 = 기록 탭 임무 묶음 · 아래 칸에 이 예행 */
 export function RehearsalWin({ report, mapName, scen, robot, draft, saved, close, toHistory, assign }: { report: MissionReport; mapName: string; scen: (id: string) => string; robot: (id: string) => string; draft: number;
   /** 저장된 곳: 서버 · 이 브라우저만 · 한도 넘어 이 브라우저만 · 못 함 */ saved: SavedAt | null; close: () => void; toHistory: () => void;
-  /** 「이대로 배정」(팀장 12/07 01:52): 확정할 칸 수 · 누르면 확정. 없으면 단추 없음(기록 탭 r3) */ assign?: { n: number; go: () => Promise<{ ok: number; fail: string[] }> } }) {
+  /** 「이대로 배정」(팀장 12/07 01:52): 확정할 칸 수 · 누르면 확정. 없으면 단추 없음(기록 탭 r3) */ assign?: Assign }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus(); }, []);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [close]);
@@ -89,12 +90,17 @@ export const riskLine = (report: MissionReport) => {
   return [n('OVERLAP') && `겹침 ${n('OVERLAP')} 곳`, n('DOCK_CROWD') && `충전소 입구 몰림 ${n('DOCK_CROWD')} 번`, n('LOW_BATTERY') && `끝 배터리 ${LOW_BAT} % 아래 ${n('LOW_BATTERY')} 번`].filter(Boolean).join(' · ');
 };
 /** r1 아래 가운데 「이대로 배정」: 예행 결과대로 그날 일정을 실제 배정으로 확정. 문제가 예상되면 단추 옆 한 줄 + 누를 때 확인 한 번(취소 | 그래도 배정 1:1) */
-function AssignBar({ report, assign }: { report: MissionReport; assign: { n: number; go: () => Promise<{ ok: number; fail: string[] }> } }) {
+/** n = 확정할 칸 · stale = 지금 입력이 예행 때와 달라 이 보고서로 배정 못 함 · again = 새로 예행 */
+type Assign = { n: number; go: () => Promise<{ ok: number; fail: string[] }>; stale?: boolean; again?: () => void };
+function AssignBar({ report, assign }: { report: MissionReport; assign: Assign }) {
   const risk = riskLine(report), [ask, setAsk] = useState(false), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null);
   const go = () => { setAsk(false); setBusy(true); setMsg(null);
     assign.go().then(({ ok, fail }) => setMsg(fail.length ? { text: `${ok} 건 배정 · ${fail.length} 건 못 함 · ${fail[0]}` } : { text: `${ok} 건을 실제 배정으로 확정했습니다.`, ok: true }),
       (e: ApiFail) => { if (e.code !== 'CANCELED') setMsg({ text: `배정하지 못했습니다. ${e.message}` }); }).finally(() => setBusy(false)); };
   const press = () => (busy || !assign.n ? undefined : risk ? setAsk(true) : go());
+  if (assign.stale) return <div className="mrep-assign" data-rep-assign>
+    <div className="mrep-assign-row"><span className="mrep-assign-risk" data-rep-assign-stale>{IC_R}오른쪽 입력이 이 예행 때와 다릅니다 · 새로 예행한 뒤 배정하세요</span>
+      <button type="button" className="btnp" onClick={assign.again} data-rep-assign-again>새로 예행</button></div></div>;
   return <div className="mrep-assign" data-rep-assign>
     {ask ? <div className="mrep-assign-ask" role="group" aria-label="배정 확인" data-rep-assign-ask>
       <p>{`예행에서 ${risk} 이 예상됩니다. 그래도 ${assign.n} 건을 이대로 배정할까요?`}</p>
@@ -119,6 +125,20 @@ export const runEvents = (items: Ev[]) => items.filter((e) => !/^RUN_WAYPOINT_/.
 
 /** 실제 보고서 끝 배터리 · 걸은 거리 = 서버 끝난 실행 점검(RunChecks · LIST 31). 옛 실행 · 진행 중은 null 그대로(짓지 않음) */
 export const measured = (r: Pick<RunHistory, 'checks'>) => ({ end_battery_pct: r.checks?.end_battery_pct ?? null, walk_m: r.checks?.walk_m ?? null });
+/** 한 실행의 예행 → 실제 맞대기 계산(useCompare 의 몸통 · 시험이 같은 길로 부름) */
+export function compareRun(r: RunHistory, items: Ev[], slots: ScheduleSlot[] | null, reports: MissionReport[] | null, id: string, robotId: string | null) {
+  // 건너뛴 지점(RUN_WAYPOINT_SKIPPED · 이어받은 임무의 앞 지점 등)도 줄로: 빼면 표 줄 · 점검 지점 분모가 갈리고 「도착 기록 없음」 으로 보임(K-14 · K-12 12/07)
+  const list = withSkips(stops(items), items), slot = slots?.find((s) => s.run_id === id) ?? null, robot = robotId ?? slot?.robot_id ?? null;
+  const real = actualReport(r, { id: `act-${id}`, slot_id: slot?.id ?? null, scenario_id: slot?.scenario_id ?? r.scenario_version_id ?? '', robot_id: robot ?? '', ...measured(r),
+    stops: list.map((s) => ({ idx: s.idx, name: s.name || null, arrived: s.arrived ?? null, failed: !!s.results?.steps?.some((x) => x.status === 'FAILED'), skip: s.arrived ? null : s.skip ?? null })), planned_end: slot?.end ?? null });
+  const plan = reports ? planFor(reports, { slot_id: slot?.id ?? null, robot_id: robot, start: r.started_at, scenario_id: slot?.scenario_id ?? null }) : null;
+  const fails = Object.fromEntries([...list.filter((s) => !s.arrived && s.skip != null).map((s) => [s.idx, SKIP_WHY[s.skip!] ?? `건너뜀 · ${s.skip || '까닭 없음'}`]),
+    ...list.filter((s) => s.results?.steps?.some((x) => x.status === 'FAILED')).map((s) => [s.idx, result(s.results)])]);
+  const a = real.runs[0], rows = sideRows(plan?.run ?? null, a, fails);
+  const diff = plan ? compare({ ...plan.report, runs: [plan.run] }, { ...real, runs: [{ ...a, slot_id: plan.run.slot_id, scenario_id: plan.run.scenario_id }] })[0] : null;
+  const later = slot?.scenario_id ? (slots ?? []).filter((s) => s.scenario_id === slot.scenario_id && s.start > r.started_at && s.id !== slot.id).sort((x, y) => x.start.localeCompare(y.start)) : [];
+  return { list, slot, real, a, plan, rows, diff, later, events: runEvents(items) };
+}
 export type Compare = ReturnType<typeof useCompare>;
 /** 한 실행의 실제 보고서를 만들고 같은 날 예행 보고서에서 맞댈 출동을 찾는다. 끝난 실행이면 실제 보고서를 한 번 저장 */
 export function useCompare(id: string, robotId: string | null, cancel?: AbortSignal) {
@@ -138,18 +158,7 @@ export function useCompare(id: string, robotId: string | null, cancel?: AbortSig
     return () => { live = false; };
   }, [day]);   // eslint-disable-line react-hooks/exhaustive-deps
   const items = evs && 'ok' in evs ? evs.ok.items : null;
-  const v = useMemo(() => {
-    if (!r || !items) return null;
-    const list = stops(items), slot = slots?.find((s) => s.run_id === id) ?? null, robot = robotId ?? slot?.robot_id ?? null;
-    const real = actualReport(r, { id: `act-${id}`, slot_id: slot?.id ?? null, scenario_id: slot?.scenario_id ?? r.scenario_version_id ?? '', robot_id: robot ?? '', ...measured(r),
-      stops: list.map((s) => ({ idx: s.idx, name: s.name || null, arrived: s.arrived ?? null, failed: !!s.results?.steps?.some((x) => x.status === 'FAILED') })), planned_end: slot?.end ?? null });
-    const plan = reports ? planFor(reports, { slot_id: slot?.id ?? null, robot_id: robot, start: r.started_at, scenario_id: slot?.scenario_id ?? null }) : null;
-    const fails = Object.fromEntries(list.filter((s) => s.results?.steps?.some((x) => x.status === 'FAILED')).map((s) => [s.idx, result(s.results)]));
-    const a = real.runs[0], rows = sideRows(plan?.run ?? null, a, fails);
-    const diff = plan ? compare({ ...plan.report, runs: [plan.run] }, { ...real, runs: [{ ...a, slot_id: plan.run.slot_id, scenario_id: plan.run.scenario_id }] })[0] : null;
-    const later = slot?.scenario_id ? (slots ?? []).filter((s) => s.scenario_id === slot.scenario_id && s.start > r.started_at && s.id !== slot.id).sort((x, y) => x.start.localeCompare(y.start)) : [];
-    return { list, slot, real, a, plan, rows, diff, later, events: runEvents(items) };
-  }, [r, items, slots, reports, id, robotId]);
+  const v = useMemo(() => (r && items ? compareRun(r, items, slots, reports, id, robotId) : null), [r, items, slots, reports, id, robotId]);
   // 끝난 실행: 실제 보고서를 한 번 저장(서버 · 이 브라우저). 같은 id 가 이미 있으면 서버가 409 로 막음
   const kept = useRef(false);
   useEffect(() => {
@@ -179,29 +188,41 @@ export function stopLabel(name: string | null, n: number) {
 }
 /** 지점 표(r2 창 · r3 칸 같은 칸). mode 에 따라 예행 · 실제 칸만 */
 export function PointTable({ rows, mode, running, planless, compact }: { rows: SideRow[]; mode: Mode; running: boolean; planless: boolean; compact?: boolean }) {
-  const P = mode !== 'real', R = mode !== 'plan', B = mode === 'both';
-  return <table className={`tbl${compact ? ' mrep-t3' : ''}`} aria-label="지점별 예행과 실제"><thead><tr><th>#</th><th>지점</th>{P && <th className="n">예행 도착</th>}{R && <th className="n">실제 도착</th>}{B && <th className="n">차이</th>}{B && <th>까닭</th>}</tr></thead>
-    <tbody>{rows.slice(0, compact ? 12 : 8).map((x) => <tr key={x.idx} data-run-row={x.idx + 1}><td className="mu mrep-no">{rows.indexOf(x) + 1}</td><td translate="no" data-stop-label>{stopLabel(x.name, rows.indexOf(x) + 1)}</td>
+  const P = mode !== 'real', R = mode !== 'plan', B = mode === 'both', max = compact ? 12 : 8;
+  // 넘치는 지점은 말없이 자르지 않고 마지막 줄에 묶어 셈(K-06 12/07 07:58: 13 지점인데 12 줄만 보이던 것). 줄 수는 그대로라 화면 높이가 늘지 않음
+  // 넘칠 때 표 위 안내 한 줄이 더해짐: r2 창(8 줄)은 그만큼 한 줄 덜 보여 창이 1080 안에 남게(K-04 21:40 · 창 아래 1117 px 이던 것)
+  const keep = rows.length > max ? max - (compact ? 1 : 2) : max, rest = rows.slice(keep);
+  return <table className={`tbl${compact ? ' mrep-t3' : ''}`} aria-label="지점별 예행과 실제">
+    {rest.length > 0 && <caption className="mu mrep-cap" data-run-split>{`${rows.length} 지점 중 ${keep} 개 따로 · ${rest.length} 개 묶음`}</caption>}<thead><tr><th>#</th><th>지점</th>{P && <th className="n">예행 도착</th>}{R && <th className="n">실제 도착</th>}{B && <th className="n">차이</th>}{B && <th>까닭</th>}</tr></thead>
+    <tbody>{rows.slice(0, keep).map((x) => <tr key={x.idx} data-run-row={x.idx + 1}><td className="mu mrep-no">{rows.indexOf(x) + 1}</td><td translate="no" data-stop-label>{stopLabel(x.name, rows.indexOf(x) + 1)}</td>
       {P && <td className={`n${x.plan_s == null ? ' mu' : ''}`}>{x.plan_s != null ? minSec(x.plan_s) : planless ? '예행 보고서 없음' : '예행에 없는 지점'}</td>}
-      {R && <td className={`n${x.real_s == null ? ' mu' : ''}`}>{x.real_s != null ? minSec(x.real_s) : running ? '아직 도착 전' : '도착 기록 없음'}</td>}
+      {R && <td className={`n${x.real_s == null ? ' mu' : ''}`} data-run-real>{x.real_s != null ? minSec(x.real_s) : x.skip ? '건너뜀' : running ? '아직 도착 전' : '도착 기록 없음'}</td>}
       {B && <td className={`n${x.diff_s == null ? ' mu' : Math.abs(x.diff_s) <= SAME_S ? ' ok' : x.diff_s > 0 ? ' up' : ''}`} data-run-diff>{x.diff_s != null ? diffText(x.diff_s) : ''}</td>}
       {B && <td className="mu mrep-why">{x.why}</td>}</tr>)}
+      {rest.length > 0 && <tr data-run-rest><td className="mu mrep-no" /><td colSpan={5} className="mu">{`지점 ${keep + 1} ~ ${rows.length} · 나머지 ${rest.length} 개 · ${[
+        // 칸 구성을 따름: 예행 탭이면 예행 값만(실제 도착 수를 섞지 않음 · Codex 검증 1)
+        R && `도착 ${rest.filter((x) => x.real_s != null).length}`, R && rest.some((x) => x.skip) && `건너뜀 ${rest.filter((x) => x.skip).length}`,
+        P && !R && rest.some((x) => x.plan_s != null) && `예행 마지막 도착 ${minSec([...rest].reverse().find((x) => x.plan_s != null)!.plan_s!)}`,
+        B && rest.some((x) => x.diff_s != null) && `마지막 차이 ${diffText([...rest].reverse().find((x) => x.diff_s != null)!.diff_s!)}`].filter(Boolean).join(' · ')}`}</td></tr>}
       {!rows.length && <tr><td colSpan={6} className="mu">이 실행에는 지점 기록이 없습니다.</td></tr>}</tbody></table>;
 }
 
+/** 걸린 시간 차이(분): 보이는 두 값(반올림한 분)의 차. 시간 칸 · 안내 · 다음 임무가 모두 이 값을 씀(K-04 21:40 50 → 38 분: 칸 −12 · 안내 13 분이 갈리던 것) */
+export const minDiff = (pm: number | null | undefined, rm: number | null | undefined) => (pm != null && rm != null ? Math.round(rm) - Math.round(pm) : null);
 /** 수치 넷(걸린 시간 · 끝 배터리 · 점검 지점 · 사건): 예행 → 실제. 값이 없는 쪽은 할 일 글 */
 export function compareNumbers(c: NonNullable<Compare['v']>, running: boolean) {
   const pm = c.plan?.run.minutes ?? null, rm = c.a.minutes, pb = c.plan?.run.end_battery_pct ?? null, rb = c.a.end_battery_pct;
-  const ok = c.a.points.filter((p) => p.result === 'OK').length, late = firstLate(c.rows);
+  const ok = c.a.points.filter((p) => p.result === 'OK').length, late = firstLate(c.rows), early = firstEarly(c.rows), skip = c.rows.filter((x) => x.skip).length;
   const warn = c.events.filter((e) => e.severity !== 'INFO').length, info = c.events.length - warn;
   // 걸은 거리 = 서버 끝난 실행 점검(walk_m) · 네 칸 배치는 그대로 두고 걸린 시간 아래 줄에(Codex 검증 31)
   const walk = c.a.walk_m != null ? `걸은 거리 ${Math.round(c.a.walk_m).toLocaleString('ko-KR')} m` : '';
-  const took = pm != null && rm != null ? { v: `${Math.round(pm)} → ${Math.round(rm)} 분`, s: [sign(Math.round(rm) - Math.round(pm), '분'), walk].filter(Boolean).join(' · '), up: rm - pm >= 1 }
+  const took = pm != null && rm != null ? { v: `${Math.round(pm)} → ${Math.round(rm)} 분`, s: [sign(minDiff(pm, rm)!, '분'), walk].filter(Boolean).join(' · '), up: minDiff(pm, rm)! >= 1 }
     : rm != null ? { v: `${Math.round(rm)} 분`, s: walk || '모의 실행을 돌리면 예행과 비교', up: false } : { v: pm != null ? `${Math.round(pm)} 분 →` : '진행 중', s: running ? '임무가 끝나면 예행과 비교' : '', up: false };
   const bat = pb != null && rb != null ? { v: `${batPct(pb)} → ${batPct(rb)} %`, s: sign(batPct(rb) - batPct(pb), '%'), up: rb < pb - 1 }
     : rb != null ? { v: `${batPct(rb)} %`, s: '예행이 없어 실제 값만', up: false }   // 짝 예행 없음 = 실제 값을 「기록 없음」 으로 가리지 않음(Codex 검증 31)
     : { v: pb != null ? `${batPct(pb)} %` : running ? '임무 끝난 뒤' : '기록 없음', s: running ? '끝 배터리는 임무가 끝나면 나옴' : '이 실행은 배터리 값을 남기지 않음', up: false };
-  const pts = { v: `${ok} / ${c.a.points.length || c.plan?.run.points.filter((p) => p.name).length || 0}`, s: late ? `${late} 번 지점부터 늦어짐` : c.plan ? '예행과 1 분 안' : '', up: !!late };
+  // 분모 = 표 줄과 같은 목록(sideRows: 예행 이름 지점 ∪ 실제 지점 · 건너뜀 포함). 빠른 것도 사실대로(K-14 12/07)
+  const pts = { v: `${ok} / ${c.rows.length}`, s: [skip && `건너뜀 ${skip}`, late ? `${late} 번 지점부터 늦어짐` : early ? `${early} 번 지점부터 빨라짐` : c.plan && c.rows.some((x) => x.diff_s != null) ? '예행과 1 분 안' : ''].filter(Boolean).join(' · '), up: !!late || !!skip };
   const ev = { v: String(c.events.length), s: c.events.length ? [warn && `주의 ${warn}`, info && `정보 ${info}`].filter(Boolean).join(' · ') : '주의 0 · 위험 0' };
   return { took, bat, pts, ev };
 }
@@ -209,7 +230,12 @@ export function compareNumbers(c: NonNullable<Compare['v']>, running: boolean) {
 /** 다음 모의 실행에 반영할 것: 걸린 시간이 1 분 넘게 늘면 그 분으로 · 가장 크게 늘어난 지점에 여유 · 그 밖의 compare 안내(마감 넘김 · 배터리) */
 function more(c: NonNullable<Compare['v']>, code: string) {
   const out: string[] = [], rm = c.a.minutes, pm = c.plan?.run.minutes;
-  if (rm != null && pm != null && rm - pm >= 1) out.push(`${code} 걸린 시간을 ${Math.ceil(rm)} 분으로 잡기`);
+  const skip = c.rows.filter((x) => x.skip);
+  // 건너뛴 지점이 있으면 걸은 길이 예행과 달라 걸린 시간을 다시 잡으라고 하지 않고 그 사실을 먼저 씀
+  if (skip.length) out.push(`지점 ${skip.map((x) => c.rows.indexOf(x) + 1).join(' · ')} 건너뜀(예행과 같은 길이 아님)`);
+  const d = minDiff(pm, rm);   // 전체 걸린 시간 차이 = 시간 칸과 같은 값. 지점별 차이는 아래 「여유 두기」 · 점검 지점 칸이 따로 말함
+  if (d != null && d >= 1 && !skip.length) out.push(`${code} 걸린 시간을 ${Math.round(rm!)} 분으로 잡기`);
+  if (d != null && d <= -1) out.push(`${code} 실제가 예행보다 ${-d} 분 빠름${skip.length ? '' : ` · 걸린 시간을 ${Math.round(rm!)} 분으로 잡기`}`);
   let best: SideRow | null = null, gain = 0, prev = 0;
   for (const x of c.rows) { if (x.diff_s == null) continue; if (x.diff_s - prev > gain) { gain = x.diff_s - prev; best = x; } prev = x.diff_s; }
   if (best && gain > SAME_S) out.push(`${stopLabel(best.name, c.rows.indexOf(best) + 1)} 에 ${Math.ceil(gain / 60)} 분 여유 두기`);
@@ -223,7 +249,7 @@ export function guide(c: NonNullable<Compare['v']>, running: boolean, name: stri
     : running ? '임무가 끝나면 예행과 맞대어 다음 모의 실행에 반영할 것을 여기에 씁니다.'
       : more(c, code).length ? `${more(c, code).join(' · ')}.` : '예행과 실제가 1 분 안으로 맞습니다. 다음 모의 실행도 그대로 둡니다.';
   const n = c.later[0], rm = c.a.minutes, pm = c.plan?.run.minutes;
-  const ahead = !n ? `오늘 ${code} 남은 출동 0 번` : `다음 ${code} (${hmOf(n.start)}) ${rm != null && pm != null && rm - pm >= 1 ? `부터 ${Math.ceil(rm)} 분 칸으로` : '는 지금 칸 그대로'}`;
+  const ahead = !n ? `오늘 ${code} 남은 출동 0 번` : `다음 ${code} (${hmOf(n.start)}) ${(minDiff(pm, rm) ?? 0) >= 1 ? `부터 ${Math.round(rm!)} 분 칸으로` : '는 지금 칸 그대로'}`;
   return { next, ahead, left: c.later.length };
 }
 
@@ -257,16 +283,99 @@ function EvRow({ e, robot, tag }: { e: Ev; robot: string; tag: string }) {
 
 /* ── r3 기록 탭 임무 묶음 아래 칸 ── */
 
-/** 예행 보고서 하나(하루 모의 실행 저장본) 몸통. 기록 탭 예행 보고서 목록에서 고른 것 · 없으면 빈 안내 */
-export function RehearsalPanel({ rep, busy, scens, robotOf, toMissions, pick }: { rep: MissionReport | undefined; busy: boolean; scens: Record<string, string>; robotOf: (id: string) => string; toMissions: () => void; pick?: (scenarioId: string) => void }) {
-  return <div className="pane mrep mrep-panel" aria-label="임무 보고서" data-report-panel={rep ? 'rehearsal' : 'empty'}>
-    <div className="mrep-head"><div><div className="mrep-ttl">{rep ? `예행 보고서 · ${new Date(`${rep.scope.day}T00:00:00`).getMonth() + 1}월 ${new Date(`${rep.scope.day}T00:00:00`).getDate()}일 하루` : '임무 보고서'}</div>
-      <div className="mrep-sub">{rep ? `${hmOf(rep.made_at)} 에 저장한 하루 모의 실행 · 실제 임무가 끝나면 같은 지점끼리 맞댑니다` : busy ? '보고서를 찾는 중…' : '아직 저장된 보고서가 없습니다'}</div></div>
-      <div className="seg2 mrep-seg" role="group" aria-label="보기"><button type="button" className="on" aria-pressed>예행</button><button type="button" disabled title="실제 임무가 끝나면 고를 수 있습니다">실제</button><button type="button" disabled title="실제 임무가 끝나면 고를 수 있습니다">예행 | 실제</button></div></div>
-    {rep ? <div className="mrep-panel-body"><DayBody report={rep} scen={(id) => scens[id] ?? '임무'} robot={robotOf} draft={rep.scope.slot_ids.filter((x) => x === 'draft').length} max={12} notes={false} pick={pick} /></div>
+/** 예행 보고서 하나(하루 모의 실행 저장본) 몸통. 기록 탭 예행 보고서 목록에서 고른 것 · 없으면 빈 안내.
+ *  「실제」 · 「예행 | 실제」(팀장 12/08 02:41): 같은 날 · 같은 층 실제 실행(서버 GET /runs/day-report)을 같은 양식으로 · 임무별로 나란히 */
+export function RehearsalPanel({ rep, busy, scens, robotOf, toMissions, pick, cancel }: { rep: MissionReport | undefined; busy: boolean; scens: Record<string, string>; robotOf: (id: string) => string; toMissions: () => void; pick?: (scenarioId: string) => void; cancel?: AbortSignal }) {
+  const [mode, setMode] = useState<Mode>('plan'), floor = rep?.scope.floor_id ?? null, act = useDayActual(rep && floor ? { day: rep.scope.day, floor } : null, mode !== 'plan', cancel);
+  const d = rep ? new Date(`${rep.scope.day}T00:00:00`) : null, dayText = d ? `${d.getMonth() + 1}월 ${d.getDate()}일 하루` : '';
+  const scen = (id: string) => scens[id] ?? '임무', ok = act.v && 'ok' in act.v ? act.v.ok : null;
+  const sims = ok ? ok.runs.filter((x) => x.simulation).length : 0;
+  const ttl = !rep ? '임무 보고서' : mode === 'real' ? `실제 보고서 · ${dayText}` : mode === 'both' ? `예행 | 실제 · ${dayText}` : `예행 보고서 · ${dayText}`;
+  const sub = !rep ? (busy ? '보고서를 찾는 중…' : '아직 저장된 보고서가 없습니다') : mode === 'plan' ? `${hmOf(rep.made_at)} 에 저장한 하루 모의 실행 · 실제 임무가 끝나면 같은 지점끼리 맞댑니다`
+    : ok ? `그날 07:00 ~ 다음 날 07:00 이 층에서 시작한 실제 실행 ${ok.runs.length} 번 (시뮬 로봇 ${sims} · 실기 ${ok.runs.length - sims}) · ${mode === 'both' ? `${hmOf(rep.made_at)} 에 저장한 예행과 임무마다 나란히` : '예행 보고서와 같은 양식'}`
+    : '실제 실행을 받는 중…';
+  const noFloor = '이 예행에는 층이 적혀 있지 않아 실제 실행을 찾을 수 없습니다';
+  return <div className="pane mrep mrep-panel" aria-label="임무 보고서" data-report-panel={rep ? (mode === 'plan' ? 'rehearsal' : `day-${mode}`) : 'empty'}>
+    <div className="mrep-head"><div><div className="mrep-ttl">{ttl}</div><div className="mrep-sub">{sub}</div></div>
+      <div className="seg2 mrep-seg" role="group" aria-label="보기">{([['plan', '예행'], ['real', '실제'], ['both', '예행 | 실제']] as const).map(([m, t]) =>
+        <button key={m} type="button" className={mode === m ? 'on' : undefined} aria-pressed={mode === m} disabled={m !== 'plan' && !floor} title={m !== 'plan' && rep && !floor ? noFloor : undefined} onClick={() => setMode(m)} data-rep-mode={m}>{t}</button>)}</div></div>
+    {rep && mode !== 'plan' && act.v && 'why' in act.v && <p className="u8-msg" role="alert">실제 실행을 받지 못했습니다. {act.v.why} <button type="button" className="btns" onClick={act.again}>다시 시도</button></p>}
+    {rep && mode !== 'plan' && !act.v && <p className="u8-msg mu2" role="status">실제 실행을 받는 중…</p>}
+    {rep ? <div className="mrep-panel-body">{mode === 'plan' ? <DayBody report={rep} scen={scen} robot={robotOf} draft={rep.scope.slot_ids.filter((x) => x === 'draft').length} max={12} notes={false} pick={pick} />
+      : ok && (mode === 'real' ? <ActualDayBody d={ok} scen={scen} /> : <BothDayBody plan={rep} d={ok} scen={scen} />)}</div>
       : !busy && <div className="mrep-empty"><p>임무 탭에서 하루 모의 실행을 돌리면 예행 보고서가 여기 쌓이고, 실제 임무가 끝나면 지점마다 맞대어 다음 임무 설정을 안내합니다.</p>
         <button type="button" className="btns mrep-btn" onClick={toMissions} data-report-to-missions>임무 탭에서 모의 실행</button></div>}
   </div>;
+}
+
+/** 하루 실제 실행 받기: 처음 「실제」 · 「예행 | 실제」 를 고를 때 한 번(서버가 하루 자취를 세므로) · 탭을 오가도 다시 받지 않음 · 다시 시도 */
+function useDayActual(q: { day: string; floor: string } | null, on: boolean, cancel?: AbortSignal) {
+  const [v, setV] = useState<{ ok: RunDayReport } | { why: string } | null>(null), [want, setWant] = useState(false), [again, setAgain] = useState(0);
+  if (on && !want) setWant(true);
+  const key = q ? `${q.day}|${q.floor}` : null;
+  useEffect(() => {
+    if (!q || !want) return;
+    let live = true; setV(null);
+    const [from, to] = opsWindow(q.day);
+    api.runDay(q.floor, from, to, cancel).then((ok) => live && setV({ ok }), (e: ApiFail) => live && e.code !== 'CANCELED' && setV({ why: e.message }));
+    return () => { live = false; };
+  }, [key, want, again]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return { v, again: () => setAgain((x) => x + 1) };
+}
+/** 실패 · 취소 까닭 상위 둘(코드 → 사람 말 · 사건 목록과 같은 사전) */
+const whyText = (l: [string, number][]) => l.slice(0, 2).map(([c, n]) => `${c ? CODE_KO[c] ?? c : '까닭 없음'} ${n}`).join(' · ');
+const robotsText = (l: string[]) => { const s = [...l].sort(); return s.length > 6 ? `${s.slice(0, 6).join(' · ')} 외 ${s.length - 6}` : s.join(' · '); };
+const NOT_MEASURED = '실제에서 재지 않음';
+const ends = (r: Pick<ActualRow, 'done' | 'failed' | 'canceled' | 'open'>) => <><span className="ok">{r.done}</span>{' · '}<span className={r.failed ? 'up' : undefined}>{r.failed}</span>{' · '}<span className={r.canceled ? 'up' : undefined}>{r.canceled}</span>{r.open ? <span className="mu">{` · 끝 모름 ${r.open}`}</span> : null}</>;
+
+/** 「실제」: 예행 DayBody 와 같은 네 칸 · 임무 표 + 완료 · 실패 · 취소와 그 까닭 */
+export function ActualDayBody({ d, scen, max = 9 }: { d: RunDayReport; scen: (id: string) => string; max?: number }) {
+  const rows = actualRows(d), t = actualTotals(d), names = rows.map((r) => scen(r.scenario_id) === '임무' ? r.name : scen(r.scenario_id));
+  const top = failTop(d.runs), done = d.runs.filter((x) => runEnd(x) === 'done').length, bad = top.reduce((a, x) => a + x[1], 0);
+  return <>
+    <div className="mrep-kps">
+      <Kp k="runs" label="출동 · 걸린 시간 합" v={`${t.runs} 번`} s={`${t.hours.toFixed(1)} 시간 · 완료 ${done} · 실패 · 취소 ${bad}`} up={!!bad} />
+      <Kp k="overlap" label={`겹침 · 같은 길 ${d.near_m} m 안`} v={d.overlap ? `${d.overlap.count} 곳` : NOT_MEASURED} s={d.overlap?.count ? d.overlap.items[0]?.text : undefined} up={!!d.overlap?.count} />
+      <Kp k="dock" label="충전소 입구 몰림 · 1 분 안" v={d.dock ? `${d.dock.count} 번` : NOT_MEASURED} s={d.dock?.count ? d.dock.items[0]?.text : undefined} up={!!d.dock?.count} />
+      <Kp k="battery" label="끝 배터리 · 가장 낮음" v={t.low != null ? `${batPct(t.low)} %` : NOT_MEASURED} s={t.low != null ? `${LOW_BAT} % 아래 ${t.lowN} 번` : undefined} up={!!t.lowN} />
+    </div>
+    <div className="mrep-tblbox"><table className="tbl" aria-label="임무별 실제"><thead><tr><th>임무</th><th className="n">횟수</th><th className="n">완료 · 실패 · 취소</th><th className="n">한 번</th><th className="n">길이</th><th className="n">끝 배터리</th><th>로봇</th><th className="n">처음 ~ 끝</th><th>실패 · 취소 까닭</th></tr></thead>
+      <tbody>{rows.slice(0, max).map((r, i) => { const n = scen(r.scenario_id) === '임무' ? r.name : scen(r.scenario_id), c = codeOf(n), tt = nameIn(n, names).title;
+        return <tr key={r.scenario_id} data-rep-actual={r.scenario_id}><td><Code c={c.code} /><span translate="no">{tt}</span></td><td className="n">{r.count} 번</td><td className="n" data-rep-ends>{ends(r)}</td>
+          <td className="n">{r.minutes != null ? `${r.minutes} 분` : '끝 모름'}</td><td className="n">{r.walk_m != null ? `${Math.round(r.walk_m).toLocaleString('en-US')} m` : NOT_MEASURED}</td>
+          <td className={`n${r.low_battery != null && r.low_battery < LOW_BAT ? ' up' : ''}`}>{r.low_battery != null ? `${batPct(r.low_battery)} %` : '재지 않음'}</td>
+          <td className="mu" translate="no">{robotsText(r.robots)}</td><td className="n mu">{hmOf(r.first)} ~ {r.last ? hmOf(r.last) : '끝 모름'}</td>
+          <td className={r.why.length ? 'up mrep-why' : 'mu mrep-why'} data-rep-why={i}>{r.why.length ? whyText(r.why) : '없음'}</td></tr>; })}
+        {rows.length > max && <tr><td colSpan={9} className="mu" data-rep-more>{`나머지 임무 ${rows.length - max} 개 · 실패 · 취소 까닭 전체 ${whyText(top) || '없음'}`}</td></tr>}
+        {!rows.length && <tr><td colSpan={9} className="mu">그날 이 층에서 시작한 실제 실행이 없습니다.</td></tr>}</tbody></table></div>
+  </>;
+}
+
+const diffN = (a: number | null, b: number | null, unit: string) => (a == null || b == null ? '' : b === a ? '같음' : sign(b - a, unit));
+/** 「예행 | 실제」: 하루 두 보고서를 임무별로 나란히(횟수 · 한 번 걸린 시간 차이) */
+export function BothDayBody({ plan, d, scen, max = 9 }: { plan: MissionReport; d: RunDayReport; scen: (id: string) => string; max?: number }) {
+  const real = actualRows(d), rows = bothRows(plan, real), t = actualTotals(d), chk = (k: string) => plan.checks.find((c) => c.key === k)?.count ?? 0;
+  // 예행 출동도 실제와 같이 그 운영일 안에 시작한 것만(경계를 걸친 칸은 시작한 날 하나에만 · Codex 검증 5)
+  const runs = opsRuns(plan), planLow = runs.length ? Math.min(...runs.map((x) => x.end_battery_pct ?? 100)) : null;
+  const names = rows.map((r) => r.real && scen(r.scenario_id) === '임무' ? r.real.name : scen(r.scenario_id));
+  const arrow = (a: string, b: string) => `${a} → ${b}`;
+  return <>
+    <div className="mrep-kps">
+      <Kp k="runs" label="출동 · 예행 → 실제" v={arrow(`${runs.length}`, `${t.runs} 번`)} s={diffN(runs.length, t.runs, '번')} up={t.runs < runs.length} />
+      <Kp k="overlap" label="겹침 · 예행 → 실제" v={arrow(`${chk('OVERLAP')}`, d.overlap ? `${d.overlap.count} 곳` : '재지 않음')} s={d.overlap ? diffN(chk('OVERLAP'), d.overlap.count, '곳') : NOT_MEASURED} />
+      <Kp k="dock" label="충전소 입구 몰림 · 예행 → 실제" v={arrow(`${chk('DOCK_CROWD')}`, d.dock ? `${d.dock.count} 번` : '재지 않음')} s={d.dock ? diffN(chk('DOCK_CROWD'), d.dock.count, '번') : NOT_MEASURED} />
+      <Kp k="battery" label="끝 배터리 가장 낮음 · 예행 → 실제" v={arrow(planLow != null ? `${batPct(planLow)}` : '–', t.low != null ? `${batPct(t.low)} %` : '재지 않음')} s={t.low != null && planLow != null ? diffN(batPct(planLow), batPct(t.low), '%p') : undefined} up={t.low != null && planLow != null && t.low < planLow} />
+    </div>
+    <div className="mrep-tblbox"><table className="tbl" aria-label="임무별 예행 | 실제"><thead><tr><th>임무</th><th className="n">예행 횟수</th><th className="n">실제 횟수</th><th className="n">횟수 차이</th>
+      <th className="n">예행 한 번</th><th className="n">실제 한 번</th><th className="n">시간 차이</th><th className="n">완료 · 실패 · 취소</th><th>실패 · 취소 까닭</th></tr></thead>
+      <tbody>{rows.slice(0, max).map((r, i) => { const n = names[i], c = codeOf(n), tt = nameIn(n, names).title, p = r.plan, a = r.real;
+        return <tr key={r.scenario_id} data-rep-both={r.scenario_id}><td><Code c={c.code} /><span translate="no">{tt}</span></td>
+          <td className="n">{p ? `${p.count} 번` : '없음'}</td><td className="n">{a ? `${a.count} 번` : '없음'}</td><td className={`n${(a?.count ?? 0) < (p?.count ?? 0) ? ' up' : ''}`} data-rep-dcount>{diffN(p?.count ?? 0, a?.count ?? 0, '번')}</td>
+          <td className="n">{p?.minutes != null ? `${p.minutes} 분` : '–'}</td><td className="n">{a?.minutes != null ? `${a.minutes} 분` : '–'}</td>
+          <td className={`n${p?.minutes != null && a?.minutes != null && a.minutes > p.minutes ? ' up' : ''}`} data-rep-dmin>{diffN(p?.minutes ?? null, a?.minutes ?? null, '분')}</td>
+          <td className="n">{a ? ends(a) : '–'}</td><td className={a?.why.length ? 'up mrep-why' : 'mu mrep-why'}>{a?.why.length ? whyText(a.why) : a ? '없음' : '실제 출동 없음'}</td></tr>; })}
+        {rows.length > max && <tr><td colSpan={9} className="mu" data-rep-more>{`나머지 임무 ${rows.length - max} 개는 「예행」 · 「실제」 에서 봅니다.`}</td></tr>}</tbody></table></div>
+  </>;
 }
 
 export function RunPanel({ id, robotId, robot, mode, setMode, cancel, exp, toMissions }: { id: string; robotId: string | null; robot: string; mode: Mode; setMode: (m: Mode) => void; cancel?: AbortSignal;

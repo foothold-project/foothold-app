@@ -90,7 +90,7 @@ describe('하루 모의 실행', () => {
   });
 
   it('운영일 = 07:00 → 다음 07:00 (07 시 앞이면 어제 07:00 부터) · 남은 시간 글', () => {
-    const at = (y: number, mo: number, d: number, h: number, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
+    const at = (y: number, mo: number, d: number, h: number, mi = 0) => Date.UTC(y, mo - 1, d, h, mi) - 9 * 3600_000;   // 서울 시각(운영일은 단말 시간대와 무관 · Codex 검증 2)
     expect(opsDay(at(2026, 12, 4, 23, 32))).toEqual([at(2026, 12, 4, 7), at(2026, 12, 5, 7)]);
     expect(opsDay(at(2026, 12, 5, 3, 0))).toEqual([at(2026, 12, 4, 7), at(2026, 12, 5, 7)]);
     expect(opsDay(at(2026, 12, 5, 7, 0))).toEqual([at(2026, 12, 5, 7), at(2026, 12, 6, 7)]);

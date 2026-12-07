@@ -480,7 +480,7 @@ export const EN: Record<string, string> = {
   '탭을 떠나도 임무는 계속 갑니다 · 직접 조종하던 로봇만 멈춤': 'Missions keep going when you leave the tab · only a robot you were driving stops',
   '앱을 나가거나 다른 탭으로 옮기면 직접 조종하던 로봇은 멈춥니다. 돌아와서 다시 조종하세요. 임무 중인 로봇은 계속 갑니다.': 'If you leave the app or switch tabs, a robot you were driving stops. Come back to drive it again. Robots on a mission keep going.', '누르면 정지할 로봇 고르기': 'Press to pick robots to stop', '받은 조종권을 돌려줌': 'gave back the control it took',
   '재개함 · 조종권은 내가 쥔 채(임무 중) · 끝나면 돌려주기': 'Resumed · you still hold control (mission running) · give it back when done', '그 뒤 다른 STOP 이 걸림 · 모두 재개에서 빠짐': 'Another stop came after · left out of Resume all', '재개 접수 · 다시 돎 확인 못 함 · 조종권은 쥔 채 · 상태 확인 뒤 돌려주기': 'Resume accepted · running not confirmed · you still hold control · check status, then give it back', '멈춰 있지 않아 재개할 것이 없습니다': 'Not stopped, so there is nothing to resume', '이 모두 정지가 건 잠금이 아님 · 모두 재개에서 빠짐': 'Not latched by this Stop all · left out of Resume all', '재개 접수 · 임무 실행 확인 기다리는 중 · 조종권은 쥔 채': 'Resume accepted · waiting for the mission to run · you still hold control', '조종권이 바뀌어 재개는 보내지 않았습니다': 'Control changed, so resume was not sent', '조종권 받기 답 안 옴': 'No reply to taking control', '잠금 해제 확인 안 옴': 'Unlock not confirmed', '잠금 풀림 · 재개를 보내지 못했습니다(조종권 · 연결)': 'Unlocked · could not send resume (control · connection)', '잠금 풀림 · 중립 확인 못 해 재개는 보내지 않았습니다': 'Unlocked · neutral not confirmed, so resume was not sent', '재개 답 안 옴': 'No reply to resume', 'STOP 으로 멈춤': 'Stopped by STOP', '잠기지 않음': 'Not latched', '정지 확인 전': 'Stop not confirmed yet', '연결 끊김 · 상태 모름': 'Disconnected · status unknown',
-  '좌': 'Left', '우': 'Right', '안 옴': 'Not arriving', '– 받기 전': '– not yet received', '다시 시작': 'Resume', '재개': 'Resume', '정지 풀기': 'Release stop', '임무 이어 가기': 'Continue mission', '조종권 필요 · 로봇 탭에서 재개': 'Needs control · resume from the robot tab', '재개함': 'Resumed', '잠금 풀림': 'Unlocked', '그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'The robot stands up where it is, then driving and actions turn back on. Make sure no one is nearby.', '그 자리에서 일어선 뒤 스틱과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'The robot stands up where it is, then the sticks and actions turn back on. Make sure no one is nearby.', '방향키': 'Arrow keys', '풀고 조종 시작': 'Release and drive', '그 자리에서 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'Driving and actions turn back on where it stands. Check that no one is nearby.',
+  '좌': 'Left', '우': 'Right', '안 옴': 'Not arriving', '– 받기 전': '– not yet received', '다시 시작': 'Resume', '재개': 'Resume', '정지 풀기': 'Release stop', '임무 이어 가기': 'Continue mission', '조종권 필요 · 로봇 탭에서 재개': 'Needs control · resume from the robot tab', '재개함': 'Resumed', '잠금 풀림': 'Unlocked', '그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'The robot stands up where it is, then driving and actions turn back on. Make sure no one is nearby.', '그 자리에서 일어선 뒤 스틱과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'The robot stands up where it is, then the sticks and actions turn back on. Make sure no one is nearby.', '방향키': 'Arrow keys',
   '먼저 조종을 누르세요.': 'Press Drive first.', '먼저 다시 시작을 누르세요.': 'Press Resume first.',
   '이어가려면 조종을 누르세요.': 'To resume, press Drive.', '이어가려면 정지 잠금을 확인한 뒤 다시 시작을 누르세요.': 'To resume, check the stop lock, then press Resume.',
   '실행 중에는 수동 조종이 막혀 있습니다. 수동으로 바꾸려면 일시정지 → 로봇이 멈춘 뒤 조종 → 다시 시작.': 'Manual driving is blocked while a run is going. To switch to manual, Pause → once the robot stops, Drive → Resume.',
@@ -1731,7 +1731,7 @@ export const EN: Record<string, string> = {
   // 다시 연결(W4 07:24)
   '다시 연결했습니다.': 'Reconnected.',
   // 고정 속도 측정(총괄 · 조정 18:36)
-  '측정': 'Measure', '손을 떼고 다시 누르세요': 'Release and press again', 'JSON 받기': 'Download JSON', '이 서버에서는 측정을 쓸 수 없습니다': 'Measurement is not available on this server', '이 로봇은 측정을 쓸 수 없습니다': 'Measurement is not available for this robot', '실제 로봇은 측정을 쓸 수 없습니다 · 시뮬 로봇에서 재세요': 'Measurement is not available for real robots · Use a sim robot', '정한 옆 속도로 10 초 동안 걷게 하고 보낸 명령 수를 남깁니다.': 'Walks sideways at a set speed for 10 s and logs the commands sent.', '옆 속도': 'Side speed', '마지막 측정': 'Last measurement', '이 창에서 잰 마지막 20 개 · 관절 · IMU · 오도메트리 자동 기록': 'Last 20 in this window · joints, IMU and odometry recorded automatically', '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.': 'Measure only while driving, unlocked, with no input held.',
+  '측정': 'Measure', '조종권을 받으면 잴 수 있습니다': 'Take control to measure', '손을 떼고 다시 누르세요': 'Release and press again', 'JSON 받기': 'Download JSON', '이 서버에서는 측정을 쓸 수 없습니다': 'Measurement is not available on this server', '이 로봇은 측정을 쓸 수 없습니다': 'Measurement is not available for this robot', '실제 로봇은 측정을 쓸 수 없습니다 · 시뮬 로봇에서 재세요': 'Measurement is not available for real robots · Use a sim robot', '정한 옆 속도로 10 초 동안 걷게 하고 보낸 명령 수를 남깁니다.': 'Walks sideways at a set speed for 10 s and logs the commands sent.', '옆 속도': 'Side speed', '마지막 측정': 'Last measurement', '이 창에서 잰 마지막 20 개 · 관절 · IMU · 오도메트리 자동 기록': 'Last 20 in this window · joints, IMU and odometry recorded automatically', '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.': 'Measure only while driving, unlocked, with no input held.',
   // 데모 표시는 시뮬만(A9 · 서버 409 DEMO_REQUIRES_SIMULATION)
   '데모 표시는 시뮬 로봇에만 켤 수 있습니다. 실기는 데모로 바꿀 수 없습니다.': 'Demo mode is only for sim robots. A real robot cannot be made a demo.',
   '첫 임무 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다': 'first mission · Add tasks and save, then you can simulate',
@@ -1751,7 +1751,7 @@ export const EN: Record<string, string> = {
   '시뮬 자리를 띄우거나 정리하는 중입니다 · 잠시 뒤 다시': 'The sim slot is starting or being cleaned up · try again shortly',
   '조종 중 · 넘기는 중 · 임무 중인 로봇은 보관할 수 없습니다': 'A robot that is being driven, handed over or on a mission cannot be archived',
   // 속도 한도(S19 · W3 · lead 15:54)
-  '기본': 'Default', '실제 로봇은 설정 › 안전의 속도 한도를 따릅니다': 'Real robots follow the speed limit in Settings › Safety', '망 이름 확인 중': 'Checking network name', '기본값으로 되돌렸습니다': 'Reset to defaults', '바뀐 값': 'Changed', '이름 · 담당 · 운용 조 · 충전 자리 · 연결은 그대로 둡니다.': 'Name, owner, shift, charge spot and link stay as they are.', '속도 한도 m/s(비우면 기본)': 'Speed limit m/s (empty = default)',
+  '기본': 'Default', '실제 로봇은 설정 › 안전의 속도 한도를 따릅니다': 'Real robots follow the speed limit in Settings › Safety', '망 이름 확인 중': 'Checking network name', '점검 상태': 'Inspection status', '신호 좋음': 'Good signal', '신호 보통': 'Fair signal', '기본값으로 되돌렸습니다': 'Reset to defaults', '바뀐 값': 'Changed', '이름 · 담당 · 운용 조 · 충전 자리 · 연결은 그대로 둡니다.': 'Name, owner, shift, charge spot and link stay as they are.', '속도 한도 m/s(비우면 기본)': 'Speed limit m/s (empty = default)',
   '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.': 'Enter a speed limit between 0.2 and 1.5 m/s. Leave it empty for the default.',
   '속도 한도를 바꿨습니다.': 'Speed limit changed.', '속도 한도를 기본으로 돌렸습니다.': 'Speed limit set back to the default.',
   // A7 순정 · 저수준 표시(lead 16:55)
@@ -1907,8 +1907,12 @@ export const EN: Record<string, string> = {
   '출동 · 걸린 시간 합': 'Runs · total time', '겹침 · 같은 길 2 m 안': 'Overlap · same path within 2 m', '충전소 입구 몰림 · 1 분 안': 'Dock entrance crowding · within 1 min',
   '횟수': 'Runs', '한 번': 'Per run', '처음 ~ 끝': 'First ~ last', '끝 모름': 'End unknown', '임무별 예행': 'Rehearsal by mission', '지점별 예행과 실제': 'Rehearsal and actual per point',
   '실제 임무가 끝나면': 'When the real mission ends', '같은 양식으로 실제 임무 보고서가 생기고, 지점마다 이 예행과 맞대어 기록 탭에서 봅니다.': 'A real mission report in the same format is made and compared with this rehearsal point by point in the History tab.',
-  '그래도 배정': 'Assign anyway', '모두 배정되어 있습니다': 'Everything is already assigned',   // 예행 「이대로 배정」(팀장 12/07 01:52)
-  '이 예행의 근거': 'Basis of this rehearsal', '기록 탭에서 보기': 'View in History', '실제 임무가 끝나면 고를 수 있습니다': 'Available once a real mission ends',
+  '같은 로봇의 다른 일정과 겹칩니다.': 'It overlaps another schedule for the same robot.', '오른쪽 입력이 이 예행 때와 다릅니다 · 새로 예행한 뒤 배정하세요': 'The input on the right differs from this rehearsal · Rehearse again before assigning', '새로 예행': 'Rehearse again', '배정 확인': 'Confirm assignment', '그래도 배정': 'Assign anyway', '모두 배정되어 있습니다': 'Everything is already assigned',   // 예행 「이대로 배정」(팀장 12/07 01:52)
+  '이 예행의 근거': 'Basis of this rehearsal', '기록 탭에서 보기': 'View in History', // 하루 실제 보고서(팀장 12/08 02:41): 기록 탭 하루 예행 보고서의 「실제」 · 「예행 | 실제」
+  '실제 실행을 받지 못했습니다.': 'Could not load actual runs.', '실제 실행을 받는 중…': 'Loading actual runs…', '실패 · 취소 까닭': 'Failure · cancel reasons',
+  '그날 이 층에서 시작한 실제 실행이 없습니다.': 'No actual runs started on this floor that day.', '예행 횟수': 'Rehearsal count', '실제 횟수': 'Actual count', '횟수 차이': 'Count diff',
+  '예행 한 번': 'Rehearsal per run', '실제 한 번': 'Actual per run', '시간 차이': 'Time diff', '실제에서 재지 않음': 'Not measured in actual runs', '실제 출동 없음': 'No actual runs',
+  '완료 · 실패 · 취소': 'Done · failed · canceled',
   '서버에 저장 자리가 아직 없어 이 브라우저에만 두었습니다. 같은 브라우저 기록 탭에서 봅니다.': 'The server has no place to save this yet, so it is kept in this browser only. View it in the History tab of the same browser.',
   '저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.': 'Could not save. Check the browser storage.',
   '예행(모의 실행)과 실제를 같은 지점끼리 한 줄로': 'Rehearsal (simulation) and actual, point by point',
@@ -2073,7 +2077,21 @@ const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(
 const P4_VIEW: Record<string, string> = { 카메라: 'Camera', 라이다: 'Lidar', 깊이: 'Depth', 지도: 'Map', '3D': '3D' };
 const P4_STREAM: Record<string, string> = { '앞 카메라': 'Front camera', 라이다: 'Lidar', 깊이: 'Depth', IMU: 'IMU' };
 const durEn = (t: string) => t.replace(/(\d+) 시간/g, '$1 h').replace(/(\d+) 분/g, '$1 min').replace(/(\d+) 초/g, '$1 s');
+/** 예행 「이대로 배정」 문제 예상 한 줄(missionreport riskLine) 조각을 영어로 */
+const riskEn = (t: string) => t.split(' · ').map((x) => { let g = /^겹침 (\d+) 곳$/.exec(x); if (g) return `${g[1]} overlaps`;
+  g = /^충전소 입구 몰림 (\d+) 번$/.exec(x); if (g) return `${g[1]} dock entrance crowding`;
+  g = /^끝 배터리 (\d+) % 아래 (\d+) 번$/.exec(x); if (g) return `${g[2]} end battery below ${g[1]} %`; return x; }).join(' · ');
+/** 서버 까닭 글: 사전 → 규칙(앞 규칙부터 · 부를 때 EN_RULES 가 이미 있음) · 없으면 그대로 */
+// 규칙이 null 을 돌려주면(N8 이름 규칙 등) 다음 규칙 · 끝까지 없으면 원문(Codex 재검수 N8 합침 막음 1)
+const whyEn = (t: string): string => { if (EN[t] != null) return EN[t]; for (const [re, f] of EN_RULES) { const g = re.exec(t); if (g) { const o = f(g) as string | null; if (o != null) return o; } } return t; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 예행 「이대로 배정」(팀장 12/07 01:52 · Codex VERIFY-UIOWNER 막음 3)
+  [/^이대로 배정 · (\d+) 건$/, (m) => `Assign as rehearsed · ${m[1]}`],
+  [/^예행에서 (.+) 예상$/, (m) => `Rehearsal expects ${riskEn(m[1])}`],
+  [/^예행에서 (.+) 이 예상됩니다\. 그래도 (\d+) 건을 이대로 배정할까요\?$/, (m) => `Rehearsal expects ${riskEn(m[1])}. Assign ${m[2]} as rehearsed anyway?`],
+  [/^(\d+) 건을 실제 배정으로 확정했습니다\.$/, (m) => `Confirmed ${m[1]} as real assignments.`],
+  [/^(\d+) 건 배정 · (\d+) 건 못 함 · ([\s\S]*)$/, (m) => `${m[1]} assigned · ${m[2]} failed · ${whyEn(m[3])}`],
+
   // Codex 재검증 06:51 · 조각으로 나뉘던 글을 한 마디로 묶은 문장들
   [/^방향 (-?\d+)°$/, (m) => `Heading ${m[1]}°`],
   [/^방향 (-?\d+)° · 지도 모름$/, (m) => `Heading ${m[1]}° · map unknown`],
@@ -2302,7 +2320,6 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+) 시간(?: (\d+) 분)?$/, (m) => `${m[1]} h${m[2] ? ` ${m[2]} min` : ''}`], [/^(\d+) 분$/, (m) => `${m[1]} min`],   // 중복 점검 기준(orgbusy durText)
   [/^([^·]+) 지우기$/, (m) => `Remove ${m[1]}`],   // 혼잡 막대 지우기 단추
   [/^(.+?) ?(?:을|를) 일으킬까요\?$/, (m) => `Stand ${m[1]} up?`],
-  [/^(.+) 정지 잠금을 풀고 조종을 시작할까요\?$/, (m) => `Release the stop lock on ${m[1]} and start driving?`],   // W95 robotu4 UNLOCK_GO_ASK   // 다시 시작 확인 창(u4_10 · robotact RESTART_ASK)
   [/^로봇 (\d+) 대 연결$/, (m) => `${m[1]} robots connected`],
   [/^내 로봇 (\d+) 대 연결$/, (m) => `${m[1]} of my robots connected`],
   [/^([^가-힣]+) 정지$/, (m) => `Stop ${m[1]}`],

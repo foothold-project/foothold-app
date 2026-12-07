@@ -549,7 +549,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       <form className="row" style={{ gap: '12px', marginLeft: 'auto' }} onSubmit={save} noValidate aria-label="지도 저장">
         <div className="btns" style={{ height: '46px', width: '110px', fontSize: '14px' }} role="button" tabIndex={0} aria-disabled={lock || undefined} data-edit-cancel onClick={() => lock || out()}
           onKeyDown={(e) => { if (!lock && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); out(); } }}>취소</div>
-      <div className="seg2" role="group" aria-label="2D·3D"><button type="button" className={see3 ? '' : 'on'} aria-pressed={!see3} data-model-toggle="2D" onClick={() => setSee3(false)}>2D 보기</button>
+      <div className="seg2" role="group" aria-label="2D·3D" data-dim-seg><button type="button" className={see3 ? '' : 'on'} aria-pressed={!see3} data-model-toggle="2D" onClick={() => setSee3(false)}>2D 보기</button>
         <button type="button" className={see3 ? 'on' : ''} aria-pressed={see3} data-model-toggle="3D" disabled={!view3} title={view3 ? '3D 는 보기만 · 편집 도구를 고르면 2D 로 돌아갑니다' : '이 층은 3D 모형이 없습니다'}
           style={view3 ? undefined : { opacity: 0.5, cursor: 'default' }} onClick={() => view3 && setSee3(true)}>3D 보기</button></div>
       {extra && <span aria-hidden="true" data-edit-extra style={{ visibility: 'hidden', display: 'contents' }}>{extra}</span>}
