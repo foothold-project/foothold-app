@@ -893,8 +893,10 @@ class Realtime:
         restored = self.spool_restored = {}
         for rid, points in held.items():
             for pose, at, run, *got in points:   # 받은 시각이 있으면 복원 뒤에도 끝난 실행 거르기를 받는다
-                self.queue_pose(rid, None, pose, datetime.fromisoformat(at), run_id=run or '',
-                                got=datetime.fromisoformat(got[0]) if got and got[0] else None)
+                got = datetime.fromisoformat(got[0]) if got and got[0] else None
+                # 받은 시각이 없는 예전 3 칸 점은 실행 꼬리표를 믿지 않고 시각으로만 붙인다: 끝 시각 안이면 그 실행 끝 표지
+                # 앞에, 끝난 뒤면 어느 실행 것도 아님 (Codex 6 차 1)
+                self.queue_pose(rid, None, pose, datetime.fromisoformat(at), run_id=(run or '') if got else '', got=got)
             if rid in self.pose_paths:
                 restored[rid] = self.pose_paths[rid].seq
         if not restored:

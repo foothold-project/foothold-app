@@ -2,14 +2,17 @@
 spool-race.py). 도움 함수는 Codex pose_lifecycle.py 의 것을 그대로 둔다.
 1. 끝 보고가 DB 에 커밋된 뒤 ACK 전에 받은 점은 끝난 실행 자취에 붙지 않는다.
 2. 앞 복원 쓰기가 늦게 끝나도, 그 사이 끌 때 저장한 spool 대체 파일을 지우지 않는다.
-3. 종료 뒤 받은 점이 spool 로 넘어가 다음 기동에 복원돼도 끝난 실행에 넣지 않는다."""
-from datetime import datetime, timedelta
+3. 종료 뒤 받은 점이 spool 로 넘어가 다음 기동에 복원돼도 끝난 실행에 넣지 않는다.
+4. Codex 6 차 sixth/probe-spool-compat.py: 받은 시각이 없는 예전 3 칸 spool 점은 시각으로만 붙는다. 끝 시각 안의 점은
+   끝 표지 앞에 남고, 끝난 뒤 점은 끝난 실행에 들어가지 않는다 (탐침의 mixed 기대값만 이 규칙으로 바꿈)."""
+from datetime import datetime, timedelta, timezone
 import json
 import threading
 import time
 from uuid import UUID
 
 from fastapi.testclient import TestClient
+import pytest
 from sqlalchemy import create_engine, text
 
 from apps.server.fh_server import runs
@@ -231,3 +234,46 @@ def test_late_pose_stays_out_of_ended_run_after_spool_replay(seeded, tmp_path, m
     observed = [p.get('x') for p in path(s)]
     print('POST_COMMIT_REPLAYED', observed)
     assert observed == [0., None], 'spool replay inserted a pose received after the terminal commit'
+
+
+def send_terminal(s, ws):
+    ws.send_json(update(s, seq=3, status='FAILED', fail_code='ACTION_FAILED')
+                 .model_dump(mode='json', exclude_unset=True))
+    assert receive(ws, 'run.recorded', timeout=8)['report_seq'] == 3
+
+
+@pytest.mark.parametrize("format_and_result", ["legacy", "mixed"])
+def test_spool_startup_compatibility(seeded, tmp_path, format_and_result):
+    fixture = maps.__wrapped__(seeded, tmp_path)
+    metadata = next(fixture)
+    state = scenario.__wrapped__(metadata, seeded)
+    try:
+        moving(state)
+        with agent(state["client"], seeded) as websocket:
+            websocket.send_json(wire_state(state, 0.0))
+            until(lambda: xs(state) == [0.0])
+            time.sleep(1.1)
+            before_end = datetime.now(timezone.utc)
+            send_terminal(state, websocket)
+            assert xs(state) == [0.0, None]
+    finally:
+        fixture.close()
+
+    settings = Settings(seeded["urls"]["app"], seeded["org"], files_root=str(metadata[2]))
+    app = create_app(settings)
+    spool = app.state.realtime.pose_spool()
+    rid, run_id = str(seeded["robots"]["mine"]), state["started"]["run_id"]
+    now = datetime.now(timezone.utc)
+    legacy = [wire_state(state, 7.0)["pose"], (before_end if format_and_result == "legacy" else now + timedelta(seconds=2)).isoformat(), run_id]
+    current = [wire_state(state, 99.0)["pose"], (now + timedelta(seconds=4)).isoformat(), run_id, now.isoformat()]
+    samples = {"legacy": [legacy], "mixed": [legacy, current]}[format_and_result]
+    spool.parent.mkdir(parents=True, exist_ok=True)
+    spool.write_text(json.dumps({rid: samples}))
+    expected = {"legacy": [0.0, 7.0, None], "mixed": [0.0, None]}[format_and_result]
+    try:
+        with TestClient(app, base_url="https://testserver"):
+            until(lambda: not spool.exists() and xs(state) == expected)
+            print(format_and_result, "SLOTS", [len(point) for point in samples],
+                  "REPLAY", xs(state), "SPOOL_REMOVED", not spool.exists())
+    finally:
+        app.state.engine.dispose()
