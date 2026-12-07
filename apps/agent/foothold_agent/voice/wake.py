@@ -34,6 +34,7 @@ STOP_ANY = ('멈춰', '멈춤', '멈추', '정지', '스톱', '스탑', 'stop')
 # 로봇 자기 말의 메아리는 Flow.robot_said 로 받은 「지금 낸 말」 과 글이 똑같을 때만 버린다 (Flow.own_echo · Codex 12/07 10:06:
 # 사람 STOP 은 놓치거나 늦으면 안 되고 헛 STOP 은 덜 위험).
 ECHO_TAIL_S = 1.5   # 낸 말 길이 뒤로 이만큼까지 메아리로 본다 (줄 기다림 · 잔향)
+ECHO_SIM = 0.6  # 정지 낱말이 든 안내음의 메아리 비슷함 문턱 (echo_score)
 ECHO_EXTRA_S = 0.3  # 들린 말이 낸 말 (voiced_s) 보다 이보다 길면 사람 말이 붙은 것: 메아리 아님
 STOP_FULL_MAX_S = 1.2  # 정지만 듣는 동안 Whisper 는 이보다 짧은 말에만 (긴 말은 Runner._roll_stop 이 말 도중에 본다)
 
@@ -229,6 +230,16 @@ class Segmenter:
         return out
 
 
+def echo_score(heard, said, partial=False):
+    """들린 글이 낸 말과 얼마나 같은가 (자모). 말 끝 판정은 두 글의 비율 (SequenceMatcher.ratio),
+    말 도중 조각 (partial) 은 들린 글 자모 가운데 낸 말 안에 차례대로 든 몫."""
+    a, b = jamo(flat(heard)), jamo(flat(said))
+    if not a or not b:
+        return 0.0
+    m = SequenceMatcher(None, a, b, autojunk=False)
+    return sum(x.size for x in m.get_matching_blocks()) / len(a) if partial else m.ratio()
+
+
 def voiced_s(pcm):
     """소리 (s16le) 를 마이크와 같은 Segmenter 로 자른 말 길이 합 (앞뒤 조용함 뺌). 메아리 길이 비교용 (Flow.robot_said)."""
     seg = Segmenter()
@@ -266,6 +277,10 @@ class Flow:
             if until <= now or (length is not None and not partial and length > seconds + ECHO_EXTRA_S):
                 continue
             if f == text or (partial and f in text):
+                return True
+            # 정지 낱말이 든 안내음 (「정지 잠금을 해제했습니다」) 만: 재생 구간 + 꼬리 안에서 글이 비슷하면 메아리 (조정 12/07 11:16).
+            # 꼬리가 지난 뒤 · 안내음보다 긴 말의 정지 낱말은 언제나 정지 (위 길이 · 시각 조건).
+            if any(w in text for w in STOP_ANY) and echo_score(f, text, partial) >= ECHO_SIM:
                 return True
         return False
 

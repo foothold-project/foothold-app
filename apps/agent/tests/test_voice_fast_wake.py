@@ -328,9 +328,9 @@ def test_robot_cue_echo_right_after_wake_is_not_sent_to_the_server(heard, said):
     assert flow.until is not None, '메아리를 버려도 깨운 창은 그대로 (다음 명령을 듣는다)'
 
 
-@pytest.mark.parametrize('heard', ['정지 참금 해제했습니다.', '정지하였습니다 멈춰', '정지'])
-def test_a_stop_word_not_exactly_the_robot_cue_stops_right_after_wake(heard):
-    # 글이 낸 안내음과 다르면 (사람 말이 섞였을 수 있음) 정지 (Codex 12/07 10:06 · 헛 STOP 이 덜 위험)
+@pytest.mark.parametrize('heard', ['정지하였습니다 멈춰', '정지', '멈춰'])
+def test_a_stop_word_not_like_the_robot_cue_stops_right_after_wake(heard):
+    # 글이 낸 안내음과 비슷하지 않으면 (사람 말) 정지 (Codex 12/07 10:06 · 헛 STOP 이 덜 위험)
     flow = Flow(R.Dual(Stt(heard), Stt(heard)), R.sense_names(NAMES), now=Clock())
     flow.robot_said('정지 잠금을 해제했습니다.', 2.0)
     flow.until = flow.now() + 6.0
@@ -368,3 +368,23 @@ def test_runner_stops_in_the_middle_of_a_long_speech(fast_text, said, stops):
         assert len(stopped) == 1 or stopped[1][0] - stopped[0][0] >= 1.0, '정지 뒤 듣던 말은 버리고 새로 듣는다'
     else:
         assert not stopped
+
+
+def test_a_garbled_echo_of_a_stop_word_cue_is_dropped_only_inside_its_window():
+    # 조정 12/07 11:16: 정지 낱말이 든 안내음은 재생 + 꼬리 안에서 글이 비슷하면 (ECHO_SIM) 메아리. 꼬리 뒤에는 정지
+    from foothold_agent.voice.wake import ECHO_SIM, echo_score
+    clock = Clock()
+    flow = Flow(lambda pcm: '정지 참금 해제했습니다.', NAMES, now=clock)
+    flow.robot_said('정지 잠금을 해제했습니다.', 1.74)
+    assert echo_score('정지 참금 해제했습니다.', '정지 잠금을 해제했습니다.') >= ECHO_SIM
+    assert flow.stop_heard(b'x' * 32000 * 2) == (False, '정지 참금 해제했습니다.')
+    assert flow.own_echo('정지 잠금을', partial=True) and not flow.own_echo('멈춰', partial=True)
+    clock.t += 1.74 + 1.6
+    assert flow.stop_heard(b'x' * 32000 * 2)[0], '꼬리가 지나면 정지 낱말은 언제나 정지'
+
+
+def test_a_cue_without_a_stop_word_is_dropped_only_when_exactly_the_same():
+    clock = Clock()
+    flow = Flow(lambda pcm: 'x', NAMES, now=clock)
+    flow.robot_said('조종을 종료하겠습니다.', 1.5)
+    assert flow.own_echo('조종을 종료하겠습니다') and not flow.own_echo('조종을 종료 하겠슴니다 앞으로')
