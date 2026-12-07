@@ -27,8 +27,10 @@ ACTIONS = frozenset('Damp BalanceStand StopMove StandUp StandDown RecoveryStand 
 # 순정 SDK 번호가 없는 동작: START 실행기에서만 (순정에서는 FACTORY_UNSUPPORTED · 번호를 지어내지 않음). 지금은 없음.
 NO_FACTORY = frozenset()
 # 순정 SDK 에 같은 이름이 없는 앱 동작 → 순정 SDK 동작. 팀장 12/01 00:09 「어떤 모드든 행동 명령이 안 됨으로 보이지 않게」 ·
-# 12/06 06:20: 인사 (Greet) 는 순정에서 SDK Hello (1016, 악수와 같은 몸 동작) 로 보낸다. 새 번호를 지어내지 않음.
-FACTORY_SDK = {'Greet': 'Hello'}
+# 인사 (Greet) 는 순정 리모컨 L1+A 동작 (팀장 12/07 21:35 「순정 모드에서 원래 인사는 greet 동작 · L1+A」, Hello 는 악수라 틀림).
+# 순정 SDK 에 Greet 이름이 없어, 순정 앱 Greet (拜年 · 뒷다리로 섬, 11/25 L1+A 기록) 과 맞는 Scrape (1029) 로 보낸다
+# (/home/jay/data/foothold/GREET-1201.md). 실기 확인 전 (설치 뒤 mai 제자리 확인).
+FACTORY_SDK = {'Greet': 'Scrape'}
 FLAGS = frozenset('SwitchJoystick Pose HandStand FreeBound FreeJump FreeAvoid ClassicWalk WalkUpright CrossStep AutoRecoverySet'.split())
 DANGEROUS = frozenset('FrontFlip LeftFlip BackFlip FrontJump FrontPounce HandStand WalkUpright FreeJump FreeBound Damp'.split())
 # 저수준 (START) 제어 중 받는 동작 → START 실행기 리모컨 키. apps/contracts LowlevelAction 과 같아야 한다

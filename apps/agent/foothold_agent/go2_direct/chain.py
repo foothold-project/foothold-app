@@ -43,7 +43,7 @@ class Chain:
             if not sitting:
                 return None
             return [('action', 'RiseSit')] if name == 'stand_up' else [('action', 'RiseSit'), ('posture', name)]
-        if name not in SHOW:   # Greet 는 순정에서 SDK Hello 로 (actions.FACTORY_SDK · 12/06)
+        if name not in SHOW:   # Greet 는 순정에서 SDK Scrape 로 (actions.FACTORY_SDK · 12/07)
             return None
         if state == 'LYING':
             return [('posture', 'stand_up'), ('action', name)]

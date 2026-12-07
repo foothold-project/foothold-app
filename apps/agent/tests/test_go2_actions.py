@@ -24,7 +24,7 @@ def test_each_mapping_is_exactly_one_call_and_never_repeated(action):
     def rpc(*args):
         calls.append((action, args))
         return (0, {'name': 'normal', 'form': '0'}) if action == 'CheckMode' else (0, True) if action == 'AutoRecoveryGet' else 0
-    setattr(normal, FACTORY_SDK.get(action, action), rpc)   # Greet 는 순정 SDK Hello 로 (12/06)
+    setattr(normal, FACTORY_SDK.get(action, action), rpc)   # Greet 는 순정 SDK Scrape 로 (12/07)
     send(frame, action)
     sink.drain(); sink.drain()
     if action == 'SelectMode':
@@ -376,20 +376,20 @@ def test_start_posture_lie_down_and_stand_up_go_to_runner(tmp_path, monkeypatch)
 
 
 
-def test_greet_goes_to_factory_sdk_hello(tmp_path, monkeypatch):
-    # 옛 결정 (팀장 11/26 10:17): 인사 (Greet) 는 순정 SDK 번호가 없어 순정에서 FACTORY_UNSUPPORTED.
-    # 팀장 12/01 00:09 최상위 규칙 · 12/06 06:20: 어떤 모드든 행동 명령이 「안 됨」 으로 보이지 않게, 순정 Greet 는
-    # 순정 SDK Hello (1016) 로 보낸다 (악수와 같은 몸 동작이어도 됨). 새 SDK 번호는 지어내지 않는다.
+def test_greet_goes_to_factory_sdk_scrape(tmp_path, monkeypatch):
+    # 팀장 12/07 21:35: 순정 인사 = 리모컨 L1+A greet 동작. 12/06 의 Hello (악수와 같은 몸 동작) 는 틀림.
+    # 순정 SDK 에 Greet 가 없어 Scrape (1029, 순정 앱 拜年) 로 보낸다. 악수 (Hello) 는 부르지 않는다.
     from foothold_agent.policy import trace
     monkeypatch.setattr(trace, 'START_FLAG', tmp_path / 'foothold-start-active')
     clock, sink, normal, _, _, _, _, frame = rig(0)
     calls = []
     normal.Greet = lambda: pytest.fail('no factory Greet RPC')
-    normal.Hello = lambda: calls.append('Hello') or 0
+    normal.Hello = lambda: pytest.fail('greet is not the handshake')
+    normal.Scrape = lambda: calls.append('Scrape') or 0
     send(frame, 'Greet'); sink.drain(); sink.drain()
-    assert calls == ['Hello']
+    assert calls == ['Scrape']
     assert sink.actions.result['action'] == 'Greet'
     assert sink.actions.result['code'] != 'FACTORY_UNSUPPORTED'
     assert sink.actions.result['status'] in ('ACCEPTED', 'SUCCEEDED', 'EXECUTING'), sink.actions.result
     boundary = SportBoundary(normal, Approval('fake', 'fake-serial', 1100), now=clock, wall=clock)
-    boundary.Greet   # 경계도 막지 않는다 (실제 호출은 actions 가 Hello 로 바꿔 부름)
+    boundary.Greet   # 경계도 막지 않는다 (실제 호출은 actions 가 Scrape 로 바꿔 부름)
