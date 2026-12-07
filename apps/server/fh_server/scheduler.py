@@ -41,6 +41,7 @@ from apps.contracts import models as C
 from .event_messages import render
 from . import shift, sim_events, sim_low_battery
 import math
+import time
 
 from .leases import Effect
 from .models import Assignment, Event, Organization, Robot, ScenarioVersion, ScheduleSlot, User, now
@@ -452,6 +453,7 @@ class Scheduler:
 
     async def tick(self):
         at = self.clock()
+        self.tick_began = (at, time.monotonic())  # 큐가 받은 때 = at + 지난 시간 (charge, Codex VERIFY-AME2-C9)
         self.settings = await asyncio.to_thread(org_settings, self.factory, self.org_id)  # run_min_battery_pct (mai 11/30)
         hold = ('SHIFT_HANDOVER_HOLD' if shift.holding(at, self.settings.shift_change_times,
                                                        self.settings.shift_handover_min) is not None
@@ -688,7 +690,18 @@ class Scheduler:
                 self.charge_sent[rid] = (peer, frame)
                 self.swap_broken(rid, frame)
                 if slot is not None:  # 큐가 받은 첫 on 부터 잰다 (거절된 on 은 자식에 닿지 않았다, Codex VERIFY-AME2-C8)
-                    self.swap_planned.setdefault(slot, (rid, start, until, at if at is not None else self.clock(), True))
+                    self.swap_planned.setdefault(slot, (rid, start, until, self.accepted_at(at), True))
+
+    def accepted_at(self, at):
+        """The time the queue took a frame put now: the tick's time plus the wall time since the tick began, not the
+        tick's time alone. A slow DB read before charge() (3.1 s) made a first on taken at +3.7 s look like +0.5 s, so
+        a late swap passed the dwell check (SWAP_ON_SLACK) as complete (Codex VERIFY-AME2-C9 · 99.9995 %)."""
+        if at is None:
+            return self.clock()
+        began = self.__dict__.get('tick_began')
+        if began is None or began[0] != at:
+            return at
+        return at + timedelta(seconds=max(0.0, time.monotonic() - began[1]))
 
     def charge_off_now(self, rid):
         """사람 명령 직전: 이 연결에 충전 ON 을 보냈으면 지금 OFF 를 먼저 보낸다 (realtime.manual_charge_off)."""

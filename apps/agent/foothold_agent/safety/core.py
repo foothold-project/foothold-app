@@ -420,9 +420,12 @@ class Core:
         """시뮬 다리의 기동 STOP 을 사람 없이 푼다 (팀장 11/28 20:45 · 12/06 08:10). 앱 (Core) 은 켜질 때 잠그지 않으므로
         잠금 없이 다리 출력만 푼다: 시뮬이 STOP 을 확인했고 (stop_requested) 상태가 신선하고 리셋 · 정책 문제 없을 때 한 번
         (확인이 RESUME_TIMEOUT 안에 안 오면 다시). 움직임은 그 뒤에도 조종권 · 손 뗌 관문 그대로.
+        엎드려 정책이 멈춘 몸 (정책 미실행) 도 푼다 (_unlock_block): 과열로 엎드린 채 다시 뜬 시뮬은 기동 STOP 이 풀리지
+        않으면 식어도 스스로 서지 않아 (child.mjs 는 STOP 동안 엎드려 기다림) 걷기 칸이 영영 열리지 않았다 (Codex
+        VERIFY-AME2-C9 · K-18 · K-10). 정책이 멈춘 동안 명령은 applied 가 그대로 0 으로 막는다.
         옛 길 (잠긴 Core 의 기동 잠금) 은 아래 그대로 둔다."""
         if (self.boot_release and not self.latch and not self.resume_pending and not self.reset_pending
-                and not self.sim_block() and self.st['stop_requested']
+                and not self._unlock_block() and self.st['stop_requested']
                 and (self.boot_unlock_at is None or self.now() - self.boot_unlock_at > RESUME_TIMEOUT)):
             self.boot_unlock_at = self.now()
             self._safety_log.emit('resume', 'sim_boot_release', _log_source(), stop_gen=self.stop_gen)

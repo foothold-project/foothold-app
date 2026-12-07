@@ -172,6 +172,23 @@ def test_broken_charge_is_not_a_swap():
     assert sent[1][0] is peer and sent[1][1] == sent[0][1] and sched.swap_done[RID][0] == SID
 
 
+def test_first_on_taken_late_in_a_slow_tick_is_not_a_swap():
+    """C9: 틱 앞쪽 DB 조회가 3.1 초 걸려 첫 ON 을 큐가 +3.7 초에 받았는데 틱 시각 (+0.5 초) 으로 적어 완료가 됐다 (99.9995 %).
+    첫 ON 시각은 틱 시각 + 틱이 시작한 뒤 지난 시간. 늦지 않은 틱은 그대로 완료."""
+    sched, _ = bare_scheduler()
+    at = T + timedelta(seconds=.5)
+    sched.tick_began = (at, time.monotonic() - 3.2)               # 이 틱은 3.2 초 전에 시작했다
+    step(sched, {RID: END}, at)
+    assert sched.swap_planned[SID][3] >= T + timedelta(seconds=3.7)
+    step(sched, {}, END)
+    assert sched.swap_done == {}
+    sched, _ = bare_scheduler()
+    sched.tick_began = (at, time.monotonic())
+    step(sched, {RID: END}, at)
+    step(sched, {}, END)
+    assert sched.swap_done[RID][0] == SID
+
+
 def test_completed_swap_is_state_resent_on_every_connection():
     end = END
     sched, sent = bare_scheduler()
