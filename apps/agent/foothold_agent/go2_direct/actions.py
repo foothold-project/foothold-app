@@ -344,6 +344,14 @@ class Actions:
         job['waiting'] = 'MOVING'
         return True
 
+    def human_input(self):
+        """사람 이동 입력 (앱 · 조이스틱 · 음성 이동 · 폰) 이 왔다. 몸이 멈추기를 기다리는 일감 (_wait_still) 은 아직 SDK 로
+        나가지 않았으니 사람 입력이 이긴다: MOVING 으로 끝낸다 (Codex VERIFY-SIT 막음 1). 새 정지 세대는 만들지 않는다."""
+        with self.sink._lock:
+            job = self.job
+            if job is not None and job.get('waiting') and not self.inflight:
+                self.cancel('MOVING')
+
     def step(self):
         s = self.sink
         with s._lock:
@@ -373,6 +381,10 @@ class Actions:
                 # 손 리모컨 (움직이는 동작만) 은 이 동작을 내보내지 않는다. LowState · 앱 STOP 길은 이 확인을 기다리지 않는다.
                 with s._lock:
                     if self.job is not job:
+                        raise _ActionSkipped()
+                    if s.now() >= job['deadline']:
+                        # SDK 메서드 찾기 등으로 시한을 넘겼으면 보내지 않는다 (Codex VERIFY-SIT 막음 3 · 송신 뒤 poll 이 늦게 봄)
+                        self.cancel(job.get('waiting') or 'TIMEOUT')
                         raise _ActionSkipped()
                     if motion and s._remote_holding():
                         self.job = None

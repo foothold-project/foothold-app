@@ -1206,6 +1206,8 @@ class Go2Sink:
             posture_held = not self._walkable()
             if posture_held and velocity != ZERO:
                 emit("stop", "output_posture_hold")
+            if velocity != ZERO:
+                self.actions.human_input()   # 기다리는 동작 일감보다 사람 입력 (폰 등) 이 이긴다
             target = ZERO if self.latched or self._neutral_required or self._posture is not None or self.actions.busy or posture_held else velocity
             if source == 'server' and target != self.pending:
                 # Do not spend preceding idle time on a newly received target.
@@ -1710,6 +1712,13 @@ class Go2Sink:
             self.actions.poll()
             if not force and not self._operator_stop and self.actions.executing is not None:
                 return  # only the accepted action's own held STOP generation
+            waiting = self.actions.job is not None and self.actions.job.get('waiting')
+            sent = self._stop_attempts.get('normal' if client is self.client else 'emergency')
+            if (not force and not self._human_stop and not self._operator_stop and waiting
+                    and sent is not None and sent[0] == self.generation):
+                # 동작 앞 정지 묶음을 이 길로 이미 냈고 일감이 몸 멈추기를 기다리는 중: 같은 세대 StopMove 를 다시 내지 않는다
+                # (기다림이 재발행 창을 늘리지 않게 · Codex VERIFY-SIT 막음 2). 사람 STOP · 강제 · 새 세대는 지금 규칙.
+                return
             if (not force and not self._human_stop and not self._operator_stop
                     and self.actions.done_generation == self.generation):
                 # final9c (Codex LIVE9 막음 2): 순정 동작이 몸 멈춤 (actions.finished) 으로 끝났다. 그 동작의 정지 세대는
@@ -1856,6 +1865,13 @@ class Go2Sink:
 
     def drain(self):
         """Normal output worker only. Never hold the memory lock across SDK I/O."""
+        try:
+            return self._drain()
+        finally:
+            # 결과 기록 (GO2_POSTURE_RESULT · GO2_ACTION_RESULT) 은 출력 잠금도 놓은 뒤 (Codex VERIFY-SIT 막음 4)
+            self._flush_posture_log()
+
+    def _drain(self):
         with self._output:
             with self.lock_log.after_unlock() as emit, self._lock:
                 if self._closed.is_set():
@@ -1904,7 +1920,6 @@ class Go2Sink:
                 self.actions.runner_acks()
                 with self._lock:
                     self.chain.refresh()
-                self._flush_posture_log()
                 # An in-flight SDK call cannot be cancelled. Compensate on its
                 # own lane immediately after return if STOP/close raced it.
                 with self.lock_log.after_unlock() as emit, self._lock:

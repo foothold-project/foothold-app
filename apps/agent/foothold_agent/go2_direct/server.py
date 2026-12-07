@@ -539,6 +539,9 @@ class DriveSession(Session):
 
     def _command_input(self, axes, goal=False):
         self.goal_intent = goal  # 손 조종 · 다른 입력은 손 조종 표, 목표점 칸만 상자 한도
+        if self.posture_sink is not None and any(axes):
+            # 몸이 멈추기를 기다리는 동작 일감보다 사람 이동 입력이 이긴다 (아래 0 투영 전에 · Codex VERIFY-SIT 막음 1)
+            self.posture_sink.actions.human_input()
         # Posture can project a deflection to zero only after the input gate
         # has checked the original, authorized joystick sample for neutral.
         if self.posture_sink is not None and (

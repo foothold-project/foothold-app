@@ -110,3 +110,80 @@ def test_lowlevel_stand_up_then_each_action_goes_to_runner_and_is_logged(tmp_pat
         assert not sink.latched
     finally:
         rx.close()
+
+
+# Codex VERIFY-SIT (9f44968ff) 막음 넷: /home/jay/data/foothold/r3k/verify-sit-9f44/verify_*.py 를 시험으로.
+def waiting_rig(watchdog=False):
+    r = rig(0)
+    clock, sink, normal, emergency, session, client, measured, frame = r
+    settle(clock, measured, sink, .5)
+    measured(0, error_code=1002)
+    sink.drain()
+    normal.calls.clear(); emergency.calls.clear()
+    calls = []
+    normal.Sit = lambda: calls.append(clock()) or 0
+    send(frame, 'Sit')
+    clock.value += .05
+    measured(0, error_code=100, velocity=(.12, 0., 0.))
+    sink.drain()
+    if watchdog:
+        sink.check_watchdog()
+    assert sink.actions.job is not None and sink.actions.job.get('waiting') == 'MOVING'
+    return r, calls
+
+
+@pytest.mark.parametrize('mark', [{}, {'voice': 'drive'}])
+def test_human_move_while_waiting_wins(mark):
+    (clock, sink, normal, _, session, _, measured, frame), calls = waiting_rig()
+    frame('cmd', lease_id='fake-lease', seq=1, axes=[1.5, 0., 0.], **mark)
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'MOVING')
+    settle(clock, measured, sink, .7)
+    assert calls == []
+
+
+def test_waiting_does_not_resend_the_pre_action_stop():
+    (clock, sink, normal, emergency, session, _, measured, frame), calls = waiting_rig(watchdog=True)
+    before = (normal.calls.count(('StopMove', ())), emergency.calls.count(('StopMove', ())), sink.generation, session.core.stop_gen)
+    for _ in range(13):   # 0.65 s 흔들림 · 두 길 모두 돈다
+        clock.value += .05
+        measured(0, error_code=100, velocity=(.12, 0., 0.))
+        sink.drain(); sink.check_watchdog()
+    assert sink.actions.result['code'] == 'STARTED' and calls == []
+    assert (normal.calls.count(('StopMove', ())), emergency.calls.count(('StopMove', ())), sink.generation, session.core.stop_gen) == before
+    assert not sink._operator_stop
+
+
+def test_deadline_passed_during_sdk_lookup_does_not_send():
+    (clock, sink, normal, _, _, _, measured, frame), calls = waiting_rig()
+    measured(0, error_code=1002)
+
+    class Delayed(type(normal)):
+        @property
+        def Sit(self):
+            clock.value = sink.actions.job['deadline'] + .01
+            frame('ping')
+            measured(0, error_code=1002)
+            return lambda: calls.append(clock()) or 0
+    settle(clock, measured, sink, .0)
+    clock.value += .35
+    measured(0, error_code=100)
+    sink.client = Delayed()
+    sink.drain()
+    assert calls == [] and sink.actions.result['status'] == 'FAILED' and sink.actions.result['code'] in ('TIMEOUT', 'MOVING')
+
+
+def test_result_log_runs_outside_the_output_lock():
+    (clock, sink, normal, _, _, _, measured, frame), calls = waiting_rig()
+    seen = []
+
+    class Probe(logging.Handler):
+        def emit(self, record):
+            if record.getMessage().startswith('GO2_ACTION_RESULT'):
+                seen.append((sink._lock._is_owned(), sink._output._is_owned()))
+    logger = logging.getLogger('foothold_agent.go2_direct.sink')
+    probe = Probe(); logger.addHandler(probe)
+    try:
+        settle(clock, measured, sink, .7)
+    finally:
+        logger.removeHandler(probe)
+    assert calls and seen and all(owned == (False, False) for owned in seen), seen
