@@ -173,6 +173,56 @@ def test_day_slots_keep_a_substitute_out_after_its_source_leaves_the_crew(seeded
     engine.dispose()
 
 
+def test_day_slots_leave_out_a_crewless_demo_sim(seeded):
+    """Codex 09:24 막음 1: 조 없는 데모 시뮬 (shift_crew NULL · demo true) 은 자동 인계 원본이 되지 못해 사건 후보가 아니다."""
+    good = synthetic_assignment(seeded)
+    scenario = dict(scenario_id=UUID(good['scenario_id']), scenario_version=good['scenario_version'])
+    engine = create_engine(seeded['urls']['migrate'])
+    start = datetime(2026, 12, 7, 7, 0, tzinfo=KST)
+    with DBSession(engine) as db:
+        demo, crew = db.get(Robot, seeded['robots']['mine']), db.get(Robot, seeded['robots']['theirs'])
+        demo.simulation, demo.shift_crew, demo.demo = True, None, True
+        crew.simulation, crew.shift_crew = True, 'DAY'
+        assert not shift.fixed_sim(demo)
+        rows = {}
+        for key, robot in (('demo', demo), ('crew', crew)):
+            rows[key] = ScheduleSlot(org_id=seeded['org'], robot_id=robot.id, kind='CONFIRMED',
+                start_at=start + timedelta(hours=1), end_at=start + timedelta(hours=2), memo=key,
+                created_by=seeded['users']['one'], **scenario)
+            db.add(rows[key])
+        db.commit()
+        crew_id = rows['crew'].id
+    factory = sessionmaker(engine, expire_on_commit=False)
+    assert sim_events.day_slots(factory, seeded['org'], start, start + timedelta(days=1)) == [crew_id]
+    engine.dispose()
+
+
+def test_day_slots_leave_out_a_substitute_whose_source_is_on_the_day_before(seeded):
+    """Codex 09:24 막음 2: 원본은 전날 운영일 06:58 시작, 대신 맡기 칸만 오늘 07:01 시작이어도 대신 맡기 칸은 후보가 아니다."""
+    good = synthetic_assignment(seeded)
+    scenario = dict(scenario_id=UUID(good['scenario_id']), scenario_version=good['scenario_version'])
+    engine = create_engine(seeded['urls']['migrate'])
+    start = datetime(2026, 12, 7, 7, 0, tzinfo=KST)
+    with DBSession(engine) as db:
+        source, standby = db.get(Robot, seeded['robots']['mine']), db.get(Robot, seeded['robots']['theirs'])
+        source.simulation, source.shift_crew = True, 'NIGHT'
+        standby.simulation, standby.shift_crew = True, 'DAY'
+        row = ScheduleSlot(org_id=seeded['org'], robot_id=source.id, kind='CONFIRMED', start_at=start - timedelta(minutes=2),
+            end_at=start + timedelta(minutes=30), memo='야간 순찰', created_by=seeded['users']['one'], **scenario)
+        db.add(row); db.flush()
+        db.add(ScheduleSlot(id=shift.substitute_slot_id(row.id), org_id=seeded['org'], robot_id=standby.id, kind='CONFIRMED',
+            start_at=start + timedelta(minutes=1), end_at=start + timedelta(minutes=30), memo='대신 맡기 · 야간 순찰',
+            created_by=seeded['users']['one'], **scenario))
+        db.commit()
+        source_id = row.id
+    factory = sessionmaker(engine, expire_on_commit=False)
+    assert sim_events.op_day(start + timedelta(minutes=1), ['07:00', '19:00']) == start
+    assert sim_events.day_slots(factory, seeded['org'], start, start + timedelta(days=1)) == []
+    day_before = start - timedelta(days=1)
+    assert sim_events.day_slots(factory, seeded['org'], day_before, start) == [source_id]
+    engine.dispose()
+
+
 def test_handed_over_overheat_robot_is_cooled_once_and_waiting_one_is_not():
     """12/07 조정 02:00: 과열 주입 뒤 실행이 대신 맡기로 넘어간 로봇 (handed_over_runs) 에만 식힘 값 (경고 - 5) 을 한 번 보낸다.
     받을 로봇이 없어 넘어가지 않은 로봇은 그대로 올라 80 °C 보호 엎드림. 30 분이 지나면 잊는다."""
