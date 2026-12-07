@@ -187,3 +187,67 @@ def test_result_log_runs_outside_the_output_lock():
     finally:
         logger.removeHandler(probe)
     assert calls and seen and all(owned == (False, False) for owned in seen), seen
+
+
+# Codex VERIFY-SIT 2 차 (cf3c61702) 막음 셋: /home/jay/data/foothold/r3k/verify-sit-cf3c/verify_edges.py 를 시험으로.
+@pytest.mark.parametrize('mark', [{}, {'voice': 'drive'}])
+def test_human_move_before_the_first_recheck_wins(mark):
+    clock, sink, normal, _, session, _, measured, frame = rig(0)
+    settle(clock, measured, sink, .5)
+    calls = []
+    normal.Sit = lambda: calls.append(clock()) or 0
+    send(frame, 'Sit')
+    assert sink.actions.result['code'] == 'STARTED' and not sink.actions.job.get('waiting')
+    frame('cmd', lease_id='fake-lease', seq=1, axes=[1.5, 0., 0.], **mark)
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'MOVING')
+    settle(clock, measured, sink, .7)
+    assert calls == []
+
+
+@pytest.mark.parametrize('mark', [{}, {'voice': 'drive'}])
+def test_human_move_during_sdk_lookup_is_not_sent(mark):
+    (clock, sink, normal, _, _, _, measured, frame), calls = waiting_rig()
+
+    class DuringLookup(type(normal)):
+        @property
+        def Sit(self):
+            frame('cmd', lease_id='fake-lease', seq=1, axes=[1.5, 0., 0.], **mark)
+            return lambda: calls.append(clock()) or 0
+    sink.client = DuringLookup()
+    settle(clock, measured, sink, .7)
+    assert calls == [] and (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'MOVING')
+
+
+def test_live_output_worker_does_not_wait_for_the_result_log():
+    import threading
+    clock, sink, normal, _, _, _, measured, frame = rig(0)
+    settle(clock, measured, sink, .5)
+    calls = []
+    normal.Sit = lambda: calls.append(clock()) or 0
+    send(frame, 'Sit')
+    entered, release, following = threading.Event(), threading.Event(), threading.Event()
+    original = sink.drain
+
+    class Blocking(logging.Handler):
+        def emit(self, record):
+            if record.getMessage().startswith('GO2_ACTION_RESULT') and 'SDK_ACCEPTED' in record.getMessage():
+                entered.set()
+                release.wait(2)
+
+    def counted():
+        if entered.is_set():
+            following.set()
+        return original()
+    logger = logging.getLogger('foothold_agent.go2_direct.sink')
+    blocking = Blocking(); logger.addHandler(blocking)
+    sink.drain = counted
+    sink._offline_test_mode = False
+    try:
+        sink.start_threads()
+        assert entered.wait(1), sink.actions.result
+        assert following.wait(.15)   # 기록이 막혀도 정상 출력 다음 틱은 돈다
+    finally:
+        release.set()
+        logger.removeHandler(blocking)
+        sink.close()
+    assert len(calls) == 1

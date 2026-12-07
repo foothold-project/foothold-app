@@ -164,6 +164,9 @@ class Go2Sink:
             raise ValueError('separate normal/emergency SDK objects required')
         self.client, self.emergency_client = client, emergency_client
         self._offline_test_mode = offline_test_mode
+        # 결과 기록 실 (start_threads 뒤): 출력 워커는 기록을 기다리지 않는다 (Codex VERIFY-SIT 2 차 막음 3)
+        self._log_wake = threading.Event()
+        self._log_thread = None
         if type(phone_watchdog) is not bool:
             raise ValueError('phone_watchdog must be a boolean')
         self._phone_watchdog = phone_watchdog
@@ -708,7 +711,7 @@ class Go2Sink:
                 started = False
             else:
                 started = self._posture_request(request_id, action, lease)
-        self._flush_posture_log()
+        self._results_out()
         return started
 
     def _chain_request(self, kind, request_id, name, lease, steps, *, params=None, confirmed=False, hold=True):
@@ -779,6 +782,14 @@ class Go2Sink:
         if value is not None and value != self._posture_result:
             self._posture_log.append((value['request_id'], value['action'], value['status'], value['code']))
         self._posture_result = value
+
+    def _results_out(self):
+        """쌓인 결과 줄을 내보낸다. 산 워커가 있으면 기록 실을 깨우기만 한다 (부른 실은 기록 I/O 를 기다리지 않음).
+        시험 · 워커 시작 전에는 지금처럼 바로 쓴다."""
+        if self._log_thread is not None:
+            self._log_wake.set()
+        else:
+            self._flush_posture_log()
 
     def _flush_posture_log(self):
         while True:
@@ -1868,8 +1879,8 @@ class Go2Sink:
         try:
             return self._drain()
         finally:
-            # 결과 기록 (GO2_POSTURE_RESULT · GO2_ACTION_RESULT) 은 출력 잠금도 놓은 뒤 (Codex VERIFY-SIT 막음 4)
-            self._flush_posture_log()
+            # 결과 기록 (GO2_POSTURE_RESULT · GO2_ACTION_RESULT) 은 출력 잠금 밖 · 산 워커면 기록 실에서 (Codex VERIFY-SIT 막음 4 · 2 차 3)
+            self._results_out()
 
     def _drain(self):
         with self._output:
@@ -2086,6 +2097,19 @@ class Go2Sink:
             for thread in self._threads:
                 thread.start()
 
+            def results():
+                while not self._closed.is_set():
+                    self._log_wake.wait(.5)
+                    self._log_wake.clear()
+                    try:
+                        self._flush_posture_log()
+                    except Exception:   # noqa: BLE001 - 기록 실패가 출력 길을 멈추지 않게
+                        pass
+                self._flush_posture_log()
+            # 출력 워커 둘 (_threads) 과 따로: _require_workers 는 그 둘만 센다
+            self._log_thread = threading.Thread(target=results, name='fh-go2-results', daemon=True)
+            self._log_thread.start()
+
     def close(self):
         self.lock_log.emit("stop", "output_closed")
         self.lock_log.emit("lock", "output_closed")
@@ -2094,6 +2118,7 @@ class Go2Sink:
             # 승인 만료 · 신원 · 네트워크 카드 같은 그 밖의 닫힘은 지금 규칙 그대로.
             self._self_latch = self._self_latch or (self._link_closing and not self._operator_stop)
         self._closed.set()
+        self._log_wake.set()   # 기록 실도 남은 줄을 쓰고 끝냄
         self.cancel_posture('CLOSED')
         self._stop_requested.set()
         self.emergency_stop(force=True)
