@@ -13,7 +13,9 @@
      (다르면 멈추고 목록만 출력). 방향은 0 (시안 「방향 0°」).
   4. charge_pose = {floor_id, map_version_id, x, y, yaw: 0, label: 「충전소 A」}. label 은 서버 PATCH 규칙 (robots.charge_label:
      같은 지도 판 「충전」 지점 가운데 15 m 안 가장 가까운 이름) 과 같은 값이 되도록 그 지점 이름을 그대로 쓴다.
-  이미 같은 값이면 아무것도 쓰지 않는다. 되돌리기 파일은 커밋 전에 쓴다 (쓰지 못하면 바꾼 것도 되돌려짐).
+  충전 자리가 이미 있으면 (어떤 값이든) 아무것도 쓰지 않는다. 쓰는 UPDATE 도 「지금 비어 있음」 을 조건으로 건다.
+  되돌리기는 지금 값이 이 도구가 넣은 값 그대로일 때만 비운다 (사람이 뒤에 저장한 값은 그대로 둠).
+  같은 이름 지점에 수가 아닌 좌표가 섞이면 멈춘다. 되돌리기 파일은 커밋 전에 쓴다 (쓰지 못하면 바꾼 것도 되돌려짐).
 
 쓰기:
   python -m apps.server.tools.go2x_charge_seed                          # dry-run
@@ -62,8 +64,10 @@ def pick_floor(floors):
 
 def pick_point(points):
     """[{x, y}] (같은 이름 지점들) → 좌표 하나. 없거나 좌표가 서로 다르거나 유한 수가 아니면 (None, 까닭)."""
-    good = {(p['x'], p['y']) for p in points
-            if all(type(p[k]) in (int, float) and math.isfinite(p[k]) for k in ('x', 'y'))}
+    ok = lambda p: all(type(p[k]) in (int, float) and math.isfinite(p[k]) for k in ('x', 'y'))
+    if any(not ok(p) for p in points):   # 틀린 좌표가 섞이면 사람이 먼저 확인 (Codex VERIFY-PUBLIC-GAP A8 3)
+        return None, f'지점 「{POINT}」 에 수가 아닌 좌표가 섞임 · 확인 뒤 다시'
+    good = {(p['x'], p['y']) for p in points}
     if len(good) != 1:
         return None, f'지점 「{POINT}」 좌표가 하나가 아님 ({sorted(good)})'
     x, y = good.pop()
@@ -90,18 +94,22 @@ def plan(cur, org):
     if point is None:
         return dict(warn=why)
     r = robots[0]
-    new = want_pose(floor, point)
-    return dict(robot=str(r['id']), old=r['charge_pose'], new=None if r['charge_pose'] == new else new, floor=floor['name'])
+    # 비어 있을 때만 넣는다: 사람이 이미 정한 충전 자리 (같은 값 포함) 는 건드리지 않음 (Codex VERIFY-PUBLIC-GAP A8 1)
+    return dict(robot=str(r['id']), old=r['charge_pose'], new=want_pose(floor, point) if r['charge_pose'] is None else None, floor=floor['name'])
 
 
 def apply(cur, org, p):
-    cur.execute('update robots set charge_pose = %s::jsonb where org_id = %s and id = %s', (json.dumps(p['new']), org, p['robot']))
-    return dict(robot=p['robot'], old=p['old'], new=p['new'])
+    """쓰는 순간에도 비어 있을 때만 (계획 뒤 누가 저장했으면 0 행 → None · 아무것도 안 바꿈)."""
+    cur.execute("update robots set charge_pose = %s::jsonb where org_id = %s and id = %s and (charge_pose is null or charge_pose = 'null'::jsonb)",
+                (json.dumps(p['new']), org, p['robot']))
+    return dict(robot=p['robot'], old=None, new=p['new']) if cur.rowcount == 1 else None
 
 
 def revert(cur, org, undo):
-    cur.execute('update robots set charge_pose = %s::jsonb where org_id = %s and id = %s',
-                (None if undo['old'] is None else json.dumps(undo['old']), org, undo['robot']))
+    """이 도구가 넣은 값이 그대로일 때만 비운다 (뒤에 사람이 다시 저장했으면 0 행 → False · 아무것도 안 바꿈 · Codex A8 2)."""
+    cur.execute('update robots set charge_pose = null where org_id = %s and id = %s and charge_pose = %s::jsonb',
+                (org, undo['robot'], json.dumps(undo['new'])))
+    return cur.rowcount == 1
 
 
 def main(argv=None):
@@ -118,9 +126,12 @@ def main(argv=None):
             undo = json.load(open(a.revert, encoding='utf-8'))
             print(json.dumps(undo, ensure_ascii=False, indent=1))
             if a.apply:
-                revert(cur, a.org, undo)
+                if not revert(cur, a.org, undo):
+                    conn.rollback()
+                    print('멈춤: 지금 충전 자리가 이 도구가 넣은 값이 아님 (뒤에 바뀜) · 바꾸지 않음')
+                    return
                 conn.commit()
-                print('되돌림 완료')
+                print('되돌림 완료 (충전 자리 비움)')
             else:
                 conn.rollback()
                 print('dry-run: --apply 로 되돌림')
@@ -136,6 +147,10 @@ def main(argv=None):
             print('dry-run: 바꾸지 않음 · --apply --backup <파일> 로 씀')
             return
         undo = apply(cur, a.org, p)
+        if undo is None:
+            conn.rollback()
+            print('멈춤: 계획 뒤 충전 자리가 저장됨 · 바꾸지 않음')
+            return
         with open(a.backup, 'x', encoding='utf-8') as f:
             json.dump(undo, f, ensure_ascii=False, indent=1)
         conn.commit()
