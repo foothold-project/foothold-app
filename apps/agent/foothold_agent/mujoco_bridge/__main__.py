@@ -618,6 +618,8 @@ async def run(settings, command, cfg=None):
         if local is not None:  # route.LocalNav: ame2 arrival radius · middle-waypoint heading skip
             local.gait = lambda: driver.gait_handler.current
             local.is_final = lambda binding, runs=hub.runs: final_goal(runs, binding)
+            local.resting = getattr(bridge, 'heat_resting', lambda: False)  # 고정 시뮬 스스로 식히는 쉼: 같은 경유점에서 기다림
+            local.rest_hold = lambda seconds, runs=hub.runs: runs.hold_goal(seconds)
             local.child_goal = lambda point: bridge.goal(point)  # AME-2: world waypoint goal (same child line as goal.py · the app)
         goal = (attach_goal(session, cfg, pose, bridge, driver.gait_handler, __import__('time').monotonic)
                 if hub is not None else None)

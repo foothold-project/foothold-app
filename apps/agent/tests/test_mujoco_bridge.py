@@ -546,8 +546,27 @@ def test_charge_off_is_done_only_at_the_slot_end():
     clock[0] += 298
     node.charge(False)
     node.charge(True, 300)
-    clock[0] += 299.8
+    clock[0] += 299.8   # VERIFY-AME2-C2 막음 3: 0.2 초 전도 끄기 (done 아님)
+    node.charge(False)
+    node.charge(True, 300)
+    clock[0] += 300.0   # 칸 끝 시각에 닿음
     node.charge(False)
     node.charge(False)  # a second off without a new on: not a slot end
     offs = [m['done'] for m in sent if m['on'] is False]
-    assert offs == [False, True, False]
+    assert offs == [False, False, True, False]
+
+
+def test_heat_resting_reads_a_fresh_child_flag_only():
+    """VERIFY-AME2-C2 막음 1: LocalNav 가 기다리는 신호 = 1 초 안의 자식 heat_rest True."""
+    from types import SimpleNamespace
+    clock = [50.0]
+    node = MujocoNode.__new__(MujocoNode)
+    node.now = lambda: clock[0]
+    node.inputs = SimpleNamespace(telemetry=SimpleNamespace(heat_rest=None))
+    assert not node.heat_resting()
+    node.inputs.telemetry.heat_rest = (True, 49.5)
+    assert node.heat_resting()
+    clock[0] = 51.0
+    assert not node.heat_resting()   # stale
+    node.inputs.telemetry.heat_rest = (False, 51.0)
+    assert not node.heat_resting()

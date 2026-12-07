@@ -70,9 +70,6 @@ def battery_refusal(raw):
     return None
 
 
-CHARGE_END_SLACK_S = 0.5  # MujocoNode.charge: an off this close to the slot end is the slot end
-
-
 def sim_charge(frame, now=None):
     """Server AgentSimCharge (scheduler.py, demo BATTERY_SWAP slot) -> (on, for_s), else None.
 
@@ -411,6 +408,12 @@ class MujocoNode:
     def action(self, frame):
         self._send(frame)
 
+    def heat_resting(self):
+        """True while the child reports a fixed sim's self-cooling rest (heat_rest, fresh within 1 s): route.LocalNav holds."""
+        t = getattr(self.inputs, 'telemetry', None) if getattr(self, 'inputs', None) is not None else None
+        rest = getattr(t, 'heat_rest', None) if t is not None else None
+        return bool(rest and rest[0] and 0 <= self.now() - rest[1] <= 1)
+
     def holder(self, user):
         """Lease holder line (child.mjs 'holder'): user=True while a USER (app) lease is held, so a fixed sim does not
         carry a fallen body back to a safe spot under the operator's hands (Codex VERIFY-AME2-GAP 막음 1). Sent on change."""
@@ -437,9 +440,10 @@ class MujocoNode:
             return
         # done: the slot ran to its end (the server's slot-end off comes only after until). An off before that is a
         # cancel (a person takes control · call-out cuts the slot): a fixed sim's battery swap then does not complete
-        # (child.mjs SWAP, Codex VERIFY-AME2-C 막음 3). CHARGE_END_SLACK_S covers the off racing the child's own timer.
+        # (child.mjs SWAP, Codex VERIFY-AME2-C 막음 3). No slack: only an off at or after the slot end is done
+        # (VERIFY-AME2-C2 막음 3: 0.2 초 전 off 도 100 % 였음). An earlier off is a cancel.
         end, self._charge_end = getattr(self, '_charge_end', None), None
-        done = end is not None and self.now() >= end - CHARGE_END_SLACK_S
+        done = end is not None and self.now() >= end
         self._send({'t': 'charge', 'on': False, 'done': done, 'seq': self._charge_seq})
 
     def event(self, kind, value=None):

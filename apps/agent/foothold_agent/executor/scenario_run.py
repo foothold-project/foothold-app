@@ -603,6 +603,12 @@ class ScenarioRun:
         if pose is not None:
             c['manual'], c['manual_pose'] = c['step'], deepcopy(pose)
 
+    def hold_goal(self, seconds):
+        """The current goal waits seconds that do not count against its budget (MuJoCo fixed sim cooling rest,
+        mujoco_bridge.route.LocalNav.resting · Codex VERIFY-AME2-C2 막음 1). Other agents never call it."""
+        if getattr(self, 'goal_started', None) is not None and seconds > 0:
+            self.goal_started += seconds
+
     def _goal(self):
         c, s = self.current, self.hub.session
         if not self.cancel_confirmed():

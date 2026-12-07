@@ -268,6 +268,12 @@ class LocalNav:
         # ame2 only (12/07 조정 00:53): the child's 'goal' line (node.goal, the one goal.py · the app use) gets the world
         # waypoint, so the policy sees where it is going (ame2WorldGoal, 2 m) instead of a velocity. None: velocity only.
         self.child_goal = None
+        # Fixed sim resting to cool (child heat_rest, 72 °C -> 60 °C, about 15 min · __main__ wires bridge.heat_resting):
+        # the goal waits like a pose gap, stuck and yaw clocks stop, and the same waypoint goes on when it stands up
+        # (Codex VERIFY-AME2-C2 막음 1: 41 · 81 s 에 STUCK 으로 끝나 다음 점으로 넘어갔음).
+        self.resting = lambda: False
+        self.rest_hold = lambda seconds: None  # __main__: the run's goal budget waits the rest too (ScenarioRun.hold_goal)
+        self.rest_from = self.rest_last = None
         self.world_goal = None  # last (x, y, heading) sent, so a clear goes out only after one of ours
         self.active = self.path = self.planning = None
         self.log = RecentLog()  # (event, run_id, goal_id, detail) for validation tools · 최근 것만 (며칠 돌아도 늘지 않게)
@@ -348,6 +354,18 @@ class LocalNav:
             return
         if pose[0] != self.active.episode:
             return  # no intent: NavExecutor's source deadline decides, never a cached command
+        if self.resting():
+            now = self.now()
+            self.rest_from = now if self.rest_from is None else self.rest_from
+            self.rest_hold(now - (self.rest_last if self.rest_last is not None else now))
+            self.rest_last = now
+            self.progress = self.backout_until = None  # cooling is not a lack of progress
+            self._intent((0., 0., 0.))
+            return
+        if self.rest_from is not None:
+            if self.yaw_deadline is not None:
+                self.yaw_deadline += self.now() - self.rest_from  # the heading try gets back the rest time
+            self.rest_from = self.rest_last = None
         if self.yaw_aligning and self.backout_until is None:
             self.progress = None  # turning on the spot at the goal: YAW_TIMEOUT owns that
         elif self._watched(self.active) and self._stuck(pose):

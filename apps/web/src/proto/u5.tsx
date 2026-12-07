@@ -88,6 +88,8 @@ export const HEAT_WORD: Record<HeatStage, string> = { warn: '주의', crit: '위
 /** 단계마다 할 일 한 줄(팀장 12:54 글 그대로 · 짧게). 주의 글: 팀장 12/06 15:52 「80 도 정도면 주저앉아」(시뮬 몸도 80 °C 에서 엎드림, simagent/vitals.mjs HEAT_GUARD) */
 export const HEAT_SAY: Record<HeatStage, string> = { warn: '80 °C 가까이 되면 스스로 주저앉습니다', crit: '곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요', guard: '과열로 멈춤 · 50 도 아래까지 세우지 마세요', rest: '임무 중 · 잠깐 식히는 중 · 60 °C 아래에서 다시 걷습니다' };
 /** 빨강(위험 · 보호 동작) · 노랑(주의) */
+/** 관제 칸 머리표처럼 좁은 자리의 짧은 글(긴 글은 HEAT_SAY.rest · title) */
+export const REST_SHORT = '식히는 중 · 60 °C 아래에서 다시 걸음';
 export const heatRed = (h: HeatStage | null) => h === 'crit' || h === 'guard';
 /** 로봇의 엎드림 보고(state.posture LYING) · heatStage 의 lying 값 */
 export const lyingNow = (x: Robot) => stateOf(x)?.posture?.state === 'LYING';
@@ -237,6 +239,7 @@ export type TileFacts = {
   x: Robot; demo: boolean; charging: boolean; job: Job | null; level: Level; flag: string | null; why: string; alert: boolean; sim: boolean; lostAt: string | null; lostNow: boolean;
   act: ReturnType<typeof actOf>; walk: boolean; paused: string | null;
   /** 머리표 · 최근 경고 제목이 관절 온도에서 왔음(아니면 잠금 · 상태 · 주의 코드) */ byTemp: boolean;
+  /** 스스로 식히는 쉼의 긴 안내(HEAT_SAY.rest): 칸 머리표 · 최근 경고에 짧은 글, 마우스를 올리면 이 글(VERIFY-AME2-C2 막음 2) */ say?: string | null;
   /** 조종 중 = 서버 목록 lease.driving === true(사람 조종권 · 입력 2 초 안). 값이 없으면 false */ driving: boolean;
   /** 그 로봇에 진행 중인 임무(state.run · 끝남 · 실패 · 취소 아님)가 있음 = 임무 중 보기(뒤 2.0 m + 현장 · 0db6092c). 팀장 21:16 */ onRun: boolean;
   /** 정지 한 줄(serverdrive stopLine 과 같은 판정 · 미전달 · 현장 관문 포함). 정지를 보낸 적 없으면 null */ stop: { tone: string; text: string } | null;
@@ -294,7 +297,8 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   return {
     stop: x.unknown === 'summary' ? null : tileStop(rt.get(x.id)),
     x, byTemp, demo, charging, job, level, why, alert: criticalBat || needs(x) || !!lvTemp || !!incident,
-    flag: incident ? incidentText(incident) : byTemp && hs ? `${HEAT_WORD[hs]} · ${why}` : level ? `${LEVEL_TEXT[level]} · ${why}` : null,
+    flag: incident ? incidentText(incident) : byTemp && hs === 'rest' ? REST_SHORT : byTemp && hs ? `${HEAT_WORD[hs]} · ${why}` : level ? `${LEVEL_TEXT[level]} · ${why}` : null,
+    say: hs === 'rest' ? `${HEAT_SAY.rest} · ${why}` : null,
     incident, sim, lostNow: gone, lostAt: gone ? hm(x.seenAt) ?? '' : null, paused,
     act, walk, onRun, driving, returning, mode: s?.gait?.gait ? GAIT_NAME[s.gait.gait] ?? s.gait.gait : '', mission: m, place, hot: h, hots,
     // 시뮬도 서버가 배터리 · 관절 온도를 보낸다(조정 02:30 · K-08). 값이 없으면 실기 · 데모 · 시뮬 모두 줄표(로봇 탭 EMPTY 와 한 규칙 · 팀장 11:32 W50 실기 Go2 X 빈칸)
@@ -568,7 +572,7 @@ function Tile({ f, sel, front, open, boards, cells = true, drop = 0, label = tru
   const nm = <div className="nm"><b style={red ? { color: 'var(--u5-red)' } : undefined} translate="no">{f.x.name}</b>{f.sim && <span className="chip sim">시뮬</span>}{f.demo && label && <span className="chip" data-demo>데모</span>}<span className="md">{f.mode && I(15, IC.mode)}{f.mode}</span></div>;
   // 작게 16 칸(팀장 12/02 14:30 A1 · 14:52 수정): 로봇 뷰가 네 칩 바로 위까지. 이름 · 배지 · 경고는 뷰 위쪽, 임무(진행 · n/m) · 위치 줄은 뷰 아래쪽에 겹침 · 시점 꼬리표 없음
   if (compact) return <div className={`${cls} cp`} data-t={f.x.name} data-robot={f.x.id} data-tone={f.level ?? undefined} data-act={f.act} data-sel={sel || undefined} data-live={f.walk ? '1' : undefined} role="button" tabIndex={0} aria-pressed={sel} aria-label={`${f.x.name} 타일`} {...press}>
-    {flag && <span className="flag warntag" style={{ background: red ? 'var(--u5-red)' : 'var(--u5-amb)' }} data-warn-flag data-demo-event={f.incident?.id}>{I(13, IC.warn)}{flag}</span>}
+    {flag && <span className="flag warntag" style={{ background: red ? 'var(--u5-red)' : 'var(--u5-amb)' }} data-warn-flag data-demo-event={f.incident?.id} title={f.say ?? undefined}>{I(13, IC.warn)}{flag}</span>}
     <Cv f={f} front={front} hotMap={hotMap} boards={boards} lockInFlag={lockInFlag} compact />
     {nm}
     <div className="cpln">
@@ -579,7 +583,7 @@ function Tile({ f, sel, front, open, boards, cells = true, drop = 0, label = tru
   // 더블 클릭 = 그 로봇이 골라진 로봇 탭(c35760c6 · 팀장 22:22 되돌림: 지도 보기는 작은 지도 더블 클릭만) · 두 번째 click 이 풀기를 거둠
   return <div className={cls} data-t={f.x.name} data-robot={f.x.id} data-tone={f.level ?? undefined} data-act={f.act} data-sel={sel || undefined} data-live={f.walk ? '1' : undefined} role="button" tabIndex={0} aria-pressed={sel} aria-label={`${f.x.name} 타일`}
     {...press}>
-    {flag && <span className="flag warntag" style={{ background: red ? 'var(--u5-red)' : 'var(--u5-amb)' }} data-warn-flag data-demo-event={f.incident?.id}>{I(13, IC.warn)}{flag}</span>}
+    {flag && <span className="flag warntag" style={{ background: red ? 'var(--u5-red)' : 'var(--u5-amb)' }} data-warn-flag data-demo-event={f.incident?.id} title={f.say ?? undefined}>{I(13, IC.warn)}{flag}</span>}
     <Cv f={f} front={front} hotMap={hotMap} boards={boards} lockInFlag={lockInFlag} />
     <div className="inf">{nm}
       {drop < 3 && <div className="ln">{(() => { // 임무 없는 타일도 늘 상태 줄(팀장 01:08 · 시안 K-08): 데모 · 실기 대기 = «임무 전 · 대기», 시뮬 대기 = «임무 전 · 시뮬 등록»(임무 중 시뮬은 실기 · 데모와 같게 · 12/03)
@@ -836,7 +840,7 @@ function Recent({ list, pick, open, seen }: { list: TileFacts[]; pick: (id: stri
         <div>{incidentText(f.incident)}</div><time data-alert-at>{hm(f.incident.at)}</time>
       </a>;
       const head = joint ? `관절 ${HEAT_WORD[heatStage(f.hot!.t, lyingNow(f.x), restNow(f.x))!]}` : f.lostNow ? '연결 끊김' : f.why;
-      const sub = joint ? f.why : f.lostNow ? `${f.place ? `${f.place.replace(' (마지막 위치)', '')} · ` : ''}다시 연결 중` : f.mission?.name ?? (f.why.startsWith(stText(f.x)) ? '' : stText(f.x));   // 제목이 이미 상태 글이면(정지 잠금) 덧말은 비움 · 시각은 오른쪽 칸만(21:56 · 같은 줄에 «이어진 상태» 두 번 나오던 것)
+      const sub = joint ? (f.say ? HEAT_SAY.rest : f.why) : f.lostNow ? `${f.place ? `${f.place.replace(' (마지막 위치)', '')} · ` : ''}다시 연결 중` : f.mission?.name ?? (f.why.startsWith(stText(f.x)) ? '' : stText(f.x));   // 제목이 이미 상태 글이면(정지 잠금) 덧말은 비움 · 시각은 오른쪽 칸만(21:56 · 같은 줄에 «이어진 상태» 두 번 나오던 것)
       return <div className="al" key={f.x.id} data-alert={f.x.id} role="button" tabIndex={0} onClick={() => pick(f.x.id)} onDoubleClick={() => open(f.x.id)}><span style={{ color: red ? 'var(--u5-red)' : 'var(--u5-amb)' }}>{I(18, joint ? IC.temp : f.lostNow ? IC.wifi : IC.warn)}</span><div><span translate="no">{f.x.name}</span> {head}<small>{sub}</small></div>{at && <time data-alert-at title={at.title}>{at.t}</time>}</div>; })}</div>
   </div>;
 }
