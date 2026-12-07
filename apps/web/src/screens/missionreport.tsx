@@ -190,19 +190,25 @@ export function stopLabel(name: string | null, n: number) {
 export function PointTable({ rows, mode, running, planless, compact }: { rows: SideRow[]; mode: Mode; running: boolean; planless: boolean; compact?: boolean }) {
   const P = mode !== 'real', R = mode !== 'plan', B = mode === 'both', max = compact ? 12 : 8;
   // 넘치는 지점은 말없이 자르지 않고 마지막 줄에 묶어 셈(K-06 12/07 07:58: 13 지점인데 12 줄만 보이던 것). 줄 수는 그대로라 화면 높이가 늘지 않음
-  const rest = rows.length > max ? rows.slice(max - 1) : [];
-  return <table className={`tbl${compact ? ' mrep-t3' : ''}`} aria-label="지점별 예행과 실제"><thead><tr><th>#</th><th>지점</th>{P && <th className="n">예행 도착</th>}{R && <th className="n">실제 도착</th>}{B && <th className="n">차이</th>}{B && <th>까닭</th>}</tr></thead>
-    <tbody>{rows.slice(0, rows.length > max ? max - 1 : max).map((x) => <tr key={x.idx} data-run-row={x.idx + 1}><td className="mu mrep-no">{rows.indexOf(x) + 1}</td><td translate="no" data-stop-label>{stopLabel(x.name, rows.indexOf(x) + 1)}</td>
+  // 넘칠 때 표 위 안내 한 줄이 더해짐: r2 창(8 줄)은 그만큼 한 줄 덜 보여 창이 1080 안에 남게(K-04 21:40 · 창 아래 1117 px 이던 것)
+  const keep = rows.length > max ? max - (compact ? 1 : 2) : max, rest = rows.slice(keep);
+  return <table className={`tbl${compact ? ' mrep-t3' : ''}`} aria-label="지점별 예행과 실제">
+    {rest.length > 0 && <caption className="mu mrep-cap" data-run-split>{`${rows.length} 지점 중 ${keep} 개 따로 · ${rest.length} 개 묶음`}</caption>}<thead><tr><th>#</th><th>지점</th>{P && <th className="n">예행 도착</th>}{R && <th className="n">실제 도착</th>}{B && <th className="n">차이</th>}{B && <th>까닭</th>}</tr></thead>
+    <tbody>{rows.slice(0, keep).map((x) => <tr key={x.idx} data-run-row={x.idx + 1}><td className="mu mrep-no">{rows.indexOf(x) + 1}</td><td translate="no" data-stop-label>{stopLabel(x.name, rows.indexOf(x) + 1)}</td>
       {P && <td className={`n${x.plan_s == null ? ' mu' : ''}`}>{x.plan_s != null ? minSec(x.plan_s) : planless ? '예행 보고서 없음' : '예행에 없는 지점'}</td>}
       {R && <td className={`n${x.real_s == null ? ' mu' : ''}`} data-run-real>{x.real_s != null ? minSec(x.real_s) : x.skip ? '건너뜀' : running ? '아직 도착 전' : '도착 기록 없음'}</td>}
       {B && <td className={`n${x.diff_s == null ? ' mu' : Math.abs(x.diff_s) <= SAME_S ? ' ok' : x.diff_s > 0 ? ' up' : ''}`} data-run-diff>{x.diff_s != null ? diffText(x.diff_s) : ''}</td>}
       {B && <td className="mu mrep-why">{x.why}</td>}</tr>)}
-      {rest.length > 0 && <tr data-run-rest><td className="mu mrep-no" /><td colSpan={5} className="mu">{`지점 ${max} ~ ${rows.length} · 나머지 ${rest.length} 개 · ${[
-        `도착 ${rest.filter((x) => x.real_s != null).length}`, rest.some((x) => x.skip) && `건너뜀 ${rest.filter((x) => x.skip).length}`,
+      {rest.length > 0 && <tr data-run-rest><td className="mu mrep-no" /><td colSpan={5} className="mu">{`지점 ${keep + 1} ~ ${rows.length} · 나머지 ${rest.length} 개 · ${[
+        // 칸 구성을 따름: 예행 탭이면 예행 값만(실제 도착 수를 섞지 않음 · Codex 검증 1)
+        R && `도착 ${rest.filter((x) => x.real_s != null).length}`, R && rest.some((x) => x.skip) && `건너뜀 ${rest.filter((x) => x.skip).length}`,
+        P && !R && rest.some((x) => x.plan_s != null) && `예행 마지막 도착 ${minSec([...rest].reverse().find((x) => x.plan_s != null)!.plan_s!)}`,
         B && rest.some((x) => x.diff_s != null) && `마지막 차이 ${diffText([...rest].reverse().find((x) => x.diff_s != null)!.diff_s!)}`].filter(Boolean).join(' · ')}`}</td></tr>}
       {!rows.length && <tr><td colSpan={6} className="mu">이 실행에는 지점 기록이 없습니다.</td></tr>}</tbody></table>;
 }
 
+/** 걸린 시간 차이(분): 보이는 두 값(반올림한 분)의 차. 시간 칸 · 안내 · 다음 임무가 모두 이 값을 씀(K-04 21:40 50 → 38 분: 칸 −12 · 안내 13 분이 갈리던 것) */
+export const minDiff = (pm: number | null | undefined, rm: number | null | undefined) => (pm != null && rm != null ? Math.round(rm) - Math.round(pm) : null);
 /** 수치 넷(걸린 시간 · 끝 배터리 · 점검 지점 · 사건): 예행 → 실제. 값이 없는 쪽은 할 일 글 */
 export function compareNumbers(c: NonNullable<Compare['v']>, running: boolean) {
   const pm = c.plan?.run.minutes ?? null, rm = c.a.minutes, pb = c.plan?.run.end_battery_pct ?? null, rb = c.a.end_battery_pct;
@@ -210,7 +216,7 @@ export function compareNumbers(c: NonNullable<Compare['v']>, running: boolean) {
   const warn = c.events.filter((e) => e.severity !== 'INFO').length, info = c.events.length - warn;
   // 걸은 거리 = 서버 끝난 실행 점검(walk_m) · 네 칸 배치는 그대로 두고 걸린 시간 아래 줄에(Codex 검증 31)
   const walk = c.a.walk_m != null ? `걸은 거리 ${Math.round(c.a.walk_m).toLocaleString('ko-KR')} m` : '';
-  const took = pm != null && rm != null ? { v: `${Math.round(pm)} → ${Math.round(rm)} 분`, s: [sign(Math.round(rm) - Math.round(pm), '분'), walk].filter(Boolean).join(' · '), up: rm - pm >= 1 }
+  const took = pm != null && rm != null ? { v: `${Math.round(pm)} → ${Math.round(rm)} 분`, s: [sign(minDiff(pm, rm)!, '분'), walk].filter(Boolean).join(' · '), up: minDiff(pm, rm)! >= 1 }
     : rm != null ? { v: `${Math.round(rm)} 분`, s: walk || '모의 실행을 돌리면 예행과 비교', up: false } : { v: pm != null ? `${Math.round(pm)} 분 →` : '진행 중', s: running ? '임무가 끝나면 예행과 비교' : '', up: false };
   const bat = pb != null && rb != null ? { v: `${batPct(pb)} → ${batPct(rb)} %`, s: sign(batPct(rb) - batPct(pb), '%'), up: rb < pb - 1 }
     : rb != null ? { v: `${batPct(rb)} %`, s: '예행이 없어 실제 값만', up: false }   // 짝 예행 없음 = 실제 값을 「기록 없음」 으로 가리지 않음(Codex 검증 31)
@@ -227,8 +233,9 @@ function more(c: NonNullable<Compare['v']>, code: string) {
   const skip = c.rows.filter((x) => x.skip);
   // 건너뛴 지점이 있으면 걸은 길이 예행과 달라 걸린 시간을 다시 잡으라고 하지 않고 그 사실을 먼저 씀
   if (skip.length) out.push(`지점 ${skip.map((x) => c.rows.indexOf(x) + 1).join(' · ')} 건너뜀(예행과 같은 길이 아님)`);
-  if (rm != null && pm != null && rm - pm >= 1 && !skip.length) out.push(`${code} 걸린 시간을 ${Math.ceil(rm)} 분으로 잡기`);
-  if (rm != null && pm != null && pm - rm >= 1) out.push(`${code} 실제가 예행보다 ${Math.round(pm - rm)} 분 빠름${skip.length ? '' : ` · 걸린 시간을 ${Math.ceil(rm)} 분으로 잡기`}`);
+  const d = minDiff(pm, rm);   // 전체 걸린 시간 차이 = 시간 칸과 같은 값. 지점별 차이는 아래 「여유 두기」 · 점검 지점 칸이 따로 말함
+  if (d != null && d >= 1 && !skip.length) out.push(`${code} 걸린 시간을 ${Math.round(rm!)} 분으로 잡기`);
+  if (d != null && d <= -1) out.push(`${code} 실제가 예행보다 ${-d} 분 빠름${skip.length ? '' : ` · 걸린 시간을 ${Math.round(rm!)} 분으로 잡기`}`);
   let best: SideRow | null = null, gain = 0, prev = 0;
   for (const x of c.rows) { if (x.diff_s == null) continue; if (x.diff_s - prev > gain) { gain = x.diff_s - prev; best = x; } prev = x.diff_s; }
   if (best && gain > SAME_S) out.push(`${stopLabel(best.name, c.rows.indexOf(best) + 1)} 에 ${Math.ceil(gain / 60)} 분 여유 두기`);
@@ -242,7 +249,7 @@ export function guide(c: NonNullable<Compare['v']>, running: boolean, name: stri
     : running ? '임무가 끝나면 예행과 맞대어 다음 모의 실행에 반영할 것을 여기에 씁니다.'
       : more(c, code).length ? `${more(c, code).join(' · ')}.` : '예행과 실제가 1 분 안으로 맞습니다. 다음 모의 실행도 그대로 둡니다.';
   const n = c.later[0], rm = c.a.minutes, pm = c.plan?.run.minutes;
-  const ahead = !n ? `오늘 ${code} 남은 출동 0 번` : `다음 ${code} (${hmOf(n.start)}) ${rm != null && pm != null && rm - pm >= 1 ? `부터 ${Math.ceil(rm)} 분 칸으로` : '는 지금 칸 그대로'}`;
+  const ahead = !n ? `오늘 ${code} 남은 출동 0 번` : `다음 ${code} (${hmOf(n.start)}) ${(minDiff(pm, rm) ?? 0) >= 1 ? `부터 ${Math.round(rm!)} 분 칸으로` : '는 지금 칸 그대로'}`;
   return { next, ahead, left: c.later.length };
 }
 

@@ -33,9 +33,9 @@ const plan: MissionReport = { format: 'fh.mission-report/1', kind: 'REHEARSAL', 
 describe('하루 실제 계산', () => {
   it('운영일 07:00 ~ 다음 날 07:00', () => {
     const [a, b] = opsWindow('2026-12-07');
-    expect(new Date(a).getHours()).toBe(7);
+    // 브라우저 시간대가 아니라 Asia/Seoul 07:00 (Codex 검증 1: UTC 단말에서 9 시간 밀림)
+    expect(a).toBe('2026-12-06T22:00:00.000Z');
     expect(Date.parse(b) - Date.parse(a)).toBe(864e5);
-    expect(new Date(a).getDate()).toBe(7);
   });
   it('임무마다 완료 · 실패 · 취소 · 끝 모름 · 한 번 평균 · 가장 낮은 끝 배터리 · 까닭 많은 순', () => {
     const rows = actualRows(day(RUNS)), a = rows[0];

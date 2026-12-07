@@ -199,10 +199,11 @@ export const localDay = (ms: number) => new Date(ms).toLocaleDateString('sv');
 
 /* ── 하루 실제 보고서(팀장 12/08 02:41 「만든다」): 예행 보고서와 같은 양식으로 그날 그 층 실제 실행(서버 GET /runs/day-report) ── */
 
-/** 운영일 [07:00, 다음 날 07:00) 의 ISO 두 끝(이 브라우저 시각). 예행 보고서 scope.day 가 운영일 시작 날 */
+/** 운영일 [07:00, 다음 날 07:00) 의 ISO 두 끝. 경계는 서버 일정과 같은 Asia/Seoul(+09:00, 서머타임 없음) 로 못박음:
+ *  브라우저 시간대를 따르면 UTC 단말에서 9 시간 밀려 같은 예행의 실제가 179 → 77 건이 됨(Codex 검증 1). 예행 보고서 scope.day 가 운영일 시작 날 */
 export function opsWindow(day: string): [string, string] {
-  const a = new Date(`${day}T07:00:00`), b = new Date(a); b.setDate(b.getDate() + 1);
-  return [a.toISOString(), b.toISOString()];
+  const a = Date.parse(`${day}T07:00:00+09:00`);
+  return [new Date(a).toISOString(), new Date(a + 864e5).toISOString()];
 }
 /** 실행 상태 → 완료 · 실패 · 취소 · 끝 모름(진행 중으로 남은 것) */
 export const runEnd = (x: Pick<RunDayItem, 'status'>) =>

@@ -9,6 +9,7 @@
 .mrep .tbl td{padding:12px 10px;border-bottom:1px solid rgba(255,255,255,.06);font-weight:600}
 .mrep .tbl td.n,.mrep .tbl th.n{text-align:right;font-variant-numeric:tabular-nums}
 .mrep .tbl.mrep-t3 td{padding:14px 10px}
+.mrep .tbl caption.mrep-cap{caption-side:top;text-align:left;font-size:12.5px;font-weight:700;color:var(--mu2);padding:0 10px 8px}
 .mrep .up{color:#f2b705}
 .mrep .ok{color:#00c389}
 .mrep .mu{color:var(--mu2)}
