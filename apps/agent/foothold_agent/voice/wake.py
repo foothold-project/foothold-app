@@ -54,6 +54,32 @@ def stop_said(text, names, threshold=0.75):
     return hit is not None and any(w in flat(hit[1]) for w in STOP_WORDS)
 
 
+# 깨움 판정 (「헤이 <이름>」 뒤 아무것도 없음) 에만 쓰는 별칭. 정지 이름 · 한 호흡 명령 · 서버 이름에는 넣지 않는다
+# (Codex 3ede 막음 3: 「이 포톨트 그만」 이 기준 ignore → stop). 포톨트: SenseVoice 가 적은 진짜 깨움 「이 포톨트」 (12/07 재현).
+WAKE_ALIASES = {'풋홀드': ('포톨트',)}
+# 뗄 수 있는 다시 묻는 말 메아리의 최소 길이 (글자) · 비슷함 (strip_echo)
+ECHO_MIN_CHARS = 3
+ECHO_PREFIX_SIM = 0.8
+
+
+def strip_echo(text, said):
+    """들린 글 앞에서 로봇이 낸 말 (said) 의 일부 메아리를 떼고 남은 글. 메아리뿐이면 None, 메아리가 없으면 글 그대로.
+    「다시 말씀해 주세요.」 처럼 낸 말의 뒤 조각만 들려도 뗀다 (Codex 3ede 막음 2: 재안내가 자기 메아리로 다시 재안내 4 번)."""
+    f, s = flat(text), jamo(flat(said))
+    if not f or not s:
+        return text
+    for cut in range(len(f), ECHO_MIN_CHARS - 1, -1):
+        if f[cut - 1] not in flat(said):  # 뗄 조각의 끝 글자는 낸 말에 있어야 (뒤 명령 첫 글자 「엎」 을 같이 떼지 않게)
+            continue
+        part = jamo(f[:cut])
+        m = SequenceMatcher(None, part, s, autojunk=False)
+        if sum(x.size for x in m.get_matching_blocks()) / len(part) >= ECHO_PREFIX_SIM and m.find_longest_match(
+                0, len(part), 0, len(s)).size >= len(part) * 0.5:
+            rest = f[cut:]
+            return rest if len(rest) >= 2 else None
+    return text
+
+
 def flat(text):
     return re.sub(r'[\s\W_]+', '', (text or '').lower())
 
@@ -255,6 +281,8 @@ class Flow:
 
     def __init__(self, local, names, *, now, listen_s=6.0, threshold=0.75):
         self.local, self.names, self.now = local, list(names), now
+        self.wake_names = self.names + [a for n in self.names for a in WAKE_ALIASES.get(n, ()) if a not in self.names]
+        self.retry_said = None  # 다시 묻는 말 (Runner._reopen): 다시 연 창 안에서 그 메아리를 앞에서 뗀다
         self.listen_s, self.threshold = listen_s, threshold
         self.until = None
         self.last = None  # 마지막 판정 (기록용, 글은 깨운 경우에만)
@@ -346,12 +374,23 @@ class Flow:
             self.last = {'heard': heard, 'score': None}
             return 'stop'
         hit = match(heard, self.names, self.threshold, greeting=True)  # 깨움은 「헤이 <이름>」 이 들릴 때만
+        if hit is None:  # 깨움 별칭 (WAKE_ALIASES) 은 이름 뒤 아무것도 없을 때만: 한 호흡 명령 · 정지로 넓히지 않는다
+            alias = match(heard, self.wake_names, self.threshold, greeting=True)
+            hit = alias if alias is not None and len(alias[1]) < 2 else None
         self.last = None if hit is None else {'heard': heard, 'score': hit[0]}
         if hit is None:
             return 'ignore'
         if len(hit[1]) >= 2:  # 「헤이 풋홀드 앞으로」 한숨에: 같은 말을 명령으로
             return 'command'
         return 'wake'
+
+    def _wake_part(self, text):
+        """글 앞의 「헤이 <이름>」 부분만 (없으면 '-')."""
+        hit = match(text, self.wake_names, self.threshold, greeting=True)
+        if hit is None:
+            return '-'
+        f = flat(text)
+        return f[:len(f) - len(hit[1])]
 
     def step(self, utterance, peek=False):
         """peek=True: 말 도중 미리 본 조각 (Segmenter.take_peek). 깨움 (「헤이 <이름>」 뒤 아무것도 없음) 일 때만 'wake',
@@ -364,32 +403,35 @@ class Flow:
             tried = []
             for heard in self._texts(utterance):
                 tried.append(heard)
-                hit = match(heard, self.names, self.threshold, greeting=True)
+                hit = match(heard, self.wake_names, self.threshold, greeting=True)
                 if hit is not None and len(hit[1]) < 1 and not stop_said(heard, self.names, self.threshold):
                     break
             else:
                 return 'pending', None
-            self.heard_log = (tried, None)
+            self.heard_log, self.retry_said = (tried, None), None
             self.last = {'heard': heard, 'score': hit[0]}
             self.until = self.now() + self.listen_s
             return 'wake', None
         if self.until is not None and self.now() < self.until:
             until, self.until = self.until, None
             heard = self.hear(utterance)  # 깨운 뒤에도 정지 말은 서버를 기다리지 않고 바로 (Codex P1)
-            rest = strip_ack(heard)
+            rest = acked = strip_ack(heard)
+            if rest is not None and self.retry_said:
+                rest = strip_echo(rest, self.retry_said)  # 다시 연 창: 다시 묻는 말의 메아리도 뗀다
             if rest is None:  # 「네, 말씀하세요」 메아리만: 창은 그대로 (대답 동안에도 듣는다 · 팀장 12/07 03:34)
                 self.until = until
                 self.last = {'heard': heard, 'score': None}
                 return 'echo', None
             # ack: 앞의 대답 메아리를 떼어 냄 (Runner.handle 이 서버 다시 받아쓰기 때 그 길이만큼 소리 앞을 자른다)
-            self.last = {'heard': rest, 'score': None, 'ack': rest != heard}
+            self.last = {'heard': rest, 'score': None, 'ack': acked != heard}
             if self.own_echo(rest, utterance):  # 로봇이 방금 낸 말과 글이 똑같음: 서버로 보내지 않는다 (Codex 12/07 09:16)
                 self.until = until
                 return 'echo', None
+            self.retry_said = None
             if self.stop_in(rest, utterance):  # 「헤이 <이름> 멈춰」 도 (Codex 6 차 P2)
                 return 'stop', utterance
             return 'command', utterance
-        self.until = None
+        self.until = self.retry_said = None
         fast = [self.hear(utterance)]
         kind = self._decide(fast[0])
         for heard in self._again(utterance) if kind == 'ignore' else ():
@@ -405,6 +447,8 @@ class Flow:
                 # 이름으로 깨움 · 명령은 빠른 글도 그 소리에 가까울 때만 (Whisper 헛들음 · 잘못 깨움은 치명적, 팀장 12/07). 정지는 그대로.
                 if kind in ('wake', 'command') and max(near_wake(t, self.names[0]) for t in fast) < WHISPER_WAKE_NEAR:
                     self.last, kind = None, 'ignore'
+        if kind in ('command', 'stop'):  # 기록은 깨움 글만: 「헤이 풋홀드 앉아」 의 명령 · 정지 글은 남기지 않는다 (Codex 3ede 막음 4)
+            fast, again = [self._wake_part(t) for t in fast], None if again is None else self._wake_part(again)
         self.heard_log = (fast, again)
         if kind == 'stop':
             return 'stop', utterance

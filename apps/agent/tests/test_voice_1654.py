@@ -35,11 +35,40 @@ def test_wake_decision_line_carries_the_heard_texts(caplog):
     assert 'fast=' not in lines[1], '한 판정의 글은 한 줄에만'
 
 
-@pytest.mark.parametrize('text, woke', [('이 포톨트', True), ('데이 포톨트', True), ('에이 플러스', False), ('이 포토', False),
-                                        ('테이프 좀 줘', False), ('헤이 톨게이트', False)])
-def test_known_sensevoice_spelling_wakes_on_the_fast_path(text, woke):
-    hit = match(text, R.sense_names(NAMES), greeting=True)
-    assert (hit is not None and len(hit[1]) < 2) == woke, hit
+@pytest.mark.parametrize('text, kind', [('이 포톨트', 'wake'), ('데이 포톨트', 'wake'), ('에이 플러스', 'ignore'), ('이 포토', 'ignore'),
+                                        ('테이프 좀 줘', 'ignore'), ('헤이 톨게이트', 'ignore'),
+                                        # 별칭은 깨움에만 (Codex 3ede 막음 3): 정지 · 한 호흡 명령으로 넓히지 않는다
+                                        ('이 포톨트 그만', 'ignore'), ('포톨트 사진 그만', 'ignore'), ('이 포톨트 앉아', 'ignore'),
+                                        ('헤이 포톨트 정지', 'stop'), ('헤이 풋홀드 앉아', 'command')])
+def test_wake_only_alias(text, kind):
+    from foothold_agent.voice.wake import stop_said
+    flow = Flow(lambda pcm: text, R.sense_names(NAMES), now=Clock())
+    assert flow.step(b'x')[0] == kind
+    assert '포톨트' not in R.sense_names(NAMES) and stop_said(text, flow.names) == (kind == 'stop')
+
+
+def test_one_breath_command_logs_only_the_wake_words():
+    # Codex 3ede 막음 4: 「헤이 풋홀드 앉아」 의 명령 글이 기록에 남음
+    flow = Flow(lambda pcm: '헤이 풋홀드 앉아', R.sense_names(NAMES), now=Clock())
+    assert flow.step(b'x')[0] == 'command'
+    assert flow.heard_log == (['헤이풋홀드'], None)
+    flow = Flow(lambda pcm: '멈춰', R.sense_names(NAMES), now=Clock())
+    assert flow.step(b'x')[0] == 'stop' and flow.heard_log == (['-'], None)
+
+
+@pytest.mark.parametrize('heard, kind, rest', [
+    ('다시 말씀해 주세요.', 'echo', None), ('명령을 이해하지 못했습니다. 다시 말씀해 주세요.', 'echo', None),
+    ('주세요 엎드려', 'command', '엎드려'), ('다시 말씀해 주세요 엎드려', 'command', '엎드려'), ('엎드려', 'command', '엎드려'),
+    ('앉아', 'command', '앉아'), ('멈춰', 'stop', '멈춰')])
+def test_reopened_window_strips_the_retry_echo(heard, kind, rest):
+    # Codex 3ede 막음 2: 「다시 말씀해 주세요」 의 메아리가 명령으로 서버에 가 재안내를 4 번 되풀이
+    flow = Flow(lambda pcm: heard, NAMES, now=Clock())
+    flow.until, flow.retry_said = flow.now() + 6, R.SAID['unknown']
+    assert flow.step(b'x' * 3200)[0] == kind
+    if kind == 'echo':
+        assert flow.until is not None and flow.retry_said, '메아리는 버리고 창은 그대로'
+    else:
+        assert flow.last['heard'] == rest and flow.retry_said is None
 
 
 def unknown_runner(loop, clock, relay, calls):
@@ -179,3 +208,26 @@ def test_no_gait_cue_right_after_standing_up(tmp_path):
     run(R.STAND_GAP_S, 'sport', stand='up')
     run(2, 'classic', stand='up')                     # 선 뒤 한참 지나 바꾼 모드는 그대로 말한다
     assert said(played) == ['gait-classic']
+
+
+@pytest.mark.parametrize('reopened, sent', [(True, ['엎드려']), (False, [])])
+def test_command_right_after_the_retry_reply_is_heard(reopened, sent):
+    # Codex 3ede 막음 1: 재안내 끝 0.12 s 뒤 「엎드려」 가 대답 뒤 0.6 s (busy) · 그 사이 시작 (seg_busy) 때문에 정지만 판정
+    clock, got = [100.], []
+    with LoopThread() as loop:
+        io = SimpleNamespace(play=lambda p: None, close=lambda: None, chunks=lambda: iter([]))
+        flow = Flow(lambda pcm: '엎드려', NAMES, now=lambda: clock[0])
+        r = Runner(io, flow, lambda wav, heard=None: None, SimpleNamespace(execute=None), loop, now=lambda: clock[0])
+        r._mark_now = lambda: (1,)
+        r._watch = lambda **kwargs: None
+        r.handle = lambda audio, mark, heard: got.append(heard)
+        r.segmenter = SimpleNamespace(speaking=False, feed=lambda chunk: [tone(0.6)])
+        if reopened:
+            r._reopen(True)
+        else:
+            flow.until = clock[0] + flow.listen_s   # 보통 깨운 창: 대답 뒤 0.6 s 는 예전처럼 정지만
+        r.busy_until = clock[0] + 0.6
+        r.feed(b'x' * 640)
+        if r.worker:
+            r.worker.join(2)
+    assert got == sent

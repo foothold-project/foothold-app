@@ -365,8 +365,8 @@ WHISPER_MODEL = '/home/jay/data/models/faster-whisper-small'
 SENSE_VOICE_MODEL = '/home/jay/data/models/sherpa/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17'
 # SenseVoice 는 「풋홀드」 를 「프톨드 · 푸톨드 · 풋톨드」 로 적는다 (12/05 bench: TTS 12 · 예전 녹음 18). 깨움 이름에 이 꼴을 더한다.
 # 프톨린: 사람 녹음 A24 「헤이 풋홀드」 7 번 모두 「데이프톨린!」 (12/06 sense-rec · 12/07 03:4x bench, 깨움 아닌 말 13 개에서 헛깨움 0)
-# 포톨트: SenseVoice 가 적은 진짜 깨움 「이 포톨트」 (12/07 재현 · test_near_wake 의 그 글) 가 빠른 글로 서지 못하고 Whisper 3 초로 감
-SENSE_ALIASES = {'풋홀드': ('프톨드', '푸톨드', '풋톨드', '프톨린', '포톨트')}
+# 깨움 판정에만 쓰는 별칭 (포톨트) 은 wake.WAKE_ALIASES (정지 · 서버 이름에는 넣지 않음 · Codex 3ede 막음 3)
+SENSE_ALIASES = {'풋홀드': ('프톨드', '푸톨드', '풋톨드', '프톨린')}
 
 
 # SenseVoice 가 짧은 명령을 다르게 적는 꼴 (사람 녹음 A24 · 12/06 sense-rec · 12/07 bench): 말 전체가 이 꼴 (+ 끝말 세 자까지) 일 때만 고친다.
@@ -656,6 +656,7 @@ class Runner:
         self.closed = False
         self.worker = None  # 서버 · 움직임 스레드 (한 번에 하나)
         self.ack_s = self.cmd_ack_s = 0.0  # 마지막 깨움 대답 「네, 말씀하세요」 길이 (s · handle 이 서버 다시 받아쓰기 때 앞을 자름)
+        self.reopen_until = None  # 「다시 말씀해 주세요」 뒤 다시 연 창의 끝 (_reopen · 그 창 안 말은 대답 직후여도 명령으로)
         self.voice_lease = False  # 지금 조종권은 음성 명령이 도는 동안 생긴 것 (서버 음성 주인 · control-end 말 없음)
         self.busy_until = 0.0  # 명령 스레드가 대답을 낸 뒤 잠깐 (그 소리 · 그 사이 말은 정지만 본다)
         self.cur_mark = None  # 지금 듣고 있는 말의 조종권 · 정지 세대 (조각마다 본다)
@@ -1302,7 +1303,8 @@ class Runner:
         if not ok:
             return
         with self.lock:
-            self.flow.until = self.now() + self.flow.listen_s
+            self.flow.until = self.reopen_until = self.now() + self.flow.listen_s
+            self.flow.retry_said = SAID['unknown']  # 이 창 안에서는 그 말의 메아리 (뒤 조각만 들려도) 를 뗀다
             log.warning('voice window reopened after unknown window=%s', self._window())
 
     def _busy(self):
@@ -1415,7 +1417,11 @@ class Runner:
             # (팀장 12/07 03:34 「다음 명령에 무조건 행동」). 대답 메아리는 Flow.step 이 떼어 낸다 (strip_ack).
             ack_only = (why and set(why) <= {'echo', 'speaking'} and self.flow.until is not None
                         and (self.acking or self.now() < self.ack_echo_until))
-            if why and not ack_only:
+            # 다시 연 창 (_reopen): 재안내 직후 (명령 스레드 대답 뒤 0.6 s · 그 사이 시작한 말) 의 말도 명령으로 듣는다
+            # (Codex 3ede 막음 1: 재안내 끝 0.12 s 뒤 「엎드려」 가 정지만 판정으로 버려짐). 명령 스레드가 도는 중이면 아님.
+            retry_ok = (why and set(why) <= {'echo', 'speaking', 'busy', 'seg_busy'} and self.flow.until is not None
+                        and self.flow.until == self.reopen_until and not (self.worker is not None and self.worker.is_alive()))
+            if why and not ack_only and not retry_ok:
                 # 앞 명령이 서버를 기다리거나 움직이는 중: 마이크는 정지 말만 듣는다 (SF-02 · Codex P1). 다른 말은 버림.
                 t0 = self.now()
                 said, heard = self._unlocked(self.flow.stop_heard, utterance)
