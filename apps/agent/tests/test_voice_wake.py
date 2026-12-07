@@ -736,7 +736,8 @@ def test_wake_window_opens_at_wake_and_lasts_until_six_seconds_after_the_ack():
 
 def test_each_utterance_leaves_one_line_with_stt_time_backlog_and_window(caplog):
     # 팀장 12/03 21:19: 깨움 대답이 3 초 · 5~7 초 · 무반응으로 섞이는데 기록에는 깨움 줄만 있어 까닭을 잴 수 없었다.
-    # 말마다 받아쓰기 시간 · 쌓인 마이크 소리 · 정지만 까닭 · 깨운 창을 한 줄로 남긴다. 말 글은 남기지 않는다 (mai 22:36)
+    # 말마다 받아쓰기 시간 · 쌓인 마이크 소리 · 정지만 까닭 · 깨운 창을 한 줄로 남긴다. 말 글은 깨움 판정 줄만 (12/07 16:49 · 별칭 모으기),
+    # 깨운 창 안 명령 글은 남기지 않는다 (mai 22:36)
     import logging
     from types import SimpleNamespace
     gate, done = threading.Event(), threading.Event()
@@ -773,7 +774,9 @@ def test_each_utterance_leaves_one_line_with_stt_time_backlog_and_window(caplog)
     # 「네」 메아리 0.6 s 안에 끝난 말도 깨운 창 안이면 명령 (팀장 12/07 03:34 「다음 명령에 무조건 행동」)
     assert any(line.startswith('voice utterance kind=command stt_ms=2500 backlog_s=3.2 stop_only=-')
                for line in lines), lines
-    assert not [line for line in lines for text in texts if text in line]
+    assert [line for line in lines if '헤이 풋홀드' in line] == [
+        'voice utterance kind=wake stt_ms=2500 backlog_s=3.2 stop_only=- window=6.0s fast=헤이 풋홀드']
+    assert not [line for line in lines if '앞으로 가' in line]
 
 
 def test_ack_that_never_played_does_not_open_the_window():

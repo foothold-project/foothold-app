@@ -260,6 +260,9 @@ class Flow:
         self.last = None  # 마지막 판정 (기록용, 글은 깨운 경우에만)
         self.said = []  # 로봇이 낸 말 (글, 길이 s, 메아리로 볼 끝 시각)
         self.utterance = None  # 지금 판정하는 말 (메아리 길이 비교용)
+        # 깨움 판정에 쓴 글 (빠른 글들, Whisper 글 또는 None). Runner._trace 가 한 줄로 남기고 비운다
+        # (12/07 16:49 실기: 깨움 다섯 번이 모두 Whisper 로 3 초, 빠른 글이 없어 별칭을 못 더함 · REPORT voice-1654)
+        self.heard_log = None
 
     def robot_said(self, text, seconds, queued=False):
         """로봇이 말 하나를 냄 (Runner._cue). 그 길이 + ECHO_TAIL_S 동안 같은 글은 메아리.
@@ -353,17 +356,20 @@ class Flow:
     def step(self, utterance, peek=False):
         """peek=True: 말 도중 미리 본 조각 (Segmenter.take_peek). 깨움 (「헤이 <이름>」 뒤 아무것도 없음) 일 때만 'wake',
         아니면 ('pending', None) 이고 상태를 바꾸지 않는다 (말이 끝나면 보통 판정)."""
-        self.utterance = utterance
+        self.utterance, self.heard_log = utterance, None
         if peek:
             if self.until is not None:
                 return 'pending', None
             # 빠른 글이 깨움이 아니면 시작 위치만 바꿔 한 번 더 (조각 경계에서 이름을 놓치지 않게 · 12/07 「1 초 안」)
+            tried = []
             for heard in self._texts(utterance):
+                tried.append(heard)
                 hit = match(heard, self.names, self.threshold, greeting=True)
                 if hit is not None and len(hit[1]) < 1 and not stop_said(heard, self.names, self.threshold):
                     break
             else:
                 return 'pending', None
+            self.heard_log = (tried, None)
             self.last = {'heard': heard, 'score': hit[0]}
             self.until = self.now() + self.listen_s
             return 'wake', None
@@ -375,7 +381,8 @@ class Flow:
                 self.until = until
                 self.last = {'heard': heard, 'score': None}
                 return 'echo', None
-            self.last = {'heard': rest, 'score': None}
+            # ack: 앞의 대답 메아리를 떼어 냄 (Runner.handle 이 서버 다시 받아쓰기 때 그 길이만큼 소리 앞을 자른다)
+            self.last = {'heard': rest, 'score': None, 'ack': rest != heard}
             if self.own_echo(rest, utterance):  # 로봇이 방금 낸 말과 글이 똑같음: 서버로 보내지 않는다 (Codex 12/07 09:16)
                 self.until = until
                 return 'echo', None
@@ -390,6 +397,7 @@ class Flow:
             kind = self._decide(heard)  # 빠른 글을 시작 위치만 바꿔 다시 (Whisper 보다 먼저 · 팀장 12/07 「기본은 빠른 것」)
             if kind != 'ignore':
                 break
+        again = None
         if kind == 'ignore':
             again = self._full(utterance)  # 그래도 판정이 안 섬: 정확한 받아쓰기 (예전 길) 로 한 번 더
             if again is not None:
@@ -397,6 +405,7 @@ class Flow:
                 # 이름으로 깨움 · 명령은 빠른 글도 그 소리에 가까울 때만 (Whisper 헛들음 · 잘못 깨움은 치명적, 팀장 12/07). 정지는 그대로.
                 if kind in ('wake', 'command') and max(near_wake(t, self.names[0]) for t in fast) < WHISPER_WAKE_NEAR:
                     self.last, kind = None, 'ignore'
+        self.heard_log = (fast, again)
         if kind == 'stop':
             return 'stop', utterance
         if kind == 'command':

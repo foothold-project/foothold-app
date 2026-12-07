@@ -163,7 +163,8 @@ def test_posture_command_says_only_understood_and_refusal_follows(tmp_path):
                        relay=lambda wav: {'command': 'sit', 'transcript': '앉아', 'outcome': 'no_lease'})
     io.gate.set()
     assert r.handle(b'\0\0') == 'no_lease'
-    wait_for(lambda: io.played == ['ack', 'no_lease'])  # 「알아들었습니다.」 뒤 까닭 (앉기 말은 동작이 시작될 때 따로)
+    # 거절이면 거절 까닭 하나만 (12/07 16:53 실기 「네 알겠습니다. 잠금 중입니다」 · 알아들음 말은 결과를 안 뒤 성공일 때만)
+    wait_for(lambda: io.played == ['no_lease'])
     r.close()
 
 

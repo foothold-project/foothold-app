@@ -1,0 +1,181 @@
+"""Go2 X 12/07 16:49 ~ 16:54 실기 음성 시험 고침 다섯 (/home/jay/data/foothold/voice-1654/REPORT.md 6 절 표).
+
+1 깨움 판정 줄에 받아쓴 글 (빠른 글 · Whisper) · 별칭 포톨트  2 「다시 말씀해 주세요」 뒤 깨운 창 다시 열기
+3 늦은 대답 + 명령 한 덩어리의 서버 다시 받아쓰기는 대답 길이만큼 앞을 자름  4 음성 lease 놓기 · 일어선 직후 걸음 말 없음
+5 자세 명령의 알아들음 말은 결과 뒤 (거절이면 거절 까닭 하나만).
+"""
+import logging
+from types import SimpleNamespace
+
+import pytest
+
+from foothold_agent.voice import runner as R, sound
+from foothold_agent.voice.runner import Runner
+from foothold_agent.voice.wake import Flow, match
+from test_voice_fast_wake import Shifted, Stt
+from test_voice_wake import Clock, LoopThread, quiet, tone
+
+NAMES = ['풋홀드']
+
+
+def test_wake_decision_line_carries_the_heard_texts(caplog):
+    # 1: 빠른 글 셋 (기본 · 위상 둘) · Whisper 글을 깨움 판정 줄 하나에, 글마다 길이 제한
+    long = '가' * 40
+    fast, full = Shifted('해구.', ['해 구', long]), Stt('헤이 홀드 오늘')
+    flow = Flow(R.Dual(fast, full), R.sense_names(NAMES), now=Clock())
+    with LoopThread() as loop:
+        r = Runner(SimpleNamespace(play=lambda p: None, close=lambda: None, chunks=lambda: iter([])), flow,
+                   lambda _: None, SimpleNamespace(execute=None), loop, now=flow.now)
+        assert flow.step(b'x') == ('ignore', None)
+        with caplog.at_level(logging.WARNING, logger='foothold.voice'):
+            r._trace('ignore', flow.now(), ())
+            r._trace('stop_only_ignored', flow.now(), ('busy',))
+    lines = [rec.getMessage() for rec in caplog.records]
+    assert lines[0].endswith(f"fast=해구.|해 구|{'가' * R.HEARD_LOG_CHARS} whisper=헤이 홀드 오늘"), lines[0]
+    assert 'fast=' not in lines[1], '한 판정의 글은 한 줄에만'
+
+
+@pytest.mark.parametrize('text, woke', [('이 포톨트', True), ('데이 포톨트', True), ('에이 플러스', False), ('이 포토', False),
+                                        ('테이프 좀 줘', False), ('헤이 톨게이트', False)])
+def test_known_sensevoice_spelling_wakes_on_the_fast_path(text, woke):
+    hit = match(text, R.sense_names(NAMES), greeting=True)
+    assert (hit is not None and len(hit[1]) < 2) == woke, hit
+
+
+def unknown_runner(loop, clock, relay, calls):
+    async def execute(result, **kw):
+        calls.append(result.get('command'))
+        return 'unknown' if result.get('command') is None else 'sent'
+    io = SimpleNamespace(play=lambda p: calls.append(('play', len(p))), close=lambda: None, chunks=lambda: iter([]))
+    flow = Flow(R.Dual(Stt('x'), Stt('x')), R.sense_names(NAMES), now=lambda: clock[0])
+    r = Runner(io, flow, relay, SimpleNamespace(execute=execute, audit=lambda *a, **k: None), loop, now=lambda: clock[0])
+    r.replies = SimpleNamespace(pcm=lambda *names, **kw: tone(0.3))
+    return r, flow
+
+
+def test_unknown_reply_reopens_the_wake_window():
+    # 2: 12/07 16:52 「이해하지 못했습니다, 다시 말씀해 주세요」 뒤 다시 한 「엎드려」 가 창 밖 말로 판정됨
+    clock, calls = [100.], []
+    with LoopThread() as loop:
+        r, flow = unknown_runner(loop, clock, lambda wav, heard=None: {'command': None}, calls)
+        assert flow.until is None
+        assert r.handle(tone(0.5), heard='엎드려') == 'unknown'
+    assert flow.until == pytest.approx(100. + flow.listen_s), '다시 한 말은 깨운 창 안 명령'
+    flow.until = None
+    with LoopThread() as loop:   # 알아들은 명령 뒤에는 열지 않는다
+        r, flow = unknown_runner(loop, clock, lambda wav, heard=None: {'command': 'forward'}, calls)
+        r.handle(tone(0.5), heard='앞으로')
+    assert flow.until is None
+
+
+def test_server_retry_cuts_the_ack_echo_off_the_front():
+    # 3: 12/07 16:51 늦은 「네 말씀하세요」 + 「엎드려」 한 덩어리 → 서버 Whisper 가 대답만 적고 명령을 버림
+    clock, calls, sent = [100.], [], []
+
+    def relay(wav, heard=None):
+        sent.append((heard, len(wav)))
+        return {'command': None}
+    utterance = quiet(0.1) + tone(1.9)
+    with LoopThread() as loop:
+        r, _ = unknown_runner(loop, clock, relay, calls)
+        r.handle(utterance, heard='엎드려', ack_s=1.2)
+        r.handle(utterance, heard='엎드려')            # 대답 메아리를 떼지 않은 말은 그대로
+        r.handle(tone(1.3), heard='엎드려', ack_s=1.2)  # 자르면 0.3 s 도 안 남는 말은 그대로
+    whole = len(sound.to_wav(utterance))
+    assert sent[0] == ('엎드려', whole) and sent[1] == (None, whole - int(1.2 * 16000) * 2)
+    assert sent[3] == (None, whole)
+    assert sent[5] == (None, len(sound.to_wav(tone(1.3))))
+
+
+def test_wake_in_the_window_marks_the_ack_echo():
+    flow = Flow(lambda pcm: '네 말씀하세요 엎드려', NAMES, now=Clock())
+    flow.until = flow.now() + 6
+    assert flow.step(b'x' * 3200)[0] == 'command' and flow.last['ack'] is True
+    flow = Flow(lambda pcm: '엎드려', NAMES, now=Clock())
+    flow.until = flow.now() + 6
+    assert flow.step(b'x' * 3200)[0] == 'command' and flow.last['ack'] is False
+
+
+class PostureActor:
+    def __init__(self, outcome):
+        self.outcome, self.order = outcome, []
+
+    async def execute(self, result, **kw):
+        self.order.append(('execute', result['command']))
+        return self.outcome
+
+
+@pytest.mark.parametrize('outcome, want', [('sent', ['execute', 'ack-sit']), ('latched', ['execute', 'latched-sit'])])
+def test_posture_ack_follows_the_result(outcome, want):
+    # 5: 12/07 16:53 「앉아」 → 「네 알겠습니다」 뒤 「잠금 중입니다」. 결과를 안 뒤에 알아들음 말, 거절이면 거절 말 하나
+    clock = [100.]
+    actor = PostureActor(outcome)
+    with LoopThread() as loop:
+        io = SimpleNamespace(play=lambda p: None, close=lambda: None, chunks=lambda: iter([]))
+        r = Runner(io, Flow(lambda p: '', NAMES, now=lambda: clock[0]), lambda wav: {'command': 'sit'}, actor, loop,
+                   now=lambda: clock[0])
+        r.say = lambda *names, **kw: actor.order.append(('say', names[0])) or True
+        r.handle(tone(0.5))
+    assert [name for _, name in actor.order] == [w if w != 'execute' else 'sit' for w in want]
+
+
+def test_drive_ack_still_comes_before_the_motion():
+    clock = [100.]
+    actor = PostureActor('done')
+    with LoopThread() as loop:
+        io = SimpleNamespace(play=lambda p: None, close=lambda: None, chunks=lambda: iter([]))
+        r = Runner(io, Flow(lambda p: '', NAMES, now=lambda: clock[0]), lambda wav: {'command': 'forward'}, actor, loop,
+                   now=lambda: clock[0])
+        r.say = lambda *names, **kw: actor.order.append(('say', names[0])) or True
+        r.handle(tone(0.5))
+    assert actor.order[:2] == [('say', 'ack-forward'), ('execute', 'forward')]
+
+
+class LeaseActor:
+    def __init__(self):
+        self.state = {'ready': True, 'policy': False, 'latch': False, 'cause': None, 'run': False, 'lease': False,
+                      'server': True, 'lease_end': None}
+
+    def cues(self):
+        return dict(self.state)
+
+    def mark(self):
+        return ('m',)
+
+
+def test_voice_owner_lease_release_is_not_control_end(tmp_path):
+    # 4: 12/07 16:50 「일어나」 뒤 「조종을 종료하겠습니다」 (서버 음성 주인 lease 놓기 · cause lease_release)
+    for name in ('control-start', 'control-end'):
+        (tmp_path / f'{name}.wav').write_bytes(sound.to_wav(tone(0.3)))
+    clock, played, actor = Clock(), [], LeaseActor()
+    io = SimpleNamespace(play=played.append, close=lambda: None, chunks=lambda: iter([]))
+    r = Runner(io, Flow(lambda p: '', NAMES, now=clock), lambda wav: {}, actor, None, now=clock,
+               replies=sound.Replies(str(tmp_path)))
+    r.ready_said, r.periodic_at = True, clock()
+
+    def step(busy=False, **change):
+        actor.state.update(change)
+        r.busy_until = clock() + 1 if busy else 0.0
+        clock.t += 0.2
+        r.cue_at.clear()
+        r.feed(sound.CUE_TICK)
+        out, played[:] = len(played), []
+        return out
+    step()
+    assert step(busy=True, lease=True) == 0           # 음성 명령이 도는 동안 생긴 조종권
+    assert step(lease=False, lease_end='lease_release') == 0, '음성 lease 놓기는 조종 끝 말이 아님'
+    assert step(lease=True, lease_end=None) == 1      # 앱이 조종 시작 (음성 명령 없음)
+    assert step(lease=False, lease_end='lease_release') == 1, '앱 조종을 놓은 것은 그대로 조종 끝 말'
+
+
+def test_no_gait_cue_right_after_standing_up(tmp_path):
+    # 4: 12/07 16:50 일어섬 말 뒤 「스포츠 모드, 준비 완료했습니다」 (1002 → 100)
+    from test_voice_gait_cues import rig, said
+    r, played, run = rig(tmp_path)
+    run(3, None, stand='down')
+    run(1, None, stand='up')
+    run(3, 'sport', stand='up')
+    assert said(played) == []
+    run(R.STAND_GAP_S, 'sport', stand='up')
+    run(2, 'classic', stand='up')                     # 선 뒤 한참 지나 바꾼 모드는 그대로 말한다
+    assert said(played) == ['gait-classic']

@@ -25,9 +25,12 @@ log = logging.getLogger('foothold.voice')
 # 로봇 말에는 정지 낱말 (정지 · 멈춰 · 스톱 …) 을 넣지 않는다 (12/07 15:18 대안 판 · 팀장 승인 대기): Go2 X 12/07 13:58 ~ 14:02 정지 대답
 # 「정지하였습니다」 를 2 ~ 3 초마다 다시 들어 stop_gen 3 → 55 (9-live.log). 시각 창으로 메아리를 거르면 그 경계의 사람 STOP 을 놓친다
 # (Codex 0965 막음). 자기 소리에 정지 낱말이 없으면 늦게 닿아도 STOP 이 아니고, 사람 STOP 판정은 기준판 그대로
+HEARD_LOG_CHARS = 24  # 깨움 판정 줄에 남기는 받아쓴 글 하나의 길이 상한 (Runner._trace)
+HEARD_LOG_TEXTS = 4
 SAID = {'stopped': '제자리에 섰습니다.', 'cue-stop': '제자리에 섰습니다.', 'interrupted': '동작을 중단했습니다.',
         'latched': '잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.', 'status_latched': '잠금 중입니다. 앱에서 잠금을 풀어 주세요.',
-        'unlatched': '잠금을 풀었습니다.', 'why-latched': '잠금 모드가 활성화되어 있습니다.'}
+        'unlatched': '잠금을 풀었습니다.', 'why-latched': '잠금 모드가 활성화되어 있습니다.',
+        'unknown': '명령을 이해하지 못했습니다. 다시 말씀해 주세요.'}
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
          'held': 'refused', 'remote_active': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
          'refused': 'refused', 'stale': 'refused', 'gate_closed': 'refused',
@@ -157,6 +160,8 @@ WHY_OF = {**dict.fromkeys(('NOT_AUTHORIZED', 'AUTHORITY_LOST', 'LEASE_CHANGED', 
                            'MODE_READ_ONLY'), 'mode'),
           'RUNNER_IGNORED_REMOTE': 'remote', 'RUNNER_IGNORED_BUSY': 'busy'}
 # 알아들음 말을 내는 명령 (ack-<명령>.wav → ack.wav). 정지는 정지 길이 바로 대답, 상태는 그 답이 곧 대답.
+# 자세 명령: 알아들음 말은 서버 · 실행 결과를 안 뒤에 (거절이면 거절 까닭 하나만 · 12/07 16:53 실기 「네 알겠습니다. 잠금 중입니다」)
+POSTURE = frozenset({'sit', 'stand', 'lie_down'})
 ACK = ('forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around', 'resume', 'return', 'sit', 'stand',
        'lie_down')
 GOAL_BLOCKED = {'NO_PATH', 'BLOCKED', 'HIPAN_STALL', 'HIPAN_OBS'}  # 「앞이 막혀 갈 수 없습니다」, 그 밖의 실패는 goal-failed
@@ -360,7 +365,8 @@ WHISPER_MODEL = '/home/jay/data/models/faster-whisper-small'
 SENSE_VOICE_MODEL = '/home/jay/data/models/sherpa/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17'
 # SenseVoice 는 「풋홀드」 를 「프톨드 · 푸톨드 · 풋톨드」 로 적는다 (12/05 bench: TTS 12 · 예전 녹음 18). 깨움 이름에 이 꼴을 더한다.
 # 프톨린: 사람 녹음 A24 「헤이 풋홀드」 7 번 모두 「데이프톨린!」 (12/06 sense-rec · 12/07 03:4x bench, 깨움 아닌 말 13 개에서 헛깨움 0)
-SENSE_ALIASES = {'풋홀드': ('프톨드', '푸톨드', '풋톨드', '프톨린')}
+# 포톨트: SenseVoice 가 적은 진짜 깨움 「이 포톨트」 (12/07 재현 · test_near_wake 의 그 글) 가 빠른 글로 서지 못하고 Whisper 3 초로 감
+SENSE_ALIASES = {'풋홀드': ('프톨드', '푸톨드', '풋톨드', '프톨린', '포톨트')}
 
 
 # SenseVoice 가 짧은 명령을 다르게 적는 꼴 (사람 녹음 A24 · 12/06 sense-rec · 12/07 bench): 말 전체가 이 꼴 (+ 끝말 세 자까지) 일 때만 고친다.
@@ -375,6 +381,15 @@ def sense_fix(text):
         if f.startswith(wrong) and len(f) - len(wrong) <= 3:
             return right + f[len(wrong):]
     return text
+
+
+CUT_KEEP_S = 0.3  # 앞을 잘라도 이만큼은 남아야 자른다 (짧은 말을 통째로 버리지 않게)
+
+
+def cut_front(pcm, seconds):
+    """소리 (s16le) 앞 seconds 초를 뗀 것. 남는 것이 CUT_KEEP_S 보다 짧으면 그대로 (handle 의 서버 다시 받아쓰기)."""
+    n = int(max(0.0, seconds) * WAKE_RATE) * 2
+    return pcm[n:] if n and len(pcm) - n >= int(CUT_KEEP_S * WAKE_RATE) * 2 else pcm
 
 
 def sense_names(names):
@@ -640,6 +655,8 @@ class Runner:
         self.mute_until = 0.0
         self.closed = False
         self.worker = None  # 서버 · 움직임 스레드 (한 번에 하나)
+        self.ack_s = self.cmd_ack_s = 0.0  # 마지막 깨움 대답 「네, 말씀하세요」 길이 (s · handle 이 서버 다시 받아쓰기 때 앞을 자름)
+        self.voice_lease = False  # 지금 조종권은 음성 명령이 도는 동안 생긴 것 (서버 음성 주인 · control-end 말 없음)
         self.busy_until = 0.0  # 명령 스레드가 대답을 낸 뒤 잠깐 (그 소리 · 그 사이 말은 정지만 본다)
         self.cur_mark = None  # 지금 듣고 있는 말의 조종권 · 정지 세대 (조각마다 본다)
         self.seg_busy = False  # 지금 말이 명령 스레드가 도는 동안 시작됨 (정지만 받음)
@@ -689,6 +706,7 @@ class Runner:
         self.act_start = None  # 낼 동작 시작 말 (이름, 글, 소리 이름들). 동작과 같은 순간에 줄 앞으로 (urgent)
         self.ready_at = None  # 켜짐 인사를 낸 시각. 그 전에 나타난 걸음 모드만 말 없이 기준으로 삼는다 (_gait_track)
         self.sitting = False  # 마지막 표본이 앉음 (엎드리기 못 함 말은 앉은 채면 냄)
+        self.stand_up_at = float('-inf')  # 마지막으로 'down' → 'up' 을 본 때 (일어선 직후 걸음 말 없음 · _gait_due)
         self.stand_side = None  # 마지막으로 본 자세 쪽 'down' · 'up' (Gait.stand_side, 사이 단계는 앞 값을 둠)
         self.stand_quiet_until = float('-inf')  # 실행기 순정 넘김 뒤 이때까지는 다시 섬을 일어섬 말로 치지 않음
         self.stand_start = False  # 낼 일어섬 말 (리모컨 L2+A · 앱 일어서기 단추)
@@ -715,15 +733,19 @@ class Runner:
             log.warning('voice app reply failed: %s', type(error).__name__)
             return False
 
-    def say(self, *names, worker=False, chime=True):
+    def say(self, *names, worker=False, chime=True, done=None):
         app_cue = next((name for name in names if APP_CUE.get(name, name) in APP_CUES), None)
         if app_cue is not None and self._to_app(app_cue):
             self._played(worker, True)
+            if done is not None:
+                done(True)
             return True
         pcm = self.replies.pcm(*names, chime=chime)
         folder = getattr(self.replies, 'folder', None)
         name = next((n for n in names if folder and os.path.exists(f'{folder}/{n}.wav')), None)
-        start, done = self._echo(SAID.get(name), pcm, None)
+        start, done = self._echo(SAID.get(name), pcm, done)
+        if pcm is None and done is not None:
+            done(False)
         return self._play(pcm, worker, done=done, start=start)
 
     def _echo(self, text, pcm, done):
@@ -808,6 +830,10 @@ class Runner:
         except Exception:
             return
         prev, self.cue_prev = self.cue_prev, now
+        if now.get('lease') is True and (prev or {}).get('lease') is not True:
+            # 음성 명령 (서버 · 실행) 이 도는 동안 생긴 조종권 = 서버 음성 주인 lease (agent_voice.take_voice). 그 놓기는 사람 조종의 끝이
+            # 아니다 (12/07 16:50 실기: 「일어나」 뒤 「조종을 종료하겠습니다」)
+            self.voice_lease = self._busy()
         self._gait_track(now)
         self._act_track(now)
         self._stand_track(now)
@@ -868,7 +894,7 @@ class Runner:
                               ('remote', now.get('remote') is True and not self.remote_said),
                               # 다른 사람 · 화면이 이어 받은 넘김 · 회수는 조종이 끝난 것이 아니다 (팀장 12/06 19:39 「엎드려 있는데 조종을 종료하겠습니다」)
                               ('control-end', now.get('lease') is False and prev.get('lease') is True
-                               and now.get('lease_end') not in LEASE_HANDOFF),
+                               and now.get('lease_end') not in LEASE_HANDOFF and not self.voice_lease),
                               # 정책: 상태가 신선한 채로 꺼짐 → 켜짐만 (상태가 끊겼다 이어진 것은 켬이 아님)
                               # 순정 걸음 바뀜 (1002 → 2010 · 100) 도 policy_running (walkable) 을 켠다: 그때는 걸음 말 하나만.
                               # 실기 Go2 는 우리 저수준 실행기가 쥘 때만 (lowlevel False = 순정). 시뮬 · 데모는 칸이 없어 (None) 옛대로
@@ -1085,6 +1111,8 @@ class Runner:
             self.stand_down_at = None  # 앞 쪽 (stand_side) 은 그대로 두되 '아래' 머묾은 끊김
             return  # 사이 단계 · 모름: 앞 쪽을 그대로 둔다 (1001 → 1006 → 1007 같은 흔들림)
         prev, self.stand_side = self.stand_side, side
+        if prev == 'down' and side == 'up':
+            self.stand_up_at = t
         if prev == 'down' and side == 'up' and t >= self.stand_quiet_until:
             self.stand_start = True
         if side == 'up':
@@ -1149,6 +1177,8 @@ class Runner:
             if (self.gait_cand == 'classic' and self.scan_started_at is not None
                     and t - self.scan_started_at < SCAN_CLASSIC_S):
                 return None  # 스캔 시작 말이 「클래식 모드, 준비 완료했습니다.」 까지 이미 말함
+            if t - self.stand_up_at < STAND_GAP_S:
+                return None  # 일어선 직후의 걸음 모드 (1002 → Sport) 는 일어섬 말이 대신한다 (12/07 16:50 실기 「스포츠 모드…」)
             name = 'gait-' + self.gait_cand
             return name if name in CUES else None  # 실행기가 모르는 정책 이름을 말함: 짐작해 읽지 않는다
         if self.gait_fail_at is not None and t - self.gait_fail_at >= GAIT_SETTLE_S:
@@ -1204,19 +1234,22 @@ class Runner:
         done.wait(self.timeout_s)
         return box.get('v')
 
-    def handle(self, utterance, mark=None, heard=None):
+    def handle(self, utterance, mark=None, heard=None, ack_s=None):
         """mark: 이 말이 끝났을 때의 조종권 · 정지 세대 (Actor.mark). 받아쓰는 동안 바뀌면 정지 말고는 버린다.
         heard: 이 말을 로봇 안에서 받아쓴 글. 서버 실패 때 이것만 본다 (그새 들은 다른 말 flow.last 가 아니라 · Codex 4 차 P2).
         cmd_wake_key: 이 말을 받아쓰기 전의 깨움 듣기 (_wake_key, _feed 가 스레드 전에 둠). 서버를 기다리는 동안 앱에서 끄면 (바뀌면) 정지 말고는
-        실행 · 알아들음 · 대답 없이 버린다 (Codex 12/07 f53d 막음 2: 끈 뒤 「앞으로」 가 안내음 2 회 · 전진)."""
+        실행 · 알아들음 · 대답 없이 버린다 (Codex 12/07 f53d 막음 2: 끈 뒤 「앞으로」 가 안내음 2 회 · 전진).
+        ack_s (없으면 cmd_ack_s, _feed 가 스레드 전에 둠): 빠른 글 앞에서 깨움 대답 메아리를 떼어 냄 (Flow.last ack). 서버 다시 받아쓰기에는 소리 앞을 이만큼 잘라 보낸다
+        (12/07 16:51 실기: 늦은 「네 말씀하세요」 + 「엎드려」 한 덩어리를 서버 Whisper 가 「네 말씀 하세요.」 로만 적어 명령을 버림)."""
         t0, wake_key = self.now(), self.cmd_wake_key
+        ack_s = self.cmd_ack_s if ack_s is None else ack_s
         try:
             # 로봇 안 받아쓰기가 빠르고 믿을 만하면 (SenseVoice) 그 글을 함께 보내 서버가 다시 받아쓰지 않게 (12/05)
             trusted = heard is not None and getattr(self.flow.local, 'trusted', False)
             result = self.relay(sound.to_wav(utterance), heard=heard) if trusted else self.relay(sound.to_wav(utterance))
             if trusted and result.get('command') is None:
                 # 빠른 글로는 명령을 못 고름 (「아으로」 · 「멍쳐」 등): 서버 받아쓰기 (큰 모델) 로 한 번 더 (팀장 12/07 「무조건 행동」)
-                result = self.relay(sound.to_wav(utterance))
+                result = self.relay(sound.to_wav(cut_front(utterance, ack_s)))
         except RelayError as error:
             # 서버에 못 닿음: 로봇 안 받아쓰기로 정지만 본다 (움직임은 하지 않는다).
             heard = heard or self.flow.local(utterance)  # 이미 받아쓴 글이 있으면 그것
@@ -1236,7 +1269,7 @@ class Runner:
             return self._wake_dropped()
         # 알아들음 (팀장 12/03 12:45 「알아들었습니다, 앞으로 가겠습니다」): 명령을 받은 순간 줄에 넣고, 실행은 기다리지 않고 바로.
         # 소리는 따로 실 (attach) 이라 실행을 늦추지 않는다. 파일이 없으면 소리 없음 (삑으로 대신하지 않음).
-        acked = command in ACK and self.say(f'ack-{command}', 'ack', worker=True, chime=False)
+        acked = command in ACK and command not in POSTURE and self.say(f'ack-{command}', 'ack', worker=True, chime=False)
         server_ms = round((self.now() - t0) * 1000)
 
         async def execute():
@@ -1253,11 +1286,24 @@ class Runner:
             self.log.append(('command', outcome))
             return outcome
         self.log.append(('command', outcome))
+        if command in POSTURE and outcome in ('sent', 'done'):  # 자세: 결과를 안 뒤에 알아들음 말 (동작 말은 시작될 때 따로)
+            acked = self.say(f'ack-{command}', 'ack', worker=True, chime=False)
         if acked and outcome == 'sent':  # 화면으로 보냄: 알아들음 말이 이미 했다 (동작 말은 그 동작이 시작될 때 따로)
             return outcome
         # 대답 소리: <한 일>-<명령>.wav → <한 일>.wav → 묶음 소리 (sound.Replies)
-        self.say(f'{outcome}-{command}', outcome, REPLY.get(outcome, 'error'), worker=True)
+        # 「다시 말씀해 주세요」 뒤에는 깨운 창을 다시 연다: 다시 한 말이 명령 (12/07 16:52 실기: 창이 닫혀 다시 한 「엎드려」 가
+        # 보통 말로 판정 · Whisper 「멈추려」 → 음성 정지 잠금)
+        again = self._reopen if outcome == 'unknown' else None
+        self.say(f'{outcome}-{command}', outcome, REPLY.get(outcome, 'error'), worker=True, done=again)
         return outcome
+
+    def _reopen(self, ok):
+        """「이해하지 못했습니다, 다시 말씀해 주세요」 가 끝남: 들었으면 깨운 창을 listen_s 만큼 연다."""
+        if not ok:
+            return
+        with self.lock:
+            self.flow.until = self.now() + self.flow.listen_s
+            log.warning('voice window reopened after unknown window=%s', self._window())
 
     def _busy(self):
         return (self.worker is not None and self.worker.is_alive()) or self.now() < self.busy_until
@@ -1397,6 +1443,7 @@ class Runner:
                 return  # 같은 조각에서 끝난 나머지는 버림
             if kind == 'command':  # 서버 · 움직임은 다른 스레드에서: 그동안에도 마이크는 정지 말을 듣는다
                 heard = (self.flow.last or {}).get('heard')
+                self.cmd_ack_s = self.ack_s if (self.flow.last or {}).get('ack') else 0.0
                 self.cmd_wake_key = key  # 명령 스레드는 한 번에 하나: handle 이 이 값을 본다
                 self.worker = threading.Thread(target=self.handle, args=(audio, mark, heard), name='fh-voice-cmd', daemon=True)
                 self.worker.start()
@@ -1459,7 +1506,7 @@ class Runner:
         """깨움: 미리 만든 「네, 말씀하세요」 (앞 조용함 뗌) 를 줄 맨 앞에 (urgent · 사람 STOP 말은 끊지 않음).
         깨운 창은 지금 열고 (대답 길이 + listen_s), 대답 동안 끝난 말도 명령으로 듣는다 (팀장 12/07 03:34 「1 초 안 · 무조건 행동」)."""
         self.wake_ms = round((self.now() - t0) * 1000)
-        log.warning('voice wake heard (%d ms%s)', self.wake_ms, ' early' if peek else '')  # 실기 확인용 (말 글은 남기지 않음 · mai 22:36)
+        log.warning('voice wake heard (%d ms%s)', self.wake_ms, ' early' if peek else '')  # 실기 확인용 (받아쓴 글은 아래 _trace 줄)
         self.log.append(('wake', self.flow.last))
         self._trace('wake', t0, ())
         if self._to_app('wake'):
@@ -1468,7 +1515,8 @@ class Runner:
             return
         pcm = self.replies.pcm('wake', chime=True)
         pcm = sound.trim_lead(pcm) if pcm else pcm
-        self.flow.until = self.now() + (len(pcm or b'') / 2 / sound.RATE) + self.flow.listen_s
+        self.ack_s = len(pcm or b'') / 2 / sound.RATE
+        self.flow.until = self.now() + self.ack_s + self.flow.listen_s
         self.acking = True
         if not self._play(pcm, done=self._wake_done, urgent=True):
             self.acking = False
@@ -1488,15 +1536,30 @@ class Runner:
         return 'closed' if until is None else 'ack' if until == float('inf') else f'{max(0., until - self.now()):.1f}s'
 
     def _trace(self, kind, t0, why):
-        """말 하나마다 한 줄 (말 글은 남기지 않음 · mai 22:36): 받아쓰기 시간 · 쌓인 마이크 소리 · 정지만 까닭 · 깨운 창.
-        Go2 X 12/03 21:19 팀장: 깨움 대답이 3 초 · 5~7 초 · 무반응으로 섞이는데 기록에 깨움 줄만 있어 까닭을 잴 수 없었다."""
+        """말 하나마다 한 줄: 받아쓰기 시간 · 쌓인 마이크 소리 · 정지만 까닭 · 깨운 창.
+        Go2 X 12/03 21:19 팀장: 깨움 대답이 3 초 · 5~7 초 · 무반응으로 섞이는데 기록에 깨움 줄만 있어 까닭을 잴 수 없었다.
+        깨움 판정 (Flow.step) 줄에는 그 판정에 쓴 받아쓴 글을 짧게 붙인다 (_heard_note · 12/07 16:49 · 예전 mai 22:36 「글 안 남김」 을 이 줄만 바꿈)."""
         backlog = getattr(self.io, 'backlog_s', None)
         try:
             lag = f'{backlog():.1f}' if callable(backlog) else '-'
         except Exception:
             lag = '-'
-        log.warning('voice utterance kind=%s stt_ms=%d backlog_s=%s stop_only=%s window=%s',
-                    kind, round((self.now() - t0) * 1000), lag, ','.join(why) or '-', self._window())
+        log.warning('voice utterance kind=%s stt_ms=%d backlog_s=%s stop_only=%s window=%s%s',
+                    kind, round((self.now() - t0) * 1000), lag, ','.join(why) or '-', self._window(), self._heard_note())
+
+    def _heard_note(self):
+        """깨움 판정에 쓴 받아쓴 글 (Flow.heard_log) 을 한 번만 붙일 꼬리. 글마다 HEARD_LOG_CHARS 자 · HEARD_LOG_TEXTS 개까지.
+        실기에서 SenseVoice 가 「헤이 풋홀드」 를 어떻게 적는지 보고 별칭 (SENSE_ALIASES) 을 더하려고 (팀장 12/07 16:49)."""
+        texts = getattr(self.flow, 'heard_log', None)
+        if not texts:
+            return ''
+        self.flow.heard_log = None
+        fast, full = texts
+
+        def cut(text):
+            return re.sub(r'\s+', ' ', str(text or ''))[:HEARD_LOG_CHARS]
+        note = ' fast=' + '|'.join(cut(t) for t in list(fast)[:HEARD_LOG_TEXTS])
+        return note + ('' if full is None else ' whisper=' + cut(full))
 
     def _latched(self):
         try:
