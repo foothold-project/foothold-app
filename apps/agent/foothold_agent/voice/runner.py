@@ -284,6 +284,45 @@ PEEK_S = 0.21
 # 말 도중 정지 확인 (_roll_stop): 1 s 넘은 말은 0.5 s 마다 끝 2 s 를 빠른 받아쓰기로 본다
 ROLL_MIN_S, ROLL_S, ROLL_WINDOW_S = 1.0, 0.5, 2.0
 FRAME_S = FRAME / WAKE_RATE
+# 메아리 STOP 거르기 (팀장 실기 12/07 21:07:57 「정 지배하기.」 · 21:11:17 「정지근, 시행하겠습니다.」: 로봇 자기 안내 말을
+# 마이크가 정지로 받아써 잠금. 팀장 규칙 「에이전트가 스스로 거는 STOP 없음」 · 조정 21:30). 로봇이 말하는 동안 또는 말이 끝난 뒤
+# ECHO_GUARD_S 안에 **녹음된** 소리 (판정 시각이 아니라 녹음 시각: 받아쓰기가 10 초 밀려도 맞게) 는 받아쓴 글이 짧은 정지 말
+# (SHORT_STOP 앞뒤 SHORT_STOP_EXTRA 음절 이하) 일 때만 정지. 그 밖의 때는 지금처럼 (r3 · 사람 정지를 놓치지 않음).
+ECHO_GUARD_S = 3.0
+SHORT_STOP = ('정지', '멈춰', '스톱', '스탑')  # 스탑 = 스톱의 받아쓰기 표기
+SHORT_STOP_EXTRA = 2
+SPOKE_KEEP = 32  # 기억하는 재생 구간 수
+
+
+# 사람이 붙이는 앞뒤 말: 「(헤이) <이름>」 부름과 정지 뒤 부탁 끝말 (「정지해 주세요」). 로봇 안내 말 (「정 지배하기」 ·
+# 「정지근, 시행하겠습니다」) 의 꼬리는 여기에 들지 않는다.
+STOP_POLITE = ('해주세요', '해줘', '하세요', '해요', '주세요', '해라', '해')
+
+
+def short_stop(text, names=()):
+    """글이 짧은 정지 말인가: 앞의 「(헤이) <이름>」 과 뒤의 부탁 끝말을 뗀 뒤 정지 낱말 하나 앞뒤로 글자 (음절) 가
+    SHORT_STOP_EXTRA 개 이하. 문장 부호 · 띄어쓰기는 빼고 센다."""
+    f = re.sub(r'[^0-9A-Za-z가-힣]', '', text or '')
+    for lead in ('헤이', '해이', 'hey', 'Hey'):
+        if f.startswith(lead):
+            f = f[len(lead):]
+            break
+    for name in sorted((re.sub(r'[^0-9A-Za-z가-힣]', '', n) for n in names), key=len, reverse=True):
+        if name and f.startswith(name):
+            f = f[len(name):]
+            break
+    for word in SHORT_STOP:
+        at = f.find(word)
+        if at < 0 or at > SHORT_STOP_EXTRA:
+            continue
+        tail = f[at + len(word):]
+        for end in STOP_POLITE:
+            if tail.endswith(end) and len(tail) - len(end) <= SHORT_STOP_EXTRA:
+                tail = tail[:len(tail) - len(end)]
+                break
+        if len(tail) <= SHORT_STOP_EXTRA:
+            return True
+    return False
 STT_NICE = '0'   # 받아쓰기 실 기본 nice (FOOTHOLD_VOICE_STT_NICE). +5 는 앱 STOP 이득이 흔들림 크기뿐이고 깨움을 1~2 s 늦춰 0 (go2x-sense-1203 REPORT-FIX 6 · 7 절)
 
 
@@ -693,6 +732,9 @@ class Runner:
         self.ready_waiting = False  # 켜짐 인사가 본체 스피커를 기다림 (기록 한 줄만)
         self.act_no_at = float('-inf')  # 마지막 못 함 결과를 본 때 (자세 못 함 말 기다림)
         self.act_next = None  # 낼 동작 말 (이름, 글, 소리 이름들). 여럿이 잇따르면 마지막 하나만
+        self.spoke = []  # 끝난 재생 구간 (시작, 끝) · 메아리 STOP 거르기
+        self.speak_from = None  # 지금 재생이 시작된 때 (재생 중이 아니면 None)
+        self.heard_end = None  # 방금 끝난 말 조각의 녹음 끝 시각 (now - 마이크 줄에 쌓인 소리)
         self.act_timeout = False  # act_next 가 몸 동작의 시간 초과 못 함 (몸을 보고 낸다)
         self.acting_at = float('-inf')  # 마지막으로 순정 동작 코드를 본 때
         self.ready_inflight = self.registered_inflight = self.periodic_inflight = False  # 줄에 넣고 아직 끝나지 않음
@@ -781,11 +823,13 @@ class Runner:
             self.speaker.put(pcm, worker, done, urgent, keep, start)
             return True
         ok = True
+        began = self.now()
         try:
             self.io.play(pcm)
         except Exception as error:  # 스피커가 안 돼도 명령 흐름은 이어 간다
             ok = False
             log.warning('voice reply failed: %s %s', type(error).__name__, str(error)[:80])
+        self.spoke = (self.spoke + [(began, self.now())])[-SPOKE_KEEP:]  # 같은 실 재생 구간 (메아리 거르기)
         self._played(worker, ok)
         if done is not None:
             done(ok)
@@ -793,6 +837,36 @@ class Runner:
 
     def _speaking(self):
         return self.speaker is not None and self.speaker.busy()
+
+    def _note_speaking(self):
+        """재생 구간을 적는다 (조각 · 알림 틱마다). 녹음 시각 기준 메아리 판정 (_echo_stop) 이 쓴다."""
+        t = self.now()
+        if self._speaking():
+            if self.speak_from is None:
+                self.speak_from = t
+        elif self.speak_from is not None:
+            self.spoke = (self.spoke + [(self.speak_from, t)])[-SPOKE_KEEP:]
+            self.speak_from = None
+
+    def _recorded_end(self):
+        """지금 받은 조각의 녹음 끝 시각: 지금 - 마이크 줄에 남은 소리 (io.backlog_s, 없으면 0)."""
+        backlog = getattr(self.io, 'backlog_s', None)
+        try:
+            lag = float(backlog()) if callable(backlog) else 0.0
+        except Exception:
+            lag = 0.0
+        return self.now() - max(0.0, lag)
+
+    def _echo_stop(self, heard, seconds):
+        """이 정지 글을 메아리로 버릴까: 녹음 구간 [끝 - seconds, 끝] 이 재생 구간 (+ ECHO_GUARD_S) 과 겹치고 짧은 정지 말이 아니면."""
+        end = self.heard_end if self.heard_end is not None else self._recorded_end()
+        start = end - max(0.0, seconds)
+        spans = list(self.spoke) + ([(self.speak_from, float('inf'))] if self.speak_from is not None else [])
+        guarded = any(start <= b + ECHO_GUARD_S and end >= a for a, b in spans)
+        if guarded and not short_stop(heard, getattr(self.flow, 'names', ()) or ()):
+            log.warning('voice stop echo ignored (recorded during / %.0f s after robot speech)', ECHO_GUARD_S)
+            return True
+        return False
 
     def _played(self, worker, ok):
         """소리 하나가 끝남 (같은 실 또는 스피커 실)."""
@@ -1358,8 +1432,10 @@ class Runner:
             return self._feed(chunk)
 
     def _feed(self, chunk):
+        self._note_speaking()
         if chunk is sound.CUE_TICK:  # 마이크 조각이 없어도 본체 스피커 알림은 확인한다
             self._watch()
+            self._note_speaking()
             return
         if chunk is None:  # io 의 경계 표시: 여기부터는 세대가 바뀐 뒤 소리
             self.stop_only_backlog = max(0, self.stop_only_backlog - 1)
@@ -1405,6 +1481,7 @@ class Runner:
         if self.flow.expired():
             self.log.append(('timeout', None))
         utterances = self.segmenter.feed(chunk)
+        self.heard_end = self._recorded_end()
         if (self.peek and getattr(self.flow.local, 'trusted', False) and not utterances and self.segmenter.speaking
                 and self.flow.until is None):
             peek = self.segmenter.take_peek()
@@ -1440,6 +1517,7 @@ class Runner:
                 # 앞 명령이 서버를 기다리거나 움직이는 중: 마이크는 정지 말만 듣는다 (SF-02 · Codex P1). 다른 말은 버림.
                 t0 = self.now()
                 said, heard = self._unlocked(self.flow.stop_heard, utterance)
+                said = said and not self._echo_stop(heard, len(utterance) / 2 / WAKE_RATE)
                 self._trace('stop' if said else 'stop_only_ignored', t0, why)
                 if said:
                     self._stop_now(heard)
@@ -1470,7 +1548,10 @@ class Runner:
                 self.worker.start()
                 return
             if kind == 'stop':  # 정지 말: 서버에 묻지 않고 바로
-                self._stop_now((self.flow.last or {}).get('heard', ''))
+                heard = (self.flow.last or {}).get('heard', '')
+                if self._echo_stop(heard, len(utterance) / 2 / WAKE_RATE):
+                    continue
+                self._stop_now(heard)
                 return
 
     def _roll_stop(self):
@@ -1489,6 +1570,8 @@ class Runner:
         t0 = self.now()
         heard = self._unlocked(self.flow.hear, sound.normalize(seg.tail(ROLL_WINDOW_S)))
         if not (stop_said(heard, self.flow.names, self.flow.threshold) and not self.flow.own_echo(heard, partial=True)):
+            return False
+        if self._echo_stop(heard, ROLL_WINDOW_S):
             return False
         seg.reset()
         self.roll_at = 0
