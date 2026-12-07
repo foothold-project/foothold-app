@@ -286,3 +286,31 @@ def test_fast_text_that_names_a_command_is_not_asked_again():
         r.handle(tone(0.5), heard='앞으로')
     assert calls == ['앞으로']
 
+
+
+@pytest.mark.parametrize('text', ['지금 바로 멈춰 주세요.', '내 말이 들리면 지금 바로 움직임을 멈춰 주세요.', '앞으로 가지 말고 정지',
+                                  '거기서 스톱', 'please stop now', '멈춰', '정지'])
+def test_a_stop_word_anywhere_wins(text):
+    # 팀장 12/07 08:56: 긴 말 끝의 「멈춰 주세요」 를 정지만 듣는 동안 놓침 (wake_long_stop-1 · wake_over_cap_stop-1)
+    from foothold_agent.voice.wake import stop_said
+    assert stop_said(text, NAMES)
+    flow = Flow(lambda pcm: text, NAMES, now=Clock())
+    assert flow.stop_heard(b'x') == (True, text) and flow.step(b'x') == ('stop', b'x')
+
+
+@pytest.mark.parametrize('text', ['정지 잠금을 해제했습니다.', '정지했습니다', '동작을 멈추었습니다.', '사람을 놓쳐서 멈췄습니다.',
+                                  '정지 잠금 중입니다', '앞으로', '헤이 풋홀드 더 이상 앞으로 가지 말고'])
+def test_robot_own_stop_replies_and_other_speech_do_not_stop(text):
+    from foothold_agent.voice.wake import stop_said
+    assert not stop_said(text, NAMES)
+
+
+def test_every_reply_with_a_stop_word_is_a_known_echo():
+    # voice-replies/make.py 의 로봇 말에 정지 낱말이 들어 있으면 ROBOT_STOP_SAYS 에도 있어야 한다 (메아리로 다시 잠그지 않게)
+    import pathlib
+    import re
+    from foothold_agent.voice.wake import ROBOT_STOP_SAYS, STOP_ANY, flat, stop_anywhere
+    make = (pathlib.Path(__file__).resolve().parents[1] / 'voice-replies' / 'make.py').read_text(encoding='utf-8')
+    says = {t for t in re.findall(r"'([^'\n]*[가-힣][^'\n]*)'", make) if any(w in flat(t) for w in STOP_ANY)}
+    assert says and {flat(t) for t in says} <= {flat(t) for t in ROBOT_STOP_SAYS}
+    assert not any(stop_anywhere(t) for t in says)

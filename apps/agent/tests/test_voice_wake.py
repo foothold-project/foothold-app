@@ -863,7 +863,8 @@ def test_two_boundaries_keep_backlog_stop_only_until_the_last(h):
 def test_addressed_stop_with_extra_words_is_stop():
     from foothold_agent.voice.wake import stop_said
     assert stop_said('헤이 풋홀드 제발 멈춰', NAMES) and stop_said('헤이 풋홀드, 정지해 줄래?', NAMES)
-    assert not stop_said('제발 멈춰 줄래 아니 됐어', NAMES)  # 이름 없는 말은 엄격한 정지 꼴만
+    # 팀장 12/07 08:56: 말 어디에든 정지 낱말이 있으면 정지가 이긴다 (예전: 이름 없는 말은 엄격한 정지 꼴만)
+    assert stop_said('제발 멈춰 줄래 아니 됐어', NAMES)
 
 
 def test_stop_during_wake_echo_window_still_stops(h):
@@ -956,7 +957,7 @@ def test_each_decision_uses_the_configured_window():
 @pytest.mark.parametrize('short, again', [
     ('헤이 풋홀드, 헤이 풋홀드,', True),            # 짧은 창 되풀이 (A24 wake.wav, 실제 모델)
     ('헤이 풋홀드, 멈춰, 정지, 전진, 앞으로 가.', True),  # 안내 글 되읽기
-    ('개이, 퍽폴드, 멈춰.', True),                  # 정지 낱말이 있는데 이름이 틀려 정지가 아님 (Codex wake_short_stop-1)
+    ('개이, 퍽폴드, 멈춰.', False),                 # 정지 낱말이 있으면 이름이 틀려도 정지 (팀장 12/07 08:56 · 예전엔 되읽기)
     ('이 부폴드 앞쪽에 장애물이 있어서', True),       # 깨움 문턱 아래 이름 비슷함
     ('', True),                                     # 빈 글 (DDS 반례 stop-miss-0-69 를 20 초 창이 '' 로)
     ('헤이 풋홀드먼', True),                          # 이름 뒤 한 글자 (stop-miss-1-31 「멈춰」 를 잘라 적음)

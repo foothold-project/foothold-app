@@ -28,9 +28,35 @@ def stop_phrase(text):
     return bool(_STOP_PHRASE.fullmatch(flat(text)))
 
 
+# 말 어디에든 이 낱말이 있으면 다른 명령보다 정지가 이긴다 (팀장 12/07 08:56: STOP 은 음성 · 앱 두 길뿐, 놓치면 안 됨).
+# 긴 말 끝 「… 지금 바로 멈춰 주세요」 를 정지만 듣는 동안 놓쳤다 (wake_long_stop-1 · wake_over_cap_stop-1, 1de8 · 521d 모두).
+STOP_ANY = ('멈춰', '멈춤', '멈추', '정지', '스톱', '스탑', 'stop')
+# 로봇이 스스로 하는 말 가운데 정지 낱말이 든 것 (voice-replies/make.py · runner CUES). 이 메아리로는 정지하지 않는다
+# (풀기 뒤 「정지 잠금을 해제했습니다」 메아리가 다시 잠그지 않게). 「멈춰」 처럼 말 전체가 정지 말이면 메아리여도 정지 (예전 그대로).
+ROBOT_STOP_SAYS = ('정지했습니다', '정지하였습니다', '동작을 멈추었습니다', '정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.',
+                   '정지 잠금 중입니다. 앱에서 정지를 풀어 주세요.', '정지 잠금을 해제했습니다.', '사람을 놓쳐서 멈췄습니다.',
+                   '정지 잠금 모드가 활성화되어 있습니다.')
+
+
+def stop_anywhere(text):
+    """정지 낱말 (STOP_ANY) 이 말 어디에든 있고, 로봇 자기 말 (ROBOT_STOP_SAYS) 의 메아리가 아니면 True."""
+    f = flat(text)
+    if not any(w in f for w in STOP_ANY):
+        return False
+    heard, words = jamo(f), [w for w in STOP_ANY if w in f]
+    for say in ROBOT_STOP_SAYS:   # 들린 정지 낱말이 모두 그 로봇 말에 있고, 들린 글 자모의 70 % 이상이 차례대로 들어 있으면 메아리
+        if not all(w in flat(say) for w in words):
+            continue
+        blocks = SequenceMatcher(None, heard, jamo(flat(say)), autojunk=False).get_matching_blocks()
+        if sum(b.size for b in blocks) >= 0.7 * len(heard):
+            return False
+    return True
+
+
 def stop_said(text, names, threshold=0.75):
-    """정지 말만 이거나 「헤이 <이름> + 정지 말」 이면 True (명령이 도는 동안 마이크가 이것만 본다 · Codex 4 차 P1)."""
-    if stop_phrase(text):
+    """정지 말이 들어 있으면 True: 말 전체가 정지 말 · 말 어디에든 정지 낱말 (stop_anywhere) · 「헤이 <이름> + 정지 말」
+    (명령이 도는 동안 마이크가 이것만 본다 · Codex 4 차 P1 · 팀장 12/07 08:56 정지 우선)."""
+    if stop_phrase(text) or stop_anywhere(text):
         return True
     hit = match(text, names, threshold)
     # 이름을 부른 뒤에는 보통 정지 규칙 (정지 낱말이 들어 있으면): 「헤이 풋홀드 제발 멈춰」 (Codex 8 차 P1)
