@@ -210,6 +210,23 @@ function dress(r: Rig, m: Map<string, Part> | null) {
 export function tiltOf([qw, qx, qy, qz]: readonly number[]): THREE.Quaternion {
   return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -yawOf([qw, qx, qy, qz])).multiply(new THREE.Quaternion(qx, qy, qz, qw));
 }
+/** 발 공 반지름(m) · Go2 URDF foot 0.022 */
+const FOOT_R = 0.022;
+/** 받은 관절각 · 기울기로 몸통 원점(base_link)이 바닥에서 얼마나 높은지(m) = 네 발 공 · 몸통 상자 꼭짓점 중 가장 낮은 점까지.
+ *  다리 셈은 makeRig 와 같은 사슬(엉덩이 x 축 → 허벅지 · 종아리 y 축). 자세가 없으면 null(지어내지 않음). 팀장 12/08 「라이다 바닥이 떠 있음」(엎드림 몸 0.07 m) */
+export function bodyLift(pose: Pose): number | null {
+  if (!pose || pose.q.length !== 12 || !pose.q.every(Number.isFinite)) return null;
+  const t = tiltOf(pose.wxyz), v = new THREE.Vector3();
+  let low = Infinity;
+  ['FR', 'FL', 'RR', 'RL'].forEach((n, i) => {
+    const sx = n[0] === 'F' ? 1 : -1, sy = n[1] === 'L' ? 1 : -1, [b, a1, a2] = pose.q.slice(i * 3, i * 3 + 3);
+    const x = -G.l1 * Math.sin(a1) - G.l2 * Math.sin(a1 + a2), z = -G.l1 * Math.cos(a1) - G.l2 * Math.cos(a1 + a2), y = sy * G.ty;
+    v.set(x + sx * G.hx, y * Math.cos(b) - z * Math.sin(b) + sy * G.hy, y * Math.sin(b) + z * Math.cos(b)).applyQuaternion(t);
+    low = Math.min(low, v.z - FOOT_R);
+  });
+  for (const cx of [-1, 1]) for (const cy of [-1, 1]) for (const cz of [-1, 1]) low = Math.min(low, v.set(cx * G.body[0] / 2, cy * G.body[1] / 2, cz * G.body[2] / 2).applyQuaternion(t).z);
+  return -low;
+}
 /** 바닥 격자 높이(로봇 좌표 z · m). 몸은 이 위에 놓인다 */
 export const FIGURE_FLOOR = -0.33;
 /** 몸(world 아래 · 로봇 좌표 z 위)을 올리거나 내려 가장 낮은 점이 바닥(FIGURE_FLOOR)에 닿게. world 는 x 축 -90° 라 world 의 세계 y = 로봇 z */

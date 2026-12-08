@@ -14,7 +14,7 @@ import { RearBack } from './rearback';
 import { bindGoalPress } from './screens/u4/goalview';
 import { rollPitch, steadyPose, tiltWxyz } from './steady';
 import { CELL_M, type DriveFeed, type Pose } from './drivemedia';
-import { go2Body, loadGo2, tiltOf, type Pose as Go2Pose } from './go2model';
+import { bodyLift, go2Body, loadGo2, tiltOf, type Pose as Go2Pose } from './go2model';
 import { HEX, LEGEND_BG, N, TOP_M, levelOf } from './heightcolor';
 import { inBase } from './lidarmount';
 import { meshEpoch, parseLiveMesh } from './livesplat';
@@ -35,6 +35,15 @@ const TRAIL_MS = 2500, TRAIL_SCANS = 5, TRAIL_POINTS = 800;
  *  frame lidar_link(pose 없음)면 점을 몸 좌표로 바꾼 뒤라 몸(base_link) 원점 0. agent 지도 만들기의 floor_z(첫 pose z − 0.3, SLAM-MAPPING.md)와 같은 값. 엎드리면 몸통이 내려가 바닥 색이 위로 밀린다.
  *  ponytail: 상수 하나 — 실기에서 바닥 색이 바닥 띠(heightcolor BANDS 첫 줄)에 안 들어오면 이 값을 고친다 */
 export const FLOOR_DZ = -0.3;
+/** 바닥 = 로봇 z − 지금 몸 높이(go2model bodyLift · 받은 관절각 · 기울기). 엎드림(약 0.07~0.11 m) · 앉음에서 격자 · 바닥 색이 점 바닥에 붙게(팀장 12/08 「라이다가 떠 있음」).
+ *  실기(real)만: 시뮬 · 데모 판은 자리 z 를 바닥 + 0.3 으로 만들어 보냄(simsense useSimLidar) → 옛 값. 선 자세(몸 FLOOR_HI m 이상)와 자세 없음도 옛 FLOOR_DZ 그대로(선 그림 회귀 0) · FLOOR_LO ~ FLOOR_HI 사이는 이어서 바뀜(일어서는 동안 격자가 튀지 않게) */
+export const FLOOR_LO = 0.22, FLOOR_HI = 0.28;
+export function floorDz(go2: Go2Pose, real: boolean): number {
+  const h = real ? bodyLift(go2) : null;
+  if (h == null || h >= FLOOR_HI) return FLOOR_DZ;
+  if (h <= FLOOR_LO) return -Math.max(h, 0);
+  return -(FLOOR_LO + (h - FLOOR_LO) / (FLOOR_HI - FLOOR_LO) * (-FLOOR_DZ - FLOOR_LO));
+}
 /** 그린 바닥(격자)보다 이만큼(m) 더 아래 점은 라이다 칸에 그리지 않는다(팀장 12/03 23:10 「바닥 아래로 산란」). 실기 Go2 X 판(lidar_link)에서 바닥 면 아래로
  *  흩어진 점 = 바닥 · 반사면 다중 반사 잡음과 몸 기울기 몫(lidar-floor-2311 기록). 그리기에서만 빼고 받은 판 · 지도 · 스캔 자료는 그대로 */
 export const BELOW_FLOOR_M = 0.1;
@@ -264,7 +273,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
           const { geometry, material } = layer.o;
           const pos = geometry.getAttribute('position'), col = geometry.getAttribute('color');
           const [count] = fillRange(pos.array as Float32Array, col.array as Float32Array,
-            lastScan.xyz, lastScan.n, TRAIL_POINTS, (lastScan.pose?.z ?? 0) + FLOOR_DZ, 0, TRAIL_POINTS, false);
+            lastScan.xyz, lastScan.n, TRAIL_POINTS, (lastScan.pose?.z ?? 0) + floorDz(joints.current, realR.current), 0, TRAIL_POINTS, false);
           pos.needsUpdate = col.needsUpdate = true;
           geometry.setDrawRange(0, count);
           layer.at = lastScan.at;
@@ -314,7 +323,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       const c = cur.current, e = c.edge, r = robotOf(c);
       if (e && !rim) { rim = make(true); rim.o.renderOrder = -1; }
       if (!rim) return;
-      rim.set(e ? fillEdges(rim.pos, rim.col, c.xyz, c.n, e, (r?.z ?? 0) + FLOOR_DZ, kind === 'boxes', kind === 'boxes' ? undefined : ringOf(el).toArray()) : 0);
+      rim.set(e ? fillEdges(rim.pos, rim.col, c.xyz, c.n, e, (r?.z ?? 0) + floorDz(joints.current, realR.current), kind === 'boxes', kind === 'boxes' ? undefined : ringOf(el).toArray()) : 0);
       if (rim.k) cloud.add(rim.o); else cloud.remove(rim.o);
       el.dataset.l3Edges = String(rim.k);
     };
@@ -413,7 +422,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     const pump = () => {
       p.raf = 0;
       if (p.b < 0 || off() || !ready) return;   // 안 보이면 멈춤 — tick 이 다시 부른다
-      const c = cur.current, r = robotOf(c), floor = (r?.z ?? 0) + FLOOR_DZ, t0 = performance.now(), need = Math.ceil(Math.min(c.n, p.cap) / BLOCK), zs = wide ? heightSpan(c.xyz, c.n, floor) : 1;
+      const c = cur.current, r = robotOf(c), floor = (r?.z ?? 0) + floorDz(joints.current, realR.current), t0 = performance.now(), need = Math.ceil(Math.min(c.n, p.cap) / BLOCK), zs = wide ? heightSpan(c.xyz, c.n, floor) : 1;
       let up = 0;
       while (p.b < need && up < BLOCK_UP && performance.now() - t0 < SLICE_MS) {
         const b = blocks[p.b] ?? block(), [k, diff] = fillRange(b.pos, b.col, c.xyz, c.n, p.cap, floor, p.b * BLOCK, (p.b + 1) * BLOCK, kind === 'boxes', zs, wide ? WIDE_FLOOR : 1);
@@ -487,7 +496,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       const q = v.r;
       if (q) { bot.position.set(q.x, q.y, q.z); bot.rotation.z = q.yaw; }
       if (place()) { if (p.b < 0) draw(); else v.dirty = true; }   // 따라감(chase · top) · 손댄 몫은 그대로
-      grid.position.set(Math.round(q?.x ?? 0), Math.round(q?.y ?? 0), z0 + FLOOR_DZ);
+      grid.position.set(Math.round(q?.x ?? 0), Math.round(q?.y ?? 0), z0 + floorDz(joints.current, realR.current));
     };
     /** 시점 고르기(따라 · 위 · 3D): 그 기본 시점으로 · 손댄 몫이 있으면 컷 없이 풂 */
     const pick = (m: Mode) => { go(m); v.fixed = null; place(); draw(); home.current(); };
