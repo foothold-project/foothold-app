@@ -12,6 +12,11 @@
       (0.2 초 안) 가 policy 면 SUCCEEDED · OK (표시 파일만으로는 아님: 서기 전에 생긴다).
       20 초 안에 안 붙으면 GAIT_TIMEOUT. 실행기 앱 입력 (FH_START_MOVE_PORT) 이 없으면 GAIT_UNSUPPORTED.
     ame2 -> 같은 관문으로 실행기 START+DOWN (FH_AME2_ENABLED=1).
+      AME-2 다리 (FH_AME2_BRIDGE_SERVICE, ame2_bridge_service.py · 팀장 12/08 20:29) 가 설정돼 있으면 먼저 다리를 켠다:
+      RUNNING · BRIDGE_STARTING -> 켜진 것을 보면 키 (RUNNER_SENT). 실행기가 자세 · 지도 낡음 (no_map_source · pose_stale ·
+      map_stale · depth_stale) 으로 거절하면 BRIDGE_WAIT_S 안에서 RETRY_S 마다 다시 보낸다 (다리 첫 격자 기다림, 12/07 21:01
+      「START 에서 AME-2 안 바뀜」). 다리 켜기 실패 · 마감은 REJECTED · GAIT_NOT_READY (몸은 그대로, 키는 안 나갔거나 거절됨).
+      다리는 실행기가 순정으로 돌려주거나 start 정책을 말한 채 3 초가 지나면 끈다.
   START / AME-2 (LOWLEVEL, 실행기가 쥠)
     classic -> 실행기 키 START+RIGHT (ClassicWalk), sport -> START+LEFT (FreeWalk). 실행기가 멈춘 뒤 1 초를 다시
       확인하고 앉아 순정으로 넘긴다. 보냄 RUNNING · RUNNER_SENT -> 실행기 STARTED 면 RUNNING · RUNNER_STARTED ->
@@ -44,9 +49,12 @@
   저수준: 실행기 상태 응답의 policy 칸 그대로 ('start' · 'ame2'). 칸이 없거나 모르는 이름이면 None (start 로 채우지 않음).
   끊김 · 신선한 상태 없음 (SportModeState · 실행기 상태 0.2 초): None.
 """
+import logging
 import os
 
 from .actions import settled
+
+LOG_BRIDGE = logging.getLogger(__name__)
 
 GAITS = ('classic', 'sport', 'start', 'ame2')
 RUNNER_KEY = ('START+RIGHT', 'ClassicWalk')
@@ -80,6 +88,10 @@ RUNNER_REASONS = {'stopped': 'GAIT_LATCHED', 'not_stopped': 'GAIT_MOVING', 'remo
                   # AME-2 refusals (runner.cpp ame2_unready): no model, no pose / map source, stale pose or map
                   'not_loaded': 'GAIT_NOT_READY', 'no_map_source': 'GAIT_NOT_READY', 'pose_stale': 'GAIT_NOT_READY',
                   'map_stale': 'GAIT_NOT_READY', 'depth_stale': 'GAIT_NOT_READY'}
+BRIDGE_WARMING = frozenset({'no_map_source', 'pose_stale', 'map_stale', 'depth_stale'})   # 다리가 막 켜져 첫 자세 · 격자 전
+BRIDGE_WAIT_S = 15.   # 다리 켜기 + 첫 자세 · 격자까지 기다리는 한도 (넘으면 거절, 몸은 그대로)
+RETRY_S = .5          # 실행기가 낡음으로 거절한 뒤 다시 보내는 간격
+BRIDGE_NOT_READY_TEXT = 'AME-2 지형 입력이 준비되지 않아 전환하지 않았습니다. 지금 모드를 유지합니다.'
 
 
 MEMORY_FILE = os.path.join(os.path.expanduser('~'), '.local', 'state', 'foothold', 'last-factory-gait')
@@ -148,6 +160,9 @@ class Gait:
     def __init__(self, sink):
         self.sink = sink
         self.ame2_enabled = os.environ.get('FH_AME2_ENABLED') == '1'
+        from .ame2_bridge_service import BridgeService
+        # AME-2 다리를 이 요청이 켜고 끈다 (설정이 없으면 None: 다리는 밖에서 켜 둔다고 보는 옛 길)
+        self.bridge = BridgeService.configured(os.environ, now=sink.now) if self.ame2_enabled else None
         self.result = None
         self.pending = None   # dict(request_id, gait, route='factory' | 'runner', deadline)
         self._unknown_code = None   # 마지막으로 기록한 모르는 error_code (바뀔 때만 다시 기록)
@@ -156,11 +171,11 @@ class Gait:
         self._last_factory = read_memory(self._memory_path)
         self._disk_ok, self._disk_at, self._disk_try = True, 0., float('-inf')   # 디스크가 메모리와 같음 · 마지막으로 맞춘 · 시도한 벽시계
 
-    def _report(self, request_id, gait, status, code, sdk_code=None):
+    def _report(self, request_id, gait, status, code, sdk_code=None, message=None):
         self.result = dict(request_id=request_id, gait=gait, status=status, code=code, sdk_code=sdk_code)
-        if code == 'GAIT_NOT_READY':   # 계약 GaitResult.message: 이 코드에만 정본 문구, 다른 코드는 칸 없음 (= null)
+        if code == 'GAIT_NOT_READY':   # 계약 GaitResult.message: 이 코드에만 문구, 다른 코드는 칸 없음 (= null)
             from ..policy.ame2 import NOT_READY_TEXT
-            self.result['message'] = NOT_READY_TEXT
+            self.result['message'] = message or NOT_READY_TEXT
 
     def request(self, request_id, gait, lease, *, moving, latched, scan=False):
         """한 요청. 참이면 순정 동작 일감이 잡혔다 (부르는 쪽이 Core 를 정지로 묶는다, 동작 요청과 같음).
@@ -194,6 +209,8 @@ class Gait:
                     code = 'GAIT_BUSY'
                 else:
                     code = self._still_standing() if not lowlevel else None  # runner checks low-level stillness
+                if code is None and gait == 'ame2' and self.bridge is not None:
+                    return self._bridge_request(request_id)
                 if code is None:
                     return self._send_runner(request_id, gait, POLICY_KEYS[gait], 'start_key')
             elif code is None:
@@ -252,6 +269,70 @@ class Gait:
             s._wait_operator_neutral = True
         return False
 
+    def _bridge_request(self, request_id):
+        """AME-2 요청: 다리를 켜 달라고 하고, 켜져 있으면 바로 키 (낡음 거절이면 다시), 아니면 BRIDGE_STARTING 으로 기다린다."""
+        s = self.sink
+        state = self.bridge.want()
+        if state == 'active':
+            self._send_runner(request_id, 'ame2', POLICY_KEYS['ame2'], 'start_key')
+            if self.pending is not None:
+                self.pending['bridge_deadline'] = s.now() + BRIDGE_WAIT_S
+            return False
+        now = s.now()
+        self.pending = dict(request_id=request_id, gait='ame2', route='start_key', bridge_deadline=now + BRIDGE_WAIT_S,
+                            deadline=now + BRIDGE_WAIT_S + DEADLINE_S, next_try=now)
+        self._own(self.pending, 'RUNNING', 'BRIDGE_STARTING')
+        s._wait_operator_neutral = True
+        return False
+
+    def _bridge_try(self, p):
+        """refresh 마다: 다리가 켜졌으면 (RETRY_S 간격) 관문을 다시 보고 키를 보낸다. 실패 · 마감이면 거절 (몸은 그대로)."""
+        from .sink import start_active
+        s = self.sink
+        state = self.bridge.state
+        if state == 'failed' or s.now() >= p['bridge_deadline']:
+            self.pending = None
+            LOG_BRIDGE.warning('AME2_BRIDGE not_ready state=%s', state)
+            self._report(p['request_id'], 'ame2', 'REJECTED', 'GAIT_NOT_READY', message=BRIDGE_NOT_READY_TEXT)
+            return
+        if state != 'active' or s.now() < p['next_try']:
+            return
+        lowlevel = start_active()
+        code = ('GAIT_BUSY' if s.actions.busy or s._posture is not None or s.chain.active or (lowlevel and self.policy is None) else
+                None if lowlevel else self._still_standing())
+        if code is None and lowlevel and self.policy == 'ame2':
+            self.pending = None
+            self._report(p['request_id'], 'ame2', 'SUCCEEDED', 'OK')
+            return
+        if code is not None:
+            self.pending = None
+            self._report(p['request_id'], 'ame2', 'REJECTED', code)
+            return
+        try:
+            s.runner.key(*POLICY_KEYS['ame2'], p['request_id'])
+        except OSError:
+            self.pending = None
+            self._report(p['request_id'], 'ame2', 'FAILED', 'GAIT_SDK_ERROR')
+            return
+        p['deadline'] = s.now() + DEADLINE_S
+        self._own(p, 'RUNNING', 'RUNNER_SENT')
+
+    def _bridge_tick(self):
+        """다리 켜 둠 · 끔 (refresh 마다). AME-2 로 가는 중 · AME-2 중이면 켜 둠, 순정 · start 정책이면 끔 (OFF_GRACE_S 뒤).
+        정책 밖 (앉기 · 서기 · 넘김 중) · 실행기 응답 없음은 모름이라 그대로 둔다."""
+        from .sink import start_active
+        b, p = self.bridge, self.pending
+        if b is None or (p is not None and p['gait'] == 'ame2' and p['route'] == 'start_key'):
+            return
+        if not start_active():
+            b.unused()
+            return
+        running = self.policy
+        if running == 'ame2':
+            b.want()
+        elif running == 'start':
+            b.unused()
+
     def runner_pending(self):
         return self.pending is not None and self.pending['route'] == 'runner'
 
@@ -284,6 +365,11 @@ class Gait:
             return
         if ack['result'] == 'STARTED':
             self._own(p, 'RUNNING', 'RUNNER_STARTED')
+        elif (p.get('bridge_deadline') is not None and ack.get('reason') in BRIDGE_WARMING
+              and self.sink.now() < p['bridge_deadline']):
+            # 다리가 막 켜져 실행기가 아직 자세 · 격자를 못 받음: 거절로 끝내지 않고 다시 보낸다 (_bridge_try)
+            p['next_try'] = self.sink.now() + RETRY_S
+            self._own(p, 'RUNNING', 'BRIDGE_STARTING')
         else:
             self.pending = None
             # 같은 묶음의 새 STOP 에 버린 키 (Codex r9 P3): 풀기도 같은 묶음이면 stopped:false. 이미 풀렸으니
@@ -295,6 +381,7 @@ class Gait:
     def refresh(self):
         """동작 일감 결과 · 실행기 넘김 끝을 걷기 결과로 옮긴다 (상태 보고마다)."""
         from .sink import start_active
+        self._bridge_tick()
         p = self.pending
         if p is None:
             return self.result
@@ -320,6 +407,8 @@ class Gait:
             # 이 요청의 성공으로 적지 않는다 (그러면 마감까지 기다려 GAIT_TIMEOUT).
             if self.sink._operator_stop:
                 self.cancel()
+            elif p.get('code') == 'BRIDGE_STARTING':
+                self._bridge_try(p)
             elif p.get('code') == 'RUNNER_STARTED' and start_active() and self.policy == p['gait']:
                 self.pending = None
                 self._report(p['request_id'], p['gait'], 'SUCCEEDED', 'OK')
