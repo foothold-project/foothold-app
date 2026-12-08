@@ -549,3 +549,13 @@ def test_internal_unlock_retry_during_a_short_check_gap_does_not_revoke():
     inputs.lowstate(low(3, sn=(0, 0)))
     assert session._submit_reconnect_unlock({'t': 'unlock', 'lease_id': 'lease-1', 'stop_gen': session.core.stop_gen}) == ()
     assert gate.active is not None and session.lease_id == 'lease-1'
+
+
+def test_rebuilt_output_starts_latched_so_the_inner_unlock_can_confirm_the_stop():
+    # demo-fix-1405 18:56 run9: 다시 만든 출력이 잠기지 않은 채라 stop_requested 가 오지 않아 ResumeGate.request 가
+    # 조용히 멈췄다 (다시 잡은 뒤 첫 W 가 Move 를 내지 않음). 새 출력은 정지로 잠긴 채 시작한다.
+    clock, inputs, identity, fail, gate, session = _latched_and_recovered()
+    fail[0] = False
+    _recovered(clock, inputs, identity)
+    _activate(gate)
+    assert gate.active is not None and gate.active.sink.feedback_context()[1] is True

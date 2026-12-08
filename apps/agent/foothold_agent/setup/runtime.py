@@ -815,6 +815,7 @@ class Gate:
     def prepare_activation(self):
         if self.pending is None and self.rearm is not None and self.active is None and self._rebase_identity():
             self.pending, self.rearm = self.rearm, None   # 기체 확인 회복: 서버 승인은 그대로, 출력만 다시 (잠긴 채 · lease 없음)
+            self.rearmed = True
         if self.pending is None:
             return
         if self.active is None:
@@ -845,6 +846,14 @@ class Gate:
             return
         feedback = self.inputs.feedback
         sink = sink_factory(*clients, phone_watchdog=True)
+        if getattr(self, 'rearmed', False):
+            # 다시 만든 출력은 잠기지 않은 채 생겨 Core 잠금 (거둘 때) 의 정지 확인 (stop_requested) 이 오지 않았다: 내부 풀기
+            # (ResumeGate.request) 가 조용히 멈춰 다시 잡은 뒤 첫 키 · 막대 입력이 버려짐 (demo-fix-1405 18:56 run9).
+            # 새 출력도 거두기 전처럼 정지로 잠가 정지 확인 → 내부 풀기가 이어지게 한다. 걸음 모드는 두는 Move(0) 정지.
+            self.rearmed = False
+            if hasattr(sink, 'link_stop'):
+                sink.link_stop()
+            sink.apply(MotionCommand('stop'), source='server')
         if self.link_revoked and hasattr(sink, 'link_stop'):
             self.link_revoked = False
             sink.link_stop()   # 끊김 뒤 다시 붙음: 새 출력의 기동 정지도 Move(0) 만 (사람 STOP 이면 ServerSink 가 지운다)
