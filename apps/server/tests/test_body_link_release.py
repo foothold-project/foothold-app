@@ -32,8 +32,10 @@ def test_body_link_close_releases_the_app_lease_and_take_works_again(trial, seed
         take(ws, ag, rid)
         ag.send_json(state(3, field_gate='OPEN'))
         ag.send_json(state(4, field_gate='CLOSED', field_gate_cause='body_link_revoked'))
-        assert receive(ag, 'lease')['lease_id'] is None
-        assert receive(ag, 'stop')['cause'] == 'field_approval_revoked'   # 에이전트 NO_LATCH: 서기만
+        revoked = receive(ag, 'lease')
+        assert revoked['lease_id'] is None and revoked['cause'] == 'field_approval_revoked'
+        # de578aa6f (Codex ROBOT3H): field_approval_revoked 는 t=stop · stop_ref 증가 없이 lease null 만.
+        # 아래 take_closed 의 첫 stop 이 lease.take 몫 (stop_ref 맞음) 이면 사이에 stop 이 없었다.
         assert receive(ws, 'lease', predicate=lambda m: m.get('lease_id') is None)['holder'] is None
         assert gate(ws, 'BODY_LINK')['robot'] == str(rid)   # 앱 「로봇 본체와 연결이 끊겨 …」
         # 까닭이 그대로 BODY_LINK 인 채 다시 「조종 시작」: 새 lease 는 거두지 않는다 (바뀐 순간만)
