@@ -293,18 +293,31 @@ describe('모의 스캔 · 화면', () => {
     expect(starts()).toEqual([]);
   });
 
-  it('(5) 2 차: 걸음 칩 = 시뮬 로봇 지금 걸음(Classic 경고 없음) · 점구름 보기 고르기 = 칸 머리 줄 · 기본 위에서 · 영상 칸은 모의 칸', async () => {
+  it('(5) 2 차: 걸음 칩 = 시뮬 로봇 지금 걸음(Classic 경고 없음) · 점구름 보기 고르기 = 칸 머리 줄 · 기본 3D(조종 뷰 라이다와 같은 뒤 2 m · 팀장 12/09 02:08) · 영상 칸은 모의 칸', async () => {
     await openRoot([R('r-a', 'Go2-A'), R('r-s', 'Sim-1', { simulation: true })]);
     const w = FakeWS.last; act(() => w.recv(state('r-s', { connection: 'ONLINE', latched: false, location: null, gait: { gait: 'start' } } as never))); await flush();
     await click(rows().find((x) => x.dataset.scanRobot === 'r-s'));
     expect($('[data-chip="mode"]')!.textContent).toBe('START Mode지금 걸음');
     expect(($('[data-chip="mode"]') as HTMLElement).style.borderColor).toBe('');
-    expect($('[data-mock-view="top"]')!.getAttribute('aria-pressed')).toBe('true');
-    expect($('[data-mock-cloud]')!.getAttribute('data-mock-cloud')).toBe('top');
-    expect($('[data-mock-cloud] [data-slam-pick]')).toBeNull();   // 옛 칸 안 「위에서 · 3D 상자」 겹 없음
-    await click($('[data-mock-view="3d"]') as HTMLElement);
+    expect($('[data-mock-view="3d"]')!.getAttribute('aria-pressed')).toBe('true');
     expect($('[data-mock-cloud]')!.getAttribute('data-mock-cloud')).toBe('3d');
+    expect($('[data-mock-cloud] [data-slam-pick]')).toBeNull();   // 옛 칸 안 「위에서 · 3D 상자」 겹 없음
+    await click($('[data-mock-view="top"]') as HTMLElement);
+    expect($('[data-mock-cloud]')!.getAttribute('data-mock-cloud')).toBe('top');
     expect(document.body.textContent).not.toContain('자세 정보 없음');
+  });
+
+  it('(5b) 3D 칸 두 번 누름 = 화면 가득 · 「돌아가기」 · Esc 로 돌아옴(로봇 탭 3D 칸과 같은 useBigView · 팀장 12/09 02:08)', async () => {
+    await openRoot([R('r-a', 'Go2-A'), R('r-s', 'Sim-1', { simulation: true })]);
+    const w = FakeWS.last; act(() => w.recv(state('r-s', { connection: 'ONLINE', latched: false, location: null, gait: { gait: 'start' } } as never))); await flush();
+    await click(rows().find((x) => x.dataset.scanRobot === 'r-s'));
+    const pane = () => $('.u7-scan3d') as HTMLElement, dbl = () => act(() => { pane().dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+    expect(pane().hasAttribute('data-scan-3d-big')).toBe(false);
+    dbl(); expect(pane().hasAttribute('data-scan-3d-big')).toBe(true); expect(pane().style.position).toBe('fixed');
+    await click($('[data-scan-3d-back]') as HTMLElement); expect(pane().hasAttribute('data-scan-3d-big')).toBe(false);
+    dbl(); act(() => { dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape' })); }); expect(pane().hasAttribute('data-scan-3d-big')).toBe(false);
+    act(() => { ($('[data-mock-view="top"]') as HTMLElement).dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });   // 단추 위 두 번 누름은 넘김
+    expect(pane().hasAttribute('data-scan-3d-big')).toBe(false);
   });
 
   it('(6) 배터리 칩: 실시간 soc 면 그 값 · 묵은 값이면 회색 「배터리 -」', async () => {

@@ -189,8 +189,9 @@ describe('W132 실시간 · 저장 · GLIM · 실패', () => {
     await wait(1100); await flush(); await wait(300); await flush();
     expect(Number($('[data-slam-boxes]')!.dataset.slamBoxes)).toBeGreaterThan(n0);
     expect($('[data-scan-walk="points"]')!.textContent).toContain('5.2 만');
-    // W145 · GATE 34194de4: 「받은 3D 칸」 수는 3D 칸 머리 한 곳(지도 칸 왼쪽 아래 줄에는 2D 조각만)
-    expect(dlg().textContent!.split('받은 3D 칸').length - 1).toBe(1);
+    // 12/09 02:08: 3D 칸은 조종 뷰 라이다와 같은 쌓은 점(머리 「쌓은 점」) · 「받은 3D 칸」 수는 화면에 없음(지도 칸 왼쪽 아래 줄에는 2D 조각만)
+    expect(dlg().textContent!.split('받은 3D 칸').length - 1).toBe(0);
+    expect($('[data-scan-cloud="real"]')).toBeTruthy();
     expect($('[data-progress]')!.textContent).not.toContain('받은 3D 칸');
     expect($('[data-progress]')!.textContent).toContain('받은 2D 조각');
   });
