@@ -270,3 +270,66 @@ def test_body_check_stays_fresh_while_the_event_loop_is_blocked():
         refresher.join(1)
         feeder.join(1)
     assert not refresher.is_alive()
+
+
+def _grace_rig():
+    from foothold_agent.go2_direct.feedback import Feedback
+    from foothold_agent.setup.runtime import Gate, GatedSession
+    clock = Clock()
+    inputs = Inputs()
+    inputs.lowstate(low(1, sn=(0, 0)))
+    fail = [False]
+    def query(_):
+        if fail[0]:
+            raise TimeoutError('fake query')
+        return MAC, []
+    identity = inputs.mac_identity = MacIdentity(NIC_VALUE.name, MAC, inputs, query=query, now=clock)
+    identity.check()
+    inputs.feedback = Feedback('0-0')
+    inputs.lowstate(low(2, sn=(0, 0)))
+    inputs.sportmodestate(sport(2))
+    gate = Gate(NIC_VALUE, identity.serial, inputs, ready=True, nic_matches=lambda: True)
+    session = GatedSession(inputs.feedback, gate)
+    session.connect()
+    session.receive(dict(t='field_approval', expires_at=time.time()+60))
+    gate.activate(object(), connect=lambda *_: (FakeSport(), FakeSport()), sink_factory=OfflineSink)
+    assert gate.active is not None
+    return clock, inputs, identity, fail, gate, session
+
+
+@pytest.mark.parametrize('noticed', ['gate', 'thread', 'success'])
+def test_gap_over_one_second_latches_even_if_a_later_check_recovers(noticed):
+    # Codex 12/08 16:43 막음 1: 실패가 이어져 995 ms 는 유예로 유지, 1,005 ms 에 시작한 새 확인이 1,010 ms 에 성공한 뒤
+    # 첫 관문 검사에서 기존 조종권 · 출력이 살아 있었다. 공백 초과는 알아챈 순간 래치 (뒤 성공이 지우지 않음).
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    fail[0] = True
+    clock.value += .995
+    with pytest.raises(TimeoutError):
+        identity.check()
+    inputs.lowstate(low(3, sn=(0, 0)))
+    assert gate.allowed() and gate.active is not None   # 995 ms: 유예
+    clock.value += .006                                   # 1,001 ms
+    if noticed == 'gate':
+        pass
+    elif noticed == 'thread':
+        identity.watch()                                   # 확인 실이 관문보다 먼저 알아챔
+    clock.value += .004                                   # 1,005 ms 에 새 확인 시작
+    fail[0] = False
+    identity.check(started=clock())
+    clock.value += .005                                   # 1,010 ms 성공 뒤 첫 관문 검사
+    inputs.lowstate(low(4, sn=(0, 0)))
+    assert identity.valid()
+    assert not gate.allowed() and gate.active is None and session.core.latch and session.lease_id is None
+
+
+def test_unlock_paths_need_a_fresh_body_check_not_the_grace():
+    # Codex 12/08 16:43 막음 2: 유지용 유예가 STOP 풀기까지 허용했다. 풀기 · 조종 시작 · 이어 가기는 지금 새로 성공한 확인만.
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    fail[0] = True
+    clock.value += .3
+    with pytest.raises(TimeoutError):
+        identity.check()
+    inputs.lowstate(low(3, sn=(0, 0)))
+    assert not identity.valid() and gate.allowed()        # 유지는 유예로
+    session.unlock_verified({'t': 'unlock'})
+    assert gate.active is None and session.lease_id is None   # 풀기는 거부하고 거둠

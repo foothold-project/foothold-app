@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import logging
+import math
 from pathlib import Path
 import re
 import time
@@ -9,6 +10,9 @@ import threading
 
 from foothold_agent.go2_direct.identity import neighbor_identity, valid_mac
 from .storage import mac_serial
+
+
+BODY_GRACE_S = 1.0   # 켜진 출력의 기체 확인 유예. 마지막 성공 뒤 이만큼 공백이면 그 순간 래치 (MacIdentity.watch)
 
 
 class IdentityUnavailable(PermissionError):
@@ -40,6 +44,8 @@ class MacIdentity:
         self.serial = mac_serial(mac)
         self.checked = float('-inf')
         self.ok_at = float('-inf')   # 마지막으로 성공한 확인의 시작 (실패해도 지우지 않음 · BODY_GRACE_S 유예용)
+        self.lapses = 0              # 공백이 BODY_GRACE_S 를 넘은 횟수 (넘은 순간 래치 · 뒤 성공이 지우지 않음)
+        self._lapsed_ok = None
         self.fault = False
         self.binding = None
         self.failure_epoch = 0
@@ -76,6 +82,7 @@ class MacIdentity:
             with self._lock:
                 if self.fault or epoch != self.failure_epoch:
                     raise PermissionError('identity check superseded by failure')
+                self._lapse_locked(started)   # 이 성공 앞 공백이 이미 유예를 넘었으면 먼저 래치 (Codex 16:43 막음 1)
                 self.checked = self.ok_at = started
                 if self.unavailable:
                     logging.getLogger(__name__).warning('기체 확인 다시 확인됨')
@@ -104,9 +111,23 @@ class MacIdentity:
     def valid(self):
         return not self.fault and 0 <= self.now()-self.checked < .20
 
+    def _lapse_locked(self, at):
+        if (not math.isinf(self.ok_at) and at - self.ok_at >= BODY_GRACE_S and self._lapsed_ok != self.ok_at):
+            self._lapsed_ok = self.ok_at
+            self.lapses += 1
+            self.failure_epoch += 1
+            self.checked = float('-inf')
+
+    def watch(self):
+        """공백이 BODY_GRACE_S 를 넘었는지 지금 본다 (확인 실 · 관문). 넘었으면 래치: 그 뒤 확인이 다시 성공해도
+        유예로 기존 조종권 · 출력을 잇지 않는다 (Codex 12/08 16:43 막음 1)."""
+        with self._lock:
+            self._lapse_locked(self.now())
+
     def recent(self, grace):
         """다른 기체 증거 (fault) 없이 마지막 성공한 확인이 grace 초 안인가. 확인이 잠깐 늦거나 실패해도 (부하) 출력 ·
         조종권을 바로 거두지 않는 유예에만 쓴다 (Go2 X 12/08 16:26 body_check_stale 214 ms 로 조종권이 끊김)."""
+        self.watch()
         return not self.fault and 0 <= self.now()-self.ok_at < grace
 
 

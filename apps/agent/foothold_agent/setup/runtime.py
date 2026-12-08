@@ -58,7 +58,7 @@ def _identity_error(error, branch):
     return error
 
 
-BODY_GRACE_S = 1.0   # 기체 확인이 연속으로 이만큼 실패 · 늦을 때만 출력 · 조종권을 거둔다 (다른 기체 증거는 바로 · 조정 12/08 16:39)
+from .identity import BODY_GRACE_S   # 기체 확인이 연속으로 이만큼 실패 · 늦을 때만 거둔다 (다른 기체 증거는 바로 · 조정 12/08 16:39)
 TRANSIENT_BODY_BRANCHES = frozenset({'body_check_stale', 'body_check_failed'})
 IDENTITY_PERIOD_S = .05   # 기체 확인 (MacIdentity.check) 주기. 신선도 한도 .20 s (MacIdentity.valid) 는 그대로
 
@@ -70,6 +70,9 @@ def _identity_refresher(identity, halt):
     due = 0.
     while not halt.is_set() and not identity.fault:
         stamp = time.monotonic()
+        watch = getattr(identity, 'watch', None)
+        if watch is not None:
+            watch()   # 공백 초과는 관문 검사를 기다리지 않고 이 실이 알아챈 순간 래치
         if stamp >= due:
             due = stamp + IDENTITY_PERIOD_S
             try:
@@ -393,7 +396,8 @@ class GatedSession(DriveSession):
                 return mission.drain(self._finish(state=True))
             if kind in ('goal', 'goal.cancel'):
                 return self.tick()  # the installation route belongs to ScenarioRun
-        if not self.gate.allowed():
+        new_lease = kind == 'lease' and isinstance(frame, dict) and frame.get('lease_id') not in (None, self.lease_id)
+        if not (getattr(self.gate, 'fresh', self.gate.allowed)() if new_lease else self.gate.allowed()):   # 조종 시작은 유예 없이 새 기체 확인
             if (self.connected and not self.reconnect_required and isinstance(frame, dict)
                     and frame.get('t') == 'stop' and server_cause(frame) in ('unknown', 'user_stop')):
                 self.operator_stop = True  # retain priority without creating output or a STOP acknowledgement
@@ -465,7 +469,7 @@ class GatedSession(DriveSession):
             self.gate.revoke_with_cause("connection_changed")
 
     def unlock_verified(self, frame):
-        if self.gate.allowed():
+        if getattr(self.gate, 'fresh', self.gate.allowed)():
             return super().unlock_verified(frame)
         return self.feedback_lost()
 
@@ -477,8 +481,8 @@ class GatedSession(DriveSession):
         return replaced
 
     def _submit_reconnect_unlock(self, frame):
-        # 새 승인으로 새 출력이 붙고 (NIC · serial · 승인 재검사 통과) 유효할 때만
-        if not self.gate.allowed():
+        # 새 승인으로 새 출력이 붙고 (NIC · serial · 승인 재검사 통과) 유효할 때만 · 유예 없이 새 기체 확인
+        if not getattr(self.gate, 'fresh', self.gate.allowed)():
             return ()
         return super()._submit_reconnect_unlock(frame)
 
@@ -538,6 +542,7 @@ class Gate:
         # Even a failed unlock query followed by a successful background check
         # between loop ticks must revoke the old motion approval and lease.
         self.identity_epoch = 0 if getattr(inputs, 'mac_identity', None) is None else inputs.mac_identity.failure_epoch
+        self.lapse_mark = getattr(getattr(inputs, 'mac_identity', None), 'lapses', 0)
 
     def approve(self, expiry):
         if (expiry is None and self.active is not None and self.session is not None
@@ -629,6 +634,7 @@ class Gate:
         self.epoch += 1
         if getattr(self.inputs, 'mac_identity', None) is not None:
             self.identity_epoch = self.inputs.mac_identity.failure_epoch
+            self.lapse_mark = getattr(self.inputs.mac_identity, 'lapses', 0)
         if self.session is not None:
             self.session.movement_gate = None
             self.session.posture_sink = None
@@ -724,7 +730,26 @@ class Gate:
         """켜진 출력 동안의 기체 확인 유예: 다른 기체 증거 없이 마지막 성공이 BODY_GRACE_S 안이면 잠깐의 실패 · 늦음은 견딘다."""
         identity = getattr(self.inputs, 'mac_identity', None)
         recent = getattr(identity, 'recent', None)
-        return self.active is not None and recent is not None and recent(BODY_GRACE_S)
+        return (self.active is not None and recent is not None and recent(BODY_GRACE_S)
+                and getattr(identity, 'lapses', 0) == self.lapse_mark)   # 출력을 켠 뒤 공백 초과 래치가 없을 때만
+
+    def fresh(self):
+        """잠금을 푸는 길 (STOP 풀기 · 조종 시작 · 다시 이어 가기) 의 관문: 유예 없이 지금 새로 성공한 기체 확인 (.20 s 안) 을 요구.
+        아니면 출력 · 조종권을 거둔다 (Codex 12/08 16:43 막음 2)."""
+        if not self.allowed():
+            return False
+        identity = getattr(self.inputs, 'mac_identity', None)
+        if identity is None:
+            return True
+        try:
+            ok = (identity.valid() and self.identity_epoch == identity.failure_epoch
+                  and self.inputs.identity() == self.serial)
+        except (ValueError, PermissionError) as error:
+            self.lock_evidence['identity_branch'] = getattr(error, 'lock_branch', 'unavailable')
+            ok = False
+        if not ok:
+            self.revoke_with_cause('identity_unavailable')
+        return ok
 
     def _current_identity(self):
         try:
