@@ -1199,7 +1199,7 @@ export const seenText = (iso: string) => { const d = new Date(iso), t = (n: numb
 export const M5_GAITS = (['sport', 'classic', 'start', 'ame2'] as const).map((g) => ({ g, name: g === 'sport' ? 'Sport' : GAITS.find((x) => x.g === g)!.name }));
 function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
   const own = r.owner === c.user.id, admin = c.user.role === 'ORG_ADMIN', may = own || admin;   // 비담당 운영자: 남의 로봇은 보기만(담당 전용 단추 없음 · lead 09:14)
-  const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | null>(null), [wifi, setWifi] = useState(false), [assign, setAssign] = useState(false);
+  const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | 'reset' | null>(null), [wifi, setWifi] = useState(false), [assign, setAssign] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null), [busy, setBusy] = useState(false), box = useRef<HTMLDivElement>(null);
   const run = async (f: () => Promise<unknown>, ok: string, fail: (e: unknown) => string = robotFail) => {
     if (busy) return;
@@ -1248,13 +1248,30 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
   const not = '내 담당 로봇만 설정을 바꿀 수 있습니다.';
   // 연결 끊기 · 다시 연결 · 보관 = 서버 ROBOT_WRITE(A9): 담당 운영자 또는 총괄 · 시뮬 · 데모 · 실기 같음. 막히면 서버 403 · 409 쉬운 글(robotFail)
   const link = may, del = may;
-  const can = (k: 'cut' | 'delete') => (k === 'cut' ? link : del), cant = (_k: 'cut' | 'delete') => not;
-  const press = (k: 'cut' | 'delete') => (!can(k) ? why(cant(k)) : busy ? undefined : setAsk(k));
+  const can = (k: 'cut' | 'delete' | 'reset') => (k === 'cut' ? link : k === 'delete' ? del : may), cant = (_k: 'cut' | 'delete' | 'reset') => not;
+  const press = (k: 'cut' | 'delete' | 'reset') => (!can(k) ? why(cant(k)) : busy ? undefined : k === 'reset' ? (setResetErr(''), setResetShown(resetList), setResetAsk('ask')) : setAsk(k));
+  // 「기본값으로 되돌리기」(팀장 12/02 16:38 설정 · 로봇 · 안전과 같은 단추 · 같은 자리 = 머리 줄 오른쪽): 이 로봇의 운용 값만(기본 걷기 모드 → START · 속도 한도 → 기본).
+  //  이름 · 담당 · 운용 조 · 충전 자리 · 연결은 그대로. 실기 속도 한도는 조직 한도라 여기서 바꾸지 않음. 되돌리기 전에 바뀌는 값을 한 줄로 묻는다
+  const gaitName = (g: GaitName | null | undefined) => GAITS.find((x) => x.g === (g ?? 'start'))?.name ?? 'START';
+  const resetGait = r.defaultGait !== undefined && r.defaultGait !== null && r.defaultGait !== 'start';
+  const resetSpeed = !speedWhy && speedNow != null;
+  const resetList = [resetGait && `기본 걷기 모드 ${gaitName(r.defaultGait)} → START`, resetSpeed && `속도 한도 ${speedNow} m/s → 기본`].filter(Boolean).join(' · ');
+  const [resetAsk, setResetAsk] = useState<'ask' | 'done' | null>(null), [resetErr, setResetErr] = useState(''), [resetShown, setResetShown] = useState('');
+  const resetAll = () => run(async () => {
+    const patch: { default_gait?: GaitName; max_speed_mps?: null } = {};
+    if (resetGait) patch.default_gait = 'start';   // null 은 시뮬이면 조직 기본 보행 정책을 따라 START 가 아닐 수 있다: 창에 쓴 대로 START 를 저장 (팀장 12/04 04:23)
+    if (resetSpeed) patch.max_speed_mps = null;
+    if (!Object.keys(patch).length) return;
+    const x = await api.saveRobot(r.id, patch, c.cancel);
+    if (resetSpeed) { setSpeedNow(x?.max_speed_mps ?? null); setSpeed(''); }
+    setResetAsk('done');
+  }, '', (e) => { const t = speedFail(e); setResetErr(t); return t; });
   // 확인 줄이 열린 사이 목록 새로 고침으로 담당 · 권한이 바뀌면 확인을 닫고 까닭(Codex 0b3264b4 P2 #3) · 보낼 때도 다시 본다
   const askOk = !ask || can(ask);
   useEffect(() => { if (ask && !askOk) { setAsk(null); why(cant(ask)); } }, [ask, askOk]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const send = (k: 'cut' | 'delete') => {
+  const send = (k: 'cut' | 'delete' | 'reset') => {
     if (!can(k)) { setAsk(null); return why(cant(k)); }
+    if (k === 'reset') { setAsk(null); return resetAll(); }
     return k === 'cut' ? run(() => api.disconnectRobot(r.id, c.cancel), '연결을 끊었습니다. 연결 키를 폐기했습니다.') : run(() => api.deleteRobot(r.id, c.cancel), archivedText(r.name), delFail);
   };
   // 담당 바꾸기는 총괄만(A9 · 서버 PATCH owner_user_id 403 · 후보 목록도 총괄만). 운영자 화면에는 「담당자 바꾸기」 · 「담당 넘기기」 가 없다
@@ -1281,8 +1298,24 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
   const GDESC: Record<string, string> = { classic: '순정 · 기본 걸음', sport: '순정 · 빠른 걸음', start: '학습 정책', ame2: '학습 정책 · 지형' };
   return <div ref={box} role="group" aria-label={own ? '내 로봇 관리' : '로봇 설정'} {...(own ? { 'data-manage': '' } : {})} data-u4-settings data-u4-kind={kind} data-u4-v2>
     {/* 로봇 설정 v2(팀장 12/08 18:54 시안 B2-robot-v2 「가」): 칸 머리 「저장」 하나(설정 탭과 같은 자리) = 이름 · 속도 한도 저장(입력칸 떠날 때 저장도 그대로) */}
-    {head && <div className="row u4-check-tools" style={{ padding: '0 0 8px' }}>{head}{may ? <button type="button" className="btnp chkgo" style={{ marginLeft: 'auto', width: '96px' }} disabled={busy} onClick={save} data-u4-save>저장</button>
+    {head && <div className="row u4-check-tools" style={{ padding: '0 0 8px' }}>{head}
+      {/* 「기본값으로 되돌리기」 = 8830(a4d02400a) 동작 그대로 되살림(304e05b9c 시안 m5 맞춤에서 빠짐 · 되던 것은 빼지 않음 · 조정 12/08 22:24) */}
+      {may && <button type="button" className="btns sb u9-reset" style={{ marginLeft: 'auto', height: '40px', padding: '0 16px', fontSize: '13.5px' }} aria-expanded={!!resetAsk} onClick={() => press('reset')} data-u4-reset>기본값으로 되돌리기</button>}{may ? <button type="button" className="btnp chkgo" style={{ marginLeft: '8px', width: '96px' }} disabled={busy} onClick={save} data-u4-save>저장</button>
       : <button type="button" className="btns chkgo lkb" style={{ marginLeft: 'auto', width: '96px' }} aria-disabled="true" title={not} onClick={() => why(not)} data-u4-save="lock"><Lock />저장</button>}</div>}
+    {/* 확인 창 = 설정 › 로봇 · 안전의 「기본값으로 되돌리기」 와 같은 결(바뀌는 값 한 줄 · 취소 | 되돌리기 1:1) · 로봇 탭 바탕에 띄움(칸 아래 끝에 두면 잘림) */}
+    {resetAsk && <Top><div className="veil" onClick={() => !busy && setResetAsk(null)} />
+      <div className="g modal" style={{ width: '560px' }} role="dialog" aria-modal="true" aria-label={`${r.name} 기본값으로 되돌리기`} onKeyDown={(e) => { if (e.key === 'Escape' && !busy) setResetAsk(null); }} data-u4-reset-ask={resetAsk}>
+        <span className="ttl">{resetAsk === 'done' ? '기본값으로 되돌렸습니다' : `${r.name} 운용 값을 기본값으로 되돌릴까요?`}</span>
+        <p className="mu" style={{ fontSize: '14px', marginTop: '10px', lineHeight: '1.55' }} data-u4-ask="reset">{resetShown ? `${resetAsk === 'done' ? '바뀐 값' : '바뀌는 값'}: ${resetShown}` : '지금 값이 모두 기본값입니다.'}</p>
+        {resetAsk === 'ask' && resetShown && <p className="mu2" style={{ fontSize: '13px', marginTop: '6px' }}>이름 · 담당 · 운용 조 · 충전 자리 · 연결은 그대로 둡니다.</p>}
+        {resetErr && <p className="hwhy" role="alert">{resetErr}</p>}
+        <div style={{ display: 'flex', gap: '10px', marginTop: '22px' }}>
+          {resetAsk === 'ask' && resetShown ? <>
+            <div className="fld xclose" role="button" tabIndex={0} style={{ flex: 'none', width: 'calc(50% - 5px)', boxSizing: 'border-box', justifyContent: 'center', height: '52px' }} onClick={() => !busy && setResetAsk(null)} data-u4-reset-cancel>취소</div>
+            <div className="btnp" role="button" tabIndex={0} aria-disabled={busy || undefined} style={{ flex: 'none', width: 'calc(50% - 5px)', boxSizing: 'border-box', height: '52px', fontSize: '15px' }} onClick={() => !busy && send('reset')} data-u4-ask-go>되돌리기</div></>
+            : <div className="btnp" role="button" tabIndex={0} style={{ flex: 1, height: '52px', fontSize: '15px' }} onClick={() => setResetAsk(null)} data-u4-reset-cancel>닫기</div>}
+        </div>
+      </div></Top>}
     <div className="sgrp" data-u4-group="info">정보</div>
     <div className="mrow">
       {row('이름', may ? <input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '100%', boxSizing: 'border-box' }} name="name" maxLength={128} aria-label="로봇 이름"

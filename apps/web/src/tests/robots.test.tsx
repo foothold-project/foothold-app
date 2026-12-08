@@ -787,14 +787,16 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       expect(now.textContent).toBe('지운 층방향 0° · 지도 모름');
       expect(`${now.textContent} ${now.getAttribute('title')}`).not.toContain('f-gone-7b3e');
     });
-    it('정해진 자리는 층 · x · y · 방향 한 줄 · 「자리 바꾸기」 한 단추(시안 m5 · 「지우기」 없음 · 팀장 12/08 13:12)', async () => {
+    it('정해진 자리는 층 · x · y · 방향 한 줄 · 「자리 바꾸기」 · 「지우기」 = PATCH null (8830 그대로 되살림 12/08 22:24)', async () => {
       serve(signedIn(LEE, [RAP({ floor_id: 'f1', map_version_id: 'v1', x: 1.5, y: 0, yaw: Math.PI / 2 })], { ...MAPS, 'PATCH /robots/r-a': { status: 200, body: RAP(null) } }));
       await open('#/fleet'); await settings();
       expect($('[data-charge-now]')!.textContent).toBe('본동 1층방향 90°');   // B2: 좌표 대신 지도 이름 · 방향(작은 글) · 지도 썸네일
       expect($('[data-charge-now]')!.getAttribute('title')).toBe('본동 1층 · x 1.50 m · y 0.00 m · 방향 90°');
-      expect($('[data-charge-clear]')).toBeNull();
       expect($('[data-charge-edit]')!.textContent).toBe('자리 바꾸기');
       expect(sent('PATCH', '/robots/r-a')).toEqual([]);
+      await click($('[data-charge-clear]'));
+      expect(sent('PATCH', '/robots/r-a').map((c) => c.body)).toEqual([{ charge_pose: null }]);
+      expect($('[data-u4-settings] .fh-msg')!.textContent).toBe('충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.');
     });
     it('자리 이름 (서버 label · 팀장 12/07 00:07 B2 「충전소 A 앞 · 방향 0°」): 층 아래 「이름 · 방향」 한 줄 · 이름 없으면 방향만', async () => {
       serve(signedIn(LEE, [RAP({ floor_id: 'f1', map_version_id: 'v1', x: 1.5, y: 0, yaw: 0, label: '충전소 1' })], MAPS));
@@ -864,12 +866,20 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       }
       expect(calls.filter((c) => c.method === 'PATCH')).toEqual([]);
     });
-    it('머리 줄에 「기본값으로 되돌리기」 없음(승인 시안 m5 · 팀장 12/08 13:12)', async () => {
-      serve(signedIn(LEE, [{ ...SIMC(0.8), default_gait: 'classic' } as RobotSummary]));
+    it('「기본값으로 되돌리기」(팀장 12/02 16:38 · 8830 그대로 되살림 12/08 22:24): 머리 줄 「저장」 왼쪽 · 바뀌는 값을 묻고 · 되돌리기 = 걷기 모드 START · 속도 한도 null', async () => {
+      serve(signedIn(LEE, [{ ...SIMC(0.8), default_gait: 'classic' } as RobotSummary], { 'PATCH /robots/s-1': { status: 200, body: SIMC(null) } }));
       await open('#/fleet');
       const s0 = await settings();
-      expect(s0.querySelector('[data-u4-reset]')).toBeNull();
-      expect(s0.textContent).not.toContain('기본값으로 되돌리기');
+      const b = s0.querySelector<HTMLElement>('.u4-check-tools [data-u4-reset]')!;
+      expect(b.textContent).toBe('기본값으로 되돌리기');
+      await click(b);
+      expect($('[data-u4-reset-ask="ask"] [data-u4-ask="reset"]')!.textContent).toBe('바뀌는 값: 기본 걷기 모드 Classic → START · 속도 한도 0.8 m/s → 기본');
+      expect(sent('PATCH', '/robots/s-1')).toEqual([]);
+      await click($('[data-u4-reset-cancel]')!);   // 취소 = 창 닫힘 · 보내지 않음
+      expect($('[data-u4-reset-ask]')).toBeNull(); expect(sent('PATCH', '/robots/s-1')).toEqual([]);
+      await click(b); await click($('[data-u4-ask-go]')!);
+      expect(sent('PATCH', '/robots/s-1').map((c) => c.body)).toEqual([{ default_gait: 'start', max_speed_mps: null }]);
+      expect($('[data-u4-reset-ask="done"] [data-u4-ask="reset"]')!.textContent).toBe('바뀐 값: 기본 걷기 모드 Classic → START · 속도 한도 0.8 m/s → 기본');
     });
     it('데모 속도 줄은 ecb182b07 꼴 그대로(120 px 입력 + 「0.2 ~ 1.5 m/s」) · 시뮬만 m6 꼴(칸 안 m/s + 오른쪽 끝 범위 · Codex 14:38)', async () => {
       serve(signedIn(LEE, [robot('d-9', 'K-02', LEE, { simulation: true, demo: true, max_speed_mps: 0.6 } as Partial<RobotSummary>)]));

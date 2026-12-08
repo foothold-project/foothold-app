@@ -105,7 +105,9 @@ export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
       {now}
       {!open && <span style={{ display: 'inline-flex', gap: '6px', whiteSpace: 'nowrap', marginLeft: 'auto' }}>
         {/* 시안 m5: 「자리 바꾸기」 한 단추(Wi-Fi 바꾸기와 같은 꼴) · 「지우기」 없음(팀장 12/08 13:12) */}
-        <button type="button" className="btns" style={{ height: '40px', padding: '0 16px', fontSize: '13.5px', whiteSpace: 'nowrap' }} disabled={busy} onClick={start} data-charge-edit>{pose ? '자리 바꾸기' : '자리 정하기'}</button></span>}
+        <button type="button" className="btns" style={{ height: '40px', padding: '0 16px', fontSize: '13.5px', whiteSpace: 'nowrap' }} disabled={busy} onClick={start} data-charge-edit>{pose ? '자리 바꾸기' : '자리 정하기'}</button>
+        {/* 「지우기」 = 8830(a4d02400a) 동작 그대로 되살림(304e05b9c 시안 m5 에서 빠짐 · 되던 것은 빼지 않음 · 조정 12/08 22:24) */}
+        {pose && <button type="button" className="btns" style={{ height: '40px', padding: '0 16px', fontSize: '13.5px', whiteSpace: 'nowrap' }} disabled={busy} onClick={() => save(null)} data-charge-clear>지우기</button>}</span>}
     </div>
     {open && <div role="group" aria-label="충전 자리 고르기" data-charge-pick style={{ display: 'grid', gap: '6px' }}>
       <div className="fh-row" style={{ alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
