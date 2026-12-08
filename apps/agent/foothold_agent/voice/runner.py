@@ -1167,9 +1167,9 @@ class Runner:
             self.scan_prep_at = None
         done = prev.get('scan') == 'on' and now.get('scan') == 'saving'
         # 되돌릴 모드는 스캔 중 (앞 조각) 에 본 값: 되돌리기가 빨리 끝나 지금 조각에서 지워졌어도 말이 바뀐 몸과 맞음.
-        # 다만 끝난 조각에서 되돌리기가 없고 (scan_back 거짓) 스캔 전이면 (wait: 걸음 바꾸기 중 거절) 되돌리지 않으니 말하지 않는다
-        # (팀장 12/08 19:06: 시작하지 못한 스캔은 되돌리지 않음 · 가만히 있는데 다른 말 금지)
-        back = bool(prev.get('scan_back')) and (prev.get('scan') != 'wait' or bool(now.get('scan_back')))
+        # 다만 끝난 조각에서 되돌리기가 없고 (scan_back 거짓) 스캔 전이면 (wait · prep: 시작 전 거절 · 취소) 되돌리지 않으니 말하지 않는다
+        # (팀장 12/08 19:06: 시작하지 못한 스캔은 되돌리지 않음 · 가만히 있는데 다른 말 금지 · Codex 19:25 시작 전 취소)
+        back = bool(prev.get('scan_back')) and (prev.get('scan') == 'on' or bool(now.get('scan_back')))
         ended = prev.get('scan') in ('wait', 'prep', 'on') and now.get('scan') is None  # 취소 · 실패 (저장 아님)
         fail = now.get('scan_fail')   # 시작 실패의 까닭 ('move' · 'data' · None = 취소 등)
         return (('scan-start', start and not recent), ('scan-go', start and recent),

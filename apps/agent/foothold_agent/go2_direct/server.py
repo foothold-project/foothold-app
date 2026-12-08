@@ -185,8 +185,10 @@ class DriveSession(Session):
             # 실행기가 쥔 동안 · 돌려받은 것을 처음 본 순간까지 받은 표본은 인정하지 않는다 (인계 전 2010, Codex 2차 1)
             held['after'], held['low'] = self.feedback.latest_sport_sequence(), low
         gait = self.posture_sink.gait
-        if gait.pending is not None:
-            p = gait.pending
+        # pending 은 한 번만 읽는다: 출력 스레드가 실행기 응답으로 읽는 사이 지우면 두 번째 읽기가 None (Codex 12/08 19:25 TypeError).
+        # 지워진 결과는 다음 틱에 아래 result 갈래가 본다.
+        p = gait.pending
+        if p is not None:
             if p['request_id'] == held['request_id'] and p['route'] == 'runner':
                 # START 실행기 넘김은 그 요청의 마감 (gait.DEADLINE_S) 을 따른다 (팀장 12/08 19:06 「스캔 한 번에」): 8 초에 끊으면
                 # 넘김이 끝나 Classic 이 된 몸에서 스캔만 실패했다. 넘김이 끝나면 아래 Classic 확인으로, 마감이면 gait 가
@@ -270,6 +272,9 @@ class DriveSession(Session):
                 return Effects((), self.tick().messages)
             if frame.get('op') == 'cancel' and frame.get('session_id') == held['frame'].get('session_id'):
                 self.scan_start = None   # 지도 길은 이 start 를 받은 적이 없다: 녹화 없이 취소만
+                # 시작 전 취소도 시작하지 못한 스캔: 스캔 전 모드로 되돌리지 않는다 (거절과 같음 · Codex 12/08 19:25 막음 1).
+                # 넘김이 뒤늦게 끝나 Classic 이 돼도 START 복귀 키 · 「기존 보행 정책으로 변경」 말이 나가지 않는다.
+                self.scan_restore = held.get('restore_prev')
                 self.mapping.command(frame)
                 return Effects((), self.tick().messages)
             self._refuse_scan_start((SCAN_GAIT_FAILED, '다시 누르기'))   # 다른 세션 프레임: 앞 start 는 닫는다
