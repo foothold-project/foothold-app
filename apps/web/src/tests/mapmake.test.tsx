@@ -11,7 +11,7 @@ import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { clearPlans } from '../screens/missions';
 import { kept } from '../screens/mapedit';
-import { BEFORE, GLIM_STAGE, LIO_RESTART, LIO_WHY, failText, MAKE_FAIL, POST_BACKOFF_MS, POST_DONE, POST_FIRST, POST_GAVE_UP, postFail, postPct, postStop, SPLAT_NONE, MapBox, RECEIVED_TEXT, SCAN_POLL_MS, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources, actFail } from '../screens/mapmake';
+import { BEFORE, GLIM_STAGE, LIO_RESTART, LIO_WHY, failText, MAKE_FAIL, POST_BACKOFF_MS, POST_DONE, POST_GAVE_UP, postFail, postStop, SPLAT_NONE, MapBox, RECEIVED_TEXT, SCAN_POLL_MS, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources, actFail } from '../screens/mapmake';
 import { PAUSED_TEXT } from '../screens/u7/scan';
 import { OVER_MAX, SlamView } from '../screens/slammap';
 import { COL_DARK as COL } from '../occmap';   // 시험 기본 테마 = 어둠 칸 색(w93 u7_6)
@@ -485,16 +485,6 @@ describe('A1 저장 뒤 서버 후처리(GET .../post) · u7_8', () => {
     expect($('[data-post-fail]')).toBeNull();
     expect($('[data-post-line]')!.textContent).toBe('0% · 창을 닫아도 계속됩니다');   // W170: 단계 말은 단계 부제가
     expect(dlg().dataset.u7).toBe('u7_8_process');
-  });
-});
-
-describe('후처리 첫 단계 0 % (12/08 3d587080 · 12 분 0 % 로 서 있음)', () => {
-  const j = (o: Partial<MappingPostJob>) => ({ state: 'RUNNING', stage: 'GLIM', progress: 0, ...o }) as MappingPostJob;
-  it('도는 중 0 % 는 「1 단계 처리 중」 · 오른 뒤는 % · 기다림 0 % 는 그대로', () => {
-    expect(postPct(j({}))).toBe(POST_FIRST);
-    expect(postPct(j({ stage: 'TOPVIEW', progress: 0.25 }))).toBe('25%');
-    expect(postPct(j({ state: 'QUEUED', stage: null }))).toBe('0%');
-    expect(postPct(j({ state: 'FAILED' }))).toBe('');
   });
 });
 

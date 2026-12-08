@@ -133,15 +133,8 @@ export const postFail = (j: MappingPostJob) => {
 };
 /** 한 줄 진행: 상태 · 단계 · 몇 % */
 export const postLine = (j: MappingPostJob) => [j.state === 'RUNNING' ? POST_STAGE[j.stage ?? ''] ?? '다듬는 중' : POST_STATE[j.state] ?? j.state, postPct(j)].filter(Boolean).join(' · ');
-/** 첫 단계(지도 다듬기)는 녹화 길이의 약 2 배가 걸리는데 % 는 단계가 끝나야 오른다(12/08 3d587080 · 12 분 0 %). 그동안은 멈춤이 아님을 글로 */
-export const POST_FIRST = '1 단계 처리 중';
 /** 몇 %만(끝남 · 실패 · 값 없음 = 빈 글). PC 처리 화면 머리 줄은 이것만(단계 말은 단계 부제가 · W170) */
-export const postPct = (j: MappingPostJob) => {
-  if (j.state === 'WAITING_UPLOAD') return upPct(j);
-  if (j.state === 'DONE' || j.state === 'FAILED' || !Number.isFinite(j.progress)) return '';
-  const pct = Math.round(Math.max(0, Math.min(1, j.progress)) * 100);
-  return pct === 0 && j.state === 'RUNNING' ? POST_FIRST : `${pct}%`;
-};
+export const postPct = (j: MappingPostJob) => (j.state === 'WAITING_UPLOAD' ? upPct(j) : j.state !== 'DONE' && j.state !== 'FAILED' && Number.isFinite(j.progress) ? `${Math.round(Math.max(0, Math.min(1, j.progress)) * 100)}%` : '');
 /** 원본 올리는 중 몇 %: 에이전트가 전체 크기(expected_bytes)를 알려 줄 때만. 모르면 빈 글(받은 MB 만 보임) */
 export const upPct = (j: MappingPostJob) => {
   const all = j.expected_bytes ?? 0, got = j.received_bytes ?? 0;

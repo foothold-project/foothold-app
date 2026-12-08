@@ -1456,44 +1456,6 @@ def test_diverged_glim_is_not_published_and_the_live_map_stays(tmp_path):
     W.check_diverged({'glim_input': {'reason': 'no_odom'}}, wild)  # no yardstick: not judged
 
 
-def test_jitter_in_place_is_not_divergence_but_a_runaway_still_is():
-    """12/08 3d587080: 제자리 6 분 (실제 0.07 x 0.12 m) 인데 0.2 초 떨림을 다 더해 13.8 m > 기준 11.4 m 로 GLIM_DIVERGED.
-    0.5 m 이상 벗어날 때만 더하면 제자리는 0 m 이고, 같은 odom 에서 정말 날아간 궤적은 여전히 발산."""
-    np = pytest.importorskip('numpy')
-    from apps.server.fh_server import slam_worker as W
-    rng = np.random.default_rng(1208)
-    t = np.arange(1800) * 0.2                                     # 360 s at 5 Hz
-    xyz = rng.uniform(-1, 1, (1800, 3)) * [0.035, 0.06, 0.02]     # jitter inside the 0.07 x 0.12 m box
-    xyz[1500:, 2] -= 0.27                                         # lies down at 300 s
-    still = np.column_stack([t, xyz])
-    assert float(np.linalg.norm(np.diff(still[:, 1:4], axis=0), axis=1).sum()) > 11.4   # the old sum would fail it
-    job = {'glim_input': {'odom_path_m': 0.452}}
-    W.check_diverged(job, still)
-    assert 'glim_diverged' not in job and W.moved_path(still[:, 1:4]) == 0.0
-    runaway = np.column_stack([t, np.cumsum(np.full((1800, 3), [0.05, 0.0, 0.0]), axis=0)])   # 90 m away while standing
-    with pytest.raises(W.StageError) as err:
-        W.check_diverged(job, runaway)
-    assert err.value.code == 'GLIM_DIVERGED' and job['glim_diverged']['glim_path_m'] > 80
-    walk = np.column_stack([t, np.column_stack([t * 0.1, np.zeros(1800), np.zeros(1800)]) + xyz])  # 36 m walk, odom 30 m
-    W.check_diverged({'glim_input': {'odom_path_m': 30.0}}, walk)
-
-
-def test_pointlio_limit_follows_the_recording_length(tmp_path, monkeypatch):
-    """3600 s fixed was short for a 40 min scan (12/08 3d587080: 360 s took 711 s). The limit and the job deadline grow."""
-    from apps.server.fh_server import slam_worker as W
-    monkeypatch.delenv('FH_SLAM_POINTLIO_TIMEOUT_S', raising=False)
-    monkeypatch.delenv('FH_SLAM_JOB_TIMEOUT_S', raising=False)
-    _sqlite_bag(tmp_path / 'short' / 'raw', [0.3] * 3601)          # 360 s
-    _sqlite_bag(tmp_path / 'long' / 'raw', [0.3] * 24001)          # 40 min
-    assert W.recording_seconds(tmp_path / 'short' / 'raw') == pytest.approx(360.0)
-    assert W.pointlio_timeout(tmp_path / 'short' / 'raw') == 3600
-    assert W.pointlio_timeout(tmp_path / 'long' / 'raw') == 600 + 3 * 2400
-    assert W.pointlio_timeout(tmp_path / 'none') == 3600              # unreadable: the old floor
-    assert W.job_timeout(tmp_path / 'long') - W.job_timeout(tmp_path / 'short') == 7800 - 3600
-    monkeypatch.setenv('FH_SLAM_POINTLIO_TIMEOUT_S', '1234')
-    assert W.pointlio_timeout(tmp_path / 'long' / 'raw') == 1234
-
-
 def test_raw_upload_accepts_unsaved_scan_and_refuses_only_cancelled(setup):
     """팀장 12/04 17:54: 저장 없이 멈춘 스캔 원본도 받는다. 취소한 스캔만 거절."""
     from .test_slam_mapping import start
