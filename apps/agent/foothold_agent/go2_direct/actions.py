@@ -331,8 +331,8 @@ class Actions:
             if self.executing is not None:
                 active = self.executing
                 self.executing = None
-                if active.get('unconfirmed'):
-                    # 몸 확인 전에 끊긴 동작: 결과 칸이 RUNNING 으로 남지 않게 까닭으로 끝낸다
+                if active.get('unconfirmed') or active.get('moved'):
+                    # 몸 확인 전 · BODY_MOVED 로 연 채 끊긴 동작 (앱 · 음성 STOP 은 STOPPED): 결과 칸이 RUNNING 으로 남지 않게 까닭으로 끝낸다
                     self.report(active['request_id'], active['action'], 'FAILED', reason)
                 # Safety interruption must send immediately on BOTH lanes even
                 # if their last same-generation STOP was less than .20 s ago.
@@ -364,6 +364,7 @@ class Actions:
                     self._confirm(active)
                 elif s.now() >= active['deadline']:
                     self.executing = None
+                    self._close_moved(active)
                     # Wake even a lane that had no pre-action STOP attempt.
                     s._stop_requested.set()
                 elif (s._measured_stop(active['generation']) and
@@ -371,12 +372,14 @@ class Actions:
                     # Acceptance is not completion. Only a newer measured stop
                     # (existing identity/generation/freshness gates) ends early.
                     self.executing = None
+                    self._close_moved(active)
                 elif s.now() - active.get('accepted_at', s.now()) >= DONE_MIN_S and finished(s._posture_sample(), active['sequence']):
                     # 12/06 19:52 실기 Sports: 서 있는 몸은 관절 떨림으로 measured stop 이 오지 않아 기지개 · 악수 · 하트 뒤
                     # 60 s 동안 다음 동작이 BUSY (act-sit-no · act-greet-no) 였다. 순정이 걸음 상태 (100 · 2010) 로 돌아오거나
                     # 앉음 · 엎드림에 멈춰 머물면 동작이 끝난 것으로 본다.
                     self.executing = None
                     self.done_generation = active['generation']
+                    self._close_moved(active)
             if self.job is not None:
                 if self.sink.now() >= self.job['deadline']:
                     # 몸이 멈추기를 기다리다 (step 의 MOVING) 시한이 지나면 그 까닭으로 끝낸다 (음성 why-moving 이 맞게)
@@ -401,16 +404,23 @@ class Actions:
             # 고유 값을 모르는 몸짓: 성공도 실패도 아닌 「보냄 · 몸 반응 확인」 (RUNNING BODY_MOVED). 음성은 시작 · 못 함 어느 말도
             # 내지 않는다 (voice ACT_STARTED · 실패 말 밖). 뒤는 접수된 동작처럼 끝 (finished · 측정 정지 · 시한) 을 기다린다
             self.report(active['request_id'], active['action'], 'RUNNING', 'BODY_MOVED', active.get('sdk_code'))
-            self._hold_confirmed(active, sample)
+            self._hold_confirmed(active, sample, moved=True)
 
-    def _hold_confirmed(self, active, sample):
-        """몸 확인 뒤: 접수된 동작처럼 「실행 중」 으로 잡아 둔다 (정지 재발행을 미룸)."""
+    def _hold_confirmed(self, active, sample, moved=False):
+        """몸 확인 뒤: 접수된 동작처럼 「실행 중」 으로 잡아 둔다 (정지 재발행을 미룸). moved: BODY_MOVED 로 연 결과는 끝날 때 닫는다."""
         s = self.sink
         if active['action'] in EXECUTION_MAX_S and active.get('hold', True):
-            self.executing = dict(active, unconfirmed=False, accepted_at=s.now(),
+            self.executing = dict(active, unconfirmed=False, accepted_at=s.now(), moved=moved,
                                   deadline=s.now()+EXECUTION_MAX_S[active['action']], sequence=sample['sequence'])
         else:
             self.executing = None
+            self._close_moved(dict(active, moved=moved))
+
+    def _close_moved(self, active):
+        """BODY_MOVED (RUNNING) 로 연 결과를 동작이 끝나 busy 가 풀릴 때 끝남으로 닫는다 (SUCCEEDED MOVED_DONE: 동작이 끝남 ·
+        그 몸짓을 했다는 확인은 아님, 음성 없음). RUNNING 으로 남으면 서버 음성 조종 반환이 12 s 늦고 웹이 조작을 막았다 (Codex 15:25)."""
+        if active.get('moved'):
+            self.report(active['request_id'], active['action'], 'SUCCEEDED', 'MOVED_DONE', active.get('sdk_code'))
 
     def _wait_still(self, job, reason):
         """받은 일감의 다시 확인이 몸 흔들림 (MOVING) 만이면 거절하지 않고 다음 틱에 다시 본다 (시한 TIMEOUT_S 안).

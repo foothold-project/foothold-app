@@ -83,46 +83,27 @@ def test_dual_uses_the_fast_text_when_it_decides():
     assert flow.step(b'x') == ('wake', None) and full.calls == 0
 
 
-def test_dual_falls_back_to_whisper_when_the_fast_text_decides_nothing():
-    # 12/08 회색 구간: 빠른 글 「에이프플」 (0.56) 은 Whisper 를 기다리지 않고 대답부터, 확인은 confirm 에서 Whisper 로
-    fast, full = Stt('에이프플.'), Stt('헤이 풋홀드.')
+@pytest.mark.parametrize('fast_text', ['에이프플.', '이 포톨트', '데이프톨린!', '데이 포톨트'])
+def test_sound_alike_table_wakes_from_sensevoice_alone(fast_text):
+    # Codex 12/08 15:25 · 팀장 12/06 16:32: SenseVoice 가 잘못 쓴 「헤이 풋홀드」 는 표로 바로 깨운다 (Whisper 0 회 · 대답이 1 초 안)
+    fast, full = Stt(fast_text), Stt('헤이 풋홀드.')
     flow = Flow(R.Dual(fast, full), R.sense_names(NAMES), now=Clock())
-    assert flow.step(b'x') == ('wake', None) and fast.calls == 1 and full.calls == 0 and flow.until is not None
-    pending = flow.gray
-    assert pending is not None and flow.confirm(pending)[0] == 'wake' and full.calls == 1
-    flow.step(b'y')   # 다음 말의 step 은 앞 회색 깨움을 남기지 않는다 (Codex 12/08 막음 4)
-    assert flow.gray is None or flow.gray[0] == b'y'
+    assert flow.step(b'x') == ('wake', None) and full.calls == 0 and flow.until is not None
 
 
-@pytest.mark.parametrize('fast_text, whisper, kind', [
-    ('에이프플.', '헤이 풋홀드.', 'wake'),              # 12/08 실기 빠른 글 0.53 · 0.57 꼴
-    ('에이프플 앞으로', '헤이 풋홀드 앞으로', 'command'),  # 한 호흡 명령: 대답 뒤 그 명령 그대로
-    ('에이프플.', '헤이 포톨트 멈춰', 'stop'),
-    ('헤이 톨게이트', '헤이 톨게이트', 'ignore'),         # 회색 (0.63) 이지만 Whisper 가 아님: 대답 뒤 창만 닫음
-    ('테이프 좀 줘', '테이프 좀 줘', 'ignore'),
-])
-def test_gray_wake_answers_first_and_whisper_confirms(fast_text, whisper, kind):
-    fast, full = Stt(fast_text), Stt(whisper)
+@pytest.mark.parametrize('fast_text', ['헤이 톨게이트', '테이프 좀 줘', '엎드려.', '이 포토', '에이 플러스', '이 표를 출력해 주세요',
+                                       '인사해', '일어서', '데이트 할래', '이 포톨트 앉아'])
+def test_false_wakes_stay_asleep_without_a_gray_answer(fast_text):
+    # 헛깨움 말은 표에 걸리지 않고 Whisper 도 같은 말이면 안 깸 (대답 없음)
+    flow = Flow(R.Dual(Stt(fast_text), Stt(fast_text)), R.sense_names(NAMES), now=Clock())
+    assert flow.step(b'x')[0] == 'ignore' and flow.until is None
+
+
+def test_unknown_misheard_wake_is_asked_again_and_answered_after_whisper():
+    # 표에 없는 못 알아들은 말만 Whisper 로 한 번 더 (대답은 Whisper 뒤)
+    fast, full = Stt('이 포토'), Stt('헤이 풋홀드.')
     flow = Flow(R.Dual(fast, full), R.sense_names(NAMES), now=Clock())
-    assert flow.step(b'x') == ('wake', None) and full.calls == 0
-    until = flow.until
-    assert flow.confirm(flow.gray)[0] == kind and full.calls == 1
-    assert flow.until == until   # confirm 은 Flow 를 바꾸지 않는다 (Runner 가 잠금 안에서 씀)
-
-
-@pytest.mark.parametrize('fast_text', ['일구.', '오늘 오후에 사람들이 많이 지나가는데', '앞으로', '해구.', '안녕 하 세요.', '네, 말씀하세요.',
-                                       '엎드려.', '인사해', '일어서', '데이트 할래'])
-def test_below_gray_never_wakes_even_if_whisper_says_the_name(fast_text):
-    # 회색 구간 아래 (깨움 말 없는 녹음의 빠른 글 최대 0.42 · 실기 0.38 · 명령 말 「엎드려」 0.47): 대답 없음 · Whisper 가 「헤이 풋홀드」 라 해도 안 깸
-    from foothold_agent.voice.wake import WAKE_GRAY, near_wake
-    assert near_wake(fast_text, '풋홀드') < WAKE_GRAY
-    flow = Flow(R.Dual(Stt(fast_text), Stt('헤이 풋홀드.')), R.sense_names(NAMES), now=Clock())
-    assert flow.step(b'x') == ('ignore', None) and flow.until is None and flow.gray is None
-
-
-def test_without_whisper_there_is_no_gray_answer():
-    flow = Flow(lambda pcm: '헤이 톨게이트', R.sense_names(NAMES), now=Clock())
-    assert flow.step(b'x') == ('ignore', None) and flow.gray is None
+    assert flow.step(b'x') == ('wake', None) and full.calls == 1
 
 
 @pytest.mark.parametrize('fast_text', ['내 투표.', '해구.', '일구.', '오늘 오후에 사람들이 많이 지나가는데'])
@@ -442,45 +423,6 @@ def test_a_cue_without_a_stop_word_is_dropped_only_when_exactly_the_same():
     assert flow.own_echo('조종을 종료하겠습니다') and not flow.own_echo('조종을 종료 하겠슴니다 앞으로')
 
 
-@pytest.mark.parametrize('whisper, window_open, handled', [
-    ('헤이 풋홀드.', True, False), ('헤이 톨게이트', False, False), ('헤이 풋홀드 앞으로', False, True)])
-def test_runner_gray_wake_plays_the_ack_before_whisper(whisper, window_open, handled):
-    # 팀장 12/08: 회색 구간 깨움은 Whisper (실기 약 2.5 s) 를 기다리지 않고 「네」 부터. 아님이면 창만 닫고, 한 호흡 명령이면 그 명령.
-    clock = [100.]
-    order = []
-
-    class Full(Stt):
-        def __call__(self, pcm):
-            order.append('whisper')
-            return super().__call__(pcm)
-    full = Full(whisper)
-    with LoopThread() as loop:
-        io, flow, played = runner_with(R.Dual(Stt('에이프플.'), full), None, clock)
-        r = Runner(io, flow, lambda _: None, SimpleNamespace(execute=None), loop, now=lambda: clock[0])
-        r._mark_now = lambda: (1,)
-        r._watch = lambda **kwargs: None
-        r.replies = SimpleNamespace(pcm=lambda *names, **kwargs: tone(0.2))
-        r._play = lambda pcm, **kwargs: order.append('ack') or True
-        handled_by = []
-        r.handle = lambda *args, **kwargs: handled_by.append(args)
-        pcm = quiet(1.2) + tone(0.8) + quiet(1.0)
-        for i in range(0, len(pcm), 3200):
-            clock[0] += 0.1
-            r.feed(pcm[i:i + 3200])
-            if full.calls:
-                break
-        import time as _t
-        for _ in range(200):
-            if r.gray_job is None:
-                break
-            _t.sleep(.01)
-        if r.worker is not None:
-            r.worker.join(2)
-    assert order == ['ack', 'whisper']
-    assert (flow.until is not None) == window_open
-    assert bool(handled_by) == handled
-
-
 @pytest.mark.parametrize('value, cpus', [
     (None, '0,1'), ('5,6', '0,1'), ('4', '0,1'), ('2', '0,1'), ('x', '0,1'),   # 12/08 Go2 X 덧붙임 5,6: 실시간 코어라 기본으로
     ('0', '0'), ('1', '1'), ('', '')])                                         # 실시간 밖 · 빈 값 (안 묶음) 은 그대로
@@ -517,7 +459,7 @@ def gray_runner(fast_texts, full):
 def settle(r):
     import time as _t
     for _ in range(300):
-        if (r.gray_job is None and (r.worker is None or not r.worker.is_alive())
+        if ((r.worker is None or not r.worker.is_alive())
                 and not any(t.is_alive() for t in getattr(r, "late", []))):
             return
         _t.sleep(.01)
@@ -536,100 +478,6 @@ class Held(Stt):
         return self.text
 
 
-def test_gray_wake_of_a_cancelled_utterance_never_confirms_on_the_next_wake():
-    # Codex 12/08 막음 4: 회색 말 처리 중 깨움 설정을 껐다 켬 → 그 말은 버림. 다음 정확한 「헤이 풋홀드」 가 옛 말을 Whisper 로
-    # 확인해 「앞으로」 명령을 새 말 PCM 에 붙여 넘기던 길
-    full = Stt('헤이 풋홀드 앞으로')
-    r, flow, loop = gray_runner(['에이프플.', '헤이 풋홀드'], full)
-    try:
-        gen = [0]
-        r.actor.voice_wake_gen = lambda: gen[0]
-        r.wake_key = r._wake_key()
-        real = flow.local
-
-        class Toggle:
-            full = real.full
-            trusted = True
-            def __call__(self, pcm):
-                gen[0] += 1   # 받아쓰는 동안 앱에서 깨움 듣기를 껐다 켬
-                flow.local = real
-                return real(pcm)
-        flow.local = Toggle()
-        with r.lock:
-            r._utterances([tone(0.5)], False, (1,), False)
-            assert flow.gray is None and r.gray_job is None
-            r.wake_key = r._wake_key()
-            r._utterances([tone(0.5)], False, (1,), False)   # 새 정확한 깨움
-        settle(r)
-        assert full.calls == 0 and r.handled == [] and r.gray_job is None
-    finally:
-        loop.__exit__(None, None, None)
-
-
-@pytest.mark.parametrize('whisper, commands', [('헤이 톨게이트', 0), ('헤이 풋홀드.', 1)])
-def test_gray_wake_holds_the_next_command_until_whisper_and_drops_it_if_not_a_wake(whisper, commands):
-    # Codex 12/08 막음 4: 아님이면 대답 뒤 어떤 명령도 실행하지 않는다. 맞으면 그동안 끝난 「앞으로 가」 를 명령으로
-    full = Held(whisper)
-    r, flow, loop = gray_runner(['에이프플.', '앞으로 가'], full)
-    try:
-        with r.lock:
-            r._utterances([tone(0.5)], False, (1,), False)
-            assert r.gray_job is not None
-            r._utterances([tone(0.5)], False, (1,), False)   # Whisper 중 끝난 다음 말
-            assert r.handled == [] and len(r.gray_job['held']) == 1
-        full.go.set()
-        settle(r)
-        assert len(r.handled) == commands and r.stopped == []
-    finally:
-        loop.__exit__(None, None, None)
-
-
-def test_voice_stop_is_immediate_while_whisper_confirms_a_gray_wake():
-    # Codex 12/08 막음 5: Whisper (붙잡힘) 확인 중 「멈춰」 는 기다리지 않고 바로 정지, 그 뒤 확인 결과로 명령도 없다
-    full = Held('헤이 풋홀드 앞으로')
-    r, flow, loop = gray_runner(['에이프플.', '멈춰'], full)
-    try:
-        with r.lock:
-            r._utterances([tone(0.5)], False, (1,), False)
-            assert r.gray_job is not None
-            r._utterances([tone(0.5)], False, (1,), False)
-            assert r.stopped == ['멈춰'] and full.calls == 1 and not full.go.is_set()
-        full.go.set()
-        settle(r)
-        assert r.stopped == ['멈춰'] and r.handled == []
-    finally:
-        loop.__exit__(None, None, None)
-
-
-class HeldSeq(Held):
-    """붙잡았다 풀면 차례대로 글을 돌려준다 (회색 확인, 그다음 쥔 말의 정지 확인)."""
-    def __init__(self, texts):
-        super().__init__(texts[0])
-        self.texts = list(texts)
-
-    def __call__(self, pcm):
-        self.calls += 1
-        assert self.go.wait(5)
-        return self.texts.pop(0) if len(self.texts) > 1 else self.texts[0]
-
-
-@pytest.mark.parametrize('confirm', ['헤이 톨게이트', '헤이 풋홀드.'])
-def test_stop_missed_by_the_fast_text_during_gray_confirm_still_stops(confirm):
-    # Codex 12/08 15:08 막음 5: 확인 중 빠른 글 「먼저」 · Whisper 「멈춰」 인 말이 확인 부정 뒤 버려졌다 (회색 아님이면 STOP 1 회)
-    full = HeldSeq([confirm, '멈춰'])
-    r, flow, loop = gray_runner(['에이프플.', '먼저.'], full)
-    try:
-        with r.lock:
-            r._utterances([tone(0.5)], False, (1,), False)
-            r._utterances([tone(0.5)], False, (1,), False)
-            assert r.stopped == [] and len(r.gray_job['held']) == 1
-        full.go.set()
-        settle(r)
-        assert r.stopped == ['멈춰'] and r.handled == []
-    finally:
-        loop.__exit__(None, None, None)
-
-
 class Gated(Stt):
     """Whisper 부름마다 따로 붙잡는다 (n 번째 부름은 gates[n] 을 풀어야 돌아옴)."""
     def __init__(self, texts):
@@ -645,30 +493,6 @@ class Gated(Stt):
         self.entered[i].set()
         assert self.gates[i].wait(5)
         return self.texts[i]
-
-
-def test_rejected_gray_wake_window_never_delivers_a_command_while_held_stop_is_rechecked():
-    # Codex 12/08 15:15 새 막음 (막음 1): 「헤이 톨게이트」 로 부정된 뒤 쥔 말의 STOP 재판독 동안 창이 열려 있어
-    # 「앞으로 가」 가 Runner.handle 로 1 회 넘어갔다. 부정되면 그 창에서는 어떤 명령도 나가지 않는다
-    full = Gated(['헤이 톨게이트', '먼저', '앞으로 가'])
-    r, flow, loop = gray_runner(['에이프플.', '먼저.', '앞으로 가'], full)
-    try:
-        full.gates[2].set()
-        with r.lock:
-            r._utterances([tone(0.5)], False, (1,), False)
-            assert r.gray_job is not None
-            r._utterances([tone(0.5)], False, (1,), False)   # 쥔 말 (빠른 글 「먼저.」)
-        full.gates[0].set()                                   # 깨움 부정
-        assert full.entered[1].wait(2)                        # 쥔 말의 Whisper 정지 재판독이 붙잡힌 동안
-        with r.lock:
-            r._utterances([tone(0.5)], False, (1,), False)   # 「앞으로 가」
-        full.gates[1].set()
-        settle(r)
-        assert r.handled == [] and r.stopped == [] and flow.until is None
-    finally:
-        for g in full.gates:
-            g.set()
-        loop.__exit__(None, None, None)
 
 
 def _returns_within(fn, s):
@@ -700,30 +524,38 @@ def test_busy_stop_only_never_waits_for_whisper():
         loop.__exit__(None, None, None)
 
 
-def test_gray_stop_check_never_falls_back_to_whisper_after_sensevoice_fails():
-    # Codex 12/08 15:15 막음 2: 회색 확인 Whisper 를 붙잡은 동안 SenseVoice 가 예외 → Dual 이 Whisper 로 넘겨 정지 판정이
-    # 확인 뒤 줄에 섰다. 빠른 판정은 Whisper 로 넘기지 않고 바로 돌아오며, 정지는 Whisper 가 풀리면 늦게라도 1 회
-    full = Gated(['헤이 톨게이트', '멈춰'])
-    r, flow, loop = gray_runner(['에이프플.'], full)
+def test_command_right_after_a_sound_alike_wake_runs_without_waiting_for_whisper():
+    # Codex 12/08 15:25: 회색 깨움 대답 먼저 길은 걷어냄. 표 깨움 뒤 「앞으로 가」 는 Whisper 확인을 기다리지 않고 바로 명령
+    full = Held('헤이 풋홀드.')
+    r, flow, loop = gray_runner(['에이프플.', '앞으로 가'], full)
     try:
         with r.lock:
             r._utterances([tone(0.5)], False, (1,), False)
-            assert r.gray_job is not None
+            assert flow.until is not None and full.calls == 0
+            r._utterances([tone(0.5)], False, (1,), False)
+        settle(r)
+        assert len(r.handled) == 1 and full.calls == 0
+    finally:
+        full.go.set()
+        loop.__exit__(None, None, None)
 
+
+def test_tail_stop_never_waits_for_whisper_after_sensevoice_fails():
+    # Codex 12/08 15:25: SenseVoice 가 꺼진 뒤 메아리 꼬리 정지 판정이 Flow.hear → Whisper 로 동기 호출해 마이크가 멈췄다
+    full = Held('멈춰')
+    r, flow, loop = gray_runner(['먼저.'], full)
+    try:
         def boom(pcm):
             raise RuntimeError('sensevoice')
         flow.local.fast = boom
 
-        def feed():
+        r._guarded = lambda seconds: True   # 로봇 말 뒤 창 안 (메아리 꼬리 판정이 도는 때)
+
+        def tail():
             with r.lock:
-                r._utterances([tone(0.5)], False, (1,), False)
-        assert _returns_within(feed, 0.5), '정지 판정이 회색 확인 Whisper 뒤에 섬'
-        assert full.calls == 1
-        full.gates[0].set()
-        full.gates[1].set()
-        settle(r)
-        assert r.stopped == ['멈춰'] and r.handled == []
+                r._tail_stop(tone(3.0))
+        assert _returns_within(tail, 0.5), '꼬리 정지 판정이 Whisper 를 기다림'
+        assert full.calls == 0
     finally:
-        for g in full.gates:
-            g.set()
+        full.go.set()
         loop.__exit__(None, None, None)

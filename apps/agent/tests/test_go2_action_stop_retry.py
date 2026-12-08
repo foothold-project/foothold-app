@@ -372,3 +372,46 @@ def test_body_moved_has_no_voice_line():
     # 중립 결과에는 「합니다」 · 「못 합니다」 어느 말도 없다 (거짓 음성 없음)
     from foothold_agent.voice import runner as R
     assert 'BODY_MOVED' not in R.ACT_STARTED['action_result']
+
+
+def _moved_rig():
+    from foothold_agent.go2_direct import actions as A
+    setup = rig(0)
+    clock, sink, normal, emergency, session, _, measured, frame = setup
+    measured(0, error_code=1006)
+    normal.Heart = lambda *a: 3104
+    send(frame, 'Heart')
+    sink.drain()
+    for _ in range(int(A.CONFIRM_S * 10) + 2):
+        clock.value += .1
+        measured(0, error_code=1013)
+        frame('ping'); sink.drain(); sink.check_watchdog()
+        if sink.actions.result['code'] == 'BODY_MOVED':
+            break
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('RUNNING', 'BODY_MOVED')
+    return setup
+
+
+def test_body_moved_is_closed_when_the_gesture_ends():
+    # Codex 12/08 15:25: 동작이 끝나 busy 가 풀려도 RUNNING BODY_MOVED 로 남아 서버 음성 조종 반환 12 s · 웹 조작 막힘
+    clock, sink, normal, emergency, session, _, measured, frame = _moved_rig()
+    for _ in range(40):
+        clock.value += .1
+        measured(0, error_code=100)
+        frame('ping'); sink.drain(); sink.check_watchdog()
+        if not sink.actions.busy:
+            break
+    assert not sink.actions.busy
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('SUCCEEDED', 'MOVED_DONE')
+
+
+@pytest.mark.parametrize('event', ['stop', 'cancel'])
+def test_body_moved_is_closed_as_stopped_after_a_stop(event):
+    # 앱 STOP · 음성 STOP 뒤에는 STOPPED 로 닫는다
+    clock, sink, normal, emergency, session, _, measured, frame = _moved_rig()
+    if event == 'stop':
+        frame('stop', stop_ref=25)
+    else:
+        sink.actions.stop()
+    sink.drain()
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'STOPPED')

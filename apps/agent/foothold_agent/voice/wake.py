@@ -164,11 +164,12 @@ def match(text, names, threshold=0.75, greeting=False):
 # (false-ack-1-dds: SenseVoice 「내 투표」 → Whisper 「헤이 풋홀드.」 위상 40 가지 모두 헛깨움). 12/07 재현: 깨움 말 없는
 # 녹음 10 개 × 위상 40 의 빠른 글은 최대 0.42, SenseVoice 가 틀리게 적은 진짜 깨움 (에이프플 · 이 포톨트) 은 0.56 이상.
 WHISPER_WAKE_NEAR = 0.5
-# 회색 구간 (팀장 12/08 「1 초 안 대답 · 다음 명령 무조건 행동」): 빠른 글이 판정을 못 세웠지만 「헤이 <이름>」 에 WAKE_GRAY 이상 가까우면
-# Whisper 를 기다리지 않고 「네, 말씀하세요」 를 먼저 내고 (step → 'wake'), Whisper 확인 (confirm) 은 그 뒤. 아니면 창만 조용히 닫는다.
-# 아래 점수는 예전 그대로 (Whisper 가 이름을 들어도 WHISPER_WAKE_NEAR 아래라 안 깸). 0.5: 12/08 실기 진짜 깨움 빠른 글 0.53 · 0.57 은 위,
-# 명령 말 「엎드려」 0.47 · 「인사해」 0.42 · 깨움 말 없는 녹음 최대 0.42 (12/07) · 0.38 (12/08) 은 아래. 근거 표: demo-fix-1405 REPORT 「9」.
-WAKE_GRAY = WHISPER_WAKE_NEAR
+# SenseVoice 가 「헤이 풋홀드」 를 잘못 쓰는 글 (소리 비슷함 표 · 팀장 12/06 16:32 「1 초 안」 · Codex 12/08 15:25 회색 길 걷어냄).
+# 이 글로 시작하면 Whisper 없이 바로 깨운다 (뒤에 두 글자 넘게 이어지면 한 호흡 명령). 표에 없는 못 알아들은 말만 예전처럼 Whisper.
+# 근거: 「헤이 풋홀드」 녹음을 SenseVoice 가 받아쓴 글 (demo-fix-1405 REPORT 「9」 시험 묶음, 깨움 비슷함 0.56 ~ 0.61).
+# 12/08 실기 깨움 (0.53 · 0.57 · 0.44) 의 실제 글은 기록이 글자 수만 남겨 (#3 · #4) 표에 넣지 못했다 (미확인).
+# 헛깨움 말 (이 포토 · 에이 플러스 · 테이프 좀 줘 · 헤이 톨게이트 · 엎드려) 은 이 글로 시작하지 않는다 (시험).
+SOUND_ALIKE = ('에이프플', '이포톨트', '데이프톨린', '데이포톨트')
 
 
 def near_wake(text, name):
@@ -322,7 +323,6 @@ class Flow:
         # 깨움 판정에 쓴 글 (빠른 글들, Whisper 글 또는 None). Runner._trace 가 한 줄로 남기고 비운다
         # (12/07 16:49 실기: 깨움 다섯 번이 모두 Whisper 로 3 초, 빠른 글이 없어 별칭을 못 더함 · REPORT voice-1654)
         self.heard_log = None
-        self.gray = None  # 회색 구간 깨움 (말, 빠른 글들): 대답을 먼저 낸 뒤 confirm 이 Whisper 로 확인한다
         # 받아쓴 글 자체는 기본으로 기록하지 않는다 (Codex f3a3 막음: 일상 말 앞부분 · 빠른 깨움의 첫 글이 남음).
         # 깨움 오인식을 모을 때만 FOOTHOLD_VOICE_LOG_WAKE_TEXT=1, 그때도 깨움 비슷한 부분만 (_log_text)
         self.log_wake_text = os.environ.get('FOOTHOLD_VOICE_LOG_WAKE_TEXT') == '1'
@@ -468,7 +468,6 @@ class Flow:
         """peek=True: 말 도중 미리 본 조각 (Segmenter.take_peek). 깨움 (「헤이 <이름>」 뒤 아무것도 없음) 일 때만 'wake',
         아니면 ('pending', None) 이고 상태를 바꾸지 않는다 (말이 끝나면 보통 판정)."""
         self.utterance, self.heard_log = utterance, None
-        self.gray = None   # 회색 깨움은 그 말을 판정한 step 바로 뒤에만 (Runner 가 곧바로 가져감 · Codex 12/08 막음 4)
         if peek:
             if self.until is not None:
                 return 'pending', None
@@ -513,14 +512,8 @@ class Flow:
             if kind != 'ignore':
                 break
         again = None
-        near = max(near_wake(t, self.names[0]) for t in fast) if self.names else 0.0
-        if kind == 'ignore' and near >= WAKE_GRAY and getattr(self.local, 'full', None) is not None:
-            # 회색 구간: Whisper 를 기다리지 않고 깨움 대답부터 (확인은 Runner 가 대답을 넣은 뒤 confirm)
-            self.gray = (utterance, fast)
-            self.heard_log = ([self._log_text(t) for t in fast], None)
-            self.last = {'heard': fast[0], 'score': None, 'gray': round(near, 2)}
-            self.until = self.now() + self.listen_s
-            return 'wake', None
+        if kind == 'ignore' and any('풋홀드' in flat(n) for n in self.names):   # 표는 이름 「풋홀드」 의 것
+            kind = self._alike(fast)   # 소리 비슷함 표: Whisper 없이 바로
         if kind == 'ignore':
             again = self._full(utterance)  # 그래도 판정이 안 섬: 정확한 받아쓰기 (예전 길) 로 한 번 더
             if again is not None:
@@ -539,16 +532,17 @@ class Flow:
         self.until = self.now() + self.listen_s
         return 'wake', None
 
-    def confirm(self, pending):
-        """회색 구간 깨움 (step 이 대답부터 낸 것, pending = step 직후 Runner 가 가져간 self.gray) 을 Whisper 로 확인.
-        (판정, last, 기록 글). 판정은 'wake' · 'command' · 'stop' · 'ignore'. Flow 상태를 바꾸지 않는다: Runner 가 확인 실에서
-        부르고 결과는 잠금 안에서 쓴다 (마이크 실은 그동안 정지 말을 바로 듣는다 · Codex 12/08 막음 5)."""
-        utterance, fast = pending
-        again = self._full(utterance)
-        kind, last = ('ignore', None) if again is None else self._classify(again, utterance)
-        if kind in ('wake', 'command') and max(near_wake(t, self.names[0]) for t in fast) < WHISPER_WAKE_NEAR:
-            kind, last = 'ignore', None
-        return kind, last, ([self._log_text(t) for t in fast], None if again is None else self._log_text(again))
+    def _alike(self, texts):
+        """빠른 글이 소리 비슷함 표 (SOUND_ALIKE) 의 글로 시작하고 뒤가 한 글자 아래면 깨움. 아니면 'ignore' (Whisper 로)."""
+        for heard in texts:
+            f = flat(heard)
+            for alike in SOUND_ALIKE:
+                if f.startswith(alike):
+                    rest = f[len(alike):]
+                    if len(rest) < 2:
+                        self.last = {'heard': heard, 'score': None, 'alike': alike}   # 깨움만 (한 호흡 명령은 넓히지 않음 · 별칭과 같은 규칙, test_voice_1654)
+                        return 'wake'
+        return 'ignore'
 
 
 # 깨움 대답 「네, 말씀하세요.」 (voice-replies/wake.wav). 대답 동안 · 직후에 끝난 말에서 이 메아리를 떼어 낸다.
