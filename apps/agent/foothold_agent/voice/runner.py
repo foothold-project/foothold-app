@@ -370,13 +370,23 @@ class Local:
             return self.thread.call(lambda: self._call(pcm))
         return self._call(pcm)
 
-    def _call(self, pcm):
-        import numpy as np
+    def load(self):
+        """모델만 미리 올린다 (받아쓰기 없음 · 켤 때 fh-voice-warm 실이 부름). 첫 Whisper 판독의 로딩 몫을 첫 말에서 뺀다
+        (18:07 잡음 혼합 첫 회 2.17 s · 다음 회 중앙값 1.41 s, WAKE-LATENCY.md). thread 가 있으면 그 실 안에서 (코어 · nice 묶음)."""
+        if self.thread is not None:
+            return self.thread.call(self._load)
+        return self._load()
+
+    def _load(self):
         with self.lock:
             if self.model is None:
                 from faster_whisper import WhisperModel
                 self.short = short_window()
                 self.model = WhisperModel(self.model_dir, device='cpu', compute_type='int8', cpu_threads=self.threads)
+
+    def _call(self, pcm):
+        import numpy as np
+        self._load()
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
         with self.run_lock:
             WINDOW[0] = self.decide_frames if self.short else 3000
@@ -2167,7 +2177,19 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None, app_reply=None):
         local = Dual(fast, full)
     else:
         local = fast or full
-    if fast is not None:
+
+    def warm_full():
+        # Whisper 도 켤 때 올린다 (18:07: 첫 재판독이 로딩까지 2.2 ~ 2.5 s). 실패해도 첫 말에서 예전처럼 다시 올린다.
+        if full is None or local is fast:
+            return
+        try:
+            full.load()
+        except Exception as error:
+            log.error('voice wake model failed to preload: %s', type(error).__name__)
+
+    if fast is None:
+        threading.Thread(target=warm_full, name='fh-voice-warm', daemon=True).start()
+    else:
         sense_dir = fast.model_dir
 
         def warm():
@@ -2184,6 +2206,8 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None, app_reply=None):
                 log.error('voice sense model failed to load: %s', type(error).__name__)
                 if isinstance(local, Dual):
                     local.off(type(error).__name__)
+            finally:
+                warm_full()   # SenseVoice 다음 차례로 (빠른 길 준비가 먼저)
         threading.Thread(target=warm, name='fh-voice-warm', daemon=True).start()
     if names:   # 켤 때 무엇으로 듣는지 한 줄 (앱 · 기록에서 바로 확인)
         log.warning('voice stt=%s', 'sensevoice+whisper' if isinstance(local, Dual) else

@@ -175,7 +175,10 @@ WHISPER_WAKE_NEAR = 0.5
 WAKE_CANDIDATE = 0.3      # 이 깨움 점수 이상인 빠른 글은 글 자체를 기록 (_note_candidate)
 CANDIDATE_TEXT_MAX = 40   # 그 글의 상한 (자)
 CANDIDATE_FLAT_MAX = 12   # 짧은 말만 (띄어쓰기 · 문장부호 뺀 글자 수). 「헤이 풋홀드」 꼴 · 일상 문장은 남기지 않는다
-SOUND_ALIKE = ('에이프플', '이포톨트', '데이프톨린', '데이포톨트')
+# 18:07 · 본체 잡음 (5.13 dB SNR) 을 섞은 A24 깨움 녹음 20 회 × 위상: SenseVoice 글은 데이프폴 122 · 데이퍼폴 10 · 데이프폴링 4 ·
+# 데이프플 2 · 에이프폴 2 뿐이었고 모두 표에 없어 Whisper 재판독 (중앙값 1.8 s). 이 넷 (데이프폴링은 데이프폴 + 한 글자) 을 더한다
+# (demo-fix-1405 WAKE-LATENCY.md 「18:07 고침」). 한 목소리 (TTS) · 한 잡음 녹음에서 뽑은 것이다.
+SOUND_ALIKE = ('에이프플', '이포톨트', '데이프톨린', '데이포톨트', '데이프폴', '데이퍼폴', '데이프플', '에이프폴')
 
 
 def near_wake(text, name):
