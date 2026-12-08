@@ -219,9 +219,19 @@ const trackOf = (id: string) => { let f = TRACKS.get(id); if (!f) { f = poseTrac
 /** 로봇마다 하나(관제 타일 · 로봇 탭 큰 보기가 같은 값을 그림 · 틀마다 부름) */
 export const poseNow = (id: string) => trackOf(id).now(jointsNow(id), tiltNow(id), rt.now());
 /** 같은 추적기의 마지막 받은 자세(라이다 뷰 · 미니 라이다 · 로봇 탭 가운데 3D: 그릴 때마다 읽지 않고 화면이 바뀔 때 읽는 곳). 받은 적 없으면 null */
-export const poseLast = (id: string): { q: number[]; wxyz: number[] } | null => { const l = trackOf(id).last(jointsNow(id), tiltNow(id)); return l ? { q: l.q, wxyz: l.tilt } : null; };
+/** 마지막 유효 관절 표본 시각(화면 시계) · 로봇마다 */
+const SAMPLE_AT = new Map<string, number>();
+/** at = 붙든 자세의 실제 표본 시각. 지금 온 보고의 관절이 무효(NaN · 빈 배열 · 이름 틀림 · age 초과)면 −Infinity — 라이다 칸 격자가 다시 그려도 붙든 자세를 쓰지 않게(Codex 19:54 막음). 모형 자세는 그대로 마지막 값 */
+export const poseLast = (id: string): { q: number[]; wxyz: number[]; at: number } | null => {
+  const r = rt.get(id), fresh = rt.now() - r.stateAt <= REPORT_STALE_MS, p = go2Pose(r.state, fresh, r.stateAt);
+  if (p) SAMPLE_AT.set(id, p.at!);
+  const l = trackOf(id).last(p?.q ?? null, p?.wxyz ?? null);
+  if (!l) return null;
+  const bad = !p && fresh && r.state?.connection === 'ONLINE' && !!r.state?.robot_info?.joints;
+  return { q: l.q, wxyz: l.tilt, at: bad ? -Infinity : SAMPLE_AT.get(id) ?? -Infinity };
+};
 /** 시험 사이 비움 */
-export const resetPoseTracks = () => TRACKS.clear();
+export const resetPoseTracks = () => { TRACKS.clear(); SAMPLE_AT.clear(); };
 /** 관절이 없을 때 엎드림으로 그릴지: 자세 보고(posture) 가 먼저 · 보고가 없을 때만 상태(잠금 · 오류) · 충전 중은 엎드림.
  *  순서 = 관절 > 자세 보고 > 상태 > 선 자세(팀장 20:55 «Go2 X 가 일어섰는데 앉아 있게 그려진다») */
 export const lying = (f: Pick<TileFacts, 'x' | 'act' | 'charging'>) => {

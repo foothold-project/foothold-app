@@ -61,3 +61,31 @@ describe('라이다 칸 바닥 = 몸 z − 받은 자세의 몸 높이(실기만
     expect(floorDz({ q: LIE.q, wxyz: [] }, true)).toBe(FLOOR_DZ);
   });
 });
+
+// Codex 19:54 막음: 같은 표본으로 다시 그리거나 칸을 다시 열어도 붙든 자세를 새 표본으로 세지 않게, poseLast 가 실제 표본 시각(at)과 무효 표시(−Infinity)를 넘긴다
+import { vi } from 'vitest';
+import { rt } from '../rt';
+import { poseLast, resetPoseTracks } from '../proto/u5';
+import { JOINTS } from '../go2model';
+describe('poseLast 표본 시각 · 무효 표본', () => {
+  it('같은 표본을 다시 읽으면 at 그대로 · NaN · 빈 배열 보고면 at −Infinity(모형 자세는 마지막 값)', () => {
+    resetPoseTracks();
+    let obs: { state: unknown; stateAt: number } = { state: null, stateAt: 0 };
+    const get = vi.spyOn(rt, 'get').mockImplementation(((id: string) => (id === 'fx' ? obs : { state: null, stateAt: -Infinity })) as never);
+    const report = (q: number[], age_s: number) => ({ connection: 'ONLINE', robot_info: { joints: { names: JOINTS, positions: q, age_s }, quaternion: { wxyz: LIE.wxyz } } });
+    const t0 = rt.now();
+    obs = { state: report(LIE.q, 0.05), stateAt: t0 };
+    const a = poseLast('fx')!;
+    expect(a.at).toBeCloseTo(t0 - 50, 6);
+    obs = { state: report(LIE.q, 0.35), stateAt: t0 + 300 };   // 같은 표본이 다시 옴(나이만 늚)
+    expect(poseLast('fx')!.at).toBeCloseTo(t0 - 50, 6);
+    expect(floorDz(poseLast('fx'), true, rt.now() - (t0 - 50) + 600)).toBe(FLOOR_DZ);
+    for (const bad of [LIE.q.map((v, i) => (i ? v : NaN)), []]) {
+      obs = { state: report(bad, 0), stateAt: t0 + 400 };
+      const p = poseLast('fx')!;
+      expect(p.q).toEqual(LIE.q);   // 모형은 마지막 정상 자세
+      expect(p.at).toBe(-Infinity);
+    }
+    get.mockRestore(); resetPoseTracks();
+  });
+});

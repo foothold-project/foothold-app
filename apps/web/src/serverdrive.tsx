@@ -660,7 +660,7 @@ export function ServerDrive({ c, r, inline }: { c: Pick<Ctx, 'user'>; r: Robot; 
     return () => { undo(); back?.focus(); };
   }, [!!full]);
 
-  const go2 = go2Pose(d.s, !!d.s && rt.now() - d.l.stateAt < REPORT_STALE_MS);   // 3D 속 Go2 관절각(없거나 오래되면 null = 선 자세)
+  const go2 = go2Pose(d.s, !!d.s && rt.now() - d.l.stateAt < REPORT_STALE_MS, d.l.stateAt);   // 3D 속 Go2 관절각(없거나 오래되면 null = 선 자세)
   const view = (ch: Big, big: boolean) => (ch === 'box' ? <DriveView f={feeds.lidar} ch="lidar" big={big} look="boxes" go2={go2} /> : <DriveView f={feeds[ch]} ch={ch} big={big} go2={go2} />);
   const box = (children: ReactNode, h?: number) => <div style={{ position: 'relative', flex: 1, minHeight: h, background: '#070A0C', borderRadius: 8, overflow: 'hidden' }}>{children}</div>;
   const open = (ch: Big) => (e: { currentTarget: HTMLElement }) => { opener.current = e.currentTarget; setFull(ch); };

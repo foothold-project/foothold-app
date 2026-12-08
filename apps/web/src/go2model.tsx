@@ -45,17 +45,19 @@ export function tempColor(c: number | null | undefined): string {
 const LEGEND = { w: 150, h: 18, pad: 4 };
 const PARTS = ['trunk', 'hip', 'thigh', 'thigh_mirror', 'calf'];
 
-export type Pose = { q: number[]; wxyz: number[] } | null;
+/** at = 관절 표본 시각(화면 시계 performance.now · ms) = state 받은 때 − age_s. 모르면 없음(라이다 칸은 배열이 바뀐 때로 셈) */
+export type Pose = { q: number[]; wxyz: number[]; at?: number } | null;
 /** 이만큼 넘게 새 보고가 없으면 «로봇 보고 없음»(서버 state 는 0.1 s 마다) */
 export const REPORT_STALE_MS = 1000;
 /** state.robot_info 에서 그림에 쓸 관절 12개 + 몸 자세. 모양이 틀리거나 연결이 끊겼거나 오래되면 null(지어내지 않음) */
-export function go2Pose(s: Live['state'], fresh: boolean): Pose {
+export function go2Pose(s: Live['state'], fresh: boolean, stateAt?: number): Pose {
   const j = s?.robot_info?.joints, w = s?.robot_info?.quaternion?.wxyz;
   if (!fresh || s?.connection !== 'ONLINE' || !j || j.positions.length !== 12 || j.names.length !== 12 || !j.positions.every(Number.isFinite) || !(j.age_s <= 1)) return null;
   const q = JOINTS.map((n) => j.positions[j.names.indexOf(n as never)]);
   if (q.some((v) => v === undefined)) return null;
   const norm = w && w.length === 4 && w.every(Number.isFinite) ? Math.hypot(...w) : 0;
-  return { q, wxyz: norm > 0.9 && norm < 1.1 ? w!.map((v) => v / norm) : [1, 0, 0, 0] };
+  const wxyz = norm > 0.9 && norm < 1.1 ? w!.map((v) => v / norm) : [1, 0, 0, 0];
+  return stateAt == null ? { q, wxyz } : { q, wxyz, at: stateAt - j.age_s * 1000 };
 }
 
 /** 움직임: 관절 각속도 12개(rad/s) · 몸 속도(몸 기준 앞 vx·왼쪽 vy, m/s) · 회전 wz(rad/s, 왼쪽 +). 모르면 null */

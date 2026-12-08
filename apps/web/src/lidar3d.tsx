@@ -581,7 +581,11 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     };
   }
   useEffect(() => { first.current = look; relook.current(look); }, [look]);
-  useEffect(() => { if (go2?.q && go2.q !== seenQ.current) { seenQ.current = go2.q; seenAt.current = performance.now(); } stance.current(); }, [go2]);
+  useEffect(() => {
+    if (go2 && go2.at !== undefined) seenAt.current = go2.at;   // 실제 표본 시각(poseLast · go2Pose stateAt): 같은 표본으로 다시 그리거나 칸을 다시 열어도 새 표본이 아님 · 무효 표본은 −Infinity
+    else if (go2?.q && go2.q !== seenQ.current) { seenQ.current = go2.q; seenAt.current = performance.now(); }   // 시각을 모르는 자세(직접 넣은 값)는 배열이 바뀐 때
+    stance.current();
+  }, [go2]);
   useEffect(() => { frontR.current = front; flip.current(front); }, [front]);
   useEffect(() => { resplat.current(splat); }, [splat]);
   useEffect(() => { reframe.current(); }, [splatAt?.x, splatAt?.y, splatAt?.z, splatAt?.yaw]);
