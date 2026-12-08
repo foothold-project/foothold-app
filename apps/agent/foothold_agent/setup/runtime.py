@@ -63,6 +63,12 @@ from .identity import BODY_GRACE_S   # 기체 확인이 연속으로 이만큼 �
 # 기체 확인 (같은 기체 · 조회 실패 · 늦음 · 공백 초과) 으로 거둔 까닭: 확인이 다시 돼도 이 까닭을 그대로 보고한다 (서버 BODY_LINK →
 # 앱 「로봇 본체와 연결이 끊겨」). approval_revoked 로 바꾸면 앱이 「현장 승인이 꺼져 있어」 거짓 문구를 냈다 (조정 12/08 17:24)
 BODY_CHECK_CAUSES = frozenset({'identity_unavailable', 'identity_check_failed', 'identity_check_delayed'})
+# 신호가 늦거나 잠깐 끊긴 까닭 (팀장 12/09 01:53 「에이전트 잠금 없앰」 · 실기 5898 s: low_rx 231 ms 한 번에 nic_check_failed →
+# 조종권 회수 · 조종 시작 다시). 출력만 그 순간 거두고 (Move(0) · StopMove 없음) 조종권 · 승인은 그대로 두어, 확인이 돌아오면
+# 곧바로 출력을 다시 만들고 (rearm) 안쪽 잠금은 사람 손 없이 풀린다 (session._auto_unlock_frame). 화면에 잠금 · 회수로 알리지 않는다.
+# 다른 기체 증거 (identity_changed · feedback_identity_conflict) · 승인 만료 · 서버 회수는 그대로.
+KEEP_LEASE_CAUSES = BODY_CHECK_CAUSES | frozenset({'identity_unconfirmed', 'nic_check_failed', 'nic_check_delayed', 'nic_mismatch',
+                                                  'activation_feedback_lost', 'preflight_unavailable'})
 BODY_REVOKED_CAUSE = 'body_link_revoked'   # 상태 보고 전용: 기체 확인으로 실제로 거둠 (서버 BODY_LINK · lease 풀기)
 FRESH_REJECT_CAUSE = 'identity_check_delayed'   # 풀기 · 조종 시작 때 새 기체 확인이 없어 거절한 까닭 (조정 12/08 16:56 A: 기다림 없이 실제 까닭만)
 # serial_stale = LowState 수신 공백이 .20 s 를 넘음 (Go2 X 12/08 19:37:02 앉기 뒤 low_rx_ms 205 · sport 2 ms 로 살아 있음 ·
@@ -727,9 +733,10 @@ class Gate:
         cause = getattr(self, 'revoke_cause', 'approval_revoked')
         self.revoke_cause = 'approval_revoked'
         self.closed_by = cause
-        body = cause in BODY_CHECK_CAUSES
+        keep = cause in KEEP_LEASE_CAUSES
+        body = cause in BODY_CHECK_CAUSES or keep
         self.rearm = (self.rearm or self.pending or (self.approval if self.active is not None else None)) if body else None
-        self.body_hold = body
+        self.body_hold = body and not keep
         active, self.active = self.active, None
         self.pending = None
         self.epoch += 1
@@ -746,7 +753,9 @@ class Gate:
             if halt:
                 self.session.core.halt('field approval unavailable', cause=cause)
             else:
+                # keep: 안쪽 잠금 (사람 STOP 아님 · 화면에 알리지 않음) 은 새 출력의 정지 확인 뒤 _auto_unlock_frame 이 스스로 푼다
                 self.session.core.stop('field approval unavailable', cause=cause)
+        if self.session is not None and not keep:
             self.session.lease_confirmed = False
             self.session.lease_id = self.session.holder_type = self.session.holder_run_id = None
             if self.session.core.controller is not None:
@@ -761,7 +770,7 @@ class Gate:
                         boundary.revoke()
                 # 링크 끊김은 Move(0) 로 서기만 (걸음 모드 유지 · mai 12/01 03:30). 사람 STOP · 특수 동작은 sink 가 가린다.
                 # 링크 아닌 사유 (승인 만료 · NIC · 신원 ...) 는 앞선 입력 끊김이 있었어도 지금처럼 StopMove 까지.
-                self.link_revoked = cause in LINK_STOP_CAUSES
+                self.link_revoked = cause in LINK_STOP_CAUSES or keep
                 link_stop = getattr(active.sink, 'link_stop', None)   # 가짜 · 다른 출력 (ROS 등) 에는 없다
                 if link_stop is not None:
                     link_stop(self.link_revoked)

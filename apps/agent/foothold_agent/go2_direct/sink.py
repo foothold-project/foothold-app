@@ -970,9 +970,11 @@ class Go2Sink:
             elif job['stage'] == 'confirm':
                 target = 'STANDING' if job['action'] == 'stand_up' else 'LYING'
                 if sample['sequence'] > job['sequence'] and sample['state'] == target and settled(sample):
-                    if target == 'LYING' or (sample['mode'] in (1, 3) and self._walkable(sample)):
+                    # Go2 X 1.1.15 는 선 채 mode 0 (gait.py 머리 · feedback STANDING 도 0 을 받는다). (1, 3) 만 보던 탓에 실기
+                    # 일어서기가 몸은 섰는데 TIMEOUT 까지 RUNNING 이라 자세 잠금이 남아 방향키가 막혔다 (팀장 12/09 01:54 Classic)
+                    if target == 'LYING' or (sample['mode'] in (0, 1, 3) and self._walkable(sample)):
                         self._posture_finish('SUCCEEDED', 'CONFIRMED', 0)
-                    elif sample['mode'] in (1, 3):
+                    elif sample['mode'] in (0, 1, 3):
                         notice = (sample['mode'], sample['motion_state'], sample['height'])
                         self._posture_finish('FAILED', 'STOOD_NOT_WALKABLE', 0)
                 if notice is None:
