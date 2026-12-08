@@ -223,6 +223,7 @@ class Go2Sink:
         self._feedback_received = float("-inf")
         self._stall_sequence = 0
         self.posture_feedback = None
+        self.feedback_gap_end = None   # Feedback.gap_end (sink setter 가 연결)
         # Without a sequence provider, no posture can prove it postdates motion.
         self.latest_sport_sequence = lambda: math.inf
         self.posture_authorized = lambda lease: False
@@ -1273,6 +1274,9 @@ class Go2Sink:
             if self._phone_watchdog and not self.latched:
                 fresh_input = (type(input_received_at) in (int, float) and math.isfinite(input_received_at)
                                and 0 <= stamp-input_received_at < DEADLINE_S)
+                gap_end = self.feedback_gap_end() if self.feedback_gap_end is not None else None
+                if fresh_input and gap_end is not None and input_received_at <= gap_end:
+                    fresh_input = False   # 몸 피드백 공백 전 · 중 입력: 복구 뒤 다시 내지 않음 (0 으로 서기 · 잠금 없음)
                 # Keep the original packet time even if this very packet is
                 # rejected or _hold clears the watchdog clock.
                 self.lock_evidence['output_input'] = (input_received_at

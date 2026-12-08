@@ -75,6 +75,8 @@ def lowstate_version(message):
 
 # START 에서 낡은 순정 몸 속도가 움직임이었을 때 멈춤 판정을 미루는 시간 (그 뒤는 START 의 LowState 기준)
 START_SPORT_MOVING_S = 1.
+# 같은 주제 수신 간격이 이보다 길면 공백으로 본다 (신선도 한도 .20 s 보다 짧게: 한도 직전에 돌아온 공백도 잡음)
+RECEIPT_GAP_S = .15
 
 
 class Feedback:
@@ -87,6 +89,7 @@ class Feedback:
         self.state = State(now=now, wall=wall)
         self._lock = threading.Lock()
         self._low = self._sport = None
+        self._gap_end = None   # 마지막 수신 공백이 끝난 시각 (_note_gap)
         self.firmware = None  # LowState version[2] (같은 기체 표본만 · hello 펌웨어 판 · 12/05)
         self._sequence = 0
         self._consumed = -1
@@ -122,6 +125,7 @@ class Feedback:
             value.stop_feedback = lambda: self.stop_snapshot(value)
             value.stop_feedback_reason = self.stop_failure_reason
             value.latest_sport_sequence = self.latest_sport_sequence
+            value.feedback_gap_end = self.gap_end
 
     def stop_failure_reason(self):
         """Fixed diagnostic vocabulary; never include a robot identity."""
@@ -195,6 +199,7 @@ class Feedback:
                  if isinstance(motors, (tuple, list)) and len(motors) >= 12 else None)
             still, held, moving_axis = self._still(received, gyro, dq)
             body_quiet, body_held = self._body_quiet(received, gyro, dq)
+            self._note_gap(self._low, received)
             self._low = dict(tick=tick, received=received, generation=generation, attitude=attitude(message),
                              gyro=gyro, dq=dq, q=q, still=still, still_held=held, moving_axis=moving_axis,
                              body_quiet=body_quiet, body_held=body_held)
@@ -309,6 +314,7 @@ class Feedback:
             elif (self._sport_quiet_since is None or previous is None
                     or not 0 <= received-previous['received'] <= SPORT_HOLD_GAP_S):
                 self._sport_quiet_since = received
+            self._note_gap(previous, received)
             self._sequence += 1
             self._sport = dict(marker=marker, received=received, sequence=self._sequence,
                                generation=generation, velocity=velocity, yaw=float(yaw),
@@ -415,6 +421,17 @@ class Feedback:
         """Measured remote states are healthy observations, never walk permission."""
         return (error == 0 or error in REMOTE_MOTION_STATES or error in FACTORY_GAIT_STATES or
                 (error in self.accept_error_codes and getattr(self.sink, 'source', None) == 'server'))
+
+    def _note_gap(self, previous, received):
+        # Caller owns the cache lock. 수신 간격이 RECEIPT_GAP_S 를 넘었으면 이 수신 시각을 공백 끝으로 남긴다: 감시 틱이
+        # 공백을 한 번도 못 봐도 (틱 사이에 시작 · 끝) sink 가 그 앞에 받은 입력을 새 입력으로 치지 않는다 (Codex 12/08 20:35).
+        if previous is not None and received - previous['received'] > RECEIPT_GAP_S:
+            self._gap_end = received if self._gap_end is None else max(self._gap_end, received)
+
+    def gap_end(self):
+        """마지막 수신 공백 (RECEIPT_GAP_S 초과) 이 끝난 수신 시각 · 없으면 None. sink 가 자기 잠금 안에서 부르므로
+        캐시 잠금을 잡지 않는다 (한 속성 읽기 · 잠금 순서 뒤집힘 없음)."""
+        return self._gap_end
 
     def last_receipt(self):
         """두 피드백 표본 중 오래된 쪽의 수신 시각 (self.now 시계) · 하나라도 받은 적 없으면 None. 공백 시작 시각 (runtime)."""
