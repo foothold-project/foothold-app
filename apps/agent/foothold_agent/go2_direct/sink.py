@@ -1975,9 +1975,17 @@ class Go2Sink:
                     self.actions.cancel('WATCHDOG')
                 if not self.latched and self._expired(stamp):
                     self._watchdog_trip(emit, stamp)
+                if (self._phone_watchdog and not self.latched and self.pending != ZERO
+                        and self._source_received is not None and self.feedback_gap_end is not None):
+                    gap_end = self.feedback_gap_end()
+                    if gap_end is not None and self._source_received <= gap_end:
+                        # 공백 복구 직후 apply 보다 출력 실이 먼저 돌아도 공백 전 입력을 내지 않는다 (apply 와 같은 0 · 잠금 없음 ·
+                        # Codex 12/08 20:55 3 차)
+                        self._input_gap(emit)
                 generation, urgent = self.generation, self._urgent
                 movement_epoch = (generation, self._last_remote_activity)
                 velocity = ZERO if self.latched else self.pending
+                received = self._source_received if self._phone_watchdog else None
                 if self.source == 'server' and not self.latched and not urgent:
                     velocity = tuple(
                         _slew_axis(current, target, max(0., stamp - previous), acceleration, braking)
@@ -1994,15 +2002,22 @@ class Go2Sink:
                 self._ramp_at = (stamp,) * 3
                 self._urgent = False
             try:
+                # 출력 직전 한 번: 자세와 공백 끝을 한 표본에서 (feedback 의 한 잠금). 입력이 마지막 공백 끝보다 뒤에
+                # 받은 것일 때만 0 이 아닌 속도. 표본을 읽은 뒤 복구가 오면 이 표본은 낡아 걷지 않는다 (Codex 12/08 21:33 4 차).
+                sample = self._posture_sample()
+                gap_end = sample.get('gap_end')
+                if velocity != ZERO and received is not None and gap_end is not None and received <= gap_end:
+                    velocity = ZERO
                 if self._start_route():
                     # START: 순정 SDK 이동 · 정지 대신 실행기에 속도 (0 포함). 같은 관문을 지난 값만 나간다.
                     moving = (not urgent and self._posture is None and not self.actions.busy
-                              and not self.chain.active and self._walkable())
+                              and not self.chain.active and self._walkable(sample))
                     self._runner_output(velocity if moving else ZERO, movement_epoch)
                 elif urgent or self.latched:
                     self._stop_output(self.client)
                     self._runner_sync()
-                elif self._posture is None and not self.actions.busy and not self.chain.active and self._walkable():
+                elif (self._posture is None and not self.actions.busy and not self.chain.active
+                      and self._walkable(sample)):
                     self._movement_rpc(self.client, 'Move', velocity, movement_epoch=movement_epoch)
                 if not self._start_route() and not (urgent or self.latched):
                     self._runner_sync()
