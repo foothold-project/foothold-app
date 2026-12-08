@@ -254,8 +254,9 @@ def test_late_sdk_reply_waits_for_body_then_fails_and_stops(result):
 
 
 @pytest.mark.parametrize('result', [3104, TimeoutError()])
-def test_late_sdk_reply_with_body_motion_is_success(result):
-    # 몸이 순정 동작 상태값 (1006) 으로 바뀌면 한 것: SUCCEEDED BODY_CONFIRMED, 그 뒤는 접수된 동작과 같이 정지를 미룬다
+def test_late_sdk_reply_with_body_motion_is_body_moved(result):
+    # 몸이 순정 동작 상태값 (1006) 으로 바뀌면 몸 반응: 고유 값을 모르는 몸짓이라 성공이 아닌 RUNNING BODY_MOVED (15:15 막음 3),
+    # 그 뒤는 접수된 동작과 같이 정지를 미룬다
     setup = rig(0)
     clock, sink, normal, emergency, session, _, measured, frame = setup
     def dance():
@@ -270,7 +271,7 @@ def test_late_sdk_reply_with_body_motion_is_success(result):
     frame('ping')
     sink.drain()
     sink.check_watchdog()
-    assert sink.actions.result['status'] == 'SUCCEEDED' and sink.actions.result['code'] == 'BODY_CONFIRMED'
+    assert sink.actions.result['status'] == 'RUNNING' and sink.actions.result['code'] == 'BODY_MOVED'
     assert sink.actions.executing is not None and not sink.actions.executing.get('unconfirmed')
     assert not stops(normal) and not stops(emergency)
     assert sink.latched and session.core.latch   # 동작 앞 정지 잠금은 그대로 (풀기는 예전 길)
@@ -284,7 +285,7 @@ def test_late_sdk_reply_with_body_motion_is_success(result):
     ('ClassicWalk', {'enabled': True}, dict(mode=0, error_code=2010), True),
     ('StandDown', None, dict(mode=5, body_height=.1), True),
     ('Hello', None, dict(mode=0, error_code=2010), False),
-    ('Hello', None, dict(mode=0, error_code=1006), True),
+    ('Hello', None, dict(mode=0, error_code=1006), 'moved'),   # 15:15 막음 3: 고유 값 모르는 몸짓은 중립
 ])
 def test_late_sdk_reply_needs_the_target_body_state(action, params, body, ok):
     from foothold_agent.go2_direct.actions import CONFIRM_S
@@ -304,10 +305,10 @@ def test_late_sdk_reply_needs_the_target_body_state(action, params, body, ok):
         frame('ping')
         sink.drain()
         sink.check_watchdog()
-        if sink.actions.result['status'] != 'RUNNING':
+        if sink.actions.result['status'] != 'RUNNING' or sink.actions.result['code'] == 'BODY_MOVED':
             break
     assert (sink.actions.result['status'], sink.actions.result['code']) == (
-        ('SUCCEEDED', 'BODY_CONFIRMED') if ok else ('FAILED', 'TIMEOUT'))
+        ('RUNNING', 'BODY_MOVED') if ok == 'moved' else ('SUCCEEDED', 'BODY_CONFIRMED') if ok else ('FAILED', 'TIMEOUT'))
 
 
 def test_late_check_past_the_deadline_is_a_timeout_even_if_the_body_reached():
@@ -325,22 +326,49 @@ def test_late_check_past_the_deadline_is_a_timeout_even_if_the_body_reached():
     assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'TIMEOUT')
 
 
-@pytest.mark.parametrize('before, ok', [(1013, False), (2010, True)])
-def test_late_gesture_needs_the_body_to_enter_the_gesture_state(before, ok):
-    # Codex 12/08 15:08 막음 1: 요청 전부터 1013 인 몸이 그대로 1013 이면 Heart 는 한 것이 아니다
-    from foothold_agent.go2_direct.actions import CONFIRM_S
+def _late_gesture(action, before, after, unique=None, monkeypatch=None):
+    from foothold_agent.go2_direct import actions as A
+    if unique is not None:
+        monkeypatch.setattr(A, 'GESTURE_STATE', unique)
     setup = rig(0)
     clock, sink, normal, emergency, session, _, measured, frame = setup
     measured(0, error_code=before)
-    normal.Heart = lambda: 3104
-    send(frame, 'Heart')
+    setattr(normal, action, lambda *a: 3104)
+    send(frame, action)
     sink.drain()
     assert sink.actions.result['status'] == 'RUNNING', sink.actions.result
-    for _ in range(int(CONFIRM_S * 10) + 2):
+    seen = []
+    for _ in range(int(A.CONFIRM_S * 10) + 2):
         clock.value += .1
-        measured(0, error_code=1013)
+        measured(0, error_code=after)
         frame('ping'); sink.drain(); sink.check_watchdog()
-        if sink.actions.result['status'] != 'RUNNING':
+        seen.append((sink.actions.result['status'], sink.actions.result['code']))
+        if sink.actions.result['status'] != 'RUNNING' or sink.actions.result['code'] == 'BODY_MOVED':
             break
-    assert (sink.actions.result['status'], sink.actions.result['code']) == (
-        ('SUCCEEDED', 'BODY_CONFIRMED') if ok else ('FAILED', 'TIMEOUT'))
+    return seen
+
+
+@pytest.mark.parametrize('before, want', [(1013, ('FAILED', 'TIMEOUT')), (2010, ('RUNNING', 'BODY_MOVED'))])
+def test_late_gesture_needs_the_body_to_enter_the_gesture_state(before, want):
+    # Codex 12/08 15:08 막음 1: 요청 전부터 1013 인 몸이 그대로 1013 이면 Heart 는 한 것이 아니다
+    assert _late_gesture('Heart', before, 1013)[-1] == want
+
+
+@pytest.mark.parametrize('action', ['Heart', 'Scrape', 'Stretch'])
+def test_common_gesture_code_change_is_never_success_for_a_gesture_without_a_known_state(action):
+    # Codex 12/08 15:15 막음 3: 아무 동작도 안 하는 가짜 SDK 가 3104 이고 공통값 1006 → 1013 만 바뀌면 SUCCEEDED BODY_CONFIRMED 였다.
+    # 고유 값을 모르는 동작은 성공도 실패도 아닌 RUNNING BODY_MOVED (보냄 · 몸 반응 확인)
+    seen = _late_gesture(action, 1006, 1013)
+    assert ('SUCCEEDED', 'BODY_CONFIRMED') not in seen and seen[-1] == ('RUNNING', 'BODY_MOVED')
+
+
+def test_gesture_with_a_known_unique_state_succeeds_only_on_that_state(monkeypatch):
+    # 고유 값을 아는 동작은 그 값일 때만 성공 (다른 몸짓의 공통값 1013 은 아님 · 시한 뒤 TIMEOUT)
+    assert _late_gesture('Heart', 1006, 1013, {'Heart': 1099}, monkeypatch)[-1] == ('FAILED', 'TIMEOUT')
+    assert _late_gesture('Heart', 1006, 1099, {'Heart': 1099}, monkeypatch)[-1] == ('SUCCEEDED', 'BODY_CONFIRMED')
+
+
+def test_body_moved_has_no_voice_line():
+    # 중립 결과에는 「합니다」 · 「못 합니다」 어느 말도 없다 (거짓 음성 없음)
+    from foothold_agent.voice import runner as R
+    assert 'BODY_MOVED' not in R.ACT_STARTED['action_result']

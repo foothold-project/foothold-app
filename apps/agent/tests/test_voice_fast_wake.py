@@ -517,7 +517,8 @@ def gray_runner(fast_texts, full):
 def settle(r):
     import time as _t
     for _ in range(300):
-        if r.gray_job is None and (r.worker is None or not r.worker.is_alive()):
+        if (r.gray_job is None and (r.worker is None or not r.worker.is_alive())
+                and not any(t.is_alive() for t in getattr(r, "late", []))):
             return
         _t.sleep(.01)
 
@@ -626,4 +627,103 @@ def test_stop_missed_by_the_fast_text_during_gray_confirm_still_stops(confirm):
         settle(r)
         assert r.stopped == ['멈춰'] and r.handled == []
     finally:
+        loop.__exit__(None, None, None)
+
+
+class Gated(Stt):
+    """Whisper 부름마다 따로 붙잡는다 (n 번째 부름은 gates[n] 을 풀어야 돌아옴)."""
+    def __init__(self, texts):
+        import threading as _th
+        super().__init__(texts[0])
+        self.texts = list(texts)
+        self.gates = [_th.Event() for _ in texts]
+        self.entered = [_th.Event() for _ in texts]
+
+    def __call__(self, pcm):
+        i = min(self.calls, len(self.texts) - 1)
+        self.calls += 1
+        self.entered[i].set()
+        assert self.gates[i].wait(5)
+        return self.texts[i]
+
+
+def test_rejected_gray_wake_window_never_delivers_a_command_while_held_stop_is_rechecked():
+    # Codex 12/08 15:15 새 막음 (막음 1): 「헤이 톨게이트」 로 부정된 뒤 쥔 말의 STOP 재판독 동안 창이 열려 있어
+    # 「앞으로 가」 가 Runner.handle 로 1 회 넘어갔다. 부정되면 그 창에서는 어떤 명령도 나가지 않는다
+    full = Gated(['헤이 톨게이트', '먼저', '앞으로 가'])
+    r, flow, loop = gray_runner(['에이프플.', '먼저.', '앞으로 가'], full)
+    try:
+        full.gates[2].set()
+        with r.lock:
+            r._utterances([tone(0.5)], False, (1,), False)
+            assert r.gray_job is not None
+            r._utterances([tone(0.5)], False, (1,), False)   # 쥔 말 (빠른 글 「먼저.」)
+        full.gates[0].set()                                   # 깨움 부정
+        assert full.entered[1].wait(2)                        # 쥔 말의 Whisper 정지 재판독이 붙잡힌 동안
+        with r.lock:
+            r._utterances([tone(0.5)], False, (1,), False)   # 「앞으로 가」
+        full.gates[1].set()
+        settle(r)
+        assert r.handled == [] and r.stopped == [] and flow.until is None
+    finally:
+        for g in full.gates:
+            g.set()
+        loop.__exit__(None, None, None)
+
+
+def _returns_within(fn, s):
+    import threading as _th
+    t = _th.Thread(target=fn, daemon=True)
+    t.start()
+    t.join(s)
+    return not t.is_alive()
+
+
+def test_busy_stop_only_never_waits_for_whisper():
+    # Codex 12/08 15:15 막음 2: 정지만 듣는 길 (앞 명령이 도는 중) 에서 빠른 글 「먼저.」 · Whisper 「멈춰」 → 마이크 실이
+    # Whisper 를 기다렸다. 판정은 빠른 글로 바로 돌아오고, Whisper 는 덤으로 늦게 한 번 정지
+    full = Held('멈춰')
+    r, flow, loop = gray_runner(['먼저.'], full)
+    try:
+        r._why = lambda tail=False: ('busy',)
+
+        def feed():
+            with r.lock:
+                r._utterances([tone(0.5)], True, (1,), False)
+        assert _returns_within(feed, 0.5), '마이크 실이 Whisper 를 기다림'
+        assert r.stopped == []
+        full.go.set()
+        settle(r)
+        assert r.stopped == ['멈춰'] and r.handled == []
+    finally:
+        full.go.set()
+        loop.__exit__(None, None, None)
+
+
+def test_gray_stop_check_never_falls_back_to_whisper_after_sensevoice_fails():
+    # Codex 12/08 15:15 막음 2: 회색 확인 Whisper 를 붙잡은 동안 SenseVoice 가 예외 → Dual 이 Whisper 로 넘겨 정지 판정이
+    # 확인 뒤 줄에 섰다. 빠른 판정은 Whisper 로 넘기지 않고 바로 돌아오며, 정지는 Whisper 가 풀리면 늦게라도 1 회
+    full = Gated(['헤이 톨게이트', '멈춰'])
+    r, flow, loop = gray_runner(['에이프플.'], full)
+    try:
+        with r.lock:
+            r._utterances([tone(0.5)], False, (1,), False)
+            assert r.gray_job is not None
+
+        def boom(pcm):
+            raise RuntimeError('sensevoice')
+        flow.local.fast = boom
+
+        def feed():
+            with r.lock:
+                r._utterances([tone(0.5)], False, (1,), False)
+        assert _returns_within(feed, 0.5), '정지 판정이 회색 확인 Whisper 뒤에 섬'
+        assert full.calls == 1
+        full.gates[0].set()
+        full.gates[1].set()
+        settle(r)
+        assert r.stopped == ['멈춰'] and r.handled == []
+    finally:
+        for g in full.gates:
+            g.set()
         loop.__exit__(None, None, None)

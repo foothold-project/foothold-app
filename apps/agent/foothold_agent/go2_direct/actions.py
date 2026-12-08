@@ -57,18 +57,31 @@ TARGET_STATE = {'Sit': 'SITTING', 'StandDown': 'LYING', 'StandUp': 'STANDING', '
                 'BalanceStand': 'STANDING', 'RecoveryStand': 'STANDING'}
 GESTURE_STATES = frozenset({1006, 1008, 1013})
 GESTURES = frozenset('Hello Stretch Content Dance1 Dance2 Scrape Heart Greet'.split())
+# 몸짓마다 그 동작만 내는 motion_state (Codex 12/08 15:15 막음 3: 공통값 1006 → 1013 만으로 Heart 성공이 아니다).
+# 근거가 있는 값만 적는다. 12/08 13:22~ 실기 기록 (demo-fix-1405/raw/run-since-1322.log GO2_POSTURE) 에 나온 값은
+# 100 · 1004 · 1006 · 1007 · 1013 뿐이고 1006 → 1013 은 일어서기 때도 나와 어느 몸짓의 고유 값이 아니다.
+# 순정 SDK 문서의 동작별 상태값 표는 찾지 못했다 (미확인). 그래서 지금은 비어 있고, 모든 몸짓은 늦은 회신 뒤 몸 반응만
+# BODY_MOVED (보냄 · 몸 반응 확인, 성공도 실패도 아님) 로 알린다.
+GESTURE_STATE = {}
 
 
 def reached(action, args, sample, before=None):
     """늦은 회신 동작이 몸에서 목표에 닿았나. 표에 없는 동작은 몸으로 확인하지 않는다 (시한 뒤 TIMEOUT).
-    before: 보내기 전 motion_state. 몸짓은 그 값에서 몸짓 상태값으로 바뀌었을 때만 (Codex 15:08 막음 1: 요청 전부터 1013 이면 아님)."""
+    몸짓은 그 동작의 고유 상태값 (GESTURE_STATE) 에 들어왔을 때만. 고유 값을 모르는 몸짓은 moved 로 중립만."""
     if action in TARGET_STATE:
         return sample.get('state') == TARGET_STATE[action]
     if action == 'ClassicWalk':
         return bool(args) and sample.get('motion_state') == (2010 if args[0] else 100)
-    if action in GESTURES:
-        return sample.get('motion_state') in GESTURE_STATES and sample.get('motion_state') != before
+    if action in GESTURE_STATE:
+        return sample.get('motion_state') == GESTURE_STATE[action] and sample.get('motion_state') != before
     return False
+
+
+def moved(action, sample, before=None):
+    """고유 상태값을 모르는 몸짓: 보내기 전 값에서 공통 몸짓 상태값으로 바뀌었나 (몸 반응만 · 이 동작을 했다는 증거 아님).
+    요청 전부터 1013 이면 아님 (Codex 15:08 막음 1)."""
+    return (action in GESTURES and action not in GESTURE_STATE
+            and sample.get('motion_state') in GESTURE_STATES and sample.get('motion_state') != before)
 
 
 # Unitree SDK pinned rpc/internal.py; unknown firmware codes stay SDK_REJECTED.
@@ -383,11 +396,21 @@ class Actions:
             self.report(active['request_id'], active['action'], 'FAILED', 'TIMEOUT', active.get('sdk_code'))
         elif sample.get('sequence', -1) > active['before'][2] and reached(active['action'], active.get('args', ()), sample, active['before'][1]):
             self.report(active['request_id'], active['action'], 'SUCCEEDED', 'BODY_CONFIRMED', active.get('sdk_code'))
-            if active['action'] in EXECUTION_MAX_S and active.get('hold', True):
-                self.executing = dict(active, unconfirmed=False, accepted_at=s.now(),
-                                      deadline=s.now()+EXECUTION_MAX_S[active['action']], sequence=sample['sequence'])
-            else:
-                self.executing = None
+            self._hold_confirmed(active, sample)
+        elif sample.get('sequence', -1) > active['before'][2] and moved(active['action'], sample, active['before'][1]):
+            # 고유 값을 모르는 몸짓: 성공도 실패도 아닌 「보냄 · 몸 반응 확인」 (RUNNING BODY_MOVED). 음성은 시작 · 못 함 어느 말도
+            # 내지 않는다 (voice ACT_STARTED · 실패 말 밖). 뒤는 접수된 동작처럼 끝 (finished · 측정 정지 · 시한) 을 기다린다
+            self.report(active['request_id'], active['action'], 'RUNNING', 'BODY_MOVED', active.get('sdk_code'))
+            self._hold_confirmed(active, sample)
+
+    def _hold_confirmed(self, active, sample):
+        """몸 확인 뒤: 접수된 동작처럼 「실행 중」 으로 잡아 둔다 (정지 재발행을 미룸)."""
+        s = self.sink
+        if active['action'] in EXECUTION_MAX_S and active.get('hold', True):
+            self.executing = dict(active, unconfirmed=False, accepted_at=s.now(),
+                                  deadline=s.now()+EXECUTION_MAX_S[active['action']], sequence=sample['sequence'])
+        else:
+            self.executing = None
 
     def _wait_still(self, job, reason):
         """받은 일감의 다시 확인이 몸 흔들림 (MOVING) 만이면 거절하지 않고 다음 틱에 다시 본다 (시한 TIMEOUT_S 안).

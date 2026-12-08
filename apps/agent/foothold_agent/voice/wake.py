@@ -382,9 +382,15 @@ class Flow:
         again = getattr(self.local, 'again', None)
         return [] if again is None else again(utterance)
 
-    def _texts(self, utterance):
+    def _quick(self, utterance):
+        """빠른 받아쓰기만 (Dual.quick). 빠른 것이 꺼져도 Whisper 로 넘기지 않는다 (정지 판정이 Whisper 줄을 기다리지 않게 ·
+        Codex 12/08 15:15 막음 2). quick 이 없는 local (Whisper 하나) 은 예전처럼 그것."""
+        quick = getattr(self.local, 'quick', None)
+        return self.local(utterance) if quick is None else quick(utterance)
+
+    def _texts(self, utterance, first=None):
         """빠른 글, 그다음 (필요할 때만 계산하는) 다시 받아쓴 글들."""
-        yield self.hear(utterance)
+        yield (first or self.hear)(utterance)
         yield from self._again(utterance)
 
     def _full(self, utterance):
@@ -402,18 +408,24 @@ class Flow:
 
     def stop_heard(self, utterance, full=True):
         """정지만 듣는 동안: (정지인가, 글). 빠른 글, 그다음 시작 위치만 바꾼 빠른 글. 정확한 받아쓰기 (Whisper) 는 기다리지 않는다
-        (Codex 12/07 10:06: 긴 말의 Whisper 되묻기가 11 s 걸려 뒤 「멈춰」 가 23 s 늦게 잠김). 짧은 말만 Whisper 로 한 번 더."""
+        (Codex 12/07 10:06: 긴 말의 Whisper 되묻기가 11 s 걸려 뒤 「멈춰」 가 23 s 늦게 잠김). full 이면 짧은 말만 Whisper 로 한 번 더.
+        full=False 는 빠른 글만 (Runner 는 이것으로 바로 판정하고 Whisper 는 따로 늦게 · stop_full · Codex 12/08 15:15 막음 2)."""
         heard = None
-        texts = (self.hear(utterance),) if self._behind(utterance) else self._texts(utterance)
+        first = self.hear if full else self._quick
+        texts = (first(utterance),) if self._behind(utterance) else self._texts(utterance, first)
         for heard in texts:
             if self.stop_in(heard, utterance):
                 return True, heard
         if full and len(utterance) / 2 / RATE <= STOP_FULL_MAX_S:  # 짧은 말만 정확한 받아쓰기로 한 번 더 (빠른 글이 「멈춰」 를 「먼저」 로)
-            again = self._full(utterance)
-            # Whisper 가 prompt 를 되읽은 글은 정지로 보지 않는다 (빠른 글 · SenseVoice 길은 그대로)
-            if again is not None and not prompt_echo(again) and self.stop_in(again, utterance):
+            said, again = self.stop_full(utterance)
+            if said:
                 return True, again
         return False, heard
+
+    def stop_full(self, utterance):
+        """정확한 받아쓰기 (Whisper) 로만 정지를 본다: (정지인가, 글). Whisper 가 prompt 를 되읽은 글은 정지로 보지 않는다."""
+        again = self._full(utterance)
+        return again is not None and not prompt_echo(again) and self.stop_in(again, utterance), again
 
     def _decide(self, heard):
         kind, self.last = self._classify(heard, self.utterance)
