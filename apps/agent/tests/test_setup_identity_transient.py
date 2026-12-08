@@ -229,3 +229,38 @@ def test_refresh_counts_executor_queue_time_as_transient(monkeypatch):
             await identity.refresh()
         assert not identity.fault and not identity.valid()
     asyncio.run(scenario())
+
+
+def test_body_check_stays_fresh_while_the_event_loop_is_blocked():
+    # Go2 X 12/08 16:26 순정 Sports 점검 0b · 4 줄: 기체 확인을 이벤트 루프가 50 ms 마다 띄워, 루프가 부하로 밀리자
+    # body_refresh_ms 214 · 212 로 .20 s 한도를 넘겨 identity_unavailable → 출력 · 조종권을 거뒀다. 확인은 자기 실에서 돈다.
+    from foothold_agent.setup.runtime import _identity_refresher
+    inputs = Inputs()
+    halt = threading.Event()
+    seq = [0]
+
+    def dds():   # DDS 실처럼 루프와 따로 LowState 가 온다
+        while not halt.is_set():
+            seq[0] += 1
+            inputs.lowstate(low(seq[0], sn=(0, 0)))
+            time.sleep(.005)
+    feeder = threading.Thread(target=dds, daemon=True)
+    feeder.start()
+    identity = inputs.mac_identity = MacIdentity(NIC_VALUE.name, MAC, inputs, query=lambda _: (MAC, []))
+    refresher = threading.Thread(target=_identity_refresher, args=(identity, halt), daemon=True)
+    try:
+        time.sleep(.05)
+        refresher.start()
+        time.sleep(.1)
+        stale = []
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < .35:   # 이 실 (이벤트 루프 자리) 은 아무것도 띄우지 않는다
+            if not identity.valid():
+                stale.append(round(time.monotonic() - identity.checked, 3))
+            time.sleep(.01)
+        assert stale == [] and inputs.identity() == identity.serial
+    finally:
+        halt.set()
+        refresher.join(1)
+        feeder.join(1)
+    assert not refresher.is_alive()

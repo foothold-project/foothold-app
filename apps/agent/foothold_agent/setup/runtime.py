@@ -58,6 +58,25 @@ def _identity_error(error, branch):
     return error
 
 
+IDENTITY_PERIOD_S = .05   # 기체 확인 (MacIdentity.check) 주기. 신선도 한도 .20 s (MacIdentity.valid) 는 그대로
+
+
+def _identity_refresher(identity, halt):
+    """기체 확인을 자기 실에서 IDENTITY_PERIOD_S 마다. 예전에는 이벤트 루프가 50 ms 마다 asyncio.to_thread 로 띄워, 루프 · 공용
+    실행기가 부하로 밀리면 (음성 받아쓰기 · 미디어) 확인이 .20 s 를 14 ms 넘겨 body_check_stale 로 출력과 조종권을 거뒀다
+    (Go2 X 12/08 16:26 순정 Sports 점검 0b · 4 줄, body_refresh_ms 214 · 212, cpu 126 · 175 %). 한도 · 확인 내용은 같다."""
+    due = 0.
+    while not halt.is_set() and not identity.fault:
+        stamp = time.monotonic()
+        if stamp >= due:
+            due = stamp + IDENTITY_PERIOD_S
+            try:
+                identity.check(started=identity.now())
+            except Exception:
+                pass  # MacIdentity distinguishes transient loss from conflict
+        halt.wait(.01)
+
+
 @cache
 def _host_requests():
     # One optional sampler across approval epochs. A stalled OS call cannot
@@ -834,10 +853,10 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
         depth_source.recording_allowed = lambda: gate.active is not None
         depth_source.follow_capture = session.follow_camera_stamp
     nic_task = None
-    identity_task = None
+    identity_halt = threading.Event()
+    identity_thread = None
     activation_task = None
     activation_epoch = None
-    next_identity = 0.
     next_nic = 0.
     healthy = False
     failure = None
@@ -899,16 +918,10 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
             camera = CameraWorker(os.environ, credentials.link)
         while not stop.is_set() and not network.done():
             stamp = time.monotonic()
-            if identity is not None:
-                if identity_task is not None and identity_task.done():
-                    try:
-                        identity_task.result()
-                    except Exception:
-                        pass  # MacIdentity distinguishes transient loss from conflict
-                    identity_task = None
-                if identity_task is None and stamp >= next_identity and not identity.fault:
-                    identity_task = asyncio.create_task(identity.refresh())
-                    next_identity = stamp+.05
+            if identity is not None and identity_thread is None:
+                identity_thread = threading.Thread(target=_identity_refresher, args=(identity, identity_halt),
+                                                   name='go2-identity', daemon=True)
+                identity_thread.start()
             if nic_task is None and stamp >= next_nic:
                 nic_task = asyncio.create_task(asyncio.to_thread(check_nic))
                 next_nic = stamp+.1
@@ -1088,13 +1101,13 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
             network.cancel()
             if nic_task is not None:
                 nic_task.cancel()
-            if identity_task is not None:
-                identity_task.cancel()
+            identity_halt.set()
             if activation_task is not None:
                 activation_task.cancel()
             await asyncio.gather(network, *([nic_task] if nic_task is not None else []),
-                                 *([identity_task] if identity_task is not None else []),
                                  *([activation_task] if activation_task is not None else []),
                                  *retired_media, return_exceptions=True)
+            if identity_thread is not None:
+                await asyncio.to_thread(identity_thread.join, 1.)
             if session.mission is not None:
                 await asyncio.to_thread(session.mission.close)
