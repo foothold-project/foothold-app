@@ -883,14 +883,15 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       expect(s.querySelector('[data-u4-limit-look="sim"]')).not.toBeNull();
       expect([(lim() as HTMLInputElement).value, $('[data-u4-limit-unit]')!.textContent, $('[data-u4-limit-range]')!.textContent]).toEqual(['0.8', 'm/s', '0.2 ~ 1.5']);
     });
-    it('시뮬 속도 입력은 값 · m/s 가 칸 안에 다 보이고 포커스 테두리는 다른 입력칸(.fld)과 같음(Codex 14:47)', async () => {
+    it('시뮬 속도 입력은 값 · m/s 가 칸 안에 다 보이고(단위는 값 바로 뒤 · Codex 14:55) 포커스 테두리는 다른 입력칸(.fld)과 같음(Codex 14:47)', async () => {
       serve(signedIn(LEE, [SIMC(0.8)]));
       await open('#/fleet'); await settings();
       const inp = lim() as HTMLInputElement, unit = $('[data-u4-limit-unit]')!;
       // 입력칸 자체가 .fld(테두리 · :focus-visible 를 다른 칸과 공유) · outline/border 를 지우지 않음
       expect([inp.tagName, inp.className, inp.style.outline, inp.style.border, inp.style.width, inp.style.paddingRight]).toEqual(['INPUT', 'fld', '', '', '180px', '44px']);
-      // 「m/s」 는 입력칸과 같은 래퍼 안 겹침 글(입력 오른쪽 여백 44px 안) · 값은 잘리지 않음
-      expect([unit.parentElement, unit.textContent, unit.style.position, unit.style.right, unit.style.pointerEvents]).toEqual([inp.parentElement, 'm/s', 'absolute', '14px', 'none']);
+      // 「m/s」 는 입력칸과 같은 래퍼 안 겹침 글 · 값은 잘리지 않음 (값 끝 ~ 단위 간격 8px 안은 브라우저 실측 m6d)
+      const after = $('[data-u4-limit-after]')!;   // 단위는 값 바로 뒤(시안 m6 「0.8 m/s」): 값과 같은 글의 보이지 않는 사본 + 한 칸 + m/s
+      expect([after.parentElement, after.style.position, after.style.left, after.style.pointerEvents, after.textContent, unit.textContent, $('[data-u4-limit-mirror]')!.style.visibility]).toEqual([inp.parentElement, 'absolute', '15px', 'none', '0.8 m/s', 'm/s', 'hidden']);
       expect([inp.parentElement!.style.position, inp.value]).toEqual(['relative', '0.8']);
       expect(inp.closest('label')).toBeNull();
     });
