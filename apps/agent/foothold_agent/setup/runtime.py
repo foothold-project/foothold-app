@@ -60,6 +60,9 @@ def _identity_error(error, branch):
 
 
 from .identity import BODY_GRACE_S   # 기체 확인이 연속으로 이만큼 실패 · 늦을 때만 거둔다 (다른 기체 증거는 바로 · 조정 12/08 16:39)
+# 기체 확인 (같은 기체 · 조회 실패 · 늦음 · 공백 초과) 으로 거둔 까닭: 확인이 다시 돼도 이 까닭을 그대로 보고한다 (서버 BODY_LINK →
+# 앱 「로봇 본체와 연결이 끊겨」). approval_revoked 로 바꾸면 앱이 「현장 승인이 꺼져 있어」 거짓 문구를 냈다 (조정 12/08 17:24)
+BODY_CHECK_CAUSES = frozenset({'identity_unavailable', 'identity_check_failed', 'identity_check_delayed'})
 FRESH_REJECT_CAUSE = 'identity_check_delayed'   # 풀기 · 조종 시작 때 새 기체 확인이 없어 거절한 까닭 (조정 12/08 16:56 A: 기다림 없이 실제 까닭만)
 TRANSIENT_BODY_BRANCHES = frozenset({'body_check_stale', 'body_check_failed'})
 IDENTITY_PERIOD_S = .05   # 기체 확인 (MacIdentity.check) 주기. 신선도 한도 .20 s (MacIdentity.valid) 는 그대로
@@ -697,7 +700,7 @@ class Gate:
         if self.pending is not None:
             return 'activation_pending'
         # 지금 다시 잰 본체 · 점검 · 네트워크 카드가 다 맞으면, 그것 때문에 닫혔던 까닭은 지났다: 새 승인이 있어야 열림
-        if self.closed_by in RECHECKED_CAUSES and self.closed_by != FRESH_REJECT_CAUSE:
+        if self.closed_by in RECHECKED_CAUSES and self.closed_by not in BODY_CHECK_CAUSES:
             return 'approval_revoked'
         return self.closed_by
 

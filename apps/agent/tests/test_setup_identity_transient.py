@@ -414,3 +414,25 @@ def test_after_a_latch_new_control_starts_once_checks_recover():
     assert gate.fresh() and gate.active is not None        # 새 조종권 (lease) · STOP 풀기 관문 통과
     session.receive({'t': 'lease', 'lease_id': 'lease-again'})
     assert gate.active is not None and gate.closed_by != 'identity_check_delayed'
+
+
+@pytest.mark.parametrize('how', ['gap', 'conflict'])
+def test_cause_after_a_body_check_latch_stays_body_link_not_approval_off(how):
+    # 조정 12/08 17:24 (sim-rehearsal-1722 결함): 1.0 s 넘김으로 거둔 뒤 확인이 다시 되면 까닭이 approval_revoked 로 바뀌어
+    # 앱이 「현장 승인이 꺼져 있어 …」 를 냈다. 기체 확인 까닭은 유지 (BODY_LINK), 다른 기체 · 진짜 승인 취소는 그대로.
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    if how == 'gap':
+        fail[0] = True
+        clock.value += 1.01
+        with pytest.raises(TimeoutError):
+            identity.check()
+        inputs.lowstate(low(3, sn=(0, 0)))
+        assert not gate.allowed() and gate.active is None
+        fail[0] = False
+        _recovered(clock, inputs, identity)
+        assert gate.closed_cause() in ('identity_unavailable', 'identity_check_failed', 'identity_check_delayed')
+    else:
+        gate.revoke_with_cause('identity_changed')     # 다른 기체 증거 뒤 다시 맞음: 예전처럼 새 승인 필요
+        assert gate.closed_cause() == 'approval_revoked'
+        gate.revoke_with_cause('approval_revoked')     # 서버의 진짜 승인 취소
+        assert gate.closed_cause() == 'approval_revoked'
