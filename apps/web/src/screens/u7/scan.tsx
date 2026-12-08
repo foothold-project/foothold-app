@@ -517,9 +517,11 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
           {nost ? rbtn('restart', I.ok, '스캔 시작', withDrive(d, () => act('restart')), { pri: true, off: !place || !robot || scanOff(robot) })
             : !m.isStale && rbtn('finish', I.ok, m.stuck ? (m.asked || st === 'FAILED' ? '다시 저장' : '스캔 끝내기') : '스캔 끝내기', () => act('save'), { pri: true, off: settle || !(st === 'RUNNING' || m.stuck) })}
           {m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true })}
-          {/* 스캔 중(시작 확인 · 위치 맞추기 · 녹화 · 잠시 멈춤) 「스캔 시작」 이 있던 자리(오른쪽 끝)는 진행 표시. 기다리다 같은 자리를 거듭 눌러도
+          {/* 스캔 중(시작 확인 · 위치 맞추기 · 녹화 · 잠시 멈춤) 「스캔 시작」 이 있던 자리(오른쪽 끝)는 진행 표시. 최소 폭 120 px = 「스캔 시작」 단추(약 88 px) 영역 전체를
+              모서리까지 덮음(Codex 20:24 3 차: 「스캔 중」 이 좁아 왼쪽 6 px 이 「취소」 에 닿음). 기다리다 같은 자리를 거듭 눌러도
               취소 · 버리고 취소 · 끝내기에 닿지 않는다(Codex 12/08 19:25 막음 3 · 20:03 2 차: RUNNING 이 되면 그 자리가 취소가 되던 것). 취소 · 끝내기는 그 왼쪽 그대로 */}
-          {!nost && (PAUSABLE.has(st ?? '') || settle) && <div key="progress" className="g dk btn" role="status" aria-disabled="true" data-scan-act="progress">
+          {!nost && (PAUSABLE.has(st ?? '') || settle) && <div key="progress" className="g dk btn" role="status" aria-disabled="true" data-scan-act="progress"
+            style={{ minWidth: '120px', justifyContent: 'center' }}>
             {st === 'STARTING' || settle ? <span className="u7-spin" aria-hidden="true" data-spin /> : <i className={`dot ${dotTone}`} aria-hidden="true" />}
             {st === 'STARTING' ? '시작하는 중' : settle ? SETTLING : p?.paused ? '잠시 멈춤 중' : '스캔 중'}</div>}</>}</>}
       {lease(d)}
