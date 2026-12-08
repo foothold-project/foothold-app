@@ -187,3 +187,134 @@ def test_consecutive_scan_waits_for_new_points_before_start_cue(tmp_path):
         assert rt.core.session_id == SID2 and scan_phase(session) == 'prep'
     finally:
         rt.close()
+
+
+def test_scan_end_does_not_stand_up_a_body_laid_down_during_the_scan():
+    # 팀장 12/08 19:28 실기 (run.log scan-restore:3d587080 action=stand_up): Sport 에서 스캔 시작 → 스캔 중 리모컨으로 엎드림
+    # → 「스캔 끝내기」 에 되돌리기가 일어서기부터 냈다. 사람이 누르지 않은 자세 변경이라 엎드린 몸은 되돌리지 않는다
+    (clock, sink, normal, _, session, _, measured, frame), calls = scan_rig()
+    stood = []
+    normal.StandUp = lambda: stood.append(1) or 0
+    measured(0, error_code=100)                        # Sport 로 서 있음
+    slam(frame, 'start', gait='classic')
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
+    assert session.mapping.frames[-1][0] == 'start' and session.scan_restore is not None
+    measured(0, error_code=1002, body_height=.07)      # 스캔 중 엎드림 (Go2 X 실기 mode 0 · 0.07 m)
+    slam(frame, 'save')
+    for _ in range(20):
+        clock.value += .05
+        measured(0, error_code=1002, body_height=.07); frame('ping'); sink.drain()
+    assert session.scan_restore is None
+    assert calls == [True] and stood == []             # Classic 바꾸기 한 번뿐 · 일어서기 · 되돌리기 없음
+    assert all(not str(c[0]).startswith('Stand') for c in normal.calls)
+
+
+def test_scan_end_still_restores_a_standing_body():
+    (clock, sink, normal, _, session, _, measured, frame), calls = scan_rig()
+    measured(0, error_code=100)
+    slam(frame, 'start', gait='classic')
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
+    slam(frame, 'save')
+    for _ in range(20):
+        clock.value += .05
+        measured(0, error_code=2010); frame('ping'); sink.drain()
+    assert calls == [True, False]                      # 서 있으면 스캔 전 Sport 로 그대로 되돌림
+
+
+def _scan_then(case):
+    """Sport 서서 스캔 시작 → Classic → 스캔 중 case 자세 → 저장. (몸 SDK 기록, 걷기 바꾸기 기록, session)"""
+    (clock, sink, normal, _, session, _, measured, frame), calls = scan_rig()
+    body = []
+    normal.StandUp = lambda: body.append('StandUp') or 0
+    normal.RiseSit = lambda: body.append('RiseSit') or 0
+    measured(0, error_code=100)
+    slam(frame, 'start', gait='classic')
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
+    assert session.scan_restore is not None
+    if case == 'retry-then-lying':   # 첫 되돌리기 요청을 GAIT_MOVING 으로 거절되게
+        act, first = sink.gait.request, [True]
+
+        def moving_first(*args, **kwargs):
+            if first[0]:
+                first[0], kwargs['moving'] = False, True
+            return act(*args, **kwargs)
+        sink.gait.request = moving_first
+    for i in range(8):
+        clock.value += .05
+        measured(10, error_code=2010, body_height=.33) if case == 'sit-mode-10' else measured(0, error_code=2010)
+        frame('ping'); sink.drain()
+    slam(frame, 'save')
+    for i in range(44):
+        clock.value += .05
+        if case == 'sit-mode-10':
+            measured(10, error_code=2010, body_height=.33)
+        elif case == 'retry-then-lying' and i >= 1:   # 첫 요청이 거절된 뒤 엎드림
+            measured(0, error_code=1002, body_height=.07)
+        else:
+            measured(0, error_code=2010)
+        frame('ping'); sink.drain()
+    return body, calls, session
+
+
+@pytest.mark.parametrize('case', ['sit-mode-10', 'retry-then-lying'])
+def test_scan_end_keeps_mode10_sit_and_rechecks_posture_on_retry(case):
+    # Codex 12/08 19:46: mode 10 앉음 (자세 분류 UNKNOWN) 에 RiseSit, 첫 되돌리기가 GAIT_MOVING 으로 거절된 뒤 엎드린 몸에 StandUp
+    from foothold_agent.voice.actor import scan_keep
+    body, calls, session = _scan_then(case)
+    assert body == [] and calls == [True] and session.scan_restore is None
+    assert scan_keep(session) is True                 # 음성: 복귀 예고 (scan-done-restore) 를 고르지 않음
+
+
+def test_scan_restore_voice_only_when_restoring():
+    from types import SimpleNamespace as NS
+    from foothold_agent.voice.actor import scan_keep
+    from foothold_agent.voice.runner import Runner
+    body, calls, session = _scan_then('standing')
+    assert body == [] and calls == [True, False] and scan_keep(session) is False
+    voice = NS(now=lambda: 0., cue_at={}, scan_prep_at=None)
+    edges = lambda keep: [n for n, on in Runner._scan_edges(
+        voice, {'scan': 'saving', 'scan_back': False, 'scan_keep': keep}, {'scan': 'on', 'scan_back': True}, True) if on]
+    assert edges(False) == ['scan-done-restore'] and edges(True) == ['scan-done']
+
+
+@pytest.mark.parametrize('mode,code,height,banned', [(0, 1002, .07, 'StandUp'), (10, 2010, .33, 'RiseSit')])
+def test_scan_restore_rechecks_posture_inside_the_gait_request(mode, code, height, banned):
+    # Codex 12/08 20:19: 되돌리기 전 자세 확인 (서 있음) 과 걷기 요청 사이에 엎드림 · 앉음 표본이 들어오면 일어서기가 붙었다.
+    # 스캔 끝 되돌리기는 요청 잠금 안에서 다시 보고, 일어서기를 붙이지 않고 거절한다
+    from foothold_agent.voice.actor import scan_keep
+    (clock, sink, normal, _, session, _, measured, frame), calls = scan_rig()
+    body = []
+    normal.StandUp = lambda: body.append('StandUp') or 0
+    normal.RiseSit = lambda: body.append('RiseSit') or 0
+    measured(0, error_code=100)
+    slam(frame, 'start', gait='classic')
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
+    act, sent = sink.gait.request, []
+
+    def interleave(*args, **kwargs):
+        if not sent:   # 첫 되돌리기: 확인을 통과한 뒤 요청 직전에 새 표본
+            measured(mode, error_code=code, body_height=height)
+        sent.append(args[0])
+        return act(*args, **kwargs)
+    sink.gait.request = interleave
+    slam(frame, 'save')
+    for _ in range(30):
+        clock.value += .05
+        frame('ping'); sink.drain()
+    assert len(sent) == 1 and body == [] and calls == [True]
+    assert sink.gait_result['code'] == 'GAIT_NOT_STANDING' and session.scan_restore is None and scan_keep(session)
+
+
+def test_scan_restore_voice_waits_for_an_accepted_request():
+    # Codex 12/08 20:19: 첫 GAIT_MOVING 거절 직후 읽은 음성이 실제로 하지 않는 복귀를 예고했다
+    from foothold_agent.voice.actor import scan_keep
+    (clock, sink, normal, _, session, _, measured, frame), calls = scan_rig()
+    measured(0, error_code=100)
+    slam(frame, 'start', gait='classic')
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
+    act = sink.gait.request
+    sink.gait.request = lambda *a, **k: act(*a, **{**k, 'moving': True})
+    slam(frame, 'save')
+    frame('ping')
+    assert sink.gait_result['code'] == 'GAIT_MOVING' and session.scan_restore is not None
+    assert scan_keep(session) is True                  # 거절 뒤 다시 보낼 때까지는 복귀 예고 없음

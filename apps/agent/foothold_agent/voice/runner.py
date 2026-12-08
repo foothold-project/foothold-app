@@ -1170,6 +1170,8 @@ class Runner:
         # 다만 끝난 조각에서 되돌리기가 없고 (scan_back 거짓) 스캔 전이면 (wait · prep: 시작 전 거절 · 취소) 되돌리지 않으니 말하지 않는다
         # (팀장 12/08 19:06: 시작하지 못한 스캔은 되돌리지 않음 · 가만히 있는데 다른 말 금지 · Codex 19:25 시작 전 취소)
         back = bool(prev.get('scan_back')) and (prev.get('scan') == 'on' or bool(now.get('scan_back')))
+        # 끝난 조각에서 되돌리기를 그만두면 (엎드림 · 앉음 · STOP · 리모컨, Codex 12/08 19:46) 복귀 예고를 하지 않는다
+        back = back and not now.get('scan_keep')
         ended = prev.get('scan') in ('wait', 'prep', 'on') and now.get('scan') is None  # 취소 · 실패 (저장 아님)
         fail = now.get('scan_fail')   # 시작 실패의 까닭 ('move' · 'data' · None = 취소 등)
         return (('scan-start', start and not recent), ('scan-go', start and recent),

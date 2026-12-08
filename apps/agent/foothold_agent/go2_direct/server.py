@@ -9,7 +9,7 @@ from foothold_agent.link.session import Session, MotionCommand, Effects, LINK_TI
 from foothold_agent.safety.core import DEAD, Z, _log_source, QUIET_STOP_CAUSES
 from foothold_agent.phone.tickets import json_object
 from . import sdk
-from .feedback import Feedback
+from .feedback import RESTING_STATES, Feedback
 from .reporting import devices, project
 from .sink import Go2Sink, default_action_log_path, goal_velocity, server_velocity
 from .identity import expected_serial, verify, ResumeGate
@@ -74,6 +74,7 @@ class DriveSession(Session):
         # 기다리는 스캔 start: dict(frame, request_id, deadline, queued). Classic 이 신선한 표본으로 확인되면 지도 길로
         self.scan_start = None
         self.scan_restore = None   # dict(gait, sid, until, sent, tries, next_at): 스캔 전 모드로 되돌릴 일
+        self.scan_restore_kept = False   # 마지막 되돌리기를 하지 않고 그만둠 (엎드림 · 앉음 · STOP · 리모컨 · 실패)
         self.map_registered = 0    # 받은 map.registered 수 (음성 runner 가 늘어남을 본다)
         super().__init__(identity={'robot_model': 'unitree_go2', 'drive_features': ['measure_vy']},
                          axes_validator=axes, velocity_projection=self._project, **kwargs)
@@ -234,9 +235,18 @@ class DriveSession(Session):
             return False
         retry = ours and result['status'] == 'REJECTED' and result['code'] in ('GAIT_BUSY', 'GAIT_MOVING')
         done = (ours and not retry) or gait.mode() == r['gait']
-        if done or now >= r['until'] or (self.core.latch and self.operator_stop):
+        # 스캔 중 사람이 엎드리게 · 앉게 한 몸은 되돌리지 않는다 (팀장 12/08 19:28 「끝내기 누르니 자동으로 일어서네?」):
+        # 서 있지 않은 몸에 걷기 바꾸기를 내면 바꾸기 앞 일어서기 (stand_up) 가 붙어 사람이 누르지 않은 자세가 바뀐다.
+        # 첫 발송 전과 거절 (GAIT_BUSY · GAIT_MOVING) 뒤 다시 보낼 때마다 본다 (Codex 12/08 19:46: 첫 거절 뒤 엎드린 몸에 StandUp).
+        # 접수된 요청 뒤의 일어서는 중 표본으로는 그만두지 않는다. 앉음은 걷기 준비 (gait · chain) 처럼 mode 10 도 본다
+        # (Codex 19:46: mode 10 앉음은 자세 분류 UNKNOWN 이라 state 만 보면 RiseSit 이 나갔다)
+        lying = (r['sent'] is None or retry) and self._scan_body_resting()
+        if done or lying or now >= r['until'] or (self.core.latch and self.operator_stop):
             self.scan_restore = None
+            # 되돌리지 않고 끝냄: 음성이 「기존 보행 정책으로 변경하겠습니다」 를 고르지 않게 (actor.scan_keep)
+            self.scan_restore_kept = not (done and (not ours or result['status'] == 'SUCCEEDED'))
             why = (f"{result['status']}:{result['code']}" if ours and not retry else 'already' if done
+                   else 'not_standing' if lying
                    else 'latched' if self.core.latch and self.operator_stop else 'gave_up')
             logging.getLogger(__name__).info('GO2_SCAN_GAIT_RESTORE gait=%s result=%s', r['gait'], why)
             return False
@@ -246,9 +256,35 @@ class DriveSession(Session):
         r['sent'], r['next_at'] = f"scan-restore:{r['sid']}:{r['tries']}"[:128], now + RESTORE_RETRY_S
         moving = self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.)
         if gait.request(r['sent'], r['gait'], SCAN_START, moving=moving, latched=self.core.latch and self.operator_stop,
-                        scan=True):   # 스캔 시작 바꾸기와 같은 관문: 사람 STOP 만 막는다
+                        scan=True, rise=False):   # 스캔 시작 바꾸기와 같은 관문: 사람 STOP 만 막는다. 일어서기는 붙이지 않음
             self.core.halt('gait requested')   # 잠금 · 정지 세대 · StopMove 없이 (아래 스캔 시작과 같음)
         return True
+
+    def _scan_body_resting(self):
+        """엎드림 · 앉음 (state SITTING · LYING 또는 mode 10). 걷기 준비 (sink._lying_or_sitting) 와 같은 판정."""
+        sample = self.posture_sink._posture_sample()
+        return sample.get('state') in RESTING_STATES or sample.get('mode') == 10
+
+    def scan_restore_skipped(self):
+        """이 스캔 끝에 스캔 전 모드로 되돌리지 않는다 (음성 복귀 예고를 고르지 않음). 이미 그만둔 되돌리기, 또는 아직 보내지
+        않은 되돌리기를 지금 그만둘 몸 (엎드림 · 앉음 · 사람 STOP 잠김 · 리모컨 조종 중). 되돌릴 일이 없으면 거짓."""
+        r = self.scan_restore
+        if r is None:
+            return bool(getattr(self, 'scan_restore_kept', False))
+        if self.posture_sink is None:
+            return False
+        if (self.core.latch and self.operator_stop) or self.remote_held is True:
+            return True
+        if r['sent'] is None:
+            return self._scan_body_resting()
+        # 보낸 뒤: 몸이 받은 요청 (진행 중 · 성공) 만 되돌림으로 본다. 거절 뒤 다시 보낼 때까지는 되돌림이 아니다
+        # (Codex 12/08 20:19: 첫 GAIT_MOVING 거절 직후 읽은 음성이 복귀를 예고)
+        gait = self.posture_sink.gait
+        pending, result = gait.pending, gait.result
+        if pending is not None and pending.get('request_id') == r['sent']:
+            return False
+        return not (result is not None and result.get('request_id') == r['sent']
+                    and result.get('status') in ('RUNNING', 'SUCCEEDED'))
 
     def _refuse_scan_start(self, refuse):
         """기다리던 start 를 녹화 · Point-LIO 없이 닫게 넘긴다. 뒤에 쌓인 pause · resume · save 는 버린다 (세션이 FAILED).
@@ -282,6 +318,7 @@ class DriveSession(Session):
         if frame.get('op') == 'start' and frame.get('gait') == 'classic' and self.posture_sink is not None:
             # 스캔 전 모드를 적어 둔다 (끝나면 되돌림). 되돌리기 전에 다시 시작하면 처음 모드를 그대로 쓴다.
             prev = self.scan_restore['gait'] if self.scan_restore is not None else self.posture_sink.gait.mode()
+            self.scan_restore_kept = False
             from .gait import GAITS
             self.scan_restore = (dict(gait=prev, sid=str(frame.get('session_id'))[:60], until=None, sent=None, tries=0,
                                       next_at=float('-inf')) if prev in GAITS and prev != 'classic' else None)

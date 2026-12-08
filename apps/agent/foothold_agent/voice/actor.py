@@ -139,6 +139,14 @@ def scan_fail(session):
         return None
 
 
+def scan_keep(session):
+    """스캔 끝에 스캔 전 모드로 되돌리지 않는다 (go2_direct scan_restore_skipped). 그 길이 없으면 거짓."""
+    try:
+        return bool(session.scan_restore_skipped())
+    except Exception:
+        return False
+
+
 def scan_phase(session):
     """스캔 알림 말 (팀장 12/03 19:55) 이 보는 지도 길 단계. 'wait': start 를 받고 Classic (2010) 확인을 기다림 (아직 말 없음).
     'prep': 지도 길이 start 를 받았지만 Point-LIO 를 다시 켜 위치를 맞추는 중 (몸이 멈춰 있어야 함 · 아직 쌓은 칸 없음).
@@ -520,6 +528,8 @@ class SessionActor(Actor):
                 'battery': self.battery(), **run_cues(self.session), 'scan': scan_phase(self.session),
                 # 스캔 전 모드로 되돌릴 일이 있음 (go2_direct scan_restore · 스캔 시작 때 적고 되돌리면 지움, 팀장 12/05 22:00)
                 'scan_back': getattr(self.session, 'scan_restore', None) is not None,
+                # 되돌리기를 하지 않음 (엎드림 · 앉음 · STOP · 리모컨, Codex 12/08 19:46): 복귀 예고 말을 고르지 않는다
+                'scan_keep': scan_keep(self.session),
                 'scan_fail': scan_fail(self.session),
                 'map_registered': getattr(self.session, 'map_registered', 0)}
 
