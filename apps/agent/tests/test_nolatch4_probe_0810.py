@@ -77,7 +77,9 @@ def test_input_deadman_requires_actual_neutral(mode, tmp_path, monkeypatch, runn
             nonzero.append(b.out())
     print(f"pure_input_gap mode={mode} need_neutral_after_deadman={needed} "
           f"nonzero_before_neutral_count={len(nonzero)} sample={nonzero[:1]}")
-    assert not nonzero
+    # 12/09 팀장 01:04 「방향키 멈칫」: 실기에서는 입력 끊김 뒤 손 뗌을 요구하지 않는다 (누른 채 다음 입력이 곧 움직임).
+    # 예전 (12/06 Codex NOLATCH4 2) 기대는 not nonzero 였다
+    assert nonzero and not needed
 
 
 @pytest.mark.parametrize("deadline", ["apply", "publisher"])

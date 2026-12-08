@@ -1067,7 +1067,7 @@ class Go2Sink:
             # 넘김 정지는 세션 잠금 (stop_requested) 으로 올리지 않는다
             return self.generation, self.latched and not self._handover_hold
 
-    def _stall(self, emit):
+    def _stall(self, emit, gap=True):
         # 출력 멈춤 (SDK 쪽 apply · drain 지연 · 입력 시각 이상): 속도 0 · 입력 버림 (손 뗌 한 번) 만, 잠그지 않는다
         # (팀장 12/01 「시뮬 · 서버 멈칫으로 정지 잠금하지 않음」 · Codex VERIFY-FINAL7 3). 세션은 stall 순번을 보고
         # Core 도 0 · 입력 버림 (Session._sync_output_hold → core.halt). 이미 잠긴 (사람 STOP) 출력은 그대로.
@@ -1080,7 +1080,7 @@ class Go2Sink:
         stamp = self.now()
         cause = ('output_apply_stalled' if stamp-self._last_apply >= DEADLINE_S else
                  'output_drain_stalled' if stamp-self._last_drain >= DEADLINE_S else 'output_input_stale')
-        if cause == 'output_input_stale':
+        if gap and cause == 'output_input_stale':
             # 출력은 제때 돌고 조종 입력만 늦음 (방향키 공백): 입력 끊김과 같이 속도 0 만. 손 뗌 요구 · stall 순번 (Core 입력 버림) ·
             # 비상 길 정지 없음 (팀장 12/09 01:04 「방향키 멈칫」 · 멈춤은 앱 STOP · 음성 STOP 만). 누른 채 다음 입력이 오면 곧 이어 간다
             self._input_gap(emit)
@@ -1310,7 +1310,7 @@ class Go2Sink:
                             and input_received_at <= stamp):
                         self._input_gap(emit)
                         return  # ordinary input deadline: zero in place, no latch (팀장 11/30 23:29)
-                    self._stall(emit)
+                    self._stall(emit, gap=False)   # 입력 시각 없는 0 아닌 값 (잘못된 입력) 은 지금처럼 손 뗌까지
                     self._stop_requested.set()
                     raise ValueError('nonzero requires original fresh phone input time')
                 if (fresh_input
