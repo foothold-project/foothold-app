@@ -83,7 +83,9 @@ def test_dual_uses_the_fast_text_when_it_decides():
     assert flow.step(b'x') == ('wake', None) and full.calls == 0
 
 
-@pytest.mark.parametrize('fast_text', ['에이프플.', '이 포톨트', '데이프톨린!', '데이 포톨트'])
+@pytest.mark.parametrize('fast_text', ['에이프플.', '이 포톨트', '데이프톨린!', '데이 포톨트',
+                                       # 18:07 본체 잡음 섞은 깨움 녹음의 SenseVoice 글 (WAKE-LATENCY.md)
+                                       '데이프폴.', '데이퍼폴.', '에이프폴.', '데이프 폴'])   # 18:37: 데이프플 뺌 · 셋은 글 전체일 때만
 def test_sound_alike_table_wakes_from_sensevoice_alone(fast_text):
     # Codex 12/08 15:25 · 팀장 12/06 16:32: SenseVoice 가 잘못 쓴 「헤이 풋홀드」 는 표로 바로 깨운다 (Whisper 0 회 · 대답이 1 초 안)
     fast, full = Stt(fast_text), Stt('헤이 풋홀드.')
@@ -92,7 +94,11 @@ def test_sound_alike_table_wakes_from_sensevoice_alone(fast_text):
 
 
 @pytest.mark.parametrize('fast_text', ['헤이 톨게이트', '테이프 좀 줘', '엎드려.', '이 포토', '에이 플러스', '이 표를 출력해 주세요',
-                                       '인사해', '일어서', '데이트 할래', '이 포톨트 앉아'])
+                                       '인사해', '일어서', '데이트 할래', '이 포톨트 앉아',
+                                       # 18:07 새 표 글 (데이프폴 · 데이퍼폴 · 데이프플 · 에이프폴) 둘레의 보통 말
+                                       '데이터 폴더 열어', '테이프 풀어', '에이프릴', '데이 플랜', '데이프폴 앉아', '에이프폴 앞으로 가',
+                                       # 18:37 Codex 검증 (CODEX-VERIFY.md 18:25) 의 헛깨움 글 · 잡음 섞인 「데이프 플랜」 의 SenseVoice 글
+                                       '데이프 폴더', '데이퍼 폴더', '에이프 폴더', '데이프 플랜', '데이퍼폴도.', '데이프플.', '데이프폴링.'])
 def test_false_wakes_stay_asleep_without_a_gray_answer(fast_text):
     # 헛깨움 말은 표에 걸리지 않고 Whisper 도 같은 말이면 안 깸 (대답 없음)
     flow = Flow(R.Dual(Stt(fast_text), Stt(fast_text)), R.sense_names(NAMES), now=Clock())
@@ -531,10 +537,11 @@ def test_command_right_after_a_sound_alike_wake_runs_without_waiting_for_whisper
     try:
         with r.lock:
             r._utterances([tone(0.5)], False, (1,), False)
-            assert flow.until is not None and full.calls == 0
+            # 18:37: 표 깨움 뒤 Whisper 는 정지만 뒤에서 본다 (_late_stop · 막힌 채여도 깨움 · 명령은 기다리지 않음)
+            assert flow.until is not None and full.calls <= 1
             r._utterances([tone(0.5)], False, (1,), False)
         settle(r)
-        assert len(r.handled) == 1 and full.calls == 0
+        assert len(r.handled) == 1 and full.calls <= 1
     finally:
         full.go.set()
         loop.__exit__(None, None, None)

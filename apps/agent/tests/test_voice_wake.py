@@ -1138,3 +1138,38 @@ def test_false_ack_keeps_cue_echo_on_speaker_thread(quick):
         r.speaker.close()
     assert [p for p, _ in ends] == ([b'wake', b'cue'] if quick else [b'cue'])
     assert abs(r.echo_until - (dict(ends)[b'cue'] + .6)) < 1e-9, '알림 보호가 지워졌다'
+
+
+@pytest.mark.parametrize('preload', [None, '0', '1'])
+def test_attach_preloads_the_whisper_model_only_when_asked(h, monkeypatch, preload):
+    # 18:07 (WAKE-LATENCY.md): 첫 Whisper 재판독이 모델 로딩까지 2.2 ~ 2.5 s. FOOTHOLD_VOICE_WHISPER_PRELOAD=1 일 때만
+    # 켤 때 fh-voice-warm 실이 Local.load() 로 올린다. 기본은 끔 (18:21 조정: Jetson 메모리 +480 MB 미확인)
+    import threading
+    from foothold_agent.voice import runner as R
+    loaded = threading.Event()
+
+    class FakeLocal:
+        def __init__(self, *a, **k):
+            self.thread, self.loads = None, 0
+
+        def load(self):
+            self.loads += 1
+            loaded.set()
+
+        def __call__(self, pcm):
+            return ''
+
+    monkeypatch.setattr(R, 'Local', FakeLocal)
+    monkeypatch.setattr(R, 'make_io', lambda env, report: sound.Recorded([]))
+    env = {'FOOTHOLD_VOICE_NAME': '풋홀드', 'FOOTHOLD_VOICE_IO': 'spool', 'FOOTHOLD_VOICE_STT': 'whisper'}
+    if preload is not None:
+        env['FOOTHOLD_VOICE_WHISPER_PRELOAD'] = preload
+    with LoopThread() as loop:
+        r = R.attach(h.hub, env, token='t', ws_url='ws://127.0.0.1:8871/api/v1/agent/ws', loop=loop)
+        try:
+            if preload == '1':
+                assert loaded.wait(2) and r.flow.local.loads == 1
+            else:
+                assert not loaded.wait(0.5) and r.flow.local.loads == 0
+        finally:
+            r.close()
