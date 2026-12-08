@@ -219,3 +219,59 @@ def test_scan_end_still_restores_a_standing_body():
         clock.value += .05
         measured(0, error_code=2010); frame('ping'); sink.drain()
     assert calls == [True, False]                      # 서 있으면 스캔 전 Sport 로 그대로 되돌림
+
+
+def _scan_then(case):
+    """Sport 서서 스캔 시작 → Classic → 스캔 중 case 자세 → 저장. (몸 SDK 기록, 걷기 바꾸기 기록, session)"""
+    (clock, sink, normal, _, session, _, measured, frame), calls = scan_rig()
+    body = []
+    normal.StandUp = lambda: body.append('StandUp') or 0
+    normal.RiseSit = lambda: body.append('RiseSit') or 0
+    measured(0, error_code=100)
+    slam(frame, 'start', gait='classic')
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
+    assert session.scan_restore is not None
+    if case == 'retry-then-lying':   # 첫 되돌리기 요청을 GAIT_MOVING 으로 거절되게
+        act, first = sink.gait.request, [True]
+
+        def moving_first(*args, **kwargs):
+            if first[0]:
+                first[0], kwargs['moving'] = False, True
+            return act(*args, **kwargs)
+        sink.gait.request = moving_first
+    for i in range(8):
+        clock.value += .05
+        measured(10, error_code=2010, body_height=.33) if case == 'sit-mode-10' else measured(0, error_code=2010)
+        frame('ping'); sink.drain()
+    slam(frame, 'save')
+    for i in range(44):
+        clock.value += .05
+        if case == 'sit-mode-10':
+            measured(10, error_code=2010, body_height=.33)
+        elif case == 'retry-then-lying' and i >= 1:   # 첫 요청이 거절된 뒤 엎드림
+            measured(0, error_code=1002, body_height=.07)
+        else:
+            measured(0, error_code=2010)
+        frame('ping'); sink.drain()
+    return body, calls, session
+
+
+@pytest.mark.parametrize('case', ['sit-mode-10', 'retry-then-lying'])
+def test_scan_end_keeps_mode10_sit_and_rechecks_posture_on_retry(case):
+    # Codex 12/08 19:46: mode 10 앉음 (자세 분류 UNKNOWN) 에 RiseSit, 첫 되돌리기가 GAIT_MOVING 으로 거절된 뒤 엎드린 몸에 StandUp
+    from foothold_agent.voice.actor import scan_keep
+    body, calls, session = _scan_then(case)
+    assert body == [] and calls == [True] and session.scan_restore is None
+    assert scan_keep(session) is True                 # 음성: 복귀 예고 (scan-done-restore) 를 고르지 않음
+
+
+def test_scan_restore_voice_only_when_restoring():
+    from types import SimpleNamespace as NS
+    from foothold_agent.voice.actor import scan_keep
+    from foothold_agent.voice.runner import Runner
+    body, calls, session = _scan_then('standing')
+    assert body == [] and calls == [True, False] and scan_keep(session) is False
+    voice = NS(now=lambda: 0., cue_at={}, scan_prep_at=None)
+    edges = lambda keep: [n for n, on in Runner._scan_edges(
+        voice, {'scan': 'saving', 'scan_back': False, 'scan_keep': keep}, {'scan': 'on', 'scan_back': True}, True) if on]
+    assert edges(False) == ['scan-done-restore'] and edges(True) == ['scan-done']
