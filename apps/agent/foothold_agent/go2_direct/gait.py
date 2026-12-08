@@ -68,7 +68,7 @@ POSE_CODES = frozenset({1001, 1002, 1004, 1006, 1007, 1008, 1013, 2004, 2006})
 DEADLINE_S = 20.   # 실행기 넘김 (앉기 2 초 · 모드 선택 · 다시 서기 · 걸음 선택) 상한
 # 동작 일감 코드 -> 계약 GaitRejectCode. 나머지 SDK 실패는 GAIT_SDK_ERROR.
 ACTION_CODES = {
-    'SDK_ACCEPTED': 'OK', 'MOVING': 'GAIT_MOVING', 'STALE_STATE': 'GAIT_MOVING',
+    'SDK_ACCEPTED': 'OK', 'BODY_CONFIRMED': 'OK', 'MOVING': 'GAIT_MOVING', 'STALE_STATE': 'GAIT_MOVING',
     'STANDING_REQUIRED': 'GAIT_NOT_STANDING', 'BUSY': 'GAIT_BUSY', 'DUPLICATE': 'GAIT_BUSY', 'START_ACTIVE': 'GAIT_BUSY',
     'NOT_AUTHORIZED': 'GAIT_LEASE_LOST', 'AUTHORITY_LOST': 'GAIT_LEASE_LOST', 'TIMEOUT': 'GAIT_TIMEOUT',
     'STOPPED': 'GAIT_CANCELLED', 'UNSUPPORTED': 'GAIT_UNSUPPORTED',
@@ -196,13 +196,11 @@ class Gait:
                 if code is None:
                     return self._send_runner(request_id, gait, POLICY_KEYS[gait], 'start_key')
             elif code is None:
-                if not lowlevel and not scan and self._resting():
-                    # 12/06 19:54 실기: 앉은 채 Classic 이 ClassicWalk 동작 거절 (STANDING_REQUIRED) 로만 끝나 화면 · 기록에 까닭이
-                    # 없었다. 순정 걸음 설정은 서 있을 때만 바꾸므로 바로 GAIT_NOT_STANDING (화면 「일어서기 뒤 바꿀 수 있습니다」).
-                    self._report(request_id, gait, 'REJECTED', 'GAIT_NOT_STANDING')
-                    return False
                 if not lowlevel:
-                    steps = self._scan_prepare() if scan else None
+                    # 순정 걸음 설정은 서 있을 때만 바뀐다. 엎드림 · 앉음이면 거절하지 않고 먼저 일어선 뒤 바꾼다 (스캔 길과 같은
+                    # 이어 하기 · 팀장 12/01 · 12/06 19:33 「모드 때문에 안 됨 금지 · 에이전트가 알아서」). 12/08 13:45 실기: 엎드린 채
+                    # Classic 이 GAIT_NOT_STANDING 으로만 끝나 앱은 계속 Sports (demo-fix-1405).
+                    steps = self._scan_prepare()
                     if steps is not None:
                         # 엎드림 · 앉음: 일어서기 (RiseSit) 뒤 ClassicWalk. 마지막 단계가 이 요청 번호라 결과는 같은 칸
                         queued = s._chain_request('action', request_id, 'ClassicWalk', lease, steps,
@@ -222,13 +220,8 @@ class Gait:
             self._report(request_id, gait, 'REJECTED', code)
             return False
 
-    def _resting(self):
-        from .chain import SITTING
-        sample = self.sink._posture_sample()
-        return sample.get('state') == 'LYING' or sample.get('state') in SITTING or sample.get('mode') == 10
-
     def _scan_prepare(self):
-        """스캔 시작 Classic 바꾸기의 앞 단계 (chain 단계 목록) 또는 None (서 있음: 바로)."""
+        """순정 걸음 바꾸기의 앞 단계 (chain 단계 목록) 또는 None (서 있음: 바로). 스캔 · 앱 단추 둘 다."""
         from .chain import SITTING
         sample = self.sink._posture_sample()
         if sample.get('state') == 'LYING':

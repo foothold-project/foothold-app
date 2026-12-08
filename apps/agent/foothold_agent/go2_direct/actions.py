@@ -42,6 +42,10 @@ LOWLEVEL_QUERY = frozenset({'CheckMode', 'AutoRecoveryGet'})
 # START 에서 정지 잠금 중에도 실행기로 보내는 제자리 낮추기 키 (엎드리기 · 앉기). 일어서기 · 동작 · 걷기는 풀기 뒤.
 LOWER_IN_PLACE = frozenset({'StandDown', 'Sit'})
 TIMEOUT_S = 2.
+# 순정 SDK 회신이 SDK_TIMEOUT_S (0.10 s) 안에 오지 않은 (3104 · TimeoutError) 움직이는 동작: 실패로 끝내지 않고 이 시간 안에
+# 몸 상태값 (자세 · motion_state) 이 바뀌면 한 것으로 본다 (BODY_CONFIRMED). 12/08 13:45~13:53 실기: 일어서기 · 앉기 · 엎드리기를
+# 몸이 다 했는데 회신 3104 로 「실패 · 제시간에 응답하지 않음」, 곧바로 낸 StopMove 가 인사 · 하트를 끊었다 (demo-fix-1405).
+CONFIRM_S = 3.
 # Firmware does not report action completion. Bound the accepted-motion wait
 # generously, then resume ordinary STOP retries. StandUp/StandDown retain their
 # existing posture/STOP behavior; configuration/read-only RPCs never defer STOP.
@@ -294,6 +298,9 @@ class Actions:
             if self.executing is not None:
                 active = self.executing
                 self.executing = None
+                if active.get('unconfirmed'):
+                    # 몸 확인 전에 끊긴 동작: 결과 칸이 RUNNING 으로 남지 않게 까닭으로 끝낸다
+                    self.report(active['request_id'], active['action'], 'FAILED', reason)
                 # Safety interruption must send immediately on BOTH lanes even
                 # if their last same-generation STOP was less than .20 s ago.
                 hold_reason = self.sink._hold_reason
@@ -320,6 +327,8 @@ class Actions:
                 if (s.generation != active['generation'] or s._closed.is_set()
                         or not s.posture_authorized(active['lease'])):
                     self.cancel('AUTHORITY_LOST')
+                elif active.get('unconfirmed'):
+                    self._confirm(active)
                 elif s.now() >= active['deadline']:
                     self.executing = None
                     # Wake even a lane that had no pre-action STOP attempt.
@@ -341,6 +350,25 @@ class Actions:
                     self.cancel(self.job.get('waiting') or 'TIMEOUT')
                 elif not self.sink.posture_authorized(self.job['lease']):
                     self.cancel('AUTHORITY_LOST')
+
+    def _confirm(self, active):
+        """Caller owns the lock. SDK 회신이 늦은 동작: 보낸 뒤 새 표본의 자세 · motion_state 가 보낸 때와 다르면 한 것으로 본다.
+        시한 안에 그대로면 그때 예전처럼 실패 (TIMEOUT) 와 정지."""
+        s = self.sink
+        sample = s._posture_sample()
+        state, motion_state, sequence = active['before']
+        if sample.get('sequence', -1) > sequence and (sample.get('state'), sample.get('motion_state')) != (state, motion_state):
+            self.report(active['request_id'], active['action'], 'SUCCEEDED', 'BODY_CONFIRMED', active.get('sdk_code'))
+            if active['action'] in EXECUTION_MAX_S and active.get('hold', True):
+                self.executing = dict(active, unconfirmed=False, accepted_at=s.now(),
+                                      deadline=s.now()+EXECUTION_MAX_S[active['action']], sequence=sample['sequence'])
+            else:
+                self.executing = None
+        elif s.now() >= active['deadline']:
+            self.executing = None
+            s._urgent = True
+            s._stop_requested.set()
+            self.report(active['request_id'], active['action'], 'FAILED', 'TIMEOUT', active.get('sdk_code'))
 
     def _wait_still(self, job, reason):
         """받은 일감의 다시 확인이 몸 흔들림 (MOVING) 만이면 거절하지 않고 다음 틱에 다시 본다 (시한 TIMEOUT_S 안).
@@ -425,6 +453,8 @@ class Actions:
                 motion = job['action'] in EXECUTION_MAX_S or job['action'] in ('StandUp', 'StandDown')
                 if motion:
                     s._motion_inflight = True
+                    before = s._posture_sample()
+                    job['before'] = (before.get('state'), before.get('motion_state'), before.get('sequence', -1))
             value = rpc(*job['args'])
             if job['action'] in ('CheckMode', 'AutoRecoveryGet'):
                 code, data = value
@@ -455,7 +485,14 @@ class Actions:
                     self.job = None
                     valid = type(code) is int
                     ok = valid and code == 0 and failure is None
-                    if not ok and not job.get('quiet'):
+                    late = (not ok and motion and not job.get('quiet') and 'before' in job
+                            and (failure == 'TIMEOUT' or valid and code == 3104 and failure is None))
+                    if late:
+                        # 회신만 늦음: 몸 상태값으로 확인한다 (CONFIRM_S). 그동안 정지 재발행 · StopMove 를 미루는 「실행 중」 과 같고
+                        # 결과는 RUNNING 그대로 (_confirm 이 BODY_CONFIRMED · TIMEOUT 으로 끝냄)
+                        self.executing = dict(job, generation=s.generation, accepted_at=s.now(), unconfirmed=True,
+                                              deadline=s.now()+CONFIRM_S, sdk_code=code if valid else None)
+                    elif not ok and not job.get('quiet'):
                         s._urgent = True
                         s._stop_requested.set()
                     elif job['action'] in EXECUTION_MAX_S and job.get('hold', True):
@@ -464,6 +501,7 @@ class Actions:
                         self.executing = dict(job, generation=s.generation, accepted_at=s.now(),
                             deadline=s.now()+EXECUTION_MAX_S[job['action']],
                             sequence=s._posture_sample().get('sequence', -1))
-                    self.report(job['request_id'], job['action'], 'SUCCEEDED' if ok else 'FAILED',
-                                'SDK_ACCEPTED' if ok else failure or (SDK_REASONS.get(code, 'SDK_REJECTED') if valid else 'SDK_REJECTED'),
-                                code if valid else None, mode=mode, enabled=enabled)
+                    if not late:
+                        self.report(job['request_id'], job['action'], 'SUCCEEDED' if ok else 'FAILED',
+                                    'SDK_ACCEPTED' if ok else failure or (SDK_REASONS.get(code, 'SDK_REJECTED') if valid else 'SDK_REJECTED'),
+                                    code if valid else None, mode=mode, enabled=enabled)

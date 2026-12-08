@@ -62,14 +62,13 @@ def test_factory_classic_and_sport_use_one_classicwalk_call(name, enabled):
 
 @pytest.mark.parametrize('condition,code', [
     ('ame2', 'GAIT_NOT_READY'), ('start', 'GAIT_UNSUPPORTED'), ('lease', 'GAIT_LEASE_LOST'),
-    ('input', 'GAIT_MOVING'), ('moving', 'GAIT_MOVING'), ('lying', 'GAIT_NOT_STANDING'), ('busy', 'GAIT_BUSY')])
+    ('input', 'GAIT_MOVING'), ('moving', 'GAIT_MOVING'), ('busy', 'GAIT_BUSY')])
 def test_factory_rejections_never_reach_sdk(condition, code):
     _, sink, normal, _, session, _, measured, frame = rig(0)
     normal.ClassicWalk = lambda value: pytest.fail('must not invoke')
     name = {'ame2': 'ame2', 'start': 'start'}.get(condition, 'classic')
     if condition == 'input': session.core.intent = session.core.out = sink.pending = (.1, 0, 0)
     if condition == 'moving': measured(0, velocity=(.1, 0, 0))
-    if condition == 'lying': measured(5, body_height=.1)
     if condition == 'busy': sink.actions.inflight = True   # 자세 요청은 sink 를 잠가 GAIT_LATCHED 가 먼저 난다
     gait(frame, name, lease_id='other-lease' if condition == 'lease' else 'fake-lease')
     sink.drain(); sink.drain()
@@ -973,3 +972,26 @@ def test_runner_unknown_policy_name_is_unknown_chip_but_keeps_the_reply(tmp_path
     assert status is not None and status['stopped'] is True and status['policy'] is None
     sink.drain(); runner.serve(phase='policy', policy=['start']); sink.drain()   # 문자열이 아닌 칸도 모름 (응답은 받음)
     assert sink.runner.status()['policy'] is None and chip(session) is None
+
+
+def test_control_start_unlock_clears_hand_off_line_without_any_stick_input():
+    # 12/08 실기 (demo-fix-1405): 앱 막대를 만진 적 없는데 조종 시작마다 「조종 막대에서 손을 한 번 뗀 뒤 다시 조종해 주세요」.
+    # 사람 STOP (조종 끝) 뒤 조종 시작 (풀기) 자체가 손 뗌이다. 막대 0 입력 없이도 그 줄이 남지 않는다.
+    r = rig(0)
+    _, sink, _, _, session, _, measured, frame = r
+    frame('stop', stop_ref=7)
+    sink.drain(); measured()
+    assert sink._wait_operator_neutral
+    unlock(r)
+    assert sink.movement_reason(neutral=False) is None
+
+
+def test_factory_gait_from_lying_stands_first_then_switches():
+    # 12/08 13:45 실기 (demo-fix-1405): 엎드린 채 Classic 이 GAIT_NOT_STANDING 으로만 끝남. 이제 일어서기 → ClassicWalk 이어 하기
+    _, sink, normal, _, session, _, measured, frame = rig(0)
+    measured(5, body_height=.1)
+    normal.ClassicWalk = lambda value: pytest.fail('stand first')
+    gait(frame, 'classic')
+    sink.drain()
+    assert sink.gait_result['status'] == 'RUNNING'
+    assert sink.chain.active and sink.chain.job['steps'] == [('posture', 'stand_up'), ('action', 'ClassicWalk')]

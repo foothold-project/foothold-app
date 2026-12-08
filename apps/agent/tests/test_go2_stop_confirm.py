@@ -194,7 +194,9 @@ def test_timeout_policy_reads_measurements_after_rpc_returns(fresh_on_return):
     assert sink.error is None and sink.latched
 
 
-def test_stand_down_prestop_timeout_refuses_only_posture_job():
+def test_stand_down_prestop_late_reply_still_lies_down():
+    # 12/08 실기 (demo-fix-1405): StopMove 회신은 늘 3104 였다. 늦은 회신은 거절이 아니다: 서 있음 · 멈춤 확인 뒤 StandDown,
+    # 결과는 몸 확인 단계 (RUNNING). 예전 ROBOT_SLOW 거절은 엎드리기를 실기에서 늘 막았다.
     from test_go2_posture import rig as posture_rig, request
     _, sink, normal, _, _, _, measured, frame = posture_rig(0)
     count = 0
@@ -207,10 +209,8 @@ def test_stand_down_prestop_timeout_refuses_only_posture_job():
     request(frame, 'stand_down')
     measured(0)  # request advances the STOP generation; use post-request evidence
     sink.drain()
-    assert sink.error is None and ('StandDown', ()) not in normal.calls
-    assert sink.posture_result['status'] == 'REJECTED'
-    assert sink.posture_result['code'] == 'ROBOT_SLOW'
-    assert sink.posture_result['sdk_code'] == 3104
+    assert sink.error is None and ('StandDown', ()) in normal.calls
+    assert sink.posture_result['status'] == 'RUNNING'
 
 
 def test_stop_diagnostics_include_each_result_latency_interval_and_failure_streak(caplog):

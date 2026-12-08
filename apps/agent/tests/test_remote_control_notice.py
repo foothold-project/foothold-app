@@ -136,3 +136,25 @@ def test_session_actor_reports_remote_cue():
     assert a.cues()['remote'] is False
     touch(now, session, 100, stick=True)
     assert a.cues()['remote'] is True
+
+
+def test_remote_before_ready_does_not_use_up_the_first_notice(tmp_path):
+    """12/08 실기 (demo-fix-1405): 켜는 중 (「준비됐습니다」 전) 리모컨 조작은 첫 알림을 쓰지 않는다. 준비 뒤 첫 조작에 한 번."""
+    r, io, actor = voice_rig(tmp_path, ['why-remote'])
+    io.gate.set()
+    r.ready_said, r.periodic_at = False, r.now()
+    r.ready_delay_s = 1e9   # 켜짐 인사 전 (본체 부팅 · 서버 연결 중)
+    actor.state.update(remote=False)
+
+    def step(**change):
+        actor.state.update(change)
+        r.feed(sound.CUE_TICK)
+        wait_for(lambda: not r._speaking())
+        out, io.played[:] = list(io.played), []
+        return out
+    assert step() == []
+    assert step(remote=True) == []      # 켜는 중 리모컨 (부팅 때 엎드리기)
+    assert step(remote=False) == []
+    r.ready_said = True
+    assert step(remote=True) == ['why-remote']
+    r.close()

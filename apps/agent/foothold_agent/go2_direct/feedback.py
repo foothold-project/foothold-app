@@ -14,7 +14,7 @@ import time
 from foothold_agent.go2_readonly.state import State, attitude, integer, number
 from foothold_agent.link.metrics import RATES
 from foothold_agent.safety.core import SCHEMA
-from .remote import FACTORY_GAIT_STATES, RemoteActivity, REMOTE_MOTION_STATES
+from .remote import FACTORY_GAIT_STATES, FACTORY_POSE_STATES, RemoteActivity, REMOTE_MOTION_STATES
 from .sink import FEEDBACK_MAX_AGE_S
 
 STILL_VZ_MAX_M_S = .06  # ponytail: 실측 정지 분포 보고 조정 (현장 승인).
@@ -350,7 +350,7 @@ class Feedback:
             error_ok = (sport['error'] == 0 or sport['error'] in FACTORY_GAIT_STATES or
                         (evidence.get('server_source') and sport['error'] in evidence['accepted_errors']))
             fields = cls._posture_failures(sport, tilt, error_ok, low)
-            if sport['error'] in REMOTE_MOTION_STATES:
+            if sport['error'] in REMOTE_MOTION_STATES or sport['error'] in FACTORY_POSE_STATES:
                 fields = [field for field in fields if field == 'tilt']
         return ','.join(fields) or 'none'
 
@@ -427,7 +427,8 @@ class Feedback:
         # DDS can advance between consume() and this check. Inspect that fresh
         # sample instead of treating an unconsumed sequence as a receipt loss.
         failures = self._posture_failures(sport, tilt, self.error_allowed(sport['error']), low)
-        if sport['error'] in REMOTE_MOTION_STATES:
+        if sport['error'] in REMOTE_MOTION_STATES or sport['error'] in FACTORY_POSE_STATES:
+            # 리모컨 · 순정 자세 동작 중 값: 자세 (높이 · 다리 접힘) 는 건강 판정에 넣지 않는다 (기울기만 · remote.py)
             failures = [field for field in failures if field == 'tilt']
         return not failures
 

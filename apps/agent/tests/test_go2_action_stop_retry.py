@@ -181,7 +181,7 @@ def test_preaccept_still_sample_is_not_physical_completion():
     assert not stops(normal) and not stops(emergency)
 
 
-@pytest.mark.parametrize('result', [73, 3104, TimeoutError(), RuntimeError('private')])
+@pytest.mark.parametrize('result', [73, RuntimeError('private')])
 def test_unaccepted_action_never_defers_either_stop_lane(result):
     setup = rig(0)
     _, sink, normal, emergency, _, _, _, frame = setup
@@ -226,3 +226,51 @@ def test_posture_and_nonmotion_action_rpcs_never_defer_stop(action):
     assert sink.actions.executing is None
     pulse(setup, .21)
     assert stops(normal) and stops(emergency)
+
+
+@pytest.mark.parametrize('result', [3104, TimeoutError()])
+def test_late_sdk_reply_waits_for_body_then_fails_and_stops(result):
+    # 12/08 실기 (demo-fix-1405): 회신 3104 · 시간초과는 곧바로 실패 · StopMove 가 아니다. 몸이 CONFIRM_S 안에 그대로면 그때 실패.
+    from foothold_agent.go2_direct.actions import CONFIRM_S
+    setup = rig(0)
+    clock, sink, normal, emergency, _, _, _, frame = setup
+    def dance():
+        if isinstance(result, Exception): raise result
+        return result
+    normal.Dance1 = dance
+    send(frame, 'Dance1')
+    sink.drain()
+    assert sink.actions.executing is not None and sink.actions.result['status'] == 'RUNNING'
+    normal.calls.clear(); emergency.calls.clear()
+    pulse(setup, .21)
+    assert not stops(normal) and not stops(emergency)
+    for _ in range(int(CONFIRM_S*10)):
+        pulse(setup)   # 몸은 걸음 상태 0 그대로 (상태값 변화 없음)
+    assert sink.actions.executing is None
+    assert sink.actions.result['status'] == 'FAILED' and sink.actions.result['code'] == 'TIMEOUT'
+    pulse(setup, .21)
+    assert stops(normal) and stops(emergency)
+    assert sink.error is None
+
+
+@pytest.mark.parametrize('result', [3104, TimeoutError()])
+def test_late_sdk_reply_with_body_motion_is_success(result):
+    # 몸이 순정 동작 상태값 (1006) 으로 바뀌면 한 것: SUCCEEDED BODY_CONFIRMED, 그 뒤는 접수된 동작과 같이 정지를 미룬다
+    setup = rig(0)
+    clock, sink, normal, emergency, session, _, measured, frame = setup
+    def dance():
+        if isinstance(result, Exception): raise result
+        return result
+    normal.Dance1 = dance
+    send(frame, 'Dance1')
+    sink.drain()
+    normal.calls.clear(); emergency.calls.clear()
+    clock.value += .1
+    measured(0, error_code=1006)
+    frame('ping')
+    sink.drain()
+    sink.check_watchdog()
+    assert sink.actions.result['status'] == 'SUCCEEDED' and sink.actions.result['code'] == 'BODY_CONFIRMED'
+    assert sink.actions.executing is not None and not sink.actions.executing.get('unconfirmed')
+    assert not stops(normal) and not stops(emergency)
+    assert sink.latched and session.core.latch   # 동작 앞 정지 잠금은 그대로 (풀기는 예전 길)

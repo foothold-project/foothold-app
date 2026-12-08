@@ -303,3 +303,20 @@ def test_delayed_callback_cannot_relabel_receipt_or_stop_generation(topic, delay
     feedback.consume(hub)
     assert sink._confirmed_generation is None
     assert sink.latched
+
+
+def test_factory_pose_states_are_healthy_feedback_not_walk_permission():
+    # 12/08 실기 (demo-fix-1405): 앱 일어서기 · 기지개 직후 1006 을 「error」 로 읽어 feedback_lost 잠금 · STOP.
+    # 순정 자세 · 동작 상태값은 건강한 관측값 (잠금 사유 아님) 이지만 걷기 허가는 아니다.
+    seated_q = (0., .67, -1.3, 0., .67, -1.3, 0., 1.2, -2.6, 0., 1.2, -2.6)
+    for code, q, rpy, height in ((1006, STAND_Q, (0., 0., 0.), .30), (1013, STAND_Q, (0., 0., 0.), .30),
+                                 (1007, seated_q, (0., -.88, 0.), .24)):
+        now, sink, feedback, hub, states = fixture()
+        feedback.lowstate(low(1, q=q, rpy=rpy))
+        feedback.sportmodestate(sport(1, error_code=code, body_height=height))
+        assert feedback.healthy(), code
+        assert not feedback.posture_snapshot()['walkable'], code
+    now, sink, feedback, hub, states = fixture()
+    feedback.lowstate(low(1))
+    feedback.sportmodestate(sport(1, error_code=7777))
+    assert not feedback.healthy()   # 모르는 값은 그대로 닫힘

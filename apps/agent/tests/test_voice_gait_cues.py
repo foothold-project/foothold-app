@@ -244,7 +244,11 @@ def test_same_button_twice_is_grouped(tmp_path):
     run(0.3, 'classic', action=('a', 'Sit', 'REJECTED', 'MOVING'))
     run(3.5, 'classic', action=('b', 'Sit', 'REJECTED', 'MOVING'))
     run(1, 'classic', action=('c', 'Sit', 'REJECTED', 'MOVING'))
-    assert said(played) == ['act-no', 'act-no']   # 3 초 안 두 번째는 묶고, 3 초 뒤 세 번째는 말함
+    # 같은 단추 · 같은 까닭 거절은 10 초 (ACT_NO_REPEAT_S) 안에 다시 말하지 않는다 (팀장 12/06 19:57 · demo-fix-1405)
+    assert said(played) == ['act-no']
+    run(10, 'classic', action=('c', 'Sit', 'REJECTED', 'MOVING'))   # 10 초 지남
+    run(1, 'classic', action=('d', 'Sit', 'REJECTED', 'MOVING'))
+    assert said(played) == ['act-no', 'act-no']
 
 
 def test_real_go2_action_reaches_the_speaker(tmp_path):

@@ -177,6 +177,9 @@ GESTURE = frozenset({'shake', 'heart', 'greet', 'stretch'})
 ACTING_CODES = frozenset({1006, 1008, 1013})
 ACT_QUIET = {'STOPPED'}  # 정지로 끊김: 「정지했습니다」 가 말한다
 ACT_GAP_S = 3.0  # 같은 동작 말을 이만큼 안에 다시 내지 않는다 (같은 단추 잇따라 누름)
+# 같은 단추의 같은 까닭 거절 (못 함 말 + 같은 까닭) 은 이만큼 안에 다시 말하지 않는다 (팀장 12/06 19:57 · 12/08 13:52 실기
+# act-greet-no · act-heart-no · act-sit-no 잇따름 · demo-fix-1405). 까닭이 바뀌면 바로 말한다.
+ACT_NO_REPEAT_S = 10.0
 # 주기 알림 설정: 서버 로봇 설정 (voice.settings 프레임 · Session.voice_settings). 없거나 틀리면 이 값.
 PERIODIC_DEFAULT = {'periodic_enabled': True, 'periodic_min': 60, 'quiet_hours': None}
 PERIODIC_MIN_RANGE = (5, 720)
@@ -733,6 +736,7 @@ class Runner:
         self.ready_waiting = False  # 켜짐 인사가 본체 스피커를 기다림 (기록 한 줄만)
         self.act_no_at = float('-inf')  # 마지막 못 함 결과를 본 때 (자세 못 함 말 기다림)
         self.act_next = None  # 낼 동작 말 (이름, 글, 소리 이름들). 여럿이 잇따르면 마지막 하나만
+        self.act_no_last = None  # 마지막으로 말한 못 함 말 (이름, 소리 이름들) · ACT_NO_REPEAT_S
         self.spoke = []  # 끝난 재생 구간 (시작, 끝) · 메아리 STOP 거르기
         self.speak_from = None  # 지금 재생이 시작된 때 (재생 중이 아니면 None)
         self.heard_end = None  # 방금 끝난 말 조각의 녹음 끝 시각 (now - 마이크 줄에 쌓인 소리)
@@ -994,7 +998,9 @@ class Runner:
                                and not (prev.get('lease') is True and not _held(prev))),
                               # 손 리모컨 조종 (팀장 12/03 21:19 「딱 처음만」 · 12/05 14:54 「최초 리모컨 조작시 딱 한 번」):
                               # 켜진 뒤 처음 리모컨을 만진 때 한 번. 놓았다 다시 잡아도 · 시간이 지나도 다시 말하지 않는다
-                              ('remote', now.get('remote') is True and not self.remote_said),
+                              # 「준비됐습니다」 전 (켜는 중 · 서버 연결 전) 리모컨 조작은 세지 않는다: 12/08 13:22 재부팅 직후 리모컨으로
+                              # 엎드린 조작이 이 한 번을 써 버려 14:0x 팀장의 첫 리모컨 조종에 말이 없었다 (demo-fix-1405)
+                              ('remote', now.get('remote') is True and not self.remote_said and self.ready_said),
                               # 다른 사람 · 화면이 이어 받은 넘김 · 회수는 조종이 끝난 것이 아니다 (팀장 12/06 19:39 「엎드려 있는데 조종을 종료하겠습니다」)
                               ('control-end', now.get('lease') is False and prev.get('lease') is True
                                and now.get('lease_end') not in LEASE_HANDOFF and not self.voice_lease),
@@ -1034,7 +1040,12 @@ class Runner:
                 if self.now() - self.act_no_at < POSE_NO_WAIT_S:
                     return
             self.act_next = None
-            if self.now() - self.cue_at.get(name, float('-inf')) >= ACT_GAP_S:
+            since = self.now() - self.cue_at.get(name, float('-inf'))
+            if name.endswith('-no') and self.act_no_last == (name, parts) and since < ACT_NO_REPEAT_S:
+                return   # 같은 단추 · 같은 까닭 거절을 되풀이 말하지 않는다
+            if since >= ACT_GAP_S:
+                if name.endswith('-no'):
+                    self.act_no_last = (name, parts)
                 self._cue(name, parts, text)
                 return
         name = self._gait_due()

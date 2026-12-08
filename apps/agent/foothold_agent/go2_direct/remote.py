@@ -13,6 +13,10 @@ REMOTE_MOTION_STATES = frozenset((1001, 1002, 2006))
 # 2010 = 순정 Classic 상태값 (Go2 X 1.1.15, 11/30 trace 조사): Classic 에 있는 동안 내내 나온다.
 # 리모컨 동작 중이 아니라 건강한 상태값이고, 앱 조종 (walkable) 을 막지 않는다.
 FACTORY_GAIT_STATES = frozenset((2010,))
+# 순정이 자기 자세 · 동작 (앉기 · 엎드리기 · 일어서기 · 인사 · 하트 · 기지개) 을 하는 동안 내는 상태값 (gait.POSE_CODES 중 리모컨
+# 이름표 밖). 건강한 관측값이다: 피드백 끊김 (feedback_lost) 잠금 사유가 아니고, 걷기 허가 (walkable · ready) 도 아니다.
+# 12/08 13:45~13:52 실기: 앱 일어서기 · 기지개 직후 1006 을 「error」 로 읽어 feedback_lost 잠금 · STOP → 기지개 「STOP 으로 취소」.
+FACTORY_POSE_STATES = frozenset((1004, 1006, 1007, 1008, 1013, 2004))
 # 손 리모컨 막대 · 키를 놓은 뒤에도 리모컨 조종으로 보이는 시간 (server.remote_control · sink 장치 줄)
 REMOTE_SHOW_S = 3.0
 # 순정 자세 조합키 = 어깨 키 (R1 0 · L1 1 · R2 4 · L2 5 비트) + 얼굴 키 (A 8 · B 9 · X 10 · Y 11 비트) 를 함께 누름.

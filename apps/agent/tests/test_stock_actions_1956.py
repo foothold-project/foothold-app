@@ -111,3 +111,17 @@ def test_gesture_timeout_is_spoken_when_the_motion_belongs_to_another_request(tm
     run(POSE_NO_WAIT_S + 0.5, 'sport', action=after, stand='up', motion=100)
     assert said(played).count('act-no') - before == 1
     r.close()
+
+
+def test_same_refusal_is_not_repeated_within_ten_seconds(tmp_path):
+    # 팀장 12/06 19:57 · 12/08 13:52 실기 (demo-fix-1405): 같은 단추를 같은 까닭으로 잇따라 거절하면 못 함 말은 한 번
+    r, played, run = cue_rig(tmp_path)
+    run(1, 'sport', stand='up')
+    for i in range(3):
+        run(0.3, 'sport', posture=(f'p{i}', 'stand_down', 'REJECTED', 'MOVING'), stand='up')
+        run(POSE_NO_WAIT_S + 1, 'sport', posture=(f'p{i}', 'stand_down', 'REJECTED', 'MOVING'), stand='up')
+    assert said(played) == ['act-no']
+    run(10, 'sport', stand='up')
+    run(0.3, 'sport', posture=('p9', 'stand_down', 'REJECTED', 'MOVING'), stand='up')
+    run(POSE_NO_WAIT_S + 1, 'sport', posture=('p9', 'stand_down', 'REJECTED', 'MOVING'), stand='up')
+    assert said(played) == ['act-no', 'act-no']   # 10 초 뒤에는 다시 말함

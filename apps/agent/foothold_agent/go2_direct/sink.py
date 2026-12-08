@@ -980,11 +980,8 @@ class Go2Sink:
                         # 앞 StopMove 와 겹쳐 만진 리모컨 (확인 뒤 호출 전 입력 포함, 7 차): 이미 나간 RPC 는 거둘 수 없으니 StandDown 없이 양보
                         self._posture_finish('REJECTED', 'REMOTE_HELD', None)
                         return
-                if code == 3104:
-                    with self._lock:
-                        if self._posture is job:
-                            self._posture_finish('REJECTED', 'ROBOT_SLOW', 3104)
-                    return
+                # StopMove 회신 3104 (0.10 s 안 회신 없음) 는 거절이 아니다: 아래 StandDown 앞 다시 확인이 서 있음 · 멈춤을 본다
+                # (12/08 실기: StopMove 는 늘 3104 · 엎드리기가 ROBOT_SLOW 로만 끝남 · demo-fix-1405)
             except _PostureSkipped:
                 return
             except Exception as error:
@@ -1030,7 +1027,8 @@ class Go2Sink:
                 # 마지막 확인과 RPC 사이에 만진 리모컨 (Codex 12/06 17:3x 막음 1 · 7 차 짧은 누름): 다음 단계 (BalanceStand 등) 없이 바로 양보
                 self._posture_finish('REJECTED', 'REMOTE_HELD', None)
                 return
-            if type(code) is not int or code != 0:
+            # 3104 = 회신이 0.10 s 안에 오지 않음 (몸은 하고 있을 수 있음): 거절로 끝내지 않고 아래 몸 확인 단계 (시한 15 s) 로 간다
+            if type(code) is not int or code not in (0, 3104):
                 self._posture_finish('FAILED', 'SDK_REJECTED', code if type(code) is int else None)
                 return
             job['stage'] = 'stand' if method == 'StandUp' else 'confirm'
@@ -1233,6 +1231,11 @@ class Go2Sink:
                     self._handover_hold = False
                     self._posture_stop_only = False
                     self._neutral_required = True
+                    # 조종 시작 (사람이 푼 잠금) 자체가 막대를 쓰지 않은 손 뗌이다: 막대를 만진 적 없는 앱에 「조종 막대에서 손을
+                    # 한 번 뗀 뒤」 가 조종 시작마다 남았다 (12/08 실기 · demo-fix-1405). 리모컨을 지금 쓰는 중이면 그대로 (리모컨이 이긴다).
+                    # 움직임 다시 걸기 (_neutral_required) 는 그대로: 첫 막대 입력 전 0 한 번은 여전히 받는다.
+                    if not self._remote_active():
+                        self._wait_operator_neutral = False
                 return
             if command.kind != 'apply':
                 emit('stop', 'output_command_invalid')

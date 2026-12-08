@@ -119,6 +119,11 @@ def test_failures_keep_numeric_sdk_code_and_do_not_expose_exception(result, code
         return result
     normal.Hello = hello
     send(frame); sink.drain()
+    if code == 'TIMEOUT':
+        # 늦은 회신은 몸 확인 중 (RUNNING) · 끝 판정은 test_go2_action_stop_retry 의 late_sdk_reply 시험 (demo-fix-1405)
+        assert sink.actions.result['status'] == 'RUNNING' and sink.actions.executing.get('unconfirmed')
+        assert 'private' not in str(sink.actions.result) and session.connected
+        return
     assert sink.actions.result['code'] == code
     assert sink.actions.result['sdk_code'] == (result if type(result) is int else None)
     assert 'private' not in str(sink.actions.result)
@@ -188,6 +193,9 @@ def test_documented_sdk_errors_keep_number_and_plain_reason(sdk_code, reason):
     _, sink, normal, _, _, _, _, frame = rig(0)
     normal.Hello = lambda: sdk_code
     send(frame); sink.drain()
+    if sdk_code == 3104:   # 늦은 회신: 몸 확인 중 (demo-fix-1405)
+        assert sink.actions.result['status'] == 'RUNNING' and sink.actions.executing['sdk_code'] == 3104
+        return
     assert sink.actions.result['sdk_code'] == sdk_code
     assert sink.actions.result['code'] == reason
     assert sink.actions.result['status'] == 'FAILED'
@@ -250,9 +258,9 @@ def test_failed_rpc_requests_stop_on_the_existing_independent_lane():
     _, sink, normal, emergency, _, _, _, frame = rig(0)
     sink.check_watchdog()
     emergency.calls.clear()
-    normal.Hello = lambda: 3104
+    normal.Hello = lambda: 73   # 거절 회신 (3104 늦은 회신은 몸 확인 뒤 · test_go2_action_stop_retry)
     send(frame); sink.drain()
-    assert sink.actions.result['code'] == 'TIMEOUT'
+    assert sink.actions.result['code'] == 'SDK_REJECTED'
     assert sink.check_watchdog()
     assert ('StopMove', ()) in emergency.calls
     assert sink.error is None
