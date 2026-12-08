@@ -130,6 +130,22 @@ describe('W170 PC 스캔 · 상태는 한 자리(단계) · 칩은 이름만 · 
     expect($('[data-scan-notes] [role="alert"]')).toBeNull();
   });
 
+  it('STARTING 동안 「스캔 시작」 자리(오른쪽 끝) = 「시작하는 중」 진행 표시 · 거듭 눌러도 취소 · 취소 확인 없음(Codex 12/08 19:25 막음 3)', async () => {
+    let now = prog('STARTING', { times: {}, elapsed_s: 3 } as Partial<MappingProgress>);
+    serve(() => now);
+    await open(false); await flush();
+    const acts = () => [...$('[data-scan-acts]')!.querySelectorAll<HTMLElement>('[data-scan-act]')];
+    expect(acts().map((x) => x.dataset.scanAct)).toEqual(['pause', 'finish', 'cancel', 'starting']);
+    const spot = acts()[acts().length - 1];
+    expect(spot.textContent).toBe('시작하는 중'); expect(spot.getAttribute('aria-disabled')).toBe('true'); expect(spot.querySelector('[data-spin]')).toBeTruthy();
+    for (let i = 0; i < 4; i++) { act(() => acts()[acts().length - 1].click()); await flush(); }
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+    expect($('[data-scan-act="cancel-yes"]')).toBeNull();
+    now = prog('RUNNING', { elapsed_s: 40 } as Partial<MappingProgress>);   // 위치 맞추기도 끝 = 진행 표시 없음
+    await wait(400); await flush();
+    expect($('[data-scan-act="starting"]')).toBeNull();
+  });
+
   it('시작 직후 위치 기다림(UNKNOWN · MAPPING_INPUT_WAITING) · 까닭 없는 UNKNOWN = 「스캔이 시작되지 않음」 · 「확인하지 못했습니다」 · 빨간 줄 대신 위치 맞추는 중 · 30 초 뒤에는 그대로 알림', async () => {
     let now = prog('UNKNOWN', { times: {}, elapsed_s: 4, error_code: 'MAPPING_INPUT_WAITING', reason: '위치 자료를 기다리는 중' } as Partial<MappingProgress>);
     serve(() => now);

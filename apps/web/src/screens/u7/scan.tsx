@@ -516,7 +516,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
           {/* 시작 안 된 스캔: 끝낼 것이 없음 → 맨 위 = 「스캔 시작」 (새 slam/start · 새 session_id · mai 03:45) */}
           {nost ? rbtn('restart', I.ok, '스캔 시작', withDrive(d, () => act('restart')), { pri: true, off: !place || !robot || scanOff(robot) })
             : !m.isStale && rbtn('finish', I.ok, m.stuck ? (m.asked || st === 'FAILED' ? '다시 저장' : '스캔 끝내기') : '스캔 끝내기', () => act('save'), { pri: true, off: settle || !(st === 'RUNNING' || m.stuck) })}
-          {m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true })}</>}</>}
+          {m.ask ? rbtn('cancel-yes', I.x, CANCEL_YES, () => act('cancel'), { free: true }) : rbtn('cancel', I.x, CANCEL_LABEL, () => m.setAsk(true), { free: true })}
+          {/* 시작 확인 · 위치 맞추기 동안 「스캔 시작」 이 있던 자리(오른쪽 끝)는 진행 표시. 기다리다 같은 자리를 다시 눌러도 취소 · 취소 확인에 닿지 않는다(Codex 12/08 19:25 막음 3) */}
+          {!nost && (st === 'STARTING' || settle) && <div key="starting" className="g dk btn" role="status" aria-disabled="true" data-scan-act="starting"><span className="u7-spin" aria-hidden="true" data-spin />{st === 'STARTING' ? '시작하는 중' : SETTLING}</div>}</>}</>}
       {lease(d)}
       {/* 이 화면의 큰 「정지」 는 뺌(팀장 12/03 22:30 그림 252 1 · 정지는 머리줄 「모두 정지」 · 키보드 Space 는 useServerDrive 그대로) */}
       </div>
