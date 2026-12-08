@@ -1646,10 +1646,14 @@ class Go2Sink:
                 # 보통 넘김 · 링크 끊김 · 그 밖 회수 원인은 지금 규칙 (풀어 주기 StopMove).
                 quiet = (self._quiet_output or self._quiet_stop) and not self._human_stop and self.error is None
                 open_motion = self._app_motion_open()
+                human = self._human_stop
             if zero_only:
                 methods = [] if stop_only else [('Move', ZERO)]
             if quiet:
                 methods = [('Move', ZERO)] if open_motion and not stop_only else []
+            if not human:
+                # 팀장 12/09 01:01: 사람 STOP 이 아닌 풀어 주기도 StopMove 없이 (Classic 유지)
+                methods = [(method, args) for method, args in methods if method != 'StopMove']
             for method, args in methods:
                 try:
                     self._movement_rpc(client, method, args, release=True)
@@ -1921,6 +1925,12 @@ class Go2Sink:
                     self._nonhuman_stops['stop'] = (*sent[:2], True, *sent[3:])
                     logging.getLogger('foothold_agent.go2_direct.stop_rpc').warning(
                         'GO2_STOP_GAVE_UP sends=%d failures=%d (사람 STOP 아님 · 재발행 멈춤)', sent[1], failed)
+        with self._lock:
+            # 팀장 12/09 01:01 「에이전트 정지 절대 금지」: StopMove 는 사람 STOP (앱 · 음성) 세대에서만. 그 밖의 정지
+            # (입력 끊김 · 출력 멈춤 · 동작 앞 잠금 · 걷기 요청 · 강제 재시도) 는 Move(0) 만. StopMove 는 순정 Classic (2010) 을
+            # 기본값 Sports (100) 로 되돌린다 (12/09 00:5x 실기: output_input_stale 뒤 StopMove → 100 · gait-sport 세 번).
+            if not self._human_stop:
+                stop_blocked = True
         for method, args in methods:
             if method == 'StopMove':
                 if stop_blocked:

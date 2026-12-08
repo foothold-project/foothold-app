@@ -53,12 +53,21 @@ def test_hub_default_waits_past_measured_playback_delay():
 
 
 def test_hub_upload_failure_still_exits_megaphone():
-    # 3104 (RPC 시간 초과) 는 세 번까지 다시 (조정 12/03 18:28). 시도마다 EXIT
+    # 3104 (RPC 시간 초과) 는 다섯 번까지 다시 (12/09 00:5x 실기: 쉼 합 1.5 s 로 모드 말이 버려짐). 시도마다 EXIT
     client, slept = FakeClient({4003: 3104}), []
     with pytest.raises(ConnectionError):
         Hub(client, sleep=slept.append).play(pcm_of(0.5))
-    assert [a for a, _ in client.sent] == [4001, 4003, 4002] * 3
-    assert slept == [0.5, 1.0]
+    assert [a for a, _ in client.sent] == [4001, 4003, 4002] * 5
+    assert slept == [0.5, 1.0, 2.0, 3.0]
+
+
+def test_hub_3104_three_times_then_ok_still_plays(caplog):
+    # 12/09 00:5x 실기: 「voice play failed code=3104 tries=3」 · gait-classic 말 버려짐. 세 번 바쁨 뒤 네 번째에 낸다
+    client, slept = FlakyClient(3), []
+    with caplog.at_level('WARNING', logger='foothold.voice'):
+        Hub(client, sleep=slept.append).play(pcm_of(0.5))
+    assert slept[:3] == [0.5, 1.0, 2.0]
+    assert 'voice play ok tries=4' in caplog.text and 'voice play failed' not in caplog.text
 
 
 class FlakyClient(FakeClient):

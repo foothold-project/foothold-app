@@ -25,11 +25,12 @@ ENTER, EXIT, UPLOAD = 4001, 4002, 4003
 log = logging.getLogger('foothold.voice')
 ALLOWED = (ENTER, EXIT, UPLOAD)  # 소리만. 다른 api 는 부르지 않는다.
 B64_BLOCK = 16384  # 순정 앱과 같은 조각 크기 (unitree_webrtc_connect webrtc_audiohub.py)
-# 3104 = unitree_sdk2py RPC_ERR_CLIENT_API_TIMEOUT (손님 쪽 시간 초과, 본체 audiohub 가 바쁨 · 아직 안 뜸). 다시 해 볼 쉼: 0.5 · 1.0 s
-# (세 번까지 · 쉼 합 1.5 s). 한 번 시도가 SetTimeout 5 s 까지 걸릴 수 있어 최악 약 16.5 s 동안 스피커 줄이 막힌다 (urgent 가 끊음).
+# 3104 = unitree_sdk2py RPC_ERR_CLIENT_API_TIMEOUT (손님 쪽 시간 초과, 본체 audiohub 가 바쁨 · 아직 안 뜸). 다시 해 볼 쉼: 0.5 · 1.0 ·
+# 2.0 · 3.0 s (다섯 번까지 · 쉼 합 6.5 s). 12/09 00:5x 실기: 쉼 합 1.5 s 로는 모드 바꿈 말 (gait-classic · gait-sport) 이
+# 「voice play failed code=3104 tries=3」 로 버려졌다. urgent 말 · 앱 STOP 은 interrupt() 로 곧 끊는다 (기다림 중에도).
 BUSY_CODE = 3104
 CUT_CODE = -1  # interrupt() 로 끊김 (본체 코드 아님)
-RETRY_WAITS = (0.5, 1.0)
+RETRY_WAITS = (0.5, 1.0, 2.0, 3.0)
 SILENCE_S = 3.0  # 이만큼 마이크 조각이 없으면 끊긴 것으로
 # 켜짐 인사 전 기다림: 본체 소리 서비스 (마이크 조각이 오기 시작함) 가 이만큼 살아 있은 뒤에 낸다. 찬 부팅 직후 audiohub 는
 # upload 3104 로 실패하거나 (12/03 앞 부팅 기록) 받고도 소리를 내지 않을 수 있다 (12/03 12:12 켜짐: 실패 줄 없이 안 들림, 미확인).
