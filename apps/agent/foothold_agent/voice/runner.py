@@ -2180,7 +2180,8 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None, app_reply=None):
 
     def warm_full():
         # Whisper 도 켤 때 올린다 (18:07: 첫 재판독이 로딩까지 2.2 ~ 2.5 s). 실패해도 첫 말에서 예전처럼 다시 올린다.
-        if full is None or local is fast:
+        # 기본은 끔 (18:21 조정: 효과 2174 → 1735 ms 로 작고 Jetson 메모리 +480 MB (PC 잼) 를 재지 않음). FOOTHOLD_VOICE_WHISPER_PRELOAD=1 일 때만.
+        if full is None or local is fast or env.get('FOOTHOLD_VOICE_WHISPER_PRELOAD', '0') != '1':
             return
         try:
             full.load()
