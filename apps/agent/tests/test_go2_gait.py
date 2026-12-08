@@ -601,22 +601,22 @@ def test_factory_chip_is_classic_on_2010_sport_on_100_else_unknown(caplog):
     assert chip(session) == 'classic'
     measured(0, error_code=100)
     assert chip(session) == 'sport'
-    measured(0, error_code=0)
-    assert chip(session) is None and chip(session) is None
-    measured(0, error_code=1009)   # 앞 부팅에 본 값이지만 장면 미확인: 모름
-    assert chip(session) is None
+    measured(0, error_code=0)   # 표에 없는 값: 기억한 모드 (팀장 12/08 14:26) · 기록은 한 번
+    assert chip(session) == 'sport' and chip(session) == 'sport'
     measured(0, error_code=1009)
-    assert chip(session) is None
+    assert chip(session) == 'sport'
+    measured(0, error_code=1009)
+    assert chip(session) == 'sport'
     assert unknown() == ['GO2_GAIT_UNKNOWN error_code=0', 'GO2_GAIT_UNKNOWN error_code=1009']
     measured(0, error_code=100)
     assert chip(session) == 'sport'
     measured(0, error_code=0)
-    assert chip(session) is None
+    assert chip(session) == 'sport'
     assert unknown()[-1] == 'GO2_GAIT_UNKNOWN error_code=0' and len(unknown()) == 3   # 다시 바뀌면 다시 한 번
     measured(0, error_code=2010)
     assert chip(session) == 'classic'
-    clock.value += 1.   # 신선한 SportModeState 가 없으면 (끊김) 모름: 짓지 않는다
-    assert chip(session) is None
+    clock.value += 1.   # 신선한 SportModeState 가 없으면 (끊김) 기억한 모드 (팀장 12/08 14:26)
+    assert chip(session) == 'classic'
     assert len(unknown()) == 3   # 끊김은 코드 기록이 아니다
 
 
@@ -651,14 +651,14 @@ def test_factory_chip_pose_codes_without_a_seen_walk_mode_stay_unknown():
     assert chip(session) == 'sport'   # 기억은 칩을 읽을 때 (상태 보고 · 알림 실 0.2 s 마다)
     measured(0, error_code=1007)
     assert chip(session) == 'sport'
-    measured(0, error_code=0)   # 표에 없는 값은 기억이 있어도 칩은 모름 · 기억은 둔다 (12/04)
-    assert chip(session) is None
+    measured(0, error_code=0)   # 표에 없는 값도 기억한 모드 (12/08)
+    assert chip(session) == 'sport'
     measured(0, error_code=1007)
     assert chip(session) == 'sport'
     measured(0, error_code=100)
     assert chip(session) == 'sport'
-    clock.value += 1.   # 끊김 (신선한 표본 없음) 도 모름 · 기억도 지움
-    assert chip(session) is None
+    clock.value += 1.   # 끊김 (신선한 표본 없음) 도 기억한 모드 (12/08)
+    assert chip(session) == 'sport'
 
 
 def test_unknown_code_and_a_link_gap_keep_the_chip_memory():
@@ -668,13 +668,13 @@ def test_unknown_code_and_a_link_gap_keep_the_chip_memory():
     measured(0, error_code=2010)
     assert chip(session) == 'classic'
     measured(0, error_code=1009)
-    assert chip(session) is None
+    assert chip(session) == 'classic'
     measured(0, error_code=1002)
     assert chip(session) == 'classic'
     measured(0, error_code=2010)
     assert chip(session) == 'classic'
     clock.value += 1.
-    assert chip(session) is None
+    assert chip(session) == 'classic'
     measured(0, error_code=1002)
     assert chip(session) == 'classic'
 
@@ -701,8 +701,8 @@ def test_last_factory_mode_survives_an_agent_restart(tmp_path, monkeypatch):
     assert again.posture_sink.gait.mode() is None, '스캔 Classic 확인은 파일 값으로 통과하지 않는다'
     measured2(0, error_code=100)   # 전원 켬 스스로 일어섬 등: 실제 100 이 오면 바로 그 값 · 파일도
     assert chip(again) == 'sport' and path.read_text().split()[1] == 'sport'
-    measured2(0, error_code=1009)   # 표에 없는 값: 칩만 모름, 파일은 둔다 (12/04)
-    assert chip(again) is None and path.read_text().split()[1] == 'sport'
+    measured2(0, error_code=1009)   # 표에 없는 값: 기억한 모드, 파일은 둔다 (12/04 · 12/08)
+    assert chip(again) == 'sport' and path.read_text().split()[1] == 'sport'
 
 
 def test_sports_lie_down_through_2009_keeps_the_mode_on_disk(tmp_path, monkeypatch):
@@ -715,7 +715,7 @@ def test_sports_lie_down_through_2009_keeps_the_mode_on_disk(tmp_path, monkeypat
     for c in (1002, 100, 2009, 1002, 2006, 1001):
         measured(0, error_code=c)
         seen.append(chip(session))
-    assert seen == [None, 'sport', None, 'sport', 'sport', 'sport']
+    assert seen == [None, 'sport', 'sport', 'sport', 'sport', 'sport']   # 2009 도 기억한 모드 (12/08)
     assert path.read_text().split()[1] == 'sport'
     from foothold_agent.go2_direct.gait import Gait
     session.posture_sink.gait = Gait(session.posture_sink)   # 에이전트 재시작 (깔기 뒤 등): 파일에서 읽음
@@ -824,7 +824,7 @@ def test_chip_value_reaches_live_metrics_gait_mode():
     measured(0, error_code=100)
     assert live_metrics(session._state(), Rates())['gait_mode'] == 'sport'
     measured(0, error_code=0)
-    assert live_metrics(session._state(), Rates())['gait_mode'] is None
+    assert live_metrics(session._state(), Rates())['gait_mode'] == 'sport'   # 표에 없는 값도 기억한 모드 (12/08)
 
 
 def test_start_sport_goes_to_free_walk_key_and_waits_for_measured_sport(tmp_path, monkeypatch, runner):

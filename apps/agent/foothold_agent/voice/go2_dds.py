@@ -35,6 +35,10 @@ SILENCE_S = 3.0  # 이만큼 마이크 조각이 없으면 끊긴 것으로
 # upload 3104 로 실패하거나 (12/03 앞 부팅 기록) 받고도 소리를 내지 않을 수 있다 (12/03 12:12 켜짐: 실패 줄 없이 안 들림, 미확인).
 SPEAKER_SETTLE_S = 10.0
 MIC_GAP_S = 1.0  # 마이크 조각 (Opus 20 ms) 사이가 이보다 길면 끊긴 것으로 보고 SPEAKER_SETTLE_S 를 처음부터 다시 센다
+# 마이크 줄 상한 (초). 받아쓰기가 밀리면 그동안 소리가 줄에 쌓여 다음 말이 그만큼 늦게 들린다 (12/08 Go2 X 앉은 채:
+# backlog 10 s · stt 42 s). 줄이 넘치면 가장 오래된 소리를 버린다 (_put), 그래서 상한이 곧 가장 큰 지연이다. 전에는 10 s.
+MIC_QUEUE_S = float(__import__('os').environ.get('FOOTHOLD_VOICE_MIC_QUEUE_S') or 4.0)
+MIC_PACKET_S = 0.02   # 마이크 조각 하나 = Opus 20 ms
 
 
 class Opus:
@@ -181,7 +185,7 @@ class Go2Dds:
         self.report, self.now, self.silence_s = report, now, silence_s
         self.state = None
         self.closed = threading.Event()
-        self.q = queue.Queue(maxsize=500)  # 10 s
+        self.q = queue.Queue(maxsize=max(1, round(MIC_QUEUE_S / MIC_PACKET_S)))  # 4 s = 200 조각 (전에는 500 = 10 s)
         self.hub = None
         self.speaker_ok = True
         self.dropped = self._requeue_boundary = False

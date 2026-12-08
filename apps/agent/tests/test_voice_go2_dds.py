@@ -471,9 +471,21 @@ def test_idle_speaker_never_cuts_the_new_stop_itself():
 def test_backlog_counts_the_audio_in_the_queue_not_chunks():
     # 12/03 Go2 X: 가득 찬 줄 (Opus 20 ms × 500) 을 「backlog_s=50.0」 으로 적었다. 실제 소리 길이는 10 s.
     dds, _, _ = make()
-    for _ in range(499):
+    n = dds.q.maxsize
+    for _ in range(n - 1):
         dds._put(b'\0' * 640)   # 320 표본 = 20 ms
-    dds._put(None)              # 경계 표시는 소리가 아님 (줄은 이제 가득: 500)
-    assert dds.q.full() and dds.backlog_s() == pytest.approx(9.98)
+    dds._put(None)              # 경계 표시는 소리가 아님 (줄은 이제 가득)
+    assert dds.q.full() and dds.backlog_s() == pytest.approx((n - 1) * 0.02)
     dds.flush()
     assert dds.backlog_s() == 0
+
+
+def test_mic_queue_keeps_at_most_four_seconds_and_drops_the_oldest():
+    # 12/08 Go2 X 앉은 채: 받아쓰기가 밀려 줄 10 s 가 가득 (stt 42 s). 상한 4 s 로 다음 말이 4 s 넘게 늦지 않게, 넘친 소리는 앞에서 버림.
+    from foothold_agent.voice.go2_dds import MIC_QUEUE_S
+    dds, _, _ = make()
+    assert MIC_QUEUE_S == 4.0 and dds.q.maxsize == 200
+    for i in range(500):   # 받아쓰기가 10 s 동안 줄을 안 읽음
+        dds._put(i.to_bytes(2, 'little') * 320)
+    assert dds.backlog_s() == pytest.approx(4.0) and dds.dropped
+    assert dds.q.get_nowait()[:2] == (300).to_bytes(2, 'little')   # 남은 것은 가장 새 4 s
