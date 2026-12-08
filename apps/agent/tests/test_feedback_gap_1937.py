@@ -149,3 +149,18 @@ def test_input_sent_during_the_gap_is_dropped_at_recovery_and_new_input_moves():
     _stale(feedback, 0.)
     healthy, gap = _feedback_step(feedback, session, sink, client, healthy, gap)
     assert healthy and session.core.intent == (0., 0., 0.) and not session.core.latch
+
+
+def test_receipt_gap_between_monitor_ticks_still_drops_the_old_input():
+    """Codex 12/08 20:35: 205 ms 공백이 감시 틱 사이에서 시작 · 끝나면 forget_input 이 불리지 않았다. 수신 간격으로 잡는다."""
+    from foothold_agent.go2_direct.feedback import Feedback, RECEIPT_GAP_S
+    clock = [100.]
+    feedback = Feedback('0-0', now=lambda: clock[0])
+    feedback.lowstate(low(1, sn=(0, 0))); feedback.sportmodestate(sport(1))
+    assert feedback.gap_end() is None
+    clock[0] += RECEIPT_GAP_S - .01
+    feedback.lowstate(low(2, sn=(0, 0)))
+    assert feedback.gap_end() is None
+    clock[0] += .205
+    feedback.lowstate(low(3, sn=(0, 0)))
+    assert feedback.gap_end() == clock[0]
