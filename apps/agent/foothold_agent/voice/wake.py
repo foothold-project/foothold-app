@@ -392,7 +392,20 @@ class Flow:
         """빠른 받아쓰기만 (Dual.quick). 빠른 것이 꺼져도 Whisper 로 넘기지 않는다 (정지 판정이 Whisper 줄을 기다리지 않게 ·
         Codex 12/08 15:15 막음 2). quick 이 없는 local (Whisper 하나) 은 예전처럼 그것."""
         quick = getattr(self.local, 'quick', None)
+        if quick is None and not self.trusted():
+            return ''   # Whisper 하나 (빠른 받아쓰기 없음): 마이크 실에서 부르지 않는다 (Runner 가 따로 실에서 · Codex 15:47 막음 2)
         return self.local(utterance) if quick is None else quick(utterance)
+
+    def trusted(self):
+        """빠른 받아쓰기 (SenseVoice) 가 살아 있나. 아니면 받아쓰기는 모두 Whisper 라 Runner 가 따로 실에서 부른다."""
+        return bool(getattr(self.local, 'trusted', False))
+
+    def whisper(self):
+        """정확한 받아쓰기 함수 (Dual.full, 없으면 Whisper 하나인 local). 빠른 받아쓰기만 있으면 None."""
+        full = getattr(self.local, 'full', None)
+        if full is None and not self.trusted():
+            full = self.local
+        return full
 
     def _texts(self, utterance, first=None):
         """빠른 글, 그다음 (필요할 때만 계산하는) 다시 받아쓴 글들."""
@@ -430,7 +443,8 @@ class Flow:
 
     def stop_full(self, utterance):
         """정확한 받아쓰기 (Whisper) 로만 정지를 본다: (정지인가, 글). Whisper 가 prompt 를 되읽은 글은 정지로 보지 않는다."""
-        again = self._full(utterance)
+        full = self.whisper()
+        again = None if full is None else full(utterance)
         return again is not None and not prompt_echo(again) and self.stop_in(again, utterance), again
 
     def _decide(self, heard):

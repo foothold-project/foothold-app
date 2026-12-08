@@ -627,3 +627,102 @@ def test_whisper_check_without_a_stop_still_runs_the_command():
     finally:
         full.go.set()
         loop.__exit__(None, None, None)
+
+
+def test_command_waits_for_whisper_stop_check_of_a_later_held_utterance():
+    # Codex 12/08 15:47 막음 1: 표 밖 「헤이 풋홀드 앞으로」 의 Whisper 판정 중 뒤 말을 SenseVoice 가 「먼저」 로 적음 (실제 「멈춰」).
+    # 첫 Whisper 가 끝나자 전진이 먼저 나가고 쥔 말의 정지는 그 뒤였다. 쥔 말의 Whisper 정지 판독이 끝날 때까지 이동은 안 나가고, 정지면 버린다
+    full = Gated(['헤이 풋홀드 앞으로', '멈춰'])
+    r, flow, loop = gray_runner(['이 포토 앞으로', '먼저.'], full)
+    r._stop_now = lambda heard: (setattr(r, 'stop_gen', r.stop_gen + 1), r.stopped.append(heard))
+    try:
+        with r.lock:
+            r._utterances([tone(0.5)], False, (1,), False)
+            r._utterances([tone(0.5)], False, (1,), False)
+        assert r.full_job is not None and len(r.full_job['held']) == 1
+        full.gates[0].set()
+        assert full.entered[1].wait(2)   # 쥔 말의 정지 판독이 붙잡힌 동안
+        import time as _t
+        _t.sleep(.1)
+        assert r.handled == [] and r.stopped == []
+        full.gates[1].set()
+        for _ in range(200):
+            if r.full_job is None and r.stopped:
+                break
+            _t.sleep(.01)
+        settle(r)
+        assert r.stopped == ['멈춰'] and r.handled == []
+    finally:
+        for g in full.gates:
+            g.set()
+        loop.__exit__(None, None, None)
+
+
+def test_second_utterance_in_the_same_batch_gets_the_fast_stop_check():
+    # Codex 12/08 15:47 막음 1: 한 묶음의 두 번째 말이 빠른 정지 검사 없이 쥐어졌다
+    full = Held('헤이 풋홀드 앞으로')
+    r, flow, loop = gray_runner(['이 포토 앞으로', '멈춰'], full)
+    r._stop_now = lambda heard: (setattr(r, 'stop_gen', r.stop_gen + 1), r.stopped.append(heard))
+    try:
+        with r.lock:
+            r._utterances([tone(0.5), tone(0.5)], False, (1,), False)
+        assert r.stopped == ['멈춰'] and r.handled == []
+        full.go.set()
+        import time as _t
+        for _ in range(200):
+            if r.full_job is None:
+                break
+            _t.sleep(.01)
+        settle(r)
+        assert r.stopped == ['멈춰'] and r.handled == []
+    finally:
+        full.go.set()
+        loop.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize('mode', ['tail_disabled_dual', 'tail_whisper_only', 'open_window_disabled_dual'])
+def test_microphone_never_waits_for_whisper_without_a_fast_model(mode):
+    # Codex 12/08 15:47 막음 2 (raw/codex-r6 repro 와 같은 입력): Whisper 단독 · SenseVoice 꺼진 Dual 에서 꼬리 정지 · 깨운 창 판정이
+    # Whisper 를 동기로 불러 마이크 판정이 돌아오지 않았다
+    import threading as _th
+    from foothold_agent.voice.runner import TAIL_STOP_S
+    entered, release, done = _th.Event(), _th.Event(), _th.Event()
+
+    def full(pcm):
+        entered.set()
+        assert release.wait(5)
+        return '멈춰'
+    r, flow, loop = gray_runner(['unused'], full)
+    flow.local.fast = None
+    if mode == 'tail_whisper_only':
+        flow.local = full
+    if mode.startswith('tail'):
+        r._why = lambda tail: ('busy', 'echo')
+        r.heard_end = r.now()
+        r.spoke = [(r.now() - 2, r.now() + 1)]
+        pcm = tone(TAIL_STOP_S + .5)
+    else:
+        flow.until = r.now() + 5
+        pcm = tone(.5)
+
+    def feed():
+        with r.lock:
+            r._utterances([pcm], False, (1,), False)
+        done.set()
+    try:
+        mic = _th.Thread(target=feed)
+        mic.start()
+        assert entered.wait(2)
+        assert done.wait(.15), '마이크 판정이 Whisper 를 기다림'
+        release.set()
+        mic.join(2)
+        settle(r)
+        import time as _t
+        for _ in range(200):
+            if r.stopped and getattr(r, 'full_job', None) is None:
+                break
+            _t.sleep(.01)
+        assert r.stopped and r.handled == []
+    finally:
+        release.set()
+        loop.__exit__(None, None, None)

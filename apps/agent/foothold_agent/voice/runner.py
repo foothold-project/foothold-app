@@ -175,6 +175,8 @@ POSE_NO_WAIT_S = 2.5
 # POSE_NO_WAIT_S 동안 순정 동작 코드 (go2_direct.gait 머리 표 1006 · 1008 · 1013) 가 보이면 못 함 말을 내지 않는다.
 GESTURE = frozenset({'shake', 'heart', 'greet', 'stretch'})
 ACTING_CODES = frozenset({1006, 1008, 1013})
+# Whisper 를 따로 실에 넘긴 뒤 마이크 실이 기다리는 최대 시간: 그 안에 끝나면 차례 그대로, 넘으면 마이크는 다음 말로 (Codex 15:47)
+WHISPER_WAIT_S = 0.05
 ACT_QUIET = {'STOPPED', 'MOVED_UNFINISHED'}  # 정지로 끊김: 「정지했습니다」 가 말한다 · 몸짓 시한 닫기: 성공도 실패도 말하지 않음
 ACT_GAP_S = 3.0  # 같은 동작 말을 이만큼 안에 다시 내지 않는다 (같은 단추 잇따라 누름)
 # 같은 단추의 같은 까닭 거절 (못 함 말 + 같은 까닭) 은 이만큼 안에 다시 말하지 않는다 (팀장 12/06 19:57 · 12/08 13:52 실기
@@ -919,8 +921,29 @@ class Runner:
         seconds = len(utterance) / 2 / WAKE_RATE
         if seconds < TAIL_STOP_S + 0.3 or not self._guarded(seconds):
             return None
-        heard = self._unlocked(self.flow._quick, utterance[-int(TAIL_STOP_S * WAKE_RATE) * 2:])  # 빠른 글만 (Whisper 를 기다리지 않음 · Codex 15:25)
+        tail = utterance[-int(TAIL_STOP_S * WAKE_RATE) * 2:]
+        if not self.flow.trusted() and self.flow.whisper() is not None:
+            # 빠른 받아쓰기 없음: 꼬리는 Whisper 로 따로 실에서 (마이크 판정은 막히지 않음 · Codex 15:47 막음 2)
+            self.late = [t for t in self.late if t.is_alive()]
+            thread = threading.Thread(target=self._tail_stop_run, args=(tail, self.now()), name='fh-voice-tail', daemon=True)
+            self.late.append(thread)
+            thread.start()
+            self._unlocked(thread.join, WHISPER_WAIT_S)
+            return None
+        heard = self._unlocked(self.flow._quick, tail)  # 빠른 글만 (Whisper 를 기다리지 않음 · Codex 15:25)
         return heard if stop_said(heard, self.flow.names, self.flow.threshold) and stop_ends(heard) else None
+
+    def _tail_stop_run(self, tail, t0):
+        try:
+            heard = self.flow.whisper()(tail)
+        except Exception:
+            log.exception('voice tail stop check failed')
+            return
+        if stop_said(heard, self.flow.names, self.flow.threshold) and stop_ends(heard):
+            with self.lock:
+                self.flow.until = None
+                self._trace('stop', t0, ('tail', 'late'))
+                self._stop_now(heard)
 
     def _echo_stop(self, heard, seconds):
         """이 정지 글을 메아리로 버릴까: 녹음 구간 [끝 - seconds, 끝] 이 재생 구간 (+ ECHO_GUARD_S) 과 겹치고 정지 낱말로 끝나지 않으면."""
@@ -1627,14 +1650,15 @@ class Runner:
             t0 = self.now()
             # 이 말을 듣는 동안의 세대 (받아쓰기 전). execute 에서 다르면 정지 말고는 버린다.
             key = self._wake_key()
+            if not self.flow.trusted():
+                # 빠른 받아쓰기가 없음 (Whisper 하나 · SenseVoice 꺼진 Dual): 판정 전체를 따로 실에서 (마이크는 막히지 않음 · Codex 15:47 막음 2)
+                self._start_full(None, utterance, t0, key, mark)
+                continue   # 같은 묶음의 다음 말도 위 정지 검사 · 쥐기를 거친다
             kind, audio = self._unlocked(lambda u: self.flow.step(u, defer=True), utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
             if kind == 'defer':   # 표 밖 못 알아들은 말: Whisper 는 따로 실에서, 마이크는 계속 (빠른 글 정지는 바로)
                 self._start_full(audio, utterance, t0, key, mark)
-                rest = utterances[i + 1:]
-                if rest:
-                    self.full_job['held'].extend(rest)
-                return
+                continue   # 같은 묶음의 다음 말도 빠른 정지 검사를 거친다 (Codex 15:47 막음 1)
             if self._act(kind, audio, utterance, t0, key, mark):
                 return
 
@@ -1679,18 +1703,47 @@ class Runner:
         job = {'pending': pending, 'utterance': utterance, 't0': t0, 'key': key, 'mark': mark,
                'stop_gen': self.stop_gen, 'held': []}
         self.full_job = job
-        threading.Thread(target=self._full_run, args=(job,), name='fh-voice-full', daemon=True).start()
+        thread = threading.Thread(target=self._full_run, args=(job,), name='fh-voice-full', daemon=True)
+        thread.start()
+        self._unlocked(thread.join, WHISPER_WAIT_S)   # 짧은 판정은 여기서 끝남 (차례 그대로) · 긴 Whisper 는 마이크를 막지 않음
 
     def _full_run(self, job):
         try:
-            kind, last, again = self.flow.finish(job['pending'])
+            if job['pending'] is None:   # 빠른 받아쓰기 없음: 판정 전체 (Flow.step) 를 여기서
+                kind, job['audio'] = self.flow.step(job['utterance'])
+                last, again = self.flow.last, None
+            else:
+                kind, last, again = self.flow.finish(job['pending'])
         except Exception:
             log.exception('voice whisper check failed')
             kind, last, again = 'ignore', None, None
-        with self.lock:
-            self._full_done(job, kind, last, again)
+        # 깨움 · 명령을 내기 전에 그동안 쥔 말이 정지인지 Whisper 로 끝까지 본다 (빠른 글이 「멈춰」 를 「먼저」 로 · Codex 15:47 막음 1).
+        # 잠금 밖에서 보므로 마이크는 계속 듣고 (빠른 글 정지는 바로) 새 말은 쥔다. 다 본 뒤 잠금 안에서 쥔 말이 늘지 않았을 때만 낸다
+        checked, stop = 0, None
+        while True:
+            with self.lock:
+                todo = job['held'][checked:] if self.full_job is job and kind in ('wake', 'command') else []
+                if not todo or stop is not None:
+                    if stop is not None:
+                        if self.full_job is job:
+                            self.full_job = None
+                        self.flow.until = None
+                        self._trace('stop', job['t0'], ('held_whisper',))
+                        self._stop_now(stop)
+                        return
+                    self._full_done(job, kind, last, again, checked)
+                    return
+            for utterance in todo:
+                said, heard = self.flow.stop_full(utterance)
+                checked += 1
+                if said:
+                    with self.lock:
+                        if not self._echo_stop(heard, len(utterance) / 2 / WAKE_RATE):
+                            stop = heard
+                    if stop is not None:
+                        break
 
-    def _full_done(self, job, kind, last, again):
+    def _full_done(self, job, kind, last, again, checked=0):
         current = self.full_job is job
         if current:
             self.full_job = None
@@ -1710,25 +1763,29 @@ class Runner:
             self.flow.until = None
             self._trace('whisper_dropped', job['t0'], ('stopped',) if self.stop_gen != job['stop_gen'] else ('mark',))
             kind = 'ignore'
-        kind, audio = self.flow.apply(job['pending'], kind, last if kind != 'ignore' else None, again)
+        if job['pending'] is None:   # step 이 이미 Flow 에 씀
+            audio = job.get('audio') if kind != 'ignore' else None
+        else:
+            kind, audio = self.flow.apply(job['pending'], kind, last if kind != 'ignore' else None, again)
         done = self._act(kind, audio, job['utterance'], job['t0'], job['key'], job['mark'])
         if held and not (done and kind == 'command'):
             self._utterances(held, self._busy(), self._mark_now(), False)
-        elif held:   # 한 호흡 명령이 돎: 쥔 말은 정지만 (빠른 글은 이미 봄 · Whisper 덤)
-            for utterance in held:
+        elif held:   # 한 호흡 명령이 돎: 쥔 말은 정지만 (빠른 글 · Whisper 모두 이미 봄, 남은 것만 덤)
+            for utterance in held[checked:]:
                 self._late_stop(utterance, job['t0'], ('held',))
 
     def _late_stop(self, utterance, t0, why, short_only=True):
         """정지 덤: 빠른 글이 놓친 「멈춰」 를 Whisper 로 따로 실에서 한 번 더 보고, 맞으면 그때 정지 (판정을 기다리는 길은 없음 ·
         Codex 12/08 15:15 막음 2). 정지만 낸다 (명령 · 깨움은 내지 않음). 빠른 받아쓰기가 꺼졌으면 긴 말도 본다 (그때는 이것뿐)."""
-        if getattr(self.flow.local, 'full', None) is None:
+        if self.flow.whisper() is None:
             return
-        if short_only and getattr(self.flow.local, 'trusted', False) and len(utterance) / 2 / WAKE_RATE > STOP_FULL_MAX_S:
+        if short_only and self.flow.trusted() and len(utterance) / 2 / WAKE_RATE > STOP_FULL_MAX_S:
             return
         self.late = [t for t in self.late if t.is_alive()]
         thread = threading.Thread(target=self._late_stop_run, args=(utterance, t0, tuple(why)), name='fh-voice-stop2', daemon=True)
         self.late.append(thread)
         thread.start()
+        self._unlocked(thread.join, WHISPER_WAIT_S)   # 짧으면 차례 그대로 · 긴 Whisper 는 기다리지 않음
 
     def _late_stop_run(self, utterance, t0, why):
         try:
