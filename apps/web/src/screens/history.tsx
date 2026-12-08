@@ -297,11 +297,11 @@ const trouble = (e: Ev) => e.severity === 'ERROR' || e.severity === 'WARN' || FA
  *  없거나 범위 밖(404)이면 칸을 숨긴다(U9 · 지어내지 않음), 못 받으면 접지 않고 보인다 */
 /** open = 「최근 사건」 을 펼친 채로 · code = 줄마다 사건 코드(로봇 탭 상세 D20) */
 /** merge = 펼친 목록 하나에 잇단 같은 사건(코드 · 문장 같음)을 한 줄 · 횟수로(로봇 탭 상세 · 팀장 12/02 B2 「같은 글 5 번 되풀이」). 따로 「최근 문제」 줄을 두지 않음 */
-export function RecentEvents({ robot, cancel, open = false, code = false, merge = false }: { robot: string; cancel?: AbortSignal; open?: boolean; code?: boolean; merge?: boolean }) {
+export function RecentEvents({ robot, cancel, open = false, code = false, merge = false, empty = null }: { robot: string; cancel?: AbortSignal; open?: boolean; code?: boolean; merge?: boolean; /** 받은 뒤 기록이 없을 때 보일 것(로봇 탭 점검 「최근 일 없음」 · 받는 중에는 없음) */ empty?: ReactNode }) {
   const ev = useEvents({ ...NONE, robot }, cancel, 5);
   if (ev.err && ev.err.status !== 404) return <Line k="최근 사건"><span className="fh-msg" role="alert">최근 사건을 받지 못했습니다. {ev.err.message}</span>
     {!ev.busy && <button type="button" className="btn" onClick={ev.more}>다시 시도</button>}</Line>;
-  if (!ev.items.length) return null;
+  if (!ev.items.length) return ev.busy ? null : empty;
   // 잇달아 같은 문제(코드·문장 같음)는 한 줄로 묶는다(«10/30 17:27~17:30 · 안전 · 4번») · 서버 기록은 그대로, 표시만 · 낱낱은 아래 «최근 사건»에 그대로
   // 목록은 서버가 받은 순서라 늦게 온 사건의 표시 시각(stamp)은 뒤섞일 수 있다 · 범위는 묶인 것의 최소~최대
   const t = (x: Ev) => micros(stamp(x));

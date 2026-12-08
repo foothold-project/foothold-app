@@ -857,8 +857,8 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
         serve(signedIn(me, [{ ...RA, max_speed_mps: 0.6 } as RobotSummary]));
         await open('#/fleet');
         await settings();
-        // 시안 m5 (팀장 12/08 13:12): 못 바꾸는 줄은 굵은 값 + 회색 설명(입력칸 없음)
-        expect([lim().tagName, lim().childNodes[0].textContent, lim().className]).toEqual(['B', '0.6 m/s', 'sval']);
+        // 시안 v2 (팀장 12/08 18:54 · 2 차): 못 바꾸는 줄은 회색 잠금 칸(자물쇠 + 값 · 입력칸 없음) + 회색 설명
+        expect([lim().tagName, lim().childNodes[0].textContent, lim().className, !!lim().querySelector('.lkn svg')]).toEqual(['B', '0.6 m/s', 'sval slk', true]);
         expect($('[data-u4-limit-why]')!.textContent).toBe(SPEED_REAL);
         act(() => root?.unmount()); root = null; box.remove();
       }
@@ -1013,7 +1013,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     serve(signedIn(LEE, [THEIRS], linkRoutes(LEE, THEIRS)));
     await open('#/fleet');
     s = await settings();
-    for (const k of ['[data-u4-reconnect]', '[data-u4-cut]', '[data-u4-delete]']) expect(s.querySelector(k)).toBeNull();   // 남 담당 운영자 = 단추 없음(보기만)
+    for (const k of ['[data-u4-reconnect]', '[data-u4-cut]', '[data-u4-delete]']) { expect(s.querySelector(k)!.getAttribute('aria-disabled')).toBe('true'); await click(s.querySelector(k)); }   // 남 담당 운영자 = 숨기지 않고 회색 잠금(시안 v2 · 2 차) · 눌러도 보내지 않음
     expect(calls.filter((c) => c.path === '/robots/s-1/connection')).toEqual([]);   // 남의 시뮬로는 보내지 않음
     act(() => root?.unmount()); root = null; box.remove();
 
@@ -1130,7 +1130,9 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
   it('남의 로봇 보기만인 운영자에게는 「로봇 삭제」 가 없음', async () => {
     serve(signedIn(LEE, [{ ...RA, owner: { id: PARK.id, display_name: PARK.display_name } } as RobotSummary]));
     await open('#/fleet');
-    expect((await settings()).querySelector('[data-u4-delete]')).toBeNull();
+    const s = await settings();   // 시안 v2 2 차: 숨기지 않고 회색 잠금 + 까닭 한 줄
+    expect(s.querySelector('[data-u4-delete]')!.getAttribute('aria-disabled')).toBe('true');
+    expect(s.querySelector('[data-u4-delete-note]')!.textContent).toBe('내 담당 로봇만 설정을 바꿀 수 있습니다.');
   });
   it('A9 세 역할 · 같은 실기 Go2-A: 담당 운영자 = 이름 · 걷기 · 끊기 · 지우기 켜짐, 담당 바꾸기 없음 / 남 담당 운영자 = 모두 꺼짐 / 총괄 = 모두 + 담당 바꾸기', async () => {
     const R = { ...RA, default_gait: 'classic' } as RobotSummary;

@@ -826,3 +826,17 @@
 .u4 .set .smanage2 .btns{width:120px;height:40px;font-size:14px;font-family:inherit;cursor:pointer}
 .u4 .set .smanage2 .btns.sdel{color:#ff6b5a;background:rgba(255,77,79,.08);border-color:rgba(255,77,79,.25)}
 .proto.light .u4 .set .smanage2 .btns.sdel{color:#e04a2f}
+/* 2 차(Codex 19:19 판정 보류): 점검 센서 줄 아래 자세 · 장치 · 위치 한 줄(시안 .sens 글꼴 · 간격 · 회색), 빈 최근 일 한 줄, 잠금은 숨기지 않고 회색(시안 .lk · .lkb · .lkn) */
+.u4 .chk.v2 .sx{display:flex;gap:18px;margin-top:5px;font-size:12.5px;font-weight:600;color:var(--mu2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.u4 .chk.v2 .sx>span{overflow:hidden;text-overflow:ellipsis}
+.u4 .chk.v2 .sx b{color:var(--mu2);font-weight:700;margin-left:5px}
+.u4 .chk.v2 .chkev0{margin:0;padding:14px 18px;border-top:1px solid var(--line);font-size:14.5px;font-weight:700;color:var(--mu2)}
+.u4 .set .lkb{display:inline-flex;align-items:center;justify-content:center;gap:6px;color:var(--mu2)!important;background:rgba(255,255,255,.03)!important;border-color:rgba(255,255,255,.08)!important;cursor:default}
+.u4 .set .lkb .ic,.u4 .set .lkb svg{width:14px;height:14px}
+.u4 .set .sline.lk .sval,.u4 .set .sline.lk .sval small{color:var(--mu2)}
+.u4 .set .slk .lkn{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:12px;background:rgba(255,255,255,.024);border:1px solid rgba(255,255,255,.07);color:var(--mu2)}
+.u4 .set .gait4c[data-u4-lock] button{cursor:default;color:var(--mu2)}
+.u4 .set .gait4c[data-u4-lock] button.on{border-color:rgba(255,255,255,.18);background:rgba(255,255,255,.04)}
+.u4 .set .gait4c[data-u4-lock] button.on b{color:var(--mu2)}
+.u4 .set .sshift2[data-u4-lock] span{color:var(--mu2);cursor:default}
+.u4 .set .sshift2[data-u4-lock] span.on{background:rgba(255,255,255,.10);color:var(--mu)}
