@@ -187,3 +187,35 @@ def test_consecutive_scan_waits_for_new_points_before_start_cue(tmp_path):
         assert rt.core.session_id == SID2 and scan_phase(session) == 'prep'
     finally:
         rt.close()
+
+
+def test_scan_end_does_not_stand_up_a_body_laid_down_during_the_scan():
+    # 팀장 12/08 19:28 실기 (run.log scan-restore:3d587080 action=stand_up): Sport 에서 스캔 시작 → 스캔 중 리모컨으로 엎드림
+    # → 「스캔 끝내기」 에 되돌리기가 일어서기부터 냈다. 사람이 누르지 않은 자세 변경이라 엎드린 몸은 되돌리지 않는다
+    (clock, sink, normal, _, session, _, measured, frame), calls = scan_rig()
+    stood = []
+    normal.StandUp = lambda: stood.append(1) or 0
+    measured(0, error_code=100)                        # Sport 로 서 있음
+    slam(frame, 'start', gait='classic')
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
+    assert session.mapping.frames[-1][0] == 'start' and session.scan_restore is not None
+    measured(0, error_code=1002, body_height=.07)      # 스캔 중 엎드림 (Go2 X 실기 mode 0 · 0.07 m)
+    slam(frame, 'save')
+    for _ in range(20):
+        clock.value += .05
+        measured(0, error_code=1002, body_height=.07); frame('ping'); sink.drain()
+    assert session.scan_restore is None
+    assert calls == [True] and stood == []             # Classic 바꾸기 한 번뿐 · 일어서기 · 되돌리기 없음
+    assert all(not str(c[0]).startswith('Stand') for c in normal.calls)
+
+
+def test_scan_end_still_restores_a_standing_body():
+    (clock, sink, normal, _, session, _, measured, frame), calls = scan_rig()
+    measured(0, error_code=100)
+    slam(frame, 'start', gait='classic')
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
+    slam(frame, 'save')
+    for _ in range(20):
+        clock.value += .05
+        measured(0, error_code=2010); frame('ping'); sink.drain()
+    assert calls == [True, False]                      # 서 있으면 스캔 전 Sport 로 그대로 되돌림

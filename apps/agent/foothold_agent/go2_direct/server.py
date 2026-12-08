@@ -9,7 +9,7 @@ from foothold_agent.link.session import Session, MotionCommand, Effects, LINK_TI
 from foothold_agent.safety.core import DEAD, Z, _log_source, QUIET_STOP_CAUSES
 from foothold_agent.phone.tickets import json_object
 from . import sdk
-from .feedback import Feedback
+from .feedback import RESTING_STATES, Feedback
 from .reporting import devices, project
 from .sink import Go2Sink, default_action_log_path, goal_velocity, server_velocity
 from .identity import expected_serial, verify, ResumeGate
@@ -232,9 +232,14 @@ class DriveSession(Session):
             return False
         retry = ours and result['status'] == 'REJECTED' and result['code'] in ('GAIT_BUSY', 'GAIT_MOVING')
         done = (ours and not retry) or gait.mode() == r['gait']
-        if done or now >= r['until'] or (self.core.latch and self.operator_stop):
+        # 스캔 중 사람이 엎드리게 · 앉게 한 몸은 되돌리지 않는다 (팀장 12/08 19:28 「끝내기 누르니 자동으로 일어서네?」):
+        # 서 있지 않은 몸에 걷기 바꾸기를 내면 바꾸기 앞 일어서기 (stand_up) 가 붙어 사람이 누르지 않은 자세가 바뀐다.
+        # 첫 발송 전에만 본다 (보낸 뒤의 일어서는 중 표본으로 그만두지 않음)
+        lying = r['sent'] is None and self.posture_sink._posture_sample().get('state') in RESTING_STATES
+        if done or lying or now >= r['until'] or (self.core.latch and self.operator_stop):
             self.scan_restore = None
             why = (f"{result['status']}:{result['code']}" if ours and not retry else 'already' if done
+                   else 'not_standing' if lying
                    else 'latched' if self.core.latch and self.operator_stop else 'gave_up')
             logging.getLogger(__name__).info('GO2_SCAN_GAIT_RESTORE gait=%s result=%s', r['gait'], why)
             return False
