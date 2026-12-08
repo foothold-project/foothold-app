@@ -164,3 +164,27 @@ def test_receipt_gap_between_monitor_ticks_still_drops_the_old_input():
     clock[0] += .205
     feedback.lowstate(low(3, sn=(0, 0)))
     assert feedback.gap_end() == clock[0]
+
+
+def test_output_worker_before_apply_does_not_send_the_pre_gap_input():
+    """Codex 12/08 20:55: 공백이 끝난 직후 apply 보다 출력 실 (drain) 이 먼저 돌면 공백 전 W 가 한 번 나갔다. 첫 출력은 0, 새 W 는 움직임."""
+    from foothold_agent.go2_direct.sink import ZERO
+    from test_go2_direct import command
+    from test_go2_input_gap import FORWARD, phone_sink
+    clock, sink = phone_sink()
+    gap_end = [None]
+    sink.feedback_gap_end = lambda: gap_end[0]
+    clock.value += .02
+    sink.drain()
+    assert sink.client.calls[-1] == ('Move', FORWARD)   # 공백 없음: 그대로
+    sink.client.calls.clear()
+    clock.value += .205
+    gap_end[0] = clock()                                # 복구 표본 도착 · apply 는 아직
+    sink.drain()
+    assert sink.client.calls and all(args == ZERO for method, args in sink.client.calls if method == 'Move')
+    assert not sink.latched and sink.pending == ZERO
+    sink.client.calls.clear()
+    clock.value += .01
+    sink.apply(command(velocity=FORWARD), source='phone', input_received_at=clock())
+    sink.drain()
+    assert sink.client.calls[-1] == ('Move', FORWARD) and not sink.latched

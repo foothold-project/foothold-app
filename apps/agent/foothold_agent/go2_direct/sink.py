@@ -1975,6 +1975,13 @@ class Go2Sink:
                     self.actions.cancel('WATCHDOG')
                 if not self.latched and self._expired(stamp):
                     self._watchdog_trip(emit, stamp)
+                if (self._phone_watchdog and not self.latched and self.pending != ZERO
+                        and self._source_received is not None and self.feedback_gap_end is not None):
+                    gap_end = self.feedback_gap_end()
+                    if gap_end is not None and self._source_received <= gap_end:
+                        # 공백 복구 직후 apply 보다 출력 실이 먼저 돌아도 공백 전 입력을 내지 않는다 (apply 와 같은 0 · 잠금 없음 ·
+                        # Codex 12/08 20:55 3 차)
+                        self._input_gap(emit)
                 generation, urgent = self.generation, self._urgent
                 movement_epoch = (generation, self._last_remote_activity)
                 velocity = ZERO if self.latched else self.pending
