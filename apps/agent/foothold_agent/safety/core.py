@@ -43,6 +43,9 @@ RECONNECT_LOCK_CAUSES = frozenset({'link_lost', 'connection_changed', 'transport
                                    'robot_stop'})
 
 
+# 앱 자세 · 동작 단추 요청이 건 안쪽 멈춤 (사람 STOP 아님)
+BUTTON_STOP_CAUSES = frozenset({'posture_requested', 'action_requested'})
+
 class _SafetyLog:
     """Diagnostic only: fixed labels, eight lines/key/second, no input values.
 
@@ -239,7 +242,6 @@ class Core:
         if cause in HUMAN_STOP_CAUSES:
             self.human_latch = True
             self.human_stop_gen = self.stop_gen
-            self.need_neutral = True
         elif cause == 'unknown' and source == 'server' and self.human_latch:
             self.human_stop_gen = self.stop_gen   # 원인 없는 옛 서버 STOP 도 사람 STOP 으로 (session.receive 와 같은 뜻)
         if cause not in BOOT_LOCK_CAUSES:
@@ -252,9 +254,10 @@ class Core:
 
     def _void(self):
         """지금까지의 입력을 버린다. 다음 비영은 이 뒤에 새로 받은 손 뗌(0) 다음에만."""
-        # 실기: 에이전트가 건 안쪽 잠금 · 멈춤 뒤에는 손 뗌을 요구하지 않는다 (팀장 12/09 01:53 「다음 입력이 오면 바로 따른다」).
-        # 사람 STOP (앱 · 음성) 뒤에만 손 뗌 한 번 (stop() 이 human_latch 와 함께 다시 켬). 시뮬은 그대로.
-        self.intent = Z; self.intent_t = -1e9; self.need_neutral = not self.physical or self.human_latch
+        # 실기: 앱 자세 · 동작 단추가 건 안쪽 멈춤 (posture · action requested) 뒤에는 손 뗌을 요구하지 않는다
+        # (팀장 12/09 01:54 「Classic 에서 일어서기 → 바로 방향키」 · 01:53 「다음 입력이 오면 바로 따른다」).
+        self.intent = Z; self.intent_t = -1e9
+        self.need_neutral = not (self.physical and self.latch_cause in BUTTON_STOP_CAUSES and not self.human_latch)
 
     def _resume_block(self):
         # 실기 (physical): 걸을 수 없는 자세 (엎드림 · 리모컨 상태값 1002 · 2006) 도 정지가 확인되면 풀기를 막지 않는다
