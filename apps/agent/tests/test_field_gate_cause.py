@@ -81,11 +81,12 @@ def test_body_cause_does_not_outlive_body_recovery_after_clear():
 
 
 def test_body_cause_passes_to_revoked_once_body_is_back_without_clear():
-    """본체 때문에 닫힌 뒤 본체가 돌아오면 (승인 비움이 없어도) 본체 끊김으로 남지 않고 새 승인 필요 = approval_revoked."""
+    """본체 때문에 닫힌 뒤 본체가 돌아와도 (승인 비움이 없어도) 까닭은 본체 쪽 그대로 (서버 BODY_LINK · 앱 「로봇 본체와 연결이 끊겨」).
+    예전 기대 approval_revoked 는 앱에 「현장 승인이 꺼져 있어」 거짓 문구를 냈다 (조정 12/08 17:24 · 80beed817)."""
     from test_go2_feedback import low, sport
     gate, session, client, inputs, wall, now, nic_ok, made, activate = rig()
     session.receive({'t': 'field_approval', 'expires_at': 1100}); activate()
     inputs.serial_received = time.monotonic() - 60
     assert session._state()['field_gate_cause'] == 'identity_unavailable'
     inputs.lowstate(low(3)); inputs.sportmodestate(sport(3))
-    assert session._state()['field_gate_cause'] == 'approval_revoked'
+    assert session._state()['field_gate_cause'] == 'identity_unavailable'
