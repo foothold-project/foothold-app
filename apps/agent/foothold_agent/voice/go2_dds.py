@@ -188,7 +188,7 @@ class Go2Dds:
         self.q = queue.Queue(maxsize=max(1, round(MIC_QUEUE_S / MIC_PACKET_S)))  # 4 s = 200 조각 (전에는 500 = 10 s)
         self.hub = None
         self.speaker_ok = True
-        self.dropped = self._requeue_boundary = False
+        self.dropped, self._requeue_boundary = False, 0   # 버려진 경계 표시 수 (그만큼 다시 낸다)
         try:
             client, subscribe = (open_dds or sdk_open)(nic)
             self.hub = Hub(client)
@@ -231,7 +231,7 @@ class Go2Dds:
                 except queue.Empty:
                     continue
                 if old is None:  # 경계 표시는 버리지 않고 앞으로 (아래에서 다시 넣음)
-                    self._requeue_boundary = True
+                    self._requeue_boundary += 1   # 여러 개 버려져도 다 다시 낸다 (12/08: 하나만 내면 Runner 의 정지만 셈이 남아 깨움 · 명령을 영영 버림)
                 self.dropped = True
 
     def boundary(self):
@@ -246,8 +246,8 @@ class Go2Dds:
             if self.dropped or self._requeue_boundary:
                 self.dropped, buf = False, b''
                 yield MIC_DROP  # 소리를 버렸음: 앞뒤를 한 말로 잇지 않게 (깨운 창은 닫지 않음 · wake-1203)
-                if self._requeue_boundary:
-                    self._requeue_boundary = False
+                while self._requeue_boundary:
+                    self._requeue_boundary -= 1
                     yield None
             try:
                 item = self.q.get(timeout=0.2)
@@ -306,7 +306,7 @@ class Go2Dds:
         while True:
             try:
                 if self.q.get_nowait() is None:
-                    self._requeue_boundary = True  # 경계는 지우지 않는다
+                    self._requeue_boundary += 1  # 경계는 지우지 않는다 (개수대로)
             except queue.Empty:
                 break
 

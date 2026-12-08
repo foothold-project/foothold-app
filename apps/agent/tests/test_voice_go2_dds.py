@@ -345,6 +345,29 @@ def test_full_queue_keeps_fresh_audio_and_marks_the_gap():
     assert got[:1] == bytes([3])  # 1 · 2 는 버리고 3 부터
 
 
+def test_every_dropped_boundary_marker_comes_back():
+    # 12/08 Go2 X: 넘친 줄이 경계 표시 둘을 버리고 하나만 다시 내서 Runner 의 정지만 셈 (stop_only_backlog) 이 0 으로
+    # 돌아오지 않았다 (30 분 동안 모든 말 stop_only=backlog · 깨움 · 명령 버림). 버린 수만큼 다시 낸다.
+    dds, box, _ = make()
+    dds.q = __import__('queue').Queue(maxsize=3)
+    box['cb'](b'\1' * 1600)
+    dds.boundary()
+    dds.boundary()
+    for i in range(3):
+        box['cb'](bytes([i + 2]) * 1600)   # 1 · 경계 둘을 밀어냄
+    gen = dds.chunks()
+    got = [next(gen) for _ in range(4)]
+    dds.close()
+    assert got[0] is sound.MIC_DROP and got[1] is None and got[2] is None and got[3][:1] == b'\2'
+    dds2, box2, _ = make()
+    dds2.boundary(); dds2.boundary(); box2['cb'](b'\1' * 1600)
+    dds2.flush()   # 비워도 경계는 개수대로
+    gen2 = dds2.chunks()
+    got2 = [next(gen2) for _ in range(3)]
+    dds2.close()
+    assert got2 == [sound.MIC_DROP, None, None]
+
+
 def test_boundary_marker_comes_after_queued_audio():
     dds, box, _ = make()
     box['cb'](b'\1' * 1600)
