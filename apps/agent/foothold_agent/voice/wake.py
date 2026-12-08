@@ -400,7 +400,7 @@ class Flow:
         except Exception:
             return False
 
-    def stop_heard(self, utterance):
+    def stop_heard(self, utterance, full=True):
         """정지만 듣는 동안: (정지인가, 글). 빠른 글, 그다음 시작 위치만 바꾼 빠른 글. 정확한 받아쓰기 (Whisper) 는 기다리지 않는다
         (Codex 12/07 10:06: 긴 말의 Whisper 되묻기가 11 s 걸려 뒤 「멈춰」 가 23 s 늦게 잠김). 짧은 말만 Whisper 로 한 번 더."""
         heard = None
@@ -408,7 +408,7 @@ class Flow:
         for heard in texts:
             if self.stop_in(heard, utterance):
                 return True, heard
-        if len(utterance) / 2 / RATE <= STOP_FULL_MAX_S:  # 짧은 말만 정확한 받아쓰기로 한 번 더 (빠른 글이 「멈춰」 를 「먼저」 로)
+        if full and len(utterance) / 2 / RATE <= STOP_FULL_MAX_S:  # 짧은 말만 정확한 받아쓰기로 한 번 더 (빠른 글이 「멈춰」 를 「먼저」 로)
             again = self._full(utterance)
             # Whisper 가 prompt 를 되읽은 글은 정지로 보지 않는다 (빠른 글 · SenseVoice 길은 그대로)
             if again is not None and not prompt_echo(again) and self.stop_in(again, utterance):
@@ -416,19 +416,23 @@ class Flow:
         return False, heard
 
     def _decide(self, heard):
-        if self.stop_in(heard, self.utterance):  # 정지 말이 먼저 (헤이 <이름> 멈춰 도 서버 없이 · Codex 5 차 P2)
-            self.last = {'heard': heard, 'score': None}
-            return 'stop'
+        kind, self.last = self._classify(heard, self.utterance)
+        return kind
+
+    def _classify(self, heard, utterance):
+        """(판정, last). 상태를 바꾸지 않는다 (confirm 이 다른 실에서 부름)."""
+        if self.stop_in(heard, utterance):  # 정지 말이 먼저 (헤이 <이름> 멈춰 도 서버 없이 · Codex 5 차 P2)
+            return 'stop', {'heard': heard, 'score': None}
         hit = match(heard, self.names, self.threshold, greeting=True)  # 깨움은 「헤이 <이름>」 이 들릴 때만
         if hit is None:  # 깨움 별칭 (WAKE_ALIASES) 은 이름 뒤 아무것도 없을 때만: 한 호흡 명령 · 정지로 넓히지 않는다
             alias = match(heard, self.wake_names, self.threshold, greeting=True)
             hit = alias if alias is not None and len(alias[1]) < 2 else None
-        self.last = None if hit is None else {'heard': heard, 'score': hit[0]}
         if hit is None:
-            return 'ignore'
+            return 'ignore', None
+        last = {'heard': heard, 'score': hit[0]}
         if len(hit[1]) >= 2:  # 「헤이 풋홀드 앞으로」 한숨에: 같은 말을 명령으로
-            return 'command'
-        return 'wake'
+            return 'command', last
+        return 'wake', last
 
     def _log_text(self, text):
         """기록에 남길 것: 기본은 글 없이 '#<글자 수>:<깨움 비슷함 점수>' (이름이 없으면 '#<글자 수>').
@@ -452,6 +456,7 @@ class Flow:
         """peek=True: 말 도중 미리 본 조각 (Segmenter.take_peek). 깨움 (「헤이 <이름>」 뒤 아무것도 없음) 일 때만 'wake',
         아니면 ('pending', None) 이고 상태를 바꾸지 않는다 (말이 끝나면 보통 판정)."""
         self.utterance, self.heard_log = utterance, None
+        self.gray = None   # 회색 깨움은 그 말을 판정한 step 바로 뒤에만 (Runner 가 곧바로 가져감 · Codex 12/08 막음 4)
         if peek:
             if self.until is not None:
                 return 'pending', None
@@ -522,21 +527,16 @@ class Flow:
         self.until = self.now() + self.listen_s
         return 'wake', None
 
-    def confirm(self):
-        """회색 구간 깨움 (step 이 대답부터 낸 것) 을 Whisper 로 확인. 'wake' · 'command' · 'stop' 이면 그대로 (command · stop 은
-        self.last 에 들은 글), 'ignore' 면 깨운 창을 닫는다 (대답은 이미 나갔고 명령은 받지 않음). 확인할 것이 없으면 None."""
-        pending, self.gray = self.gray, None
-        if pending is None:
-            return None
+    def confirm(self, pending):
+        """회색 구간 깨움 (step 이 대답부터 낸 것, pending = step 직후 Runner 가 가져간 self.gray) 을 Whisper 로 확인.
+        (판정, last, 기록 글). 판정은 'wake' · 'command' · 'stop' · 'ignore'. Flow 상태를 바꾸지 않는다: Runner 가 확인 실에서
+        부르고 결과는 잠금 안에서 쓴다 (마이크 실은 그동안 정지 말을 바로 듣는다 · Codex 12/08 막음 5)."""
         utterance, fast = pending
         again = self._full(utterance)
-        kind = 'ignore' if again is None else self._decide(again)
+        kind, last = ('ignore', None) if again is None else self._classify(again, utterance)
         if kind in ('wake', 'command') and max(near_wake(t, self.names[0]) for t in fast) < WHISPER_WAKE_NEAR:
-            kind = 'ignore'
-        self.heard_log = ([self._log_text(t) for t in fast], None if again is None else self._log_text(again))
-        if kind == 'ignore':
-            self.until, self.last = None, None
-        return kind
+            kind, last = 'ignore', None
+        return kind, last, ([self._log_text(t) for t in fast], None if again is None else self._log_text(again))
 
 
 # 깨움 대답 「네, 말씀하세요.」 (voice-replies/wake.wav). 대답 동안 · 직후에 끝난 말에서 이 메아리를 떼어 낸다.

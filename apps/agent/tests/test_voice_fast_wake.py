@@ -88,8 +88,10 @@ def test_dual_falls_back_to_whisper_when_the_fast_text_decides_nothing():
     fast, full = Stt('에이프플.'), Stt('헤이 풋홀드.')
     flow = Flow(R.Dual(fast, full), R.sense_names(NAMES), now=Clock())
     assert flow.step(b'x') == ('wake', None) and fast.calls == 1 and full.calls == 0 and flow.until is not None
-    assert flow.confirm() == 'wake' and full.calls == 1 and flow.until is not None
-    assert flow.confirm() is None
+    pending = flow.gray
+    assert pending is not None and flow.confirm(pending)[0] == 'wake' and full.calls == 1
+    flow.step(b'y')   # 다음 말의 step 은 앞 회색 깨움을 남기지 않는다 (Codex 12/08 막음 4)
+    assert flow.gray is None or flow.gray[0] == b'y'
 
 
 @pytest.mark.parametrize('fast_text, whisper, kind', [
@@ -103,8 +105,9 @@ def test_gray_wake_answers_first_and_whisper_confirms(fast_text, whisper, kind):
     fast, full = Stt(fast_text), Stt(whisper)
     flow = Flow(R.Dual(fast, full), R.sense_names(NAMES), now=Clock())
     assert flow.step(b'x') == ('wake', None) and full.calls == 0
-    assert flow.confirm() == kind and full.calls == 1
-    assert (flow.until is None) == (kind == 'ignore')
+    until = flow.until
+    assert flow.confirm(flow.gray)[0] == kind and full.calls == 1
+    assert flow.until == until   # confirm 은 Flow 를 바꾸지 않는다 (Runner 가 잠금 안에서 씀)
 
 
 @pytest.mark.parametrize('fast_text', ['일구.', '오늘 오후에 사람들이 많이 지나가는데', '앞으로', '해구.', '안녕 하 세요.', '네, 말씀하세요.',
@@ -466,6 +469,11 @@ def test_runner_gray_wake_plays_the_ack_before_whisper(whisper, window_open, han
             r.feed(pcm[i:i + 3200])
             if full.calls:
                 break
+        import time as _t
+        for _ in range(200):
+            if r.gray_job is None:
+                break
+            _t.sleep(.01)
         if r.worker is not None:
             r.worker.join(2)
     assert order == ['ack', 'whisper']
@@ -479,3 +487,114 @@ def test_runner_gray_wake_plays_the_ack_before_whisper(whisper, window_open, han
 def test_stt_thread_stays_off_real_time_cores(value, cpus):
     env = {} if value is None else {'FOOTHOLD_VOICE_STT_CPUS': value}
     assert R.stt_cpus(env) == cpus
+
+
+def gray_runner(fast_texts, full):
+    import threading as _th
+    clock = [100.]
+    texts = list(fast_texts)
+    fast = SimpleNamespace(calls=0)
+
+    def hear(pcm):
+        fast.calls += 1
+        return texts.pop(0) if len(texts) > 1 else texts[0]
+    ctx = LoopThread()
+    loop = ctx.__enter__()
+    io, flow, played = runner_with(R.Dual(hear, full), None, clock)
+    r = Runner(io, flow, lambda _: None, SimpleNamespace(execute=None), loop, now=lambda: clock[0])
+    r._mark_now = lambda: (1,)
+    r.cur_mark = (1,)
+    r._watch = lambda **kwargs: None
+    r.replies = SimpleNamespace(pcm=lambda *names, **kwargs: tone(0.2))
+    r._play = lambda pcm, **kwargs: True
+    r.handled, r.stopped = [], []
+    r.handle = lambda *args, **kwargs: r.handled.append(args)
+    r._stop_now = lambda heard: r.stopped.append(heard)
+    r.wake_key = r._wake_key()
+    return r, flow, ctx
+
+
+def settle(r):
+    import time as _t
+    for _ in range(300):
+        if r.gray_job is None and (r.worker is None or not r.worker.is_alive()):
+            return
+        _t.sleep(.01)
+
+
+class Held(Stt):
+    """Whisper 를 붙잡아 둔다 (풀 때까지 돌아오지 않음)."""
+    def __init__(self, text):
+        import threading as _th
+        super().__init__(text)
+        self.go = _th.Event()
+
+    def __call__(self, pcm):
+        self.calls += 1
+        assert self.go.wait(5)
+        return self.text
+
+
+def test_gray_wake_of_a_cancelled_utterance_never_confirms_on_the_next_wake():
+    # Codex 12/08 막음 4: 회색 말 처리 중 깨움 설정을 껐다 켬 → 그 말은 버림. 다음 정확한 「헤이 풋홀드」 가 옛 말을 Whisper 로
+    # 확인해 「앞으로」 명령을 새 말 PCM 에 붙여 넘기던 길
+    full = Stt('헤이 풋홀드 앞으로')
+    r, flow, loop = gray_runner(['에이프플.', '헤이 풋홀드'], full)
+    try:
+        gen = [0]
+        r.actor.voice_wake_gen = lambda: gen[0]
+        r.wake_key = r._wake_key()
+        real = flow.local
+
+        class Toggle:
+            full = real.full
+            trusted = True
+            def __call__(self, pcm):
+                gen[0] += 1   # 받아쓰는 동안 앱에서 깨움 듣기를 껐다 켬
+                flow.local = real
+                return real(pcm)
+        flow.local = Toggle()
+        with r.lock:
+            r._utterances([tone(0.5)], False, (1,), False)
+            assert flow.gray is None and r.gray_job is None
+            r.wake_key = r._wake_key()
+            r._utterances([tone(0.5)], False, (1,), False)   # 새 정확한 깨움
+        settle(r)
+        assert full.calls == 0 and r.handled == [] and r.gray_job is None
+    finally:
+        loop.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize('whisper, commands', [('헤이 톨게이트', 0), ('헤이 풋홀드.', 1)])
+def test_gray_wake_holds_the_next_command_until_whisper_and_drops_it_if_not_a_wake(whisper, commands):
+    # Codex 12/08 막음 4: 아님이면 대답 뒤 어떤 명령도 실행하지 않는다. 맞으면 그동안 끝난 「앞으로 가」 를 명령으로
+    full = Held(whisper)
+    r, flow, loop = gray_runner(['에이프플.', '앞으로 가'], full)
+    try:
+        with r.lock:
+            r._utterances([tone(0.5)], False, (1,), False)
+            assert r.gray_job is not None
+            r._utterances([tone(0.5)], False, (1,), False)   # Whisper 중 끝난 다음 말
+            assert r.handled == [] and len(r.gray_job['held']) == 1
+        full.go.set()
+        settle(r)
+        assert len(r.handled) == commands and r.stopped == []
+    finally:
+        loop.__exit__(None, None, None)
+
+
+def test_voice_stop_is_immediate_while_whisper_confirms_a_gray_wake():
+    # Codex 12/08 막음 5: Whisper (붙잡힘) 확인 중 「멈춰」 는 기다리지 않고 바로 정지, 그 뒤 확인 결과로 명령도 없다
+    full = Held('헤이 풋홀드 앞으로')
+    r, flow, loop = gray_runner(['에이프플.', '멈춰'], full)
+    try:
+        with r.lock:
+            r._utterances([tone(0.5)], False, (1,), False)
+            assert r.gray_job is not None
+            r._utterances([tone(0.5)], False, (1,), False)
+            assert r.stopped == ['멈춰'] and full.calls == 1 and not full.go.is_set()
+        full.go.set()
+        settle(r)
+        assert r.stopped == ['멈춰'] and r.handled == []
+    finally:
+        loop.__exit__(None, None, None)

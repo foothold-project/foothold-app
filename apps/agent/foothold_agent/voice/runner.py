@@ -730,6 +730,7 @@ class Runner:
         self.seg_busy = False  # 지금 말이 명령 스레드가 도는 동안 시작됨 (정지만 받음)
         self.roll_at = 0  # 말 도중 정지 확인을 마지막으로 본 프레임 수 (_roll_stop)
         self.stop_tail = False  # 세대가 말 도중에 바뀜: 다음에 끝나는 말 (그 꼬리) 은 정지만
+        self.gray_job = None  # 회색 깨움 Whisper 확인 (확인 실이 도는 동안 · 그 사이 끝난 말은 held, 정지는 바로)
         self.stop_only_backlog = 0  # 아직 안 나온 경계 표시 수. 0 이 될 때까지 (마지막 경계까지) 쌓인 소리는 정지만 (Codex 7 · 8 차 P1)
         self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
@@ -1516,6 +1517,7 @@ class Runner:
         busy = self._busy()
         mark = self._mark_now()
         if mark != self.cur_mark:
+            self.gray_job = None   # 정지 · 조종권 바뀜: 회색 깨움 확인 결과로 명령을 내지 않는다 (Codex 12/08 막음 4)
             # 정지 · 풀기 · 반납 · 남이 쥠: 그 전에 듣던 말 조각과 io 에 쌓인 소리는 버린다 (Codex 5 차 P1, 다시 풀어도 옛 말로 안 움직임).
             # 명령 스레드가 도는 동안의 바뀜 (우리 명령이 쥐고 놓음) 은 버리지 않는다: 그동안 말은 정지만 받으므로.
             if self.cur_mark is not None and not busy:
@@ -1532,6 +1534,7 @@ class Runner:
         if key != self.wake_key:
             if self.wake_key is not None:
                 self.flow.until = None  # 깨운 창도 닫는다 (켜고 끄면 다시 「헤이 <이름>」 부터)
+                self.gray_job = None
             self.wake_key = key
         self._watch()
         if self.now() < self.mute_until:
@@ -1564,7 +1567,26 @@ class Runner:
         tail = self.stop_tail and bool(utterances)
         if self.stop_tail and (utterances or not self.segmenter.speaking):
             self.stop_tail = False
-        for i, utterance in enumerate(map(sound.normalize, utterances)):  # 작은 말은 키워서 받아쓰기 · 서버로
+        return self._utterances(map(sound.normalize, utterances), busy, mark, tail)  # 작은 말은 키워서 받아쓰기 · 서버로
+
+    def _utterances(self, utterances, busy, mark, tail):
+        """끝난 말 (normalize 뒤) 들을 차례로 판정한다. 잠금을 쥔 채 부른다 (마이크 실 · 회색 확인 실)."""
+        for i, utterance in enumerate(utterances):
+            if self.gray_job is not None:
+                # 회색 깨움 Whisper 확인 중: 정지 말은 빠른 글로 바로 (Whisper 를 기다리지 않음 · Codex 12/08 막음 5),
+                # 다른 말은 확인 뒤 (깨움이 맞을 때만) 판정한다. 아님이면 버린다 (막음 4)
+                t0 = self.now()
+                said, heard = self._unlocked(lambda u: self.flow.stop_heard(u, full=False), utterance)
+                said = said and not self._echo_stop(heard, len(utterance) / 2 / WAKE_RATE)
+                if said:
+                    self.gray_job = None
+                    self.flow.until = None
+                    self._trace('stop', t0, ('gray',))
+                    self._stop_now(heard)
+                    return
+                if self.gray_job is not None:
+                    self.gray_job['held'].append(utterance)
+                    continue
             why = self._why(tail and i == 0)
             self.seg_busy = busy
             # 깨움 대답 「네, 말씀하세요」 를 내는 동안 · 직후 (메아리) 에 끝난 말도 깨운 창 안이면 명령으로 듣는다
@@ -1596,6 +1618,7 @@ class Runner:
             if kind in ('wake', 'command') and self._wake_moved(key):
                 # 받아쓰는 동안 앱에서 깨움 듣기를 바꿈: 깨움 대답 · 명령을 내지 않는다 (정지 말은 Flow 가 'stop' 으로 먼저 가름)
                 self.flow.until = None
+                self.flow.gray = None   # 그 말의 회색 깨움도 버린다 (다음 깨움이 옛 말을 확인하지 않게 · Codex 12/08 막음 4)
                 self._trace('wake_changed', t0, ('wake_off',))
                 continue
             if kind in ('echo', 'ignore'):
@@ -1609,9 +1632,10 @@ class Runner:
             if kind == 'echo':
                 continue
             if kind == 'wake':
+                pending, self.flow.gray = self.flow.gray, None
                 self._wake(t0)
-                if self.flow.gray is not None:   # 회색 구간: 대답은 이미 줄에 · 이제 Whisper 로 확인
-                    self._confirm_gray(t0, key, mark, utterance)
+                if pending is not None:   # 회색 구간: 대답은 이미 줄에 · Whisper 확인은 따로 실에서
+                    self._start_gray(pending, t0, key, mark)
                 return  # 같은 조각에서 끝난 나머지는 버림
             if kind == 'command':  # 서버 · 움직임은 다른 스레드에서: 그동안에도 마이크는 정지 말을 듣는다
                 heard = (self.flow.last or {}).get('heard')
@@ -1627,27 +1651,57 @@ class Runner:
                 self._stop_now(heard)
                 return
 
-    def _confirm_gray(self, t0, key, mark, utterance):
-        """회색 구간 깨움 (Flow.step 이 Whisper 전에 낸 대답) 을 확인한다. 대답은 스피커 실에서 나가는 중이라 사람은 1 초 안에 듣고,
-        여기서는 Whisper 가 끝날 때까지 (약 2.5 s) 마이크 줄만 기다린다. 아님이면 창만 조용히 닫고 (대답 뒤 명령 안 받음),
-        「헤이 <이름> 앉아」 한 호흡이면 그 말을 명령으로, 정지면 바로 정지 (팀장 12/08 「다음 명령 무조건 행동」)."""
-        kind = self._unlocked(lambda _: self.flow.confirm(), None)
-        self._trace(f'wake_gray_{kind}', t0, ())
+    def _start_gray(self, pending, t0, key, mark):
+        """회색 구간 깨움 (Flow.step 이 Whisper 전에 낸 대답) 을 따로 실에서 Whisper 로 확인한다. 마이크 실은 그동안 정지 말을 바로
+        듣고 (_utterances) 다른 말은 쥐고 있는다. 잠금을 쥔 채 부른다."""
+        job = {'pending': pending, 't0': t0, 'key': key, 'mark': mark, 'held': []}
+        self.gray_job = job
+        threading.Thread(target=self._gray_run, args=(job,), name='fh-voice-gray', daemon=True).start()
+
+    def _gray_run(self, job):
+        try:
+            kind, last, note = self.flow.confirm(job['pending'])
+        except Exception:
+            log.exception('voice wake gray confirm failed')
+            kind, last, note = 'ignore', None, None
+        with self.lock:
+            self._gray_done(job, kind, last, note)
+
+    def _gray_done(self, job, kind, last, note):
+        """확인 결과 (잠금 안). 아님 · 그새 정지 · 조종권 · 깨움 설정이 바뀜이면 명령을 하나도 내지 않는다 (Codex 12/08 막음 4).
+        깨움이 맞으면 그동안 쥔 말을 깨운 창의 말로 판정하고, 한 호흡 명령이면 그 말을 명령으로, 정지면 바로 정지."""
+        if self.gray_job is not job:
+            if kind == 'stop' and last:   # 정지는 늦어도 버리지 않는다
+                self._stop_now(last.get('heard', ''))
+            return
+        self.gray_job = None
+        self.flow.heard_log = note
+        self._trace(f'wake_gray_{kind}', job['t0'], ())
         if kind == 'stop':
-            heard = (self.flow.last or {}).get('heard', '')
-            if not self._echo_stop(heard, len(utterance) / 2 / WAKE_RATE):
-                self._stop_now(heard)
-            return
-        if kind == 'ignore':
-            log.warning('voice wake gray rejected: window closed after the ack')
-            return
-        if kind == 'command' and self.flow.until is not None and not self._wake_moved(key):
             self.flow.until = None
-            heard = (self.flow.last or {}).get('heard')
+            self._stop_now((last or {}).get('heard', ''))
+            return
+        stale = self._wake_moved(job['key']) or self._mark_now() != job['mark'] or self.flow.until is None
+        if kind == 'ignore' or stale:
+            self.flow.until = None
+            log.warning('voice wake gray %s: window closed, %d held utterance(s) dropped',
+                        'stale' if stale and kind != 'ignore' else 'rejected', len(job['held']))
+            return
+        if kind == 'command':
+            if self.worker is not None and self.worker.is_alive():
+                self.flow.until = None
+                return
+            self.flow.until = None
+            self.flow.last = last
             self.cmd_ack_s = 0.0
-            self.cmd_wake_key = key
-            self.worker = threading.Thread(target=self.handle, args=(utterance, mark, heard), name='fh-voice-cmd', daemon=True)
+            self.cmd_wake_key = job['key']
+            utterance = job['pending'][0]
+            self.worker = threading.Thread(target=self.handle, args=(utterance, job['mark'], last.get('heard')),
+                                           name='fh-voice-cmd', daemon=True)
             self.worker.start()
+            return
+        if job['held']:
+            self._utterances(job['held'], self._busy(), job['mark'], False)
 
     def _roll_stop(self):
         """말 도중 ROLL_S 마다 끝 ROLL_WINDOW_S 를 빠른 받아쓰기로 보고 정지 낱말이면 말 끝을 기다리지 않고 바로 정지
@@ -1989,8 +2043,9 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None, app_reply=None):
             # · 코어는 foothold_agent/cores.py 표의 STT (에이전트 I/O 0-1). 4-7 은 실시간
             # 제어 · 감지 (C++ 감지 5-7 · 깊이 다리 6 · D435i 5), 2-3 은 Point-LIO 자리라 피한다 (Codex 12/03 22:07 반려).
             # 빈 값이면 묶지 않음. 마이크 실 (FOOTHOLD_VOICE_CPUS) 은 그대로. SenseVoice 와 같은 실 (차례로).
-            full.thread = stt_thread or SttThread(stt_cpus(env),
-                                                  env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE))
+            # 12/08 (Codex 막음 5): Whisper 는 SenseVoice 와 다른 실. 회색 깨움 확인 (약 2.5 s) 동안에도 빠른 글의 정지 판정이
+            # Whisper 뒤에 줄 서지 않게 (같은 코어 0-1 을 나눠 쓴다)
+            full.thread = SttThread(stt_cpus(env), env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE))
         except (ImportError, FileNotFoundError) as error:
             # local 을 명시해도 (Go2 X zz-voice-a25.conf) 모델이 없으면 예외로 음성 전체를 끄지 않고 알림 말만 남긴다 (12/05:
             # 묶음 업데이트로 faster-whisper 가 빠져 「VOICE start_failed type=ImportError」 · 켜짐 인사도 사라짐)
