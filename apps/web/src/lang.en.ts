@@ -1934,7 +1934,7 @@ export const EN: Record<string, string> = {
   'Go2 EDU Jetson 용. 「설치 명령 복사」 한 줄을 Jetson 터미널에 붙여 넣으면 설치 · 자동 시작까지 합니다': 'For Go2 EDU Jetson. Paste the line from "Copy install command" into the Jetson terminal to install and set up auto start',
   '복사했습니다. 10 분 안에 Jetson 터미널에 붙여 넣으세요 (한 번만 쓰임)': 'Copied. Paste it into the Jetson terminal within 10 min (single use)', '복사하지 못했습니다. 다시 누르세요': 'Could not copy. Press again', '복사됨 · 10 분': 'Copied · 10 min',
   // Codex 재검증 05:02 영어 화면 남은 고정 글(로봇 설정 · 점검 · 임무 편집 · 하루 모의 실행 · 실제 보고서 빈 안내 · 시뮬 고정물)
-  'Wi-Fi 바꾸기': 'Change Wi-Fi', '임무 목록 (Esc)': 'Mission list (Esc)', '줄을 끌거나 Alt + 위 · 아래': 'Drag a row or press Alt + Up · Down', '할 일 종류': 'Task kind',
+  'Wi-Fi 바꾸기': 'Change Wi-Fi', '최근 일': 'Recent', '움직여 재기': 'Walk test', '연결 망': 'Network', '지워도 기록은 남습니다': 'Records stay after deleting', '시뮬 로봇은 망을 바꾸지 않습니다': 'Sim robots do not change networks', '임무 목록 (Esc)': 'Mission list (Esc)', '줄을 끌거나 Alt + 위 · 아래': 'Drag a row or press Alt + Up · Down', '할 일 종류': 'Task kind',
   '끝까지': 'To the end', '끌면 멈춤': 'Drag to pause', '지점 차례': 'Point order', '모의 실행 시각': 'Simulation time', '끝난 칸': 'Done slots', '도는 칸': 'Running slots', '남은 칸': 'Remaining slots', '빈 시간': 'Idle time',
   '물리 점검 MuJoCo · 이 재생 밖 (일정 · 경로 · 걷기 속도로 셈)': 'Physics check (MuJoCo) is outside this replay (computed from schedule · route · walking speed)',
   '로봇마다 맡은 양': 'Load per robot', '로봇마다 맡은 양 앞 쪽': 'Load per robot, previous page', '로봇마다 맡은 양 다음 쪽': 'Load per robot, next page',

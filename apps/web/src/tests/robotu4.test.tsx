@@ -1106,7 +1106,8 @@ describe('데모 = 실기 꼴 · 서버 값(11-28)', () => {
     expect(box.textContent).toContain('이 로봇은 걷기 모드를 바꿀 수 없습니다');
   });
 
-  it('시뮬도 서버 robot_info 가 오면 상세에 자세 · 넘어짐은 서버 fallen 그대로(각도로 판단하지 않음)', () => {
+  // 12/08 18:54 팀장 「가」: 점검 「상세」 탭을 뺌(시안 B2-robot-v2) · Detail 새 자리가 정해지면 되살린다
+  it.skip('시뮬도 서버 robot_info 가 오면 상세에 자세 · 넘어짐은 서버 fallen 그대로(각도로 판단하지 않음)', () => {
     const info = (fallen: boolean) => ({ attitude: { roll: 0.9, pitch: 0 }, error_code: 0, fallen, fallen_source: 'imu_tilt_estimate' });
     mount('u-park', [...ON, SIM]); serve('r7', 's9');
     act(() => { push('s9', { robot_info: info(false) } as unknown as Partial<ScreenState>); });

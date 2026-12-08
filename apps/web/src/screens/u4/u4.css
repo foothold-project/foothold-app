@@ -791,3 +791,38 @@
 .u4 .right:not([data-u4-zoom]):has(.vslot [data-u4-return]) .ctl.dim:has(.talkhelp) .talk{top:-303px}
 .u4 .ctl.dim .btn.talkhelp,.u4 .right[data-u4-zoom] .zdock.dim>.btn.talkhelp{opacity:1;pointer-events:auto;filter:none}   /* 보기만 하는 단추라 조종권 · 잠금과 상관없이 */
 .u4 .right[data-u4-zoom] .zdock>.talkhelp{font-size:13px}
+/* 점검 · 로봇 설정 v2(팀장 12/08 18:54 · 시안 B2-robot-v2 「가」): 설정 탭과 같은 틀(머리 오른쪽 할 일 단추 · 걷기 카드 · 맨 끝 작은 짝 단추) */
+.u4 .chk.v2 .u4-check-tools{align-items:center;flex-wrap:nowrap}
+.u4 .chk.v2 .u4-check-tools .ttl,.u4 .set[data-u4-tab="settings"] .u4-check-tools .ttl{font-size:21px}
+.u4 .chkact{margin-left:auto;display:flex;align-items:center;gap:10px}
+.u4 .chkgo{height:40px;padding:0 18px;border:0;font-size:14px;cursor:pointer;font-family:inherit}
+.u4 .chkgo:disabled{opacity:.55;cursor:default}
+.u4 .chk.v2 .meas>.btn{height:40px;padding:0 16px;font-size:13.5px;gap:6px}
+.u4 .chk.v2 div.r{height:auto;min-height:56px}
+.u4 .chk.v2 div.r .rn{display:flex;flex-direction:column;justify-content:center;min-width:0;padding:8px 0}
+.u4 .chk.v2 div.r .rn em{font-style:normal;font-size:12.5px;font-weight:600;color:var(--mu2);margin-top:3px}
+.u4 .chk.v2 .sens{display:flex;gap:16px;margin-top:5px;font-size:12.5px;font-weight:600;color:var(--mu2);white-space:nowrap}
+.u4 .chk.v2 .sens b{color:var(--ink,#e9ecef);font-weight:800;margin-left:5px}
+.u4 .chk.v2 .sens i{display:inline-block;width:6px;height:6px;border-radius:50%;background:#00c389;margin-right:6px;vertical-align:1px}
+.u4 .chk.v2 .sens i.off{background:var(--mu2)}
+.u4 .chk.v2 .chkev{margin-top:26px}
+.u4 .chk.v2 .chkevh{padding:0 18px 6px;font-size:14px;font-weight:700;color:var(--mu2)}
+.u4 .set[data-u4-tab="settings"] .u4-check-tools{display:flex;align-items:center}
+.u4 .set .sgrp{font-size:14px;margin-top:20px}
+.u4 .set .gait4c{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:8px 0 4px}
+.u4 .set .gait4c button{height:78px;border-radius:12px;border:1px solid var(--line);background:transparent;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:5px;padding:0 14px;text-align:left;color:inherit;font:inherit;cursor:pointer}
+.u4 .set .gait4c button b{font-size:15.5px;display:flex;gap:8px;align-items:center}
+.u4 .set .gait4c button kbd{font:700 11px/1 inherit;color:var(--mu2);border:1px solid var(--line);border-radius:5px;padding:3px 5px}
+.u4 .set .gait4c button small{font-size:12.5px;font-weight:600;color:var(--mu2)}
+.u4 .set .gait4c button.on{border-color:rgba(0,195,137,.6);background:rgba(0,195,137,.08)}
+.u4 .set .gait4c button.on b{color:var(--pr3)}
+.u4 .set .sshift2{justify-self:end;display:flex}
+.u4 .set .sshift2 span{min-width:96px;justify-content:center}
+.u4 .set [data-u4-owner] .schg{margin-left:auto;padding:6px 14px;border-radius:10px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);font-size:13.5px;font-weight:700}
+.u4 .set [data-u4-wifi-change] .ic,.u4 .chk.v2 .meas .ic{width:15px;height:15px}
+.u4 .set [data-u4-wifi-change][aria-disabled]{color:var(--mu2);background:rgba(255,255,255,.03)}
+.u4 .set .smanage2{position:absolute;left:24px;right:24px;bottom:22px;display:flex;align-items:center;gap:10px;padding-top:16px;border-top:1px solid var(--line)}
+.u4 .set .smanage2 .snote{margin-right:auto;font-size:13px;font-weight:600}
+.u4 .set .smanage2 .btns{width:120px;height:40px;font-size:14px;font-family:inherit;cursor:pointer}
+.u4 .set .smanage2 .btns.sdel{color:#ff6b5a;background:rgba(255,77,79,.08);border-color:rgba(255,77,79,.25)}
+.proto.light .u4 .set .smanage2 .btns.sdel{color:#e04a2f}

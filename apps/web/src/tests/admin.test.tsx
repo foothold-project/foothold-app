@@ -144,7 +144,7 @@ describe('총괄 = 모든 권한: PC', () => {
     expect($('[data-u4-settings] input[aria-label="로봇 이름"]')).not.toBeNull();
     for (const k of ['[data-u4-cut]', '[data-u4-delete]']) expect($(k)!.getAttribute('aria-disabled')).toBeNull();
     expect($('[data-u4-settings] [data-transfer]')).not.toBeNull();
-    expect($('[data-u4-owner]')!.textContent).toContain('담당자 바꾸기');
+    expect($('[data-u4-owner]')!.textContent).toContain('바꾸기');   // 시안 v2: 값 + 「바꾸기」
     expect($('[data-admin-later]')).toBeNull();
     click(fleetRow(box, 'Go2-A')); settings();
     expect($('[data-manage]')).not.toBeNull();

@@ -163,8 +163,8 @@ describe('운영 관리자 로봇 탭 자리', () => {
     expect(box.querySelector('[aria-label="점검"]')).toBeNull();
     act(() => { box.querySelector<HTMLElement>('.u4 .seg2 [data-seg="점검"]')!.click(); });
     const pane = box.querySelector('[aria-label="점검"]')!;
-    expect(pane.querySelector('.ttl')!.textContent).toBe('순서 점검');
-    expect([...pane.querySelectorAll<HTMLElement>('[data-check]')].map((x) => x.firstChild!.nextSibling!.textContent)).toEqual(['서버', 'foothold-robot', 'Wi-Fi', '걷기 정책', '몸통', '센서', '배터리 · 관절']);
+    expect(pane.querySelector('.ttl')!.textContent).toBe('점검');   // 시안 v2: 서버 · foothold-robot 두 줄 = 「연결」 한 줄
+    expect([...pane.querySelectorAll<HTMLElement>('[data-check]')].map((x) => x.querySelector('.rn')!.firstChild!.textContent)).toEqual(['연결', 'Wi-Fi', '걷기 정책', '몸통', '센서', '배터리 · 관절']);
     // 서버 단계 = 이 화면의 실시간 연결. 시험에는 실시간 연결이 없어 첫 줄에서 막히고 그 아래 여섯 줄은 아직 안 잼(빈 동그라미) · 막힌 줄 아래 할 일 한 줄
     expect(pane.querySelector<HTMLElement>('[data-check="server"]')!.dataset.state).toBe('blocked');
     expect([...pane.querySelectorAll<HTMLElement>('[data-check]')].slice(1).every((x) => x.dataset.state === 'wait')).toBe(true);

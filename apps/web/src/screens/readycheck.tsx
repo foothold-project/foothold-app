@@ -73,7 +73,7 @@ export function ReadyCheck({ r, server, again }: { r: Robot; server: boolean; ag
 /** 로봇 탭 「순서 점검」 한 줄(팀장 12/02 16:38 B2 가): 앞 줄이 뒤 줄의 조건이 되는 차례로 위에서부터 잰다.
  *  ok = 통과 · blocked = 막힘(여기서 멈추고 그 아래에 까닭 · 할 일) · none = 서버가 값을 보내지 않음(회색 · 멈추지 않음) · skip = 이 종류는 재지 않음(시뮬 Wi-Fi · 회색) */
 export type SeqState = 'ok' | 'blocked' | 'none' | 'skip';
-export type SeqLine = { key: string; name: string; state: SeqState; value: string; /** 막혔을 때 그 줄 아래 한 줄(까닭 · 할 일) */ fix?: string; /** 마우스를 올리면 보일 긴 글 */ why: string };
+export type SeqLine = { key: string; name: string; state: SeqState; value: string; /** 막혔을 때 그 줄 아래 한 줄(까닭 · 할 일) */ fix?: string; /** 줄 이름 아래 작은 글(점검 v2 「연결」 줄의 foothold-robot 값) */ sub?: string; /** 마우스를 올리면 보일 긴 글 */ why: string };
 /** 점검이 읽는 실시간 값(rt state 의 일부 · 계약 LiveMetrics · gait · posture) */
 export type SeqLive = { metrics?: { link?: string | null; gait_mode?: string | null; policy_hz?: number | null; rtt_ms?: number | null; cam_fps?: number | null; lidar_hz?: number | null; depth_fps?: number | null; imu_hz?: number | null } | null;
   latency_ms?: number | null; gait?: { gait?: string | null } | null; posture?: { state?: string | null } | null } | null | undefined;
