@@ -338,3 +338,79 @@ def test_unlock_paths_need_a_fresh_body_check_not_the_grace():
     identity.check(started=clock())
     inputs.lowstate(low(4, sn=(0, 0)))
     assert gate.closed_cause() == 'identity_check_delayed'
+
+
+def test_check_finishing_past_one_second_latches_before_success_counts():
+    # Codex 12/08 16:57 막음 1: 998 ms 에 시작해 1,010 ms 에 끝난 조회가 성공으로 쳐져 기존 출력이 이어졌다.
+    # 공백은 마지막 성공 완료 ~ 이번 성공 완료로 잰다: 완료 때 1.0 s 를 넘었으면 반영 전에 래치.
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    fail[0] = True
+    clock.value += .995
+    with pytest.raises(TimeoutError):
+        identity.check()
+    inputs.lowstate(low(3, sn=(0, 0)))
+    assert gate.allowed() and gate.active is not None    # 995 ms 관문 검사: 유예
+    fail[0] = False
+    started = clock.value = clock.value + .003            # 998 ms 시작
+    def slow(_):
+        clock.value += .012                               # 1,010 ms 완료
+        return MAC, []
+    identity.query = slow
+    identity.check(started=started)
+    inputs.lowstate(low(4, sn=(0, 0)))
+    assert identity.valid()
+    assert not gate.allowed() and gate.active is None and session.core.latch and session.lease_id is None
+
+
+def _reapprove(gate, session):
+    session.receive(dict(t='field_approval', expires_at=time.time()+60))
+    gate.activate(object(), connect=lambda *_: (FakeSport(), FakeSport()), sink_factory=OfflineSink)
+
+
+def _recovered(clock, inputs, identity, n=3, seq=10):
+    for i in range(n):
+        clock.value += .05
+        identity.check(started=clock())
+        inputs.lowstate(low(seq+i, sn=(0, 0)))
+
+
+def test_recovered_short_failure_still_accepts_stop_unlock():
+    # Codex 12/08 16:57 막음 2: 확인 한 번 실패 → 주기 확인 세 번 성공 뒤에도 STOP 풀기 · 새 조종이 거절됐다.
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    fail[0] = True
+    clock.value += .05
+    with pytest.raises(TimeoutError):
+        identity.check()
+    fail[0] = False
+    _recovered(clock, inputs, identity)
+    assert identity.valid() and gate.allowed()
+    assert gate.fresh() and gate.active is not None       # STOP 풀기 · 이어 가기 관문 통과
+    session.unlock_verified({'t': 'unlock'})
+    assert gate.active is not None and gate.closed_by != 'identity_check_delayed'
+
+
+def test_after_a_latch_new_control_starts_once_checks_recover():
+    # 래치는 그때 있던 출력만 거둔다. 그 뒤 새 성공 확인이 있으면 「조종 시작」 다시 누름 (새 승인 · 새 조종권) 은 받는다.
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    fail[0] = True
+    clock.value += 1.01
+    with pytest.raises(TimeoutError):
+        identity.check()
+    inputs.lowstate(low(3, sn=(0, 0)))
+    assert not gate.allowed() and gate.active is None      # 공백 초과: 거둠
+    clock.value += .05
+    with pytest.raises(TimeoutError):
+        identity.check()                                   # 거둔 뒤에도 한 번 더 실패 (부하)
+    fail[0] = False
+    _recovered(clock, inputs, identity)
+    _reapprove(gate, session)
+    assert gate.active is not None
+    fail[0] = True
+    clock.value += .05
+    with pytest.raises(TimeoutError):
+        identity.check()                                   # 새 출력 뒤 짧은 실패 한 번 (유예 안)
+    fail[0] = False
+    _recovered(clock, inputs, identity, seq=20)
+    assert gate.fresh() and gate.active is not None        # 새 조종권 (lease) · STOP 풀기 관문 통과
+    session.receive({'t': 'lease', 'lease_id': 'lease-again'})
+    assert gate.active is not None and gate.closed_by != 'identity_check_delayed'

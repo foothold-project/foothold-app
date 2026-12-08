@@ -1,4 +1,5 @@
 """One readonly DDS subscription pair and WS; motion objects exist only in approval epochs."""
+import contextlib
 import asyncio
 from collections import deque
 from functools import cache
@@ -743,8 +744,9 @@ class Gate:
         if identity is None:
             return True
         try:
-            ok = (identity.valid() and self.identity_epoch == identity.failure_epoch
-                  and self.inputs.identity() == self.serial)
+            # 지난 실패 세대와의 일치는 묻지 않는다: 래치는 그때 있던 출력만 거두고, 지금 새 성공 (.20 s 안) 이면 받는다
+            # (Codex 12/08 16:57 막음 2 · 한 번 끊긴 뒤 「조종 시작」 · STOP 풀기 다시 누르면 됨)
+            ok = self._rebase_identity() and self.inputs.identity() == self.serial
         except (ValueError, PermissionError) as error:
             self.lock_evidence['identity_branch'] = getattr(error, 'lock_branch', 'unavailable')
             ok = False
@@ -752,6 +754,18 @@ class Gate:
             # 까닭은 「확인이 늦음」 으로 남긴다 (closed_cause 가 다시 잰 뒤에도 지우지 않음 · 서버 BODY_LINK → 앱 「로봇 본체와 연결이 끊겨 …」)
             self.revoke_with_cause(FRESH_REJECT_CAUSE)
         return ok
+
+    def _rebase_identity(self):
+        """지금 새로 성공한 기체 확인 (.20 s 안 · 다른 기체 증거 없음) 이면 실패 세대 · 래치 기준을 지금으로 옮긴다."""
+        identity = getattr(self.inputs, 'mac_identity', None)
+        if identity is None:
+            return True
+        with getattr(identity, '_lock', None) or contextlib.nullcontext():
+            if not identity.valid():
+                return False
+            self.identity_epoch = identity.failure_epoch
+            self.lapse_mark = getattr(identity, 'lapses', 0)
+        return True
 
     def _current_identity(self):
         try:
@@ -769,6 +783,8 @@ class Gate:
     def prepare_activation(self):
         if self.pending is None:
             return
+        if self.active is None:
+            self._rebase_identity()   # 새 출력은 지금 새 성공 확인을 기준으로 (지난 래치 · 실패 세대가 새 조종을 막지 않음)
         if not self.valid():
             self.revoke_with_cause(self.invalid_cause)
             return

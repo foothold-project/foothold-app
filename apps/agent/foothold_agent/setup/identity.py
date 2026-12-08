@@ -44,6 +44,7 @@ class MacIdentity:
         self.serial = mac_serial(mac)
         self.checked = float('-inf')
         self.ok_at = float('-inf')   # 마지막으로 성공한 확인의 시작 (실패해도 지우지 않음 · BODY_GRACE_S 유예용)
+        self.ok_done = float('-inf')  # 마지막 성공 확인이 끝난 시각 (공백은 완료 ~ 완료 · Codex 16:57 막음 1)
         self.lapses = 0              # 공백이 BODY_GRACE_S 를 넘은 횟수 (넘은 순간 래치 · 뒤 성공이 지우지 않음)
         self._lapsed_ok = None
         self.fault = False
@@ -82,8 +83,9 @@ class MacIdentity:
             with self._lock:
                 if self.fault or epoch != self.failure_epoch:
                     raise PermissionError('identity check superseded by failure')
-                self._lapse_locked(started)   # 이 성공 앞 공백이 이미 유예를 넘었으면 먼저 래치 (Codex 16:43 막음 1)
+                self._lapse_locked(self.now())   # 완료 시각 기준: 이 성공이 끝난 때 공백이 넘었으면 반영 전에 래치   # 이 성공 앞 공백이 이미 유예를 넘었으면 먼저 래치 (Codex 16:43 막음 1)
                 self.checked = self.ok_at = started
+                self.ok_done = self.now()
                 if self.unavailable:
                     logging.getLogger(__name__).warning('기체 확인 다시 확인됨')
                 self.unavailable = False
@@ -112,8 +114,8 @@ class MacIdentity:
         return not self.fault and 0 <= self.now()-self.checked < .20
 
     def _lapse_locked(self, at):
-        if (not math.isinf(self.ok_at) and at - self.ok_at >= BODY_GRACE_S and self._lapsed_ok != self.ok_at):
-            self._lapsed_ok = self.ok_at
+        if (not math.isinf(self.ok_done) and at - self.ok_done >= BODY_GRACE_S and self._lapsed_ok != self.ok_done):
+            self._lapsed_ok = self.ok_done
             self.lapses += 1
             self.failure_epoch += 1
             self.checked = float('-inf')
