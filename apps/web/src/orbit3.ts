@@ -22,29 +22,34 @@ export function orbitBack(u: Orbit3, dt: number): Orbit3 {
   return Math.abs(n.az) + Math.abs(n.el) + Math.abs(n.zoom - 1) < 1e-3 ? ORBIT0 : n;
 }
 /** 손 받기: 손 하나(마우스 끌기) = 돌림 · 둘 = 벌려 확대 · 휠 = 확대. get = 지금 몫 · turn = 바꿀 몫(받은 쪽이 moved · 그리기). 돌려주는 것 = 손 비우기 · 떼기 */
-export function dragOrbit(el: HTMLElement, get: () => Orbit3, turn: (u: Partial<Orbit3>) => void) {
+/** pan = 옮기기 받기(있을 때만): 오른쪽 끌기 · Shift 끌기 = 옮기기(OrbitControls 와 같은 손, 팀장 12/08 19:25 스캔 화면 뷰어). 오른쪽 클릭 목표가 있는 칸은 넘기지 않는다 */
+export function dragOrbit(el: HTMLElement, get: () => Orbit3, turn: (u: Partial<Orbit3>) => void, pan?: (dx: number, dy: number) => void) {
   const fingers = new Map<number, { x: number; y: number }>();
+  let panning = false;
   const spread = () => { const [a, b] = [...fingers.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
-  const pDown = (e: PointerEvent) => { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { el.setPointerCapture(e.pointerId); } catch { /* 시험 · 옛 브라우저 */ } };
+  const pDown = (e: PointerEvent) => { if (!fingers.size) panning = !!pan && (e.button === 2 || e.shiftKey); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { el.setPointerCapture(e.pointerId); } catch { /* 시험 · 옛 브라우저 */ } };
   const pMove = (e: PointerEvent) => {
     const p = fingers.get(e.pointerId); if (!p) return;
+    if (panning && pan && fingers.size === 1) { const dx = e.clientX - p.x, dy = e.clientY - p.y; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (dx || dy) pan(dx, dy); return; }
     const u = get();
     if (fingers.size === 1) { const dx = e.clientX - p.x, dy = e.clientY - p.y; fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (dx || dy) turn({ az: u.az - dx * ORBIT_DRAG, el: clamp(u.el + dy * ORBIT_DRAG, [-1.5, 1.5]) }); return; }
     const d0 = spread(); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); const d1 = spread();
     if (d0 > 0 && d1 > 0 && d0 !== d1) turn({ zoom: clamp(u.zoom * (d0 / d1), ORBIT_ZOOM) });
   };
-  const pUp = (e: PointerEvent) => { fingers.delete(e.pointerId); };
+  const pUp = (e: PointerEvent) => { fingers.delete(e.pointerId); if (!fingers.size) panning = false; };
+  const menu = (e: Event) => { if (pan) e.preventDefault(); };   // 오른쪽 끌기 = 옮기기: 브라우저 메뉴를 띄우지 않음
   const wheel = (e: WheelEvent) => { e.preventDefault(); turn({ zoom: clamp(get().zoom * Math.exp(wheelPx(e) * WHEEL_K), ORBIT_ZOOM) }); };
   const ups = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
   el.style.touchAction = 'none';
   el.addEventListener('pointerdown', pDown); el.addEventListener('pointermove', pMove);
   for (const k of ups) el.addEventListener(k, pUp);
   el.addEventListener('wheel', wheel, { passive: false });
+  el.addEventListener('contextmenu', menu);
   return {
-    clear: () => fingers.clear(),
+    clear: () => { fingers.clear(); panning = false; },
     dispose: () => {
       fingers.clear();
-      el.removeEventListener('pointerdown', pDown); el.removeEventListener('pointermove', pMove); el.removeEventListener('wheel', wheel);
+      el.removeEventListener('pointerdown', pDown); el.removeEventListener('pointermove', pMove); el.removeEventListener('wheel', wheel); el.removeEventListener('contextmenu', menu);
       for (const k of ups) el.removeEventListener(k, pUp);
     },
   };

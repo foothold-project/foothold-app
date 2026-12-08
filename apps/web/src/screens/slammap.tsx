@@ -7,6 +7,7 @@ import type { MappingGridTile, MappingOdom, MappingProgress, MappingVoxelPage } 
 import { ApiFail, api } from '../api';
 import type { DriveFeed, Pose } from '../drivemedia';
 import { Lidar3D } from '../lidar3d';
+import { WHEEL_K, wheelPx } from '../orbit3';
 import { COL, COL_DARK, DARK_BASE, HATCH, OccLegend, RGB } from '../occmap';
 import { useTheme } from '../theme';
 import { QEmpty } from '../quad';
@@ -219,6 +220,8 @@ export function addTrail(tr: readonly Pose[], p: Pose | null): readonly Pose[] {
  *  mini = 폰 스캔 작은 칸(시안 u14_2 .sm · u7_6 결 · W74): 바탕 없이(어두운 칸이 비침) 본 바닥은 옅게 · 벽은 밝게, 3D 칸(라이다 점)은 위에서 본 점, 걸은 길(trail) 선, 로봇은 점 + 앞 방향 */
 export function SlamGrid({ pic, over, hideBase = false, legend = true, mini = false, trail }: { pic: SlamPic; over?: Over | null; hideBase?: boolean; legend?: boolean; mini?: boolean; trail?: readonly Pose[] }) {
   const ref = useRef<HTMLCanvasElement>(null), cache = useRef(new Map<string, { seq: number; img: HTMLCanvasElement; dark: boolean }>()), draw = useRef(() => {});
+  /** 손댄 보기(팀장 12/08 19:25 「뷰어 조작이 안 되네」): 끌기 = 옮기기 · 휠 = 누른 자리 둘레 확대 · 두 번 누름 = 맞춤으로. 맞춘 그림 위에 얹는 몫(z 배 · px · py css px). 폰 작은 칸(mini)은 없음 */
+  const view = useRef({ z: 1, px: 0, py: 0 });
   const dark = !useTheme()[1] && !mini;   // 어둠 판: 검은 바탕 · 밝은 벽 · 안 본 곳 빗금(w93 u7_6 · u7_8) · 폰 작은 칸(mini)은 제 색
   draw.current = () => {
     const cv = ref.current, g = cv?.getContext?.('2d');
@@ -244,8 +247,9 @@ export function SlamGrid({ pic, over, hideBase = false, legend = true, mini = fa
     for (const q of base) { x0 = Math.min(x0, q.x0); y0 = Math.min(y0, q.y0); x1 = Math.max(x1, q.x0 + q.w * RES); y1 = Math.max(y1, q.y0 + q.h * RES); }
     if (r) { x0 = Math.min(x0, r.x - 1); y0 = Math.min(y0, r.y - 1); x1 = Math.max(x1, r.x + 1); y1 = Math.max(y1, r.y + 1); }
     if (!(x1 > x0)) return;
-    const k = Math.min(W / (x1 - x0 + 1), H / (y1 - y0 + 1)), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-    const X = (x: number) => W / 2 + (x - cx) * k, Y = (y: number) => H / 2 - (y - cy) * k;
+    const u = mini ? { z: 1, px: 0, py: 0 } : view.current;
+    const k = Math.min(W / (x1 - x0 + 1), H / (y1 - y0 + 1)) * u.z, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const X = (x: number) => W / 2 + u.px * dpr + (x - cx) * k, Y = (y: number) => H / 2 + u.py * dpr - (y - cy) * k;
     g.imageSmoothingEnabled = false;
     for (const q of base) {
       let c = cache.current.get(q.key);
@@ -294,6 +298,31 @@ export function SlamGrid({ pic, over, hideBase = false, legend = true, mini = fa
     if (ro && ref.current) ro.observe(ref.current);
     return () => ro?.disconnect();
   }, []);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || mini) return undefined;
+    let at: { id: number; x: number; y: number } | null = null;
+    const down = (e: PointerEvent) => { at = { id: e.pointerId, x: e.clientX, y: e.clientY }; try { el.setPointerCapture(e.pointerId); } catch { /* 시험 · 옛 브라우저 */ } };
+    const move = (e: PointerEvent) => {
+      if (!at || at.id !== e.pointerId) return;
+      const v = view.current; v.px += e.clientX - at.x; v.py += e.clientY - at.y; at = { id: e.pointerId, x: e.clientX, y: e.clientY }; draw.current();
+    };
+    const up = () => { at = null; };
+    const wheel = (e: WheelEvent) => {   // 누른 자리가 제자리에 남게 확대(orbit3 과 같은 배율 셈)
+      e.preventDefault();
+      const v = view.current, b = el.getBoundingClientRect(), f = Math.exp(-wheelPx(e) * WHEEL_K), z = Math.min(Math.max(v.z * f, 0.25), 40), g = z / v.z;
+      const mx = e.clientX - b.left - b.width / 2, my = e.clientY - b.top - b.height / 2;
+      v.px = mx - (mx - v.px) * g; v.py = my - (my - v.py) * g; v.z = z; draw.current();
+    };
+    const fit = () => { view.current = { z: 1, px: 0, py: 0 }; draw.current(); };
+    el.style.touchAction = 'none'; el.style.cursor = 'grab';
+    el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    el.addEventListener('wheel', wheel, { passive: false }); el.addEventListener('dblclick', fit);
+    return () => {
+      el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
+      el.removeEventListener('wheel', wheel); el.removeEventListener('dblclick', fit);
+    };
+  }, [mini]);
   return <div style={{ position: 'absolute', inset: 0 }}>
     <canvas ref={ref} width={640} height={400} role="img" aria-label="위에서 본 지도" data-slam-tiles={hideBase ? 0 : pic.patches.length} data-over-cells={over ? over.cells.length : undefined} data-slam-robot={pic.pose ? '' : undefined} data-slam-trail={mini ? trail?.length ?? 0 : undefined} data-slam-dots={mini ? pic.n : undefined}
       style={{ display: 'block', width: '100%', height: '100%' }} />
