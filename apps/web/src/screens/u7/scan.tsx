@@ -188,7 +188,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const pickShown = picking && !m.open && !p;
   // 3D 칸(팀장 12/09 02:08 「조종 뷰처럼」): 실기 = 로봇 탭 라이다 칸과 같은 누적 판 · 모의 = 시뮬 라이다를 쌓은 판(mk.cloud). 두 번 누름 = 화면 가득(로봇 탭 3D 칸과 같은 useBigView)
   const real3d = useScanLidar(mock ? null : robot ?? null, !mock && !pickShown), big3d = useBigView();
-  const cloud = mock ? mk.cloud : real3d;
+  const cloud = mock ? mk.cloud : real3d, slam3d = !mock && real3d.n === 0;   // 실기 · 조종용 라이다 쌓은 점 0 = 옛 SLAM 3D 표시(Codex 03:08)
   // 이 층에 시뮬 월드가 없음 = 시뮬 줄은 고르기 전에 회색 · 「이 층 시뮬 없음」(LIST 27 · 고른 뒤에야 「옮기지 못했습니다」 가 뜨던 것)
   // 층의 시뮬 월드를 확인하기 전 · 확인 실패 = 시뮬 줄만 잠금(실기 줄은 그대로). 실패 줄을 누르면 다시 확인(Codex 검증 27 · 조회 전 누르면 창이 닫히던 경합)
   const [worldOf, setWorldOf] = useState<{ floor: string; has: boolean | null; err?: boolean } | null>(null), [worldAgain, setWorldAgain] = useState(0);
@@ -587,13 +587,16 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     <div className="pane u7-scan3d" ref={big3d.el} style={big3d.big ? BIG_3D : { right: '24px', top: '160px', width: '472px', height: '380px', overflow: 'hidden', padding: '0' }} aria-label="실시간 3D"
       onDoubleClick={big3d.dbl} title={big3d.big ? undefined : '더블클릭하면 화면 가득 봅니다'} {...(big3d.big ? { 'data-scan-3d-big': '' } : {})}>
       {backdrop && <div className="u7-scan-backdrop vox" aria-hidden="true" data-scan-backdrop="3d" />}
-      {/* 머리 줄 = 쌓은 점 수 · 보기 고르기(점과 겹치지 않게 칸 위 줄). 화면 가득이면 「돌아가기」 오른쪽으로 */}
+      {/* 실기에서 조종용 라이다가 비었거나 없으면(쌓은 점 0) 옛 SLAM 3D 표시 그대로(받은 3D 칸 · 위에서/3D 상자 · 높이 범례). Codex 03:08 막음: 실기 점이 안 보이는 일 없게 */}
+      {slam3d ? <>{pic.n > 0 && <div className="row" style={{ position: 'absolute', left: big3d.big ? '170px' : '18px', top: big3d.big ? '34px' : '16px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}><Ic d={I.box} s={16} />받은 3D 칸 {pic.n.toLocaleString('ko-KR')}</div>}
+      <div style={{ position: 'absolute', left: '0', right: '0', top: big3d.big ? '0' : '44px', bottom: '0' }} data-scan-cloud="slam"><SlamView pic={pic} empty="" first3d /></div></>
+      : <>{/* 머리 줄 = 쌓은 점 수 · 보기 고르기(점과 겹치지 않게 칸 위 줄). 화면 가득이면 「돌아가기」 오른쪽으로 */}
       <div className="row" style={{ position: 'absolute', left: big3d.big ? '170px' : '18px', right: '10px', top: big3d.big ? '26px' : '8px', height: '36px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}>
         <Ic d={I.box} s={16} />쌓은 점{cloud.n > 0 && ` ${cloud.n.toLocaleString('ko-KR')}`}
         <span className="g dk" style={{ position: 'relative', marginLeft: 'auto', height: '34px', padding: '0 3px', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '2px' }} role="group" aria-label="점구름 보기">
           {(['top', '3d'] as const).map((k) => <button key={k} type="button" className="u7-seg" aria-pressed={cloudV === k} data-mock-view={k} onClick={() => setCloudV(k)}>{k === 'top' ? '위에서' : '3D'}</button>)}</span></div>
       <div style={{ position: 'absolute', left: '0', right: '0', top: big3d.big ? '0' : '50px', bottom: '0' }} data-mock-cloud={cloudV} data-scan-cloud={mock ? 'mock' : 'real'}>
-        <LidarMap key={cloudV} feed={cloud} empty="" start={cloudV} fit={mock ? mk.fit : undefined} real={!mock && !cur?.sim} bare compact={!big3d.big} rear={false} like={SMALL_PANE} /></div>
+        <LidarMap key={cloudV} feed={cloud} empty="" start={cloudV} fit={mock ? mk.fit : undefined} real={!mock && !cur?.sim} bare compact={!big3d.big} rear={false} like={SMALL_PANE} /></div></>}
       {big3d.big && <ZBack go={() => big3d.set(false)} mark="data-scan-3d-back" />}</div>
     {/* 시안 카메라 칸 = 로봇 영상(카메라 · 라이다, 로봇 탭과 같은 DriveView) + 조종할 수 있으면 조이스틱 둘(로봇 탭 Stick · 같은 useServerDrive) */}
     <div className="pane u7-scancam" style={{ right: '24px', top: '556px', width: '472px', bottom: '24px', overflow: 'hidden', padding: '0' }} data-scan-cam={ch}

@@ -27,6 +27,16 @@ const scanAddr = async (f = 'f1') => { const was = location.href; history.replac
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 import { rt } from '../rt';
+/** 조종용 라이다 받은 판(Codex 03:08 재현): null = 실제 drivemedia 그대로(점 없음 = 실기 NO_DATA 와 같은 빈 판) · 값 = 그 판을 lidar 로 돌려줌 */
+let lidarFeed: import('../drivemedia').DriveFeed | null = null;
+vi.mock('../drivemedia', async (orig) => {
+  const m = await orig<typeof import('../drivemedia')>();
+  return { ...m, useDriveFeed: (...a: Parameters<typeof m.useDriveFeed>) => { const f = m.useDriveFeed(...a); return a[1] === 'lidar' && lidarFeed ? lidarFeed : f; } };
+});
+const lidarAt = (ver: number, x0: number, n = 40): import('../drivemedia').DriveFeed => {
+  const xyz = new Float32Array(n * 3); for (let i = 0; i < n; i++) { xyz[i * 3] = x0 + (i % 8) * 0.5; xyz[i * 3 + 1] = Math.floor(i / 8) * 0.5; xyz[i * 3 + 2] = 0.3; }
+  return { state: 'live', why: '', at: Date.now(), seq: ver, img: '', xyz, n, frame: 'odom', truncated: false, ver, range: null, pose: { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 } as never };
+};
 const LEE: User = { id: 'o1', username: 'lee', display_name: '이운영', role: 'OPERATOR', locked: false, robot_ids: ['r-a'], created_at: '2026-10-19T00:00:00Z' };
 let allowed = true, sim = false;
 const robot = (): RobotSummary => ({ id: 'r-a', name: 'Go2-A', model: 'unitree_go2', owner: { id: LEE.id, display_name: LEE.display_name }, simulation: sim, server_drive_allowed: allowed,
@@ -111,7 +121,7 @@ async function open(take = true) {
 const gaitSent = (w: FakeWS) => w.of('gait').map((m) => m.gait);
 
 beforeEach(() => { VS = new FakeVox(SID); allowed = true; sim = false; gait = { gait: 'sport', available: ['classic', 'sport'] }; vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); kept.d = null; clearPlans(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); demoReset(); });
+afterEach(() => { lidarFeed = null; act(() => root?.unmount()); root = null; box?.remove(); kept.d = null; clearPlans(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); demoReset(); });
 
 describe('W132 스캔 시작 · 걸음 (mai 03:06: Classic 은 서버가 slam/start 안에서 · 화면은 걸음 바꾸기를 부르지 않음)', () => {
   it('Sports 인 로봇: 칩 「Sports Mode · Classic 아님」 · 한 줄 · 스캔 시작 = gait 없이 바로 slam/start (결정 대기 · 안 부름)', async () => {
@@ -189,11 +199,33 @@ describe('W132 실시간 · 저장 · GLIM · 실패', () => {
     await wait(1100); await flush(); await wait(300); await flush();
     expect(Number($('[data-slam-boxes]')!.dataset.slamBoxes)).toBeGreaterThan(n0);
     expect($('[data-scan-walk="points"]')!.textContent).toContain('5.2 만');
-    // 12/09 02:08: 3D 칸은 조종 뷰 라이다와 같은 쌓은 점(머리 「쌓은 점」) · 「받은 3D 칸」 수는 화면에 없음(지도 칸 왼쪽 아래 줄에는 2D 조각만)
-    expect(dlg().textContent!.split('받은 3D 칸').length - 1).toBe(0);
-    expect($('[data-scan-cloud="real"]')).toBeTruthy();
+    // W145 · GATE 34194de4: 「받은 3D 칸」 수는 3D 칸 머리 한 곳(지도 칸 왼쪽 아래 줄에는 2D 조각만)
+    expect(dlg().textContent!.split('받은 3D 칸').length - 1).toBe(1);
     expect($('[data-progress]')!.textContent).not.toContain('받은 3D 칸');
     expect($('[data-progress]')!.textContent).toContain('받은 2D 조각');
+  });
+
+  it('Codex 03:08 재현: 실기 · 조종용 라이다가 비면 3D 칸 = 옛 SLAM 3D(받은 3D 칸 · 3D 상자) · 라이다 판이 오면 쌓은 점 40 → 80 → 80', async () => {
+    gait = { gait: 'classic', available: ['classic'] };
+    let now: MappingProgress | null = null;
+    VS = new FakeVox(SID);
+    const many = Array.from({ length: 240 }, (_, i) => [i % 20, Math.floor(i / 20), 0] as [number, number, number]);
+    serve(() => now, { 'POST /robots/r-a/slam/start': () => { now = prog('RUNNING', { voxels: vox(1, many) }); return { status: 202, body: now }; } });
+    await open();
+    await click(btn('스캔 시작', dlg()));
+    await wait(1100); await flush(); await wait(300); await flush();
+    const pane = $('.u7-scan3d')!;
+    expect(pane.querySelector('[data-scan-cloud="slam"]')).toBeTruthy();
+    expect(pane.textContent).toContain('받은 3D 칸 240');
+    expect(pane.textContent).toContain('3D 상자');
+    expect(pane.querySelector('[data-scan-cloud="real"]')).toBeNull();
+    lidarFeed = lidarAt(1, 0); await wait(1100); await flush();
+    expect($('.u7-scan3d [data-scan-cloud="real"]')).toBeTruthy();
+    expect($('.u7-scan3d')!.textContent).toContain('쌓은 점 40');
+    lidarFeed = lidarAt(2, 10); await wait(1100); await flush();
+    expect($('.u7-scan3d')!.textContent).toContain('쌓은 점 80');
+    lidarFeed = lidarAt(2, 10); await wait(1100); await flush();
+    expect($('.u7-scan3d')!.textContent).toContain('쌓은 점 80');
   });
 
   it('스캔 끝내기 → 저장 단계(GLIM now) → SAVED + 후처리 GLIM → TOPVIEW → DONE 이면 지도 목록을 다시 받아 실측 지도(v3) 선택', async () => {
