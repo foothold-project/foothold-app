@@ -559,3 +559,59 @@ def test_rebuilt_output_starts_latched_so_the_inner_unlock_can_confirm_the_stop(
     _recovered(clock, inputs, identity)
     _activate(gate)
     assert gate.active is not None and gate.active.sink.feedback_context()[1] is True
+
+
+def test_start_pressed_while_the_sdk_is_being_built_is_taken_once_the_output_is_up():
+    # Codex 18:52 막음 A: prepare_activation 뒤 · finish_activation 전 (SDK 초기화 중) 의 「조종 시작」 도 둔다.
+    clock, inputs, identity, fail, gate, session = _latched_and_recovered()
+    fail[0] = False
+    _recovered(clock, inputs, identity)
+    epoch = gate.epoch
+    assert gate.prepare_activation() is not None and gate.pending is None and gate.rearm is None
+    session.receive({'t': 'lease', 'lease_id': 'lease-2', 'holder_type': 'USER'})   # SDK 초기화 중
+    assert session.lease_id is None and session.parked_lease is not None
+    gate.finish_activation((FakeSport(), FakeSport()), epoch=epoch, sink_factory=OfflineSink)
+    session.tick()
+    assert session.lease_id == 'lease-2' and gate.active is not None and gate.activating is None
+
+
+def test_new_approval_during_a_short_check_gap_without_output_waits_instead_of_revoking():
+    # Codex 18:52 막음 B: 재연결 직후 (출력 · lease 없음) 300 ms 확인 실패 중 새 승인. 회수 (body_link_revoked) 로 보고하지 않는다.
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    session.disconnect()
+    assert gate.active is None and session.lease_id is None
+    session.connect()
+    fail[0] = True
+    clock.value += .3
+    with pytest.raises(TimeoutError):
+        identity.check()
+    inputs.lowstate(low(3, sn=(0, 0)))
+    session.receive(dict(t='field_approval', expires_at=time.time()+90))
+    state = session._state()
+    assert state['field_gate'] == 'CLOSED' and state['field_gate_cause'] != 'body_link_revoked'
+    assert gate.rearm is not None and gate.body_hold is False
+    fail[0] = False
+    _recovered(clock, inputs, identity)
+    _activate(gate)
+    assert gate.active is not None and gate.active.sink.feedback_context()[1] is True   # 잠긴 채
+
+
+def test_held_output_lost_over_a_second_is_still_reported_as_revoked_after_a_new_approval():
+    # 막음 B 의 고침이 실제 회수 (출력을 쥔 채 1 s 넘게 끊김) 는 바꾸지 않는다.
+    clock, inputs, identity, fail, gate, session = _latched_and_recovered()
+    session.receive(dict(t='field_approval', expires_at=time.time()+90))
+    assert session._state()['field_gate_cause'] == 'body_link_revoked'
+
+
+def test_rebuild_canceled_by_approval_off_does_not_latch_a_later_output():
+    # Codex 18:52 차이 C: 다시 만드는 중 승인 철회로 epoch 가 바뀌면 그 「잠긴 채 시작」 표시도 버린다.
+    clock, inputs, identity, fail, gate, session = _latched_and_recovered()
+    fail[0] = False
+    _recovered(clock, inputs, identity)
+    epoch = gate.epoch
+    assert gate.prepare_activation() is not None
+    session.receive(dict(t='field_approval', expires_at=None))
+    gate.finish_activation((FakeSport(), FakeSport()), epoch=epoch, sink_factory=OfflineSink)
+    assert gate.active is None
+    _reapprove(gate, session)
+    assert gate.active is not None and gate.active.sink.feedback_context()[1] is False

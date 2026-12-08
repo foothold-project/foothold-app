@@ -411,9 +411,12 @@ class GatedSession(DriveSession):
         if kind == 'lease':
             self.parked_lease = None   # 서버의 마지막 lease 프레임만 다시 쓴다
         if not (getattr(self.gate, 'fresh', self.gate.allowed)() if new_lease else self.gate.allowed()):   # 조종 시작은 유예 없이 새 기체 확인
-            if new_lease and (getattr(self.gate, 'rearm', None) is not None or getattr(self.gate, 'pending', None) is not None):
+            activating = getattr(self.gate, 'activating', None)
+            if new_lease and (getattr(self.gate, 'rearm', None) is not None or getattr(self.gate, 'pending', None) is not None
+                              or (activating is not None and activating == self.gate.epoch)):
                 # 결함 3 · Codex 18:03 막음 2: 기체 확인 회복 뒤 출력을 다시 만드는 중에 온 「조종 시작」. 서버는 lease 를
                 # 다시 보내지 않으므로 두었다가 출력이 생기고 새 확인이 되면 한 번 받는다 (tick).
+                # Codex 18:52 막음 A: SDK 초기화 중 (prepare_activation 뒤 · finish_activation 전) 에 온 것도 같다.
                 self.parked_lease = frame
             if (self.connected and not self.reconnect_required and isinstance(frame, dict)
                     and frame.get('t') == 'stop' and server_cause(frame) in ('unknown', 'user_stop')):
@@ -566,6 +569,10 @@ class Gate:
         self.remember = remember
         self.deadline = float('-inf')
         self.epoch = 0
+        # SDK 초기화 중인 출력의 epoch (prepare_activation 이 승인을 내준 때 · finish_activation 이 지움). epoch 가 바뀌면 무효
+        self.activating = None
+        # 기체 확인 회복으로 다시 만드는 출력의 epoch (잠긴 채 시작). epoch 가 바뀌면 무효 (Codex 18:52 차이 C)
+        self.rearmed = None
         # 마지막으로 거둔 출력이 링크 끊김 때문이었다: 다시 붙어 만든 새 출력의 첫 정지도 Move(0) 만 (걸음 모드 유지)
         self.link_revoked = False
         # Even a failed unlock query followed by a successful background check
@@ -589,6 +596,7 @@ class Gate:
             self.closed_by = "approval_revoked"   # 표시용 까닭: 기다리던 승인 · 앞선 본체 까닭보다 지금 승인 비움 (Codex 12/03 반려)
             return
         cause = "approval_revoked" if expiry is None else "approval_invalid"
+        approval = None
         try:
             expiry = timestamp(expiry)
             # Duplicate delivery is harmless; it cannot extend a monotonic epoch.
@@ -608,6 +616,16 @@ class Gate:
                 raise PermissionError('preflight and current identity required')
         except (ValueError, TypeError, PermissionError, OverflowError) as error:
             self.lock_evidence['identity_branch'] = getattr(error, 'lock_branch', 'unavailable')
+            if cause in BODY_CHECK_CAUSES and approval is not None and self.active is None:
+                # Codex 18:52 막음 B: 출력 없이 (재연결 직후 등) 기체 확인이 잠깐 안 될 때 온 새 승인. 거둘 출력 · lease 가
+                # 없으므로 회수 (body_link_revoked → 서버가 사람 lease 를 풂) 가 아니다. 승인만 두고 확인을 기다린다:
+                # 확인이 회복되면 prepare_activation 이 잠긴 채 출력을 만든다. 출력을 쥔 채 끊긴 경우는 valid() 가 거둔다.
+                self.closed_by = cause
+                self.pending, self.rearm = None, approval
+                self.epoch += 1   # 진행 중인 출력 만들기는 버린다 (승인 바뀜)
+                self.last_expiry = expiry
+                self.deadline = self.now()+max(0., expiry-self.wall())
+                return
             self.revoke_with_cause(cause)
             return
         if self.active is not None and self.valid():
@@ -815,7 +833,7 @@ class Gate:
     def prepare_activation(self):
         if self.pending is None and self.rearm is not None and self.active is None and self._rebase_identity():
             self.pending, self.rearm = self.rearm, None   # 기체 확인 회복: 서버 승인은 그대로, 출력만 다시 (잠긴 채 · lease 없음)
-            self.rearmed = True
+            self.rearmed = self.epoch
         if self.pending is None:
             return
         if self.active is None:
@@ -831,11 +849,14 @@ class Gate:
         # issues no Move; output will start latched with no retained lease.
         if self.remember is not None:
             self.remember(approval.expires_at)  # durable before constructing any motion client
+        self.activating = self.epoch
         return approval
 
     def finish_activation(self, clients, *, epoch, sink_factory=Go2Sink):
         # SDK initialization may be slow. No output object/workers may be
         # installed after an intervening revocation, reconnect or ID change.
+        if self.activating == epoch:
+            self.activating = None
         if epoch != self.epoch:
             return
         if not self.valid():
@@ -846,11 +867,11 @@ class Gate:
             return
         feedback = self.inputs.feedback
         sink = sink_factory(*clients, phone_watchdog=True)
-        if getattr(self, 'rearmed', False):
+        if self.rearmed is not None and self.rearmed == epoch:
             # 다시 만든 출력은 잠기지 않은 채 생겨 Core 잠금 (거둘 때) 의 정지 확인 (stop_requested) 이 오지 않았다: 내부 풀기
             # (ResumeGate.request) 가 조용히 멈춰 다시 잡은 뒤 첫 키 · 막대 입력이 버려짐 (demo-fix-1405 18:56 run9).
             # 새 출력도 거두기 전처럼 정지로 잠가 정지 확인 → 내부 풀기가 이어지게 한다. 걸음 모드는 두는 Move(0) 정지.
-            self.rearmed = False
+            self.rearmed = None
             if hasattr(sink, 'link_stop'):
                 sink.link_stop()
             sink.apply(MotionCommand('stop'), source='server')
