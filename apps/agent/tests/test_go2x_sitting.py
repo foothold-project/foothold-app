@@ -185,3 +185,22 @@ def test_seated_still_stop_is_confirmed_like_stock_sit():
     assert session.core.st['stop_requested'] is True
     assert session._state()['stop_ref'] == 42
     assert sink.latched and session.core.latch
+
+
+def test_seated_stand_down_waits_for_the_body_to_stand_after_rise_sit():
+    # Codex 12/08 15:08 막음 2: RiseSit 이 0 을 돌려줘도 몸이 계속 앉아 있으면 StandDown 을 내지 않고, 시한 뒤 실패 (거짓 성공 없음)
+    from foothold_agent.go2_direct.chain import STEP_S
+    clock, sink, normal, _, session, client, _, frame = seated_rig()
+    normal.RiseSit = lambda: normal.calls.append(('RiseSit', ())) or 0
+    normal.StandDown = lambda: normal.calls.append(('StandDown', ())) or 0
+    send(frame, 'StandDown')
+    n = 600
+    for _ in range(int(STEP_S * 10) + 30):
+        clock.value += .1
+        n += 1
+        seat(session.feedback, n)
+        session.feedback.consume(client)
+        frame('ping'); sink.drain()
+    assert [name for name, _ in normal.calls if name not in ('Move', 'StopMove')] == ['RiseSit']
+    r = sink.actions.result
+    assert r['request_id'] == 'request' and r['status'] == 'FAILED' and r['code'] == 'PREP_TIMEOUT', r

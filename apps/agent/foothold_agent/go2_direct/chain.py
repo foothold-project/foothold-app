@@ -202,4 +202,10 @@ class Chain:
         if kind == 'key':   # 앞 단계 키 (StandUp · RiseSit) 는 정책 (서서 걷기) 으로 돌아와야 끝
             status = s.runner.status() if s.runner is not None else None
             return status is not None and status['phase'] == 'policy'
-        return not s.actions.busy and s._posture is None
+        if not (not s.actions.busy and s._posture is None):
+            return False
+        if (kind, name) in (('action', 'RiseSit'), ('posture', 'stand_up')):
+            # 일어서기 앞 단계는 몸이 섰을 때 (자세 STANDING) 끝. SDK 접수만으로 다음 동작 (StandDown 등) 을 내지 않는다
+            # (Codex 12/08 15:08 막음 2: RiseSit 0 뒤 계속 앉아 있는데 StandDown). 시한 (STEP_S) 넘으면 PREP_TIMEOUT 실패
+            return s._posture_sample().get('state') == 'STANDING'
+        return True

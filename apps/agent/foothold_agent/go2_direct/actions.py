@@ -59,14 +59,15 @@ GESTURE_STATES = frozenset({1006, 1008, 1013})
 GESTURES = frozenset('Hello Stretch Content Dance1 Dance2 Scrape Heart Greet'.split())
 
 
-def reached(action, args, sample):
-    """늦은 회신 동작이 몸에서 목표에 닿았나. 표에 없는 동작은 몸으로 확인하지 않는다 (시한 뒤 TIMEOUT)."""
+def reached(action, args, sample, before=None):
+    """늦은 회신 동작이 몸에서 목표에 닿았나. 표에 없는 동작은 몸으로 확인하지 않는다 (시한 뒤 TIMEOUT).
+    before: 보내기 전 motion_state. 몸짓은 그 값에서 몸짓 상태값으로 바뀌었을 때만 (Codex 15:08 막음 1: 요청 전부터 1013 이면 아님)."""
     if action in TARGET_STATE:
         return sample.get('state') == TARGET_STATE[action]
     if action == 'ClassicWalk':
         return bool(args) and sample.get('motion_state') == (2010 if args[0] else 100)
     if action in GESTURES:
-        return sample.get('motion_state') in GESTURE_STATES
+        return sample.get('motion_state') in GESTURE_STATES and sample.get('motion_state') != before
     return False
 
 
@@ -380,7 +381,7 @@ class Actions:
             s._urgent = True
             s._stop_requested.set()
             self.report(active['request_id'], active['action'], 'FAILED', 'TIMEOUT', active.get('sdk_code'))
-        elif sample.get('sequence', -1) > active['before'][2] and reached(active['action'], active.get('args', ()), sample):
+        elif sample.get('sequence', -1) > active['before'][2] and reached(active['action'], active.get('args', ()), sample, active['before'][1]):
             self.report(active['request_id'], active['action'], 'SUCCEEDED', 'BODY_CONFIRMED', active.get('sdk_code'))
             if active['action'] in EXECUTION_MAX_S and active.get('hold', True):
                 self.executing = dict(active, unconfirmed=False, accepted_at=s.now(),

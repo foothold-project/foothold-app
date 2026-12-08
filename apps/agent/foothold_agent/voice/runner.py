@@ -1670,16 +1670,27 @@ class Runner:
     def _gray_done(self, job, kind, last, note):
         """확인 결과 (잠금 안). 아님 · 그새 정지 · 조종권 · 깨움 설정이 바뀜이면 명령을 하나도 내지 않는다 (Codex 12/08 막음 4).
         깨움이 맞으면 그동안 쥔 말을 깨운 창의 말로 판정하고, 한 호흡 명령이면 그 말을 명령으로, 정지면 바로 정지."""
-        if self.gray_job is not job:
-            if kind == 'stop' and last:   # 정지는 늦어도 버리지 않는다
-                self._stop_now(last.get('heard', ''))
-            return
-        self.gray_job = None
-        self.flow.heard_log = note
-        self._trace(f'wake_gray_{kind}', job['t0'], ())
-        if kind == 'stop':
-            self.flow.until = None
-            self._stop_now((last or {}).get('heard', ''))
+        current = self.gray_job is job
+        if current:
+            self.gray_job = None
+            self.flow.heard_log = note
+            self._trace(f'wake_gray_{kind}', job['t0'], ())
+        if kind == 'stop':   # 정지는 늦어도 · 확인이 취소돼도 버리지 않는다 (메아리 판정만 보통 길과 같게)
+            heard = (last or {}).get('heard', '')
+            if not self._echo_stop(heard, len(job['pending'][0]) / 2 / WAKE_RATE):
+                self.flow.until = None
+                self._stop_now(heard)
+                return
+        # 확인 동안 쥔 말: 빠른 글이 놓친 정지를 Whisper 로 한 번 더 (어느 판정이든 먼저 · Codex 15:08 막음 5)
+        for utterance in job['held']:
+            said, heard = self._unlocked(self.flow.stop_heard, utterance)
+            if said and not self._echo_stop(heard, len(utterance) / 2 / WAKE_RATE):
+                self.gray_job = None
+                self.flow.until = None
+                self._trace('stop', job['t0'], ('gray_held',))
+                self._stop_now(heard)
+                return
+        if not current or kind == 'stop':
             return
         stale = self._wake_moved(job['key']) or self._mark_now() != job['mark'] or self.flow.until is None
         if kind == 'ignore' or stale:

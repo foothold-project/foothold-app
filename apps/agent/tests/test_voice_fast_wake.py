@@ -598,3 +598,32 @@ def test_voice_stop_is_immediate_while_whisper_confirms_a_gray_wake():
         assert r.stopped == ['멈춰'] and r.handled == []
     finally:
         loop.__exit__(None, None, None)
+
+
+class HeldSeq(Held):
+    """붙잡았다 풀면 차례대로 글을 돌려준다 (회색 확인, 그다음 쥔 말의 정지 확인)."""
+    def __init__(self, texts):
+        super().__init__(texts[0])
+        self.texts = list(texts)
+
+    def __call__(self, pcm):
+        self.calls += 1
+        assert self.go.wait(5)
+        return self.texts.pop(0) if len(self.texts) > 1 else self.texts[0]
+
+
+@pytest.mark.parametrize('confirm', ['헤이 톨게이트', '헤이 풋홀드.'])
+def test_stop_missed_by_the_fast_text_during_gray_confirm_still_stops(confirm):
+    # Codex 12/08 15:08 막음 5: 확인 중 빠른 글 「먼저」 · Whisper 「멈춰」 인 말이 확인 부정 뒤 버려졌다 (회색 아님이면 STOP 1 회)
+    full = HeldSeq([confirm, '멈춰'])
+    r, flow, loop = gray_runner(['에이프플.', '먼저.'], full)
+    try:
+        with r.lock:
+            r._utterances([tone(0.5)], False, (1,), False)
+            r._utterances([tone(0.5)], False, (1,), False)
+            assert r.stopped == [] and len(r.gray_job['held']) == 1
+        full.go.set()
+        settle(r)
+        assert r.stopped == ['멈춰'] and r.handled == []
+    finally:
+        loop.__exit__(None, None, None)

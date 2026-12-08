@@ -323,3 +323,24 @@ def test_late_check_past_the_deadline_is_a_timeout_even_if_the_body_reached():
     with sink._lock:
         sink.actions.poll()
     assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'TIMEOUT')
+
+
+@pytest.mark.parametrize('before, ok', [(1013, False), (2010, True)])
+def test_late_gesture_needs_the_body_to_enter_the_gesture_state(before, ok):
+    # Codex 12/08 15:08 막음 1: 요청 전부터 1013 인 몸이 그대로 1013 이면 Heart 는 한 것이 아니다
+    from foothold_agent.go2_direct.actions import CONFIRM_S
+    setup = rig(0)
+    clock, sink, normal, emergency, session, _, measured, frame = setup
+    measured(0, error_code=before)
+    normal.Heart = lambda: 3104
+    send(frame, 'Heart')
+    sink.drain()
+    assert sink.actions.result['status'] == 'RUNNING', sink.actions.result
+    for _ in range(int(CONFIRM_S * 10) + 2):
+        clock.value += .1
+        measured(0, error_code=1013)
+        frame('ping'); sink.drain(); sink.check_watchdog()
+        if sink.actions.result['status'] != 'RUNNING':
+            break
+    assert (sink.actions.result['status'], sink.actions.result['code']) == (
+        ('SUCCEEDED', 'BODY_CONFIRMED') if ok else ('FAILED', 'TIMEOUT'))
