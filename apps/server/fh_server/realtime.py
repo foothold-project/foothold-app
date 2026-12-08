@@ -3272,7 +3272,10 @@ class Realtime:
             if peer.state.get('control') == 'LOWLEVEL' and msg.action not in get_args(C.LowlevelAction) + get_args(C.LowlevelQuery):
                 raise LeaseError('LOWLEVEL_UNSUPPORTED', '저수준 제어 중에는 이 동작을 쓸 수 없습니다.')
             # 순정의 인사 (Greet) 는 거절하지 않는다 (팀장 12/01 00:09 「모드 때문에 안 됨 금지」 · 에이전트가 Scrape 로).
-        if msg.action != 'RiseSit' and self.sitting(peer):
+        # 앉음 관문은 시뮬만 (시뮬 다리는 앉은 몸을 RiseSit 으로만 세운다 · mujoco_bridge/posture.py). 실기 에이전트는 앉음에서
+        # RiseSit 뒤 그 동작을 스스로 이어 한다 (순정 chain.plan_factory · START plan_start). 12/08 실기: 앉은 뒤 기지개 · 인사 ·
+        # 하트 · 엎드리기가 이 글로 모두 거절됐다 (demo-fix-1405 · 팀장 「에이전트가 중간 자세를 알아서」).
+        if msg.action != 'RiseSit' and peer.simulation and self.sitting(peer):
             raise LeaseError('WRONG_POSTURE', SITTING_TEXT)
         self.button_still(peer, 'ACTION_MOVING')
         # Each admitted request has its own audit record (no input coalescing).
@@ -3594,7 +3597,7 @@ class Realtime:
         # A sim re-stands without the StandDown key (mujoco_bridge/posture.py), so only a real LOWLEVEL body is limited.
         if peer.state.get('control') == 'LOWLEVEL' and not peer.simulation and msg.action != 'stand_down':
             raise LeaseError('LOWLEVEL_UNSUPPORTED', '저수준 제어 중에는 엎드리기만 쓸 수 있습니다.')
-        if self.sitting(peer):
+        if peer.simulation and self.sitting(peer):   # 실기는 에이전트가 RiseSit 뒤 이어 한다 (send_action 과 같음)
             raise LeaseError('WRONG_POSTURE', SITTING_TEXT)
         self.button_still(peer, 'POSTURE_MOVING')
         self.put(peer, body)
