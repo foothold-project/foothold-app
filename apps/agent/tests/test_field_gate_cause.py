@@ -73,7 +73,7 @@ def test_body_cause_does_not_outlive_body_recovery_after_clear():
     session.receive({'t': 'field_approval', 'expires_at': 1100}); activate()
     assert gate.active is not None
     inputs.serial_received = time.monotonic() - 60
-    assert session._state()['field_gate_cause'] == 'identity_unavailable'
+    assert session._state()['field_gate_cause'] == 'body_link_revoked'   # 출력을 실제로 거둠 (서버 BODY_LINK · lease 풀기)
     session.receive({'t': 'field_approval', 'expires_at': None})
     inputs.lowstate(low(2)); inputs.sportmodestate(sport(2))
     value = session._state()
@@ -87,6 +87,6 @@ def test_body_cause_passes_to_revoked_once_body_is_back_without_clear():
     gate, session, client, inputs, wall, now, nic_ok, made, activate = rig()
     session.receive({'t': 'field_approval', 'expires_at': 1100}); activate()
     inputs.serial_received = time.monotonic() - 60
-    assert session._state()['field_gate_cause'] == 'identity_unavailable'
+    assert session._state()['field_gate_cause'] == 'body_link_revoked'   # 출력을 실제로 거둠 (서버 BODY_LINK · lease 풀기)
     inputs.lowstate(low(3)); inputs.sportmodestate(sport(3))
-    assert session._state()['field_gate_cause'] == 'identity_unavailable'
+    assert session._state()['field_gate_cause'] == 'body_link_revoked'

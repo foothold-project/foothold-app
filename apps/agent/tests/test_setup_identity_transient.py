@@ -462,8 +462,7 @@ def test_new_lease_after_a_body_check_latch_is_taken_without_waiting_for_the_nex
     _activate(gate)                                              # 실행 루프의 다음 바퀴 (새 승인 표지 없이)
     assert gate.active is not None
     state = session._state()
-    assert state['field_gate'] == 'CLOSED' and state['field_gate_cause'] in (
-        'identity_unavailable', 'identity_check_failed', 'identity_check_delayed')
+    assert state['field_gate'] == 'CLOSED' and state['field_gate_cause'] == 'body_link_revoked'
     session.receive({'t': 'lease', 'lease_id': 'lease-2', 'holder_type': 'USER'})   # 「조종 시작」 한 번
     assert session.lease_id == 'lease-2' and session.lease_confirmed and gate.active is not None
     assert session._state()['field_gate'] == 'OPEN'
@@ -486,3 +485,67 @@ def test_server_approval_off_after_a_body_check_latch_does_not_rebuild_output():
     _recovered(clock, inputs, identity)
     _activate(gate)
     assert gate.active is None and gate.closed_cause() == 'approval_revoked'
+
+
+def _latched_and_recovered():
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    session.receive({'t': 'lease', 'lease_id': 'lease-1', 'holder_type': 'USER'})
+    fail[0] = True
+    clock.value += 1.01
+    with pytest.raises(TimeoutError):
+        identity.check()
+    inputs.lowstate(low(3, sn=(0, 0)))
+    assert not gate.allowed() and gate.active is None
+    return clock, inputs, identity, fail, gate, session
+
+
+def test_start_pressed_before_the_output_is_rebuilt_is_taken_once_it_is():
+    # Codex 18:03 막음 2: 몸이 돌아온 뒤 출력이 다시 생기기 전에 한 번 누른 「조종 시작」 의 lease 를 버리지 않는다.
+    clock, inputs, identity, fail, gate, session = _latched_and_recovered()
+    session.receive({'t': 'lease', 'lease_id': 'lease-2', 'holder_type': 'USER'})   # 확인 회복 전 · 출력 없음
+    assert session.lease_id is None
+    fail[0] = False
+    _recovered(clock, inputs, identity)
+    _activate(gate)
+    session.tick()
+    assert session.lease_id == 'lease-2' and gate.active is not None
+    assert session._state()['field_gate'] == 'OPEN'
+
+
+def test_parked_start_is_dropped_when_the_server_clears_the_lease():
+    clock, inputs, identity, fail, gate, session = _latched_and_recovered()
+    session.receive({'t': 'lease', 'lease_id': 'lease-2', 'holder_type': 'USER'})
+    session.receive({'t': 'lease', 'lease_id': None})              # 서버가 그 lease 를 거둠
+    fail[0] = False
+    _recovered(clock, inputs, identity)
+    _activate(gate)
+    session.tick()
+    assert session.lease_id is None
+
+
+def test_transient_body_check_without_a_revoke_does_not_report_a_revoke():
+    # Codex 18:03 막음 1: 거두지 않은 잠깐의 확인 실패 (유예 안 · 재연결 등) 는 body_link_revoked 가 아니다 (서버가 lease 를 풀지 않음)
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    session.receive({'t': 'lease', 'lease_id': 'lease-1', 'holder_type': 'USER'})
+    fail[0] = True
+    clock.value += .3
+    with pytest.raises(TimeoutError):
+        identity.check()
+    inputs.lowstate(low(3, sn=(0, 0)))
+    assert gate.allowed()
+    assert session._state().get('field_gate_cause') != 'body_link_revoked'
+    gate.active = None   # 출력이 없는 동안 (재연결 직후처럼) 확인이 늦어도
+    assert session._state().get('field_gate_cause') != 'body_link_revoked'
+
+
+def test_internal_unlock_retry_during_a_short_check_gap_does_not_revoke():
+    # demo-fix-1405 18:18 예행: 0.6 s 막음 중 내부 풀기 재시도 (fresh) 가 조종권을 거뒀다. 시도만 미룬다.
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    session.receive({'t': 'lease', 'lease_id': 'lease-1', 'holder_type': 'USER'})
+    fail[0] = True
+    clock.value += .3
+    with pytest.raises(TimeoutError):
+        identity.check()
+    inputs.lowstate(low(3, sn=(0, 0)))
+    assert session._submit_reconnect_unlock({'t': 'unlock', 'lease_id': 'lease-1', 'stop_gen': session.core.stop_gen}) == ()
+    assert gate.active is not None and session.lease_id == 'lease-1'

@@ -63,6 +63,7 @@ from .identity import BODY_GRACE_S   # 기체 확인이 연속으로 이만큼 �
 # 기체 확인 (같은 기체 · 조회 실패 · 늦음 · 공백 초과) 으로 거둔 까닭: 확인이 다시 돼도 이 까닭을 그대로 보고한다 (서버 BODY_LINK →
 # 앱 「로봇 본체와 연결이 끊겨」). approval_revoked 로 바꾸면 앱이 「현장 승인이 꺼져 있어」 거짓 문구를 냈다 (조정 12/08 17:24)
 BODY_CHECK_CAUSES = frozenset({'identity_unavailable', 'identity_check_failed', 'identity_check_delayed'})
+BODY_REVOKED_CAUSE = 'body_link_revoked'   # 상태 보고 전용: 기체 확인으로 실제로 거둠 (서버 BODY_LINK · lease 풀기)
 FRESH_REJECT_CAUSE = 'identity_check_delayed'   # 풀기 · 조종 시작 때 새 기체 확인이 없어 거절한 까닭 (조정 12/08 16:56 A: 기다림 없이 실제 까닭만)
 TRANSIENT_BODY_BRANCHES = frozenset({'body_check_stale', 'body_check_failed'})
 IDENTITY_PERIOD_S = .05   # 기체 확인 (MacIdentity.check) 주기. 신선도 한도 .20 s (MacIdentity.valid) 는 그대로
@@ -315,6 +316,11 @@ class GatedSession(DriveSession):
             self.voice_replies.append({'t': 'voice.reply', 'cue': cue})
 
     def tick(self):
+        parked = getattr(self, 'parked_lease', None)
+        fresh = getattr(self.gate, 'fresh', None)
+        if parked is not None and self.gate.active is not None and fresh is not None and fresh(revoke=False):
+            self.parked_lease = None
+            return self.receive(parked)
         effects = super().tick()
         replies = tuple(self.voice_replies) if self.connected else ()
         self.voice_replies.clear()
@@ -402,7 +408,13 @@ class GatedSession(DriveSession):
             if kind in ('goal', 'goal.cancel'):
                 return self.tick()  # the installation route belongs to ScenarioRun
         new_lease = kind == 'lease' and isinstance(frame, dict) and frame.get('lease_id') not in (None, self.lease_id)
+        if kind == 'lease':
+            self.parked_lease = None   # 서버의 마지막 lease 프레임만 다시 쓴다
         if not (getattr(self.gate, 'fresh', self.gate.allowed)() if new_lease else self.gate.allowed()):   # 조종 시작은 유예 없이 새 기체 확인
+            if new_lease and (getattr(self.gate, 'rearm', None) is not None or getattr(self.gate, 'pending', None) is not None):
+                # 결함 3 · Codex 18:03 막음 2: 기체 확인 회복 뒤 출력을 다시 만드는 중에 온 「조종 시작」. 서버는 lease 를
+                # 다시 보내지 않으므로 두었다가 출력이 생기고 새 확인이 되면 한 번 받는다 (tick).
+                self.parked_lease = frame
             if (self.connected and not self.reconnect_required and isinstance(frame, dict)
                     and frame.get('t') == 'stop' and server_cause(frame) in ('unknown', 'user_stop')):
                 self.operator_stop = True  # retain priority without creating output or a STOP acknowledgement
@@ -488,8 +500,11 @@ class GatedSession(DriveSession):
         return replaced
 
     def _submit_reconnect_unlock(self, frame):
-        # 새 승인으로 새 출력이 붙고 (NIC · serial · 승인 재검사 통과) 유효할 때만 · 유예 없이 새 기체 확인
-        if not getattr(self.gate, 'fresh', self.gate.allowed)():
+        # 새 승인으로 새 출력이 붙고 (NIC · serial · 승인 재검사 통과) 유효할 때만 · 유예 없이 새 기체 확인.
+        # 내부 풀기는 되풀이 시도라 확인이 잠깐 늦으면 풀지 않을 뿐 거두지 않는다 (유지는 valid() 의 유예가 맡음 ·
+        # demo-fix-1405 18:18 예행: 0.6 s 막음 중 내부 풀기 시도가 조종권을 거뒀다)
+        fresh = getattr(self.gate, 'fresh', None)
+        if not (fresh(revoke=False) if fresh is not None else self.gate.allowed()):
             return ()
         return super()._submit_reconnect_unlock(frame)
 
@@ -511,12 +526,13 @@ class GatedSession(DriveSession):
         value = super()._state()
         # CLOSED: receive() drops STOP before any robot output.
         # 기체 확인으로 거둔 뒤 다시 만든 출력도 새 lease 를 받을 때까지는 CLOSED · 본체 까닭으로 보고 (앱 BODY_LINK 문구)
-        held = getattr(self.gate, 'body_hold', False) and self.lease_id is None
+        held = getattr(self.gate, 'body_hold', False) is True and self.lease_id is None
         value['field_gate'] = 'OPEN' if self.gate.allowed() and not held else 'CLOSED'
         # 닫힌 까닭 이름 (보고만 · 서버가 field_gate_reason 으로 묶어 화면 문구를 고른다). 열렸으면 넣지 않는다.
         closed_cause = getattr(self.gate, 'closed_cause', None)   # 다른 관문 꼴(시험 가짜 등)은 까닭 없음 = 서버 null · 화면 중립 문구
         if value['field_gate'] == 'CLOSED' and closed_cause is not None:
-            value['field_gate_cause'] = closed_cause()
+            # 기체 확인으로 출력 · 조종권을 실제로 거둔 뒤 새 lease 전: 서버는 이 까닭에만 사람 lease 를 푼다 (Codex 18:03 막음 1)
+            value['field_gate_cause'] = BODY_REVOKED_CAUSE if held else closed_cause()
         if self.gate.active is None:
             value['stop_ref'] = 0
         # Point-LIO live pose. Without a server map alignment it is the odom frame and
@@ -568,6 +584,7 @@ class Gate:
             # 기다리던 승인만 버리고 잠금은 더하지 않는다 (같은 조종권자 재연결을 끝내지 않음). 출력이 있을 때
             # 서버가 거두면 아래처럼 approval_revoked 로 잠근다.
             self.pending = self.rearm = None
+            self.body_hold = False
             self.epoch += 1   # 진행 중인 출력 만들기 (finish_activation) 도 버린다 (revoke 와 같음)
             self.closed_by = "approval_revoked"   # 표시용 까닭: 기다리던 승인 · 앞선 본체 까닭보다 지금 승인 비움 (Codex 12/03 반려)
             return
@@ -750,7 +767,7 @@ class Gate:
         return (self.active is not None and recent is not None and recent(BODY_GRACE_S)
                 and getattr(identity, 'lapses', 0) == self.lapse_mark)   # 출력을 켠 뒤 공백 초과 래치가 없을 때만
 
-    def fresh(self):
+    def fresh(self, *, revoke=True):
         """잠금을 푸는 길 (STOP 풀기 · 조종 시작 · 다시 이어 가기) 의 관문: 유예 없이 지금 새로 성공한 기체 확인 (.20 s 안) 을 요구.
         아니면 출력 · 조종권을 거둔다 (Codex 12/08 16:43 막음 2)."""
         if not self.allowed():
@@ -765,7 +782,7 @@ class Gate:
         except (ValueError, PermissionError) as error:
             self.lock_evidence['identity_branch'] = getattr(error, 'lock_branch', 'unavailable')
             ok = False
-        if not ok:
+        if not ok and revoke:
             # 까닭은 「확인이 늦음」 으로 남긴다 (closed_cause 가 다시 잰 뒤에도 지우지 않음 · 서버 BODY_LINK → 앱 「로봇 본체와 연결이 끊겨 …」)
             self.revoke_with_cause(FRESH_REJECT_CAUSE)
         return ok
