@@ -317,10 +317,17 @@ class GatedSession(DriveSession):
 
     def tick(self):
         parked = getattr(self, 'parked_lease', None)
+        stop = getattr(self, 'parked_stop', None)
         fresh = getattr(self.gate, 'fresh', None)
-        if parked is not None and self.gate.active is not None and fresh is not None and fresh(revoke=False):
-            self.parked_lease = None
-            return self.receive(parked)
+        if ((parked is not None or stop is not None) and self.gate.active is not None
+                and fresh is not None and fresh(revoke=False)):
+            # 서버 순서 그대로: 닫힌 동안 온 마지막 STOP 을 먼저 (stop_ref 를 서버 값으로 · 화면 stop_applied), 그다음 lease.
+            self.parked_lease = self.parked_stop = None
+            effects = self.receive(stop) if stop is not None else None
+            if parked is None:
+                return effects
+            later = self.receive(parked)
+            return later if effects is None else Effects(effects.motion + later.motion, effects.messages + later.messages)
         effects = super().tick()
         replies = tuple(self.voice_replies) if self.connected else ()
         self.voice_replies.clear()
@@ -410,6 +417,8 @@ class GatedSession(DriveSession):
         new_lease = kind == 'lease' and isinstance(frame, dict) and frame.get('lease_id') not in (None, self.lease_id)
         if kind == 'lease':
             self.parked_lease = None   # 서버의 마지막 lease 프레임만 다시 쓴다
+        if kind == 'stop':
+            self.parked_stop = None    # 서버의 마지막 STOP 만 다시 쓴다
         if not (getattr(self.gate, 'fresh', self.gate.allowed)() if new_lease else self.gate.allowed()):   # 조종 시작은 유예 없이 새 기체 확인
             if new_lease:
                 # 결함 3 · Codex 18:03 막음 2: 기체 확인 회복 뒤 출력을 다시 만드는 중에 온 「조종 시작」. 서버는 lease 를
@@ -420,8 +429,13 @@ class GatedSession(DriveSession):
                 # 받은 뒤에도 STOP 잠김 · 중립 뒤 이동은 그대로.
                 self.parked_lease = frame
             if (self.connected and not self.reconnect_required and isinstance(frame, dict)
-                    and frame.get('t') == 'stop' and server_cause(frame) in ('unknown', 'user_stop')):
-                self.operator_stop = True  # retain priority without creating output or a STOP acknowledgement
+                    and frame.get('t') == 'stop'):
+                if server_cause(frame) in ('unknown', 'user_stop'):
+                    self.operator_stop = True  # retain priority without creating output or a STOP acknowledgement
+                # Codex 20:14 막음 1: 재연결 인사의 STOP (agent_connected · stop_ref) 은 출력이 없어 기본 처리를 못 거쳐
+                # stop_ref 가 0 으로 남았다 (서버 stop_applied false → 화면이 unlock 을 보내지 않음). 두었다가 출력이 붙고
+                # 새 확인이 되면 tick 에서 한 번 처리한다. STOP 은 멈추기만 한다.
+                self.parked_stop = frame
             return super().receive(frame) if isinstance(frame, dict) and (
                 frame.get('t') == 'ping' or frame.get('t') == 'slam' and frame.get('source') in SOURCES) else self.tick()
         if mission is None:
@@ -471,7 +485,7 @@ class GatedSession(DriveSession):
 
     def disconnect(self):
         self.voice_replies.clear()
-        self.parked_lease = None   # 둔 lease 는 그 연결의 서버 holder 다. 새 연결은 새 인사의 lease 만 쓴다
+        self.parked_lease = self.parked_stop = None   # 둔 lease · STOP 은 그 연결의 것이다. 새 연결은 새 인사의 것만 쓴다
         self.note_link_loss()   # 승인 철회가 조종권을 지우기 전에 (같은 조종권자 재연결, mai 11/30 23:57)
         if not self.link_hold():   # LINK-CHAIN L2: 같은 조종권자 후보면 승인 · 출력을 남긴다
             self.gate.revoke_with_cause("connection_changed")
@@ -514,6 +528,7 @@ class GatedSession(DriveSession):
         return super()._submit_reconnect_unlock(frame)
 
     def transport_closed(self, close_code, *, retry):
+        self.parked_lease = self.parked_stop = None   # 서버가 닫음 (1012 등) 도 disconnect 와 같다 (Codex 20:14 막음 2)
         if retry:
             self.note_link_loss()
         if not (retry and self.link_hold()):   # LINK-CHAIN L2
