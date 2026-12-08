@@ -18,7 +18,7 @@ from .. import cores
 from . import GOAL_FAILS, sound
 from .actor import Actor
 from .relay import Relay, RelayError, origin_from_ws
-from .wake import FRAME, RATE as WAKE_RATE, STOP_FULL_MAX_S, STOP_WORDS, Flow, Segmenter, flat, match, prompt_echo, stop_said, voiced_s
+from .wake import FRAME, RATE as WAKE_RATE, SOUND_ALIKE_EXACT, STOP_FULL_MAX_S, STOP_WORDS, Flow, Segmenter, flat, match, prompt_echo, stop_said, voiced_s
 
 log = logging.getLogger('foothold.voice')
 # 잠금 · 정지 관련 대답 소리 (say) 의 글 (voice-replies/make.py 와 같은 글). 메아리 창 (Flow.own_echo) 에 알린다.
@@ -177,6 +177,9 @@ GESTURE = frozenset({'shake', 'heart', 'greet', 'stretch'})
 ACTING_CODES = frozenset({1006, 1008, 1013})
 # Whisper 를 따로 실에 넘긴 뒤 마이크 실이 기다리는 최대 시간: 그 안에 끝나면 차례 그대로, 넘으면 마이크는 다음 말로 (Codex 15:47)
 WHISPER_WAIT_S = 0.05
+# 표 깨움 뒤 Whisper 정지 확인은 이보다 긴 말에만 (s · Segmenter 가 끊은 말 길이). 19:05 잼: 「헤이 풋홀드」 만 말한 말은 A24 녹음 ·
+# MMS · Melo × 깨끗함 · 본체 잡음 × 위상 20 에서 최대 1.14 s (별칭 「헤이 포톨트」 1.20 s), 「헤이 풋홀드 멈춰」 는 최소 1.29 s
+ALIKE_STOP_MIN_S = 1.25
 ACT_QUIET = {'STOPPED', 'MOVED_UNFINISHED'}  # 정지로 끊김: 「정지했습니다」 가 말한다 · 몸짓 시한 닫기: 성공도 실패도 말하지 않음
 ACT_GAP_S = 3.0  # 같은 동작 말을 이만큼 안에 다시 내지 않는다 (같은 단추 잇따라 누름)
 # 같은 단추의 같은 까닭 거절 (못 함 말 + 같은 까닭) 은 이만큼 안에 다시 말하지 않는다 (팀장 12/06 19:57 · 12/08 13:52 실기
@@ -1696,10 +1699,13 @@ class Runner:
             return False
         if kind == 'wake':
             self._wake(t0)
-            if (self.flow.last or {}).get('alike'):
-                # 소리 비슷함 표로 Whisper 없이 깬 말: 빠른 글이 놓친 정지를 Whisper 로 뒤에서 한 번 더 (정지만 · 길이 상관없이).
-                # 18:37 Codex 주입: 빠른 글 「데이프폴」 · Whisper 「헤이 풋홀드 멈춰 주세요」 에서 기준판은 잠그고 표 판은 깨움만 했다
-                self._late_stop(utterance, t0, ('alike',), short_only=False)
+            if ((self.flow.last or {}).get('alike') in SOUND_ALIKE_EXACT
+                    and len(utterance) / 2 / WAKE_RATE > ALIKE_STOP_MIN_S):
+                # 새 소리 비슷함 항목 (SOUND_ALIKE_EXACT) 으로 Whisper 없이 깬 말: 빠른 글이 놓친 정지를 Whisper 로 한 번 더 본다.
+                # 18:37 Codex 주입: 빠른 글 「데이프폴」 · Whisper 「헤이 풋홀드 멈춰 주세요」 에서 기준판은 잠그고 표 판은 깨움만 했다.
+                # 원래 표 항목 · 「헤이 풋홀드」 로 깬 말 · 「헤이 풋홀드」 하나 길이의 말은 보지 않는다 (Codex 18:51 막음 2: 일반 깨움마다
+                # Whisper · Jetson 부하). 그 길이 안 「멈춰」 는 못 잡음을 받아들인다 (조정 19:08 · 시연 STOP 은 따로 말한 「멈춰」 가 주 경로)
+                self._alike_stop(utterance, t0, key, mark)
             return True  # 같은 조각에서 끝난 나머지는 버림
         if kind == 'command':  # 서버 · 움직임은 다른 스레드에서: 그동안에도 마이크는 정지 말을 듣는다
             heard = (self.flow.last or {}).get('heard')
@@ -1797,6 +1803,36 @@ class Runner:
         elif held:   # 한 호흡 명령이 돎: 쥔 말은 정지만 (빠른 글 · Whisper 모두 이미 봄, 남은 것만 덤)
             for utterance in held[checked:]:
                 self._late_stop(utterance, job['t0'], ('held',))
+
+    def _alike_stop(self, utterance, t0, key, mark):
+        """표로 깬 말의 Whisper 정지 확인을 따로 실에서. 판독이 끝날 때까지 다음 말은 빠른 글 정지만 바로 보고 나머지는 쥔다
+        (full_job 과 같은 길 · _utterances). STOP 이면 잠그고 쥔 말은 버리고, 아니면 쥔 말을 그때 차례로 판정한다
+        (Codex 18:51 막음 1: 판독 1.4 s 동안 「앞으로 가」 가 먼저 나가 951 ms 전진 뒤 잠김)."""
+        job = {'pending': None, 'utterance': utterance, 't0': t0, 'key': key, 'mark': mark,
+               'stop_gen': self.stop_gen, 'held': [], 'alike': True}
+        self.full_job = job
+        thread = threading.Thread(target=self._alike_stop_run, args=(job,), name='fh-voice-stop2', daemon=True)
+        self.late = [t for t in self.late if t.is_alive()] + [thread]
+        thread.start()
+        self._unlocked(thread.join, WHISPER_WAIT_S)
+
+    def _alike_stop_run(self, job):
+        try:
+            said, heard = self.flow.stop_full(job['utterance']) if self.flow.whisper() is not None else (False, '')
+        except Exception:
+            log.exception('voice late stop check failed')
+            said, heard = False, ''
+        with self.lock:
+            current = self.full_job is job
+            if current:
+                self.full_job = None
+            if said and self.stop_gen == job['stop_gen'] and not self._echo_stop(heard, len(job['utterance']) / 2 / WAKE_RATE):
+                self.flow.until = None
+                self._trace('stop', job['t0'], ('alike', 'late'))
+                self._stop_now(heard)
+                return   # 쥔 말 (다음 명령) 은 버린다
+            if current and job['held']:   # 조종권 · 깨움 설정이 바뀌어 버린 일이면 쥔 말도 버림 (_full_done 과 같게)
+                self._utterances(job['held'], self._busy(), self._mark_now(), False)
 
     def _late_stop(self, utterance, t0, why, short_only=True):
         """정지 덤: 빠른 글이 놓친 「멈춰」 를 Whisper 로 따로 실에서 한 번 더 보고, 맞으면 그때 정지 (판정을 기다리는 길은 없음 ·
