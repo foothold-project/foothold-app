@@ -176,9 +176,11 @@ WAKE_CANDIDATE = 0.3      # 이 깨움 점수 이상인 빠른 글은 글 자체
 CANDIDATE_TEXT_MAX = 40   # 그 글의 상한 (자)
 CANDIDATE_FLAT_MAX = 12   # 짧은 말만 (띄어쓰기 · 문장부호 뺀 글자 수). 「헤이 풋홀드」 꼴 · 일상 문장은 남기지 않는다
 # 18:07 · 본체 잡음 (5.13 dB SNR) 을 섞은 A24 깨움 녹음 20 회 × 위상: SenseVoice 글은 데이프폴 122 · 데이퍼폴 10 · 데이프폴링 4 ·
-# 데이프플 2 · 에이프폴 2 뿐이었고 모두 표에 없어 Whisper 재판독 (중앙값 1.8 s). 이 넷 (데이프폴링은 데이프폴 + 한 글자) 을 더한다
-# (demo-fix-1405 WAKE-LATENCY.md 「18:07 고침」). 한 목소리 (TTS) · 한 잡음 녹음에서 뽑은 것이다.
-SOUND_ALIKE = ('에이프플', '이포톨트', '데이프톨린', '데이포톨트', '데이프폴', '데이퍼폴', '데이프플', '에이프폴')
+# 데이프플 2 · 에이프폴 2 (demo-fix-1405 WAKE-LATENCY.md 「18:07 고침」). 18:37 Codex 검증 (CODEX-VERIFY.md 18:25): 이 글로 시작만
+# 해도 받으면 「데이프 폴더 · 데이퍼 폴더 · 에이프 폴더 · 데이프 플랜」 이 깨웠고, 잡음 섞인 「데이프 플랜」 은 SenseVoice 가 「데이프플」
+# 로 그대로 적었다. 그래서 데이프플은 빼고, 나머지 셋은 글 전체가 그 글일 때만 (뒤 글자 0 · 문장부호 · 띄어쓰기만 무시) 받는다.
+SOUND_ALIKE = ('에이프플', '이포톨트', '데이프톨린', '데이포톨트')
+SOUND_ALIKE_EXACT = ('데이프폴', '데이퍼폴', '에이프폴')
 
 
 def near_wake(text, name):
@@ -607,10 +609,10 @@ class Flow:
         """빠른 글이 소리 비슷함 표 (SOUND_ALIKE) 의 글로 시작하고 뒤가 한 글자 아래면 깨움. 아니면 'ignore' (Whisper 로)."""
         for heard in texts:
             f = flat(heard)
-            for alike in SOUND_ALIKE:
+            for alike in SOUND_ALIKE + SOUND_ALIKE_EXACT:
                 if f.startswith(alike):
                     rest = f[len(alike):]
-                    if len(rest) < 2:
+                    if len(rest) < (1 if alike in SOUND_ALIKE_EXACT else 2):
                         self.last = {'heard': heard, 'score': None, 'alike': alike}   # 깨움만 (한 호흡 명령은 넓히지 않음 · 별칭과 같은 규칙, test_voice_1654)
                         return 'wake'
         return 'ignore'

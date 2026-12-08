@@ -1696,6 +1696,10 @@ class Runner:
             return False
         if kind == 'wake':
             self._wake(t0)
+            if (self.flow.last or {}).get('alike'):
+                # 소리 비슷함 표로 Whisper 없이 깬 말: 빠른 글이 놓친 정지를 Whisper 로 뒤에서 한 번 더 (정지만 · 길이 상관없이).
+                # 18:37 Codex 주입: 빠른 글 「데이프폴」 · Whisper 「헤이 풋홀드 멈춰 주세요」 에서 기준판은 잠그고 표 판은 깨움만 했다
+                self._late_stop(utterance, t0, ('alike',), short_only=False)
             return True  # 같은 조각에서 끝난 나머지는 버림
         if kind == 'command':  # 서버 · 움직임은 다른 스레드에서: 그동안에도 마이크는 정지 말을 듣는다
             heard = (self.flow.last or {}).get('heard')
