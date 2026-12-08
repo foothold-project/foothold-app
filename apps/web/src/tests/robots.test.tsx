@@ -585,8 +585,10 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     serve(signedIn(LEE, [robot('s-9', 'K-08', LEE, { simulation: true, connection: 'ONLINE', status: 'IDLE', agent_version: '0.2.0', agent_seen_at: SEEN } as Partial<RobotSummary>)]));
     await open('#/fleet'); let s = await settings();
     const agent = s.querySelector('[data-u4-row="foothold-robot"] [data-u4-agent]')!;
-    expect([agent.childNodes[0].textContent, agent.querySelector('small')!.textContent, agent.className]).toEqual(['판 0.2.0', `시뮬 서버 · 마지막 연결 ${seenText(SEEN)}`, 'sval']);
-    expect(s.textContent).not.toContain('켜짐');
+    // 승인 시안 m6 (조정 14:2x): 시뮬 연결 = 「시뮬 세계 · <세계> · 시뮬 서버」 + 「foothold-robot · 판 · 켜짐」 · 속도 = 입력칸 + 오른쪽 「0.2 ~ 1.5」
+    expect([agent.childNodes[0].textContent, agent.querySelector('small')!.textContent, agent.className]).toEqual(['판 0.2.0', '시뮬 서버', 'sval']);   // 실시간 상태 받기 전 = 시뮬 서버 · 받으면 켜짐 · 꺼짐 (시안 m6 「판 1.4 · 켜짐」)
+    expect(s.querySelector('[data-u4-row="시뮬 세계"] [data-u4-world] small')!.textContent).toBe('시뮬 서버');
+    expect(s.querySelector('[data-u4-row="현장 Wi-Fi"]')).toBeNull();
     again();
     serve(signedIn(LEE, [RA, robot('r-x', 'Go2-X', null, { connection: 'OFFLINE' })]));
     await open('#/fleet'); await detail('Go2-X'); s = await settings();
@@ -874,6 +876,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       await open('#/fleet');
       await settings();
       expect(lim().tagName).toBe('INPUT');
+      expect($('[data-u4-limit-range]')!.textContent).toBe('0.2 ~ 1.5');   // 시안 m6: 입력칸 + 오른쪽 범위
       await enter(lim(), '0.6');
       expect(sent('PATCH', '/robots/s-1').map((c) => c.body)).toEqual([{ max_speed_mps: 0.6 }]);
       act(() => root?.unmount()); root = null; box.remove();

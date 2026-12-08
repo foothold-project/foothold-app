@@ -1298,17 +1298,17 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
       {/* 속도 한도(시안 m5 꼴 = 굵은 값 + 회색 설명 한 줄). 못 바꾸면(실기 · 권한) 값 글만 · 바꿀 수 있으면(시뮬 담당 · 총괄) 같은 자리 입력칸 */}
       {row('속도 한도', r.maxSpeed === undefined ? <b className="sval mu2" data-u4-limit data-a23="speedcap">기본값</b>
         : speedWhy ? <b className="sval" title={speedWhy} data-u4-limit data-a23="speedcap">{r.maxSpeed != null ? `${r.maxSpeed} m/s` : !r.sim && realCap != null ? `${realCap.toFixed(1)} m/s` : '기본'}<small data-u4-limit-why>{speedWhy}</small></b>
-        : <div className="sspd"><input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '120px', height: '40px', boxSizing: 'border-box' }} type="number" inputMode="decimal"
+        : <div className="sspd"><input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '180px', height: '40px', boxSizing: 'border-box' }} type="number" inputMode="decimal"
           min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder="기본" aria-label="속도 한도 m/s(비우면 기본)" value={speed} disabled={busy}
           onChange={(e) => setSpeed(e.target.value)} onBlur={(e) => saveSpeed(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') saveSpeed(e.currentTarget); }} data-u4-limit data-a23="speedcap" />
-          <span className="mu2" style={{ fontSize: '13px', fontWeight: 600 }}>{SPEED_MIN} ~ {SPEED_MAX} m/s</span></div>)}
+          <span className="mu2" style={{ fontSize: '13px', fontWeight: 600, marginLeft: 'auto' }} data-u4-limit-range>{SPEED_MIN} ~ {SPEED_MAX}</span></div>)}   {/* 시안 m6: 입력칸 + 오른쪽 끝 범위 */}
       {row('충전 자리', <ChargePoseField pose={r.chargePose} may={may} why={not} busy={busy} cancel={c.cancel}
         save={(p) => run(() => api.saveRobot(r.id, { charge_pose: p }, c.cancel), p ? '충전 자리를 저장했습니다.' : '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.')} />)}
     </div>
     <div className="sgrp" data-u4-group="link">연결</div>
     <div className="mrow">
-      {/* 시뮬도 실기 · 데모와 같은 줄 꼴(시안 m5 · 팀장 12/08 13:12): 망 자리에 「시뮬 서버」 + 시뮬 세계 회색 글 · 바꿀 망이 없어 단추 없음 */}
-      {simLook ? row('현장 Wi-Fi', <div className="sline"><b className="sval" data-u4-world>시뮬 서버<small>{world || (loc ? '지도 모름' : '위치 없음')}</small></b></div>)
+      {/* 시뮬 = 승인 시안 m6 「시뮬 세계 · <세계 이름> · 시뮬 서버」 */}
+      {simLook ? row('시뮬 세계', <b className="sval" data-u4-world>{world || (loc ? '지도 모름' : '위치 없음')}<small>시뮬 서버</small></b>)
         : row('현장 Wi-Fi', <div className="sline"><b className={wifiName ? 'sval' : 'sval mu2'} translate={ssid ? 'no' : undefined} data-u4-wifi={wifiName ? '' : 'wait'}>{wifiName ?? wifiWait}
           <small>{ssid && !live ? '마지막으로 붙은 망 · 지금 연결 안 됨' : wifiName ? (live ? ['지금 연결됨', signal].filter(Boolean).join(' · ') : '지금 연결 안 됨') : WIFI_NAME_WAIT}</small></b>
           {/* 「Wi-Fi 바꾸기」(팀장 16:38 · 조정 17:10): 실기 로봇 추가 Wi-Fi 시안 4차와 같은 QR 흐름(wifichange.tsx). 담당 · 총괄만 */}
@@ -1316,7 +1316,7 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
             onClick={() => (may ? (setMsg(null), setWifi(true)) : why(not))} data-u4-wifi-change>Wi-Fi 바꾸기</button></div>)}
       {/* 줄 제목은 사용자 말(mai 12/03 B2.3 · 서비스 이름 foothold-robot 은 줄 제목에 쓰지 않음) */}
       {row(AGENT_ROW, <b className={ver ? 'sval' : 'sval mu2'} data-u4-agent={ver ? 'ver' : 'wait'}>{ver ? <span translate="no">판 {ver}</span> : verWait}
-        <small>{[simLook ? '시뮬 서버' : '', seen ? `마지막 연결 ${seen}` : ''].filter(Boolean).join(' · ')}</small></b>)}
+        <small>{simLook ? (live ? '켜짐' : r.unknown ? '시뮬 서버' : '꺼짐') : seen ? `마지막 연결 ${seen}` : ''}</small></b>)}   {/* 시뮬 = 시안 m6 「판 1.4 · 켜짐」 */}
     </div>
 {wifi && <WifiChange robot={r.id} name={r.name} cancel={c.cancel} close={(moved) => {
       setWifi(false);
