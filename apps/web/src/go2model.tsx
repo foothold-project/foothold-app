@@ -215,7 +215,7 @@ const FOOT_R = 0.022;
 /** 받은 관절각 · 기울기로 몸통 원점(base_link)이 바닥에서 얼마나 높은지(m) = 네 발 공 · 몸통 상자 꼭짓점 중 가장 낮은 점까지.
  *  다리 셈은 makeRig 와 같은 사슬(엉덩이 x 축 → 허벅지 · 종아리 y 축). 자세가 없으면 null(지어내지 않음). 팀장 12/08 「라이다 바닥이 떠 있음」(엎드림 몸 0.07 m) */
 export function bodyLift(pose: Pose): number | null {
-  if (!pose || pose.q.length !== 12 || !pose.q.every(Number.isFinite)) return null;
+  if (!pose || pose.q.length !== 12 || !pose.q.every(Number.isFinite) || pose.wxyz?.length !== 4 || !pose.wxyz.every(Number.isFinite)) return null;
   const t = tiltOf(pose.wxyz), v = new THREE.Vector3();
   let low = Infinity;
   ['FR', 'FL', 'RR', 'RL'].forEach((n, i) => {

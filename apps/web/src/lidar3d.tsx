@@ -41,8 +41,11 @@ export const FLOOR_DZ = -0.3;
 export const FLOOR_LO = 0.22, FLOOR_HI = 0.28;
 /** 자세가 바뀔 때 격자가 새 바닥으로 옮겨 가는 시간(s · 한 번에 뛰지 않게) */
 export const SINK_S = 0.3;
-export function floorDz(go2: Go2Pose, real: boolean): number {
-  const h = real ? bodyLift(go2) : null;
+/** 새 관절 표본(관절 배열이 바뀜)이 이만큼(ms) 넘게 없으면 격자만 기본 높이(FLOOR_DZ)로 SINK_S 동안 돌아간다. 모형 자세는 poseLast 규칙대로 마지막 값 그대로(Codex 19:21 막음) */
+export const JOINT_STALE_MS = 500;
+/** 격자 바닥(로봇 z 기준 m). 마지막 새 관절 표본 뒤 age(ms)가 JOINT_STALE_MS 를 넘으면 기본값 */
+export function floorDz(go2: Go2Pose, real: boolean, age = 0): number {
+  const h = real && age <= JOINT_STALE_MS ? bodyLift(go2) : null;
   if (h == null || h >= FLOOR_HI) return FLOOR_DZ;
   if (h <= FLOOR_LO) return -Math.max(h, 0);
   return -(FLOOR_LO + (h - FLOOR_LO) / (FLOOR_HI - FLOOR_LO) * (-FLOOR_DZ - FLOOR_LO));
@@ -204,7 +207,8 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
   const sensorTrailRef = useRef(sensorTrail);
   sensorTrailRef.current = sensorTrail;
   const rawStream = !small && look === 'points' && feed.frame === 'lidar_link' && feed.state === 'live' ? feed.lidarStream : undefined;
-  cur.current = inBase(feed); joints.current = go2;   // raw 판만 몸 좌표로(판마다 1회)
+  cur.current = inBase(feed); joints.current = go2;
+  const seenQ = useRef<number[] | null>(null), seenAt = useRef(-Infinity);   // 마지막 새 관절 표본(배열이 바뀐 때 · poseLast 가 붙든 값은 같은 배열)   // raw 판만 몸 좌표로(판마다 1회)
   useEffect(() => {
     // 처음 열기를 더 잘게(RV-466 2 — 성능 기록: 누른 작업 하나에 React 반영 + WebGL 문맥 + three 초기화 + Go2 입히기가 몰려 STOP 이 늦음).
     // ⓪ 누른 작업 = 칸만 ① 문맥(getContext) ② three 가 부를 확장(첫 getExtension 은 GPU 와 동기 왕복) ③ 렌더러·장면(setup) — 사이사이에 STOP·조종 입력이 끼어든다. WebGL2 자체가 없으면 곧바로 위에서 본 그림
@@ -491,7 +495,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     };
     // 격자만 자세 몸 높이로 내림(floorDz − FLOOR_DZ). 점 거르기 · 색 · 우클릭 목표(pickZ) · 지도는 FLOOR_DZ 그대로. 자세가 바뀌면 SINK_S 동안 부드럽게
     let pickZ = 0;
-    const lift = { at: NaN, from: 0, to: 0, t0: 0, raf: 0 };
+    const lift = { at: NaN, from: 0, to: 0, t0: 0, raf: 0, st: 0 };
     const sinkStep = (t: number) => {
       lift.raf = 0;
       const k = Math.min(1, (t - lift.t0) / (SINK_S * 1000)), e = k * k * (3 - 2 * k);
@@ -500,7 +504,10 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       if (p.b >= 0) v.dirty = true; else draw();
     };
     const sink = () => {
-      const to = floorDz(joints.current, realR.current) - FLOOR_DZ;
+      const age = performance.now() - seenAt.current;
+      clearTimeout(lift.st); lift.st = 0;
+      if (age <= JOINT_STALE_MS) lift.st = window.setTimeout(sink, JOINT_STALE_MS - age + 1);   // 다음 표본이 안 오면 그때 기본 높이로
+      const to = floorDz(joints.current, realR.current, age) - FLOOR_DZ;
       if (Number.isNaN(lift.at) || off()) { if (lift.raf) cancelAnimationFrame(lift.raf); lift.raf = 0; lift.at = lift.to = to; grid.position.z = pickZ + to; return; }   // 처음 · 안 보일 때는 바로
       if (to === lift.to) return;
       lift.from = lift.at; lift.to = to; lift.t0 = performance.now();
@@ -548,7 +555,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       g.compileAsync(scene, cam).then(done, done);
     };
     stance.current = () => {   // 새 관절·기울기 표본(약 10 Hz)마다 다리만 옮겨 한 번 그림 — 점·상자 버퍼는 그대로(나눠 채우는 중이면 그 프레임이 그림)
-      if (samePose(joints.current, v.raw)) return;
+      if (samePose(joints.current, v.raw)) return sink();   // 같은 자세(빈 배열 포함)라도 격자 높이는 다시 판정
       calm(); lean(v.go2); level(); place(); sink();
       if (p.b >= 0) v.dirty = true; else draw();
     };
@@ -565,7 +572,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     const next = () => { st = 0; if (!live) return; steps[si++](); if (si < steps.length) st = window.setTimeout(next, 0); };
     st = window.setTimeout(next, 0);
     return () => {
-      live = false; clearTimeout(st); if (p.raf) cancelAnimationFrame(p.raf); clearInterval(t); ro?.disconnect(); io?.disconnect(); document.removeEventListener('visibilitychange', vis); hand?.dispose(); unpick?.(); if (v.raf) cancelAnimationFrame(v.raf); if (lift.raf) cancelAnimationFrame(lift.raf);
+      live = false; clearTimeout(st); if (p.raf) cancelAnimationFrame(p.raf); clearInterval(t); ro?.disconnect(); io?.disconnect(); document.removeEventListener('visibilitychange', vis); hand?.dispose(); unpick?.(); if (v.raf) cancelAnimationFrame(v.raf); if (lift.raf) cancelAnimationFrame(lift.raf); clearTimeout(lift.st);
       for (const { o } of layers) { o.geometry.dispose(); o.material.dispose(); }
       cube.dispose(); bigCube.dispose(); blocks.forEach((b) => b.free()); unrim(); mat.map?.dispose(); mat.dispose(); dot.dispose(); bigDot.dispose(); skin.dispose(); bot.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       gs.gen++; unsplat(); if (gs.spark) { scene.remove(gs.spark); gs.spark.dispose(); }
@@ -574,7 +581,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     };
   }
   useEffect(() => { first.current = look; relook.current(look); }, [look]);
-  useEffect(() => stance.current(), [go2]);
+  useEffect(() => { if (go2?.q && go2.q !== seenQ.current) { seenQ.current = go2.q; seenAt.current = performance.now(); } stance.current(); }, [go2]);
   useEffect(() => { frontR.current = front; flip.current(front); }, [front]);
   useEffect(() => { resplat.current(splat); }, [splat]);
   useEffect(() => { reframe.current(); }, [splatAt?.x, splatAt?.y, splatAt?.z, splatAt?.yaw]);

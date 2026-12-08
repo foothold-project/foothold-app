@@ -1,7 +1,7 @@
 // 팀장 12/08 「라이다 점이 바닥에서 떠 있음」: 실기 라이다 칸 바닥(격자 · 바닥 색)을 고정 몸 0.3 m 대신 받은 관절각 · 기울기로 구한 몸 높이에서.
 // 선 자세 · 자세 없음 · 시뮬은 옛 값 그대로(회귀 0), 엎드림 · 앉음은 바닥 점이 바닥 띠(BANDS 첫 줄 0.1 m 아래)에 들어와야 한다.
 import { describe, expect, it } from 'vitest';
-import { FLOOR_DZ, FLOOR_HI, FLOOR_LO, floorDz } from '../lidar3d';
+import { FLOOR_DZ, FLOOR_HI, FLOOR_LO, JOINT_STALE_MS, floorDz } from '../lidar3d';
 import { bodyLift, type Pose } from '../go2model';
 import { BANDS, levelOf, STEP } from '../heightcolor';
 
@@ -48,5 +48,16 @@ describe('라이다 칸 바닥 = 몸 z − 받은 자세의 몸 높이(실기만
       prev = dz;
     }
     expect(prev).toBe(FLOOR_DZ);
+  });
+  it('관절 끊김(새 표본 JOINT_STALE_MS 넘게 없음) · NaN · 빈 값이면 기본 높이(Codex 19:21 막음)', () => {
+    expect(JOINT_STALE_MS).toBe(500);
+    expect(floorDz(LIE, true, 0)).toBeCloseTo(-bodyLift(LIE)!, 6);
+    expect(floorDz(LIE, true, JOINT_STALE_MS)).toBeCloseTo(-bodyLift(LIE)!, 6);
+    expect(floorDz(LIE, true, JOINT_STALE_MS + 1)).toBe(FLOOR_DZ);   // 붙든 엎드림이라도 끊기면 기본
+    expect(floorDz(LIE, true, Infinity)).toBe(FLOOR_DZ);   // 받은 적 없음
+    expect(floorDz({ q: LIE.q.map((v, i) => (i === 4 ? NaN : v)), wxyz: LIE.wxyz }, true)).toBe(FLOOR_DZ);
+    expect(floorDz({ q: LIE.q, wxyz: [NaN, 0, 0, 0] }, true)).toBe(FLOOR_DZ);   // 파서를 거치지 않은 IMU NaN → 격자 z 유한
+    expect(floorDz({ q: [], wxyz: LIE.wxyz }, true)).toBe(FLOOR_DZ);
+    expect(floorDz({ q: LIE.q, wxyz: [] }, true)).toBe(FLOOR_DZ);
   });
 });
