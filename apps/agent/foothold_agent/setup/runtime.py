@@ -467,6 +467,8 @@ class GatedSession(DriveSession):
     def _lease(self, frame):
         kept = self._reconnect_resume if self.gate.active is not None else None
         super()._lease(frame)
+        if self.lease_confirmed:
+            self.gate.body_hold = False
         # LINK-CHAIN L2: 끊김 동안 남긴 승인은 같은 사람 · 같은 기기 (같은 lease) 만. 다른 lease 는 지금처럼 다시 승인.
         if (kept is not None and kept[0] is not None and self.lease_confirmed
                 and (self.lease_id, self.holder_type) != (kept[0], kept[3])):
@@ -508,7 +510,9 @@ class GatedSession(DriveSession):
     def _state(self):
         value = super()._state()
         # CLOSED: receive() drops STOP before any robot output.
-        value['field_gate'] = 'OPEN' if self.gate.allowed() else 'CLOSED'
+        # 기체 확인으로 거둔 뒤 다시 만든 출력도 새 lease 를 받을 때까지는 CLOSED · 본체 까닭으로 보고 (앱 BODY_LINK 문구)
+        held = getattr(self.gate, 'body_hold', False) and self.lease_id is None
+        value['field_gate'] = 'OPEN' if self.gate.allowed() and not held else 'CLOSED'
         # 닫힌 까닭 이름 (보고만 · 서버가 field_gate_reason 으로 묶어 화면 문구를 고른다). 열렸으면 넣지 않는다.
         closed_cause = getattr(self.gate, 'closed_cause', None)   # 다른 관문 꼴(시험 가짜 등)은 까닭 없음 = 서버 null · 화면 중립 문구
         if value['field_gate'] == 'CLOSED' and closed_cause is not None:
@@ -538,6 +542,10 @@ class Gate:
         self.lock_evidence = getattr(inputs, 'lock_evidence', {})
         self.wall, self.now = wall, now
         self.active = self.pending = self.session = None
+        # 결함 3 (demo-fix-1405 18:03): 기체 확인으로 거둔 출력의 승인 (서버는 승인을 거두지 않음). 확인이 다시 되면 새 lease 가
+        # 오기 전에 출력을 다시 만든다: 출력 없는 동안 온 새 lease 는 receive 가 버리고 서버는 다시 보내지 않는다.
+        self.approval = self.rearm = None
+        self.body_hold = False   # 기체 확인으로 거둔 뒤 새 lease 를 받을 때까지 화면 까닭 (BODY_LINK) 유지
         self.last_expiry = float('-inf') if last_expiry is None else last_expiry
         self.remember = remember
         self.deadline = float('-inf')
@@ -559,7 +567,7 @@ class Gate:
             # mai 12/01 01:36: 출력이 없을 때의 승인 비움 (서버가 새 연결마다 승인을 비움) 은 거둘 것이 없다.
             # 기다리던 승인만 버리고 잠금은 더하지 않는다 (같은 조종권자 재연결을 끝내지 않음). 출력이 있을 때
             # 서버가 거두면 아래처럼 approval_revoked 로 잠근다.
-            self.pending = None
+            self.pending = self.rearm = None
             self.epoch += 1   # 진행 중인 출력 만들기 (finish_activation) 도 버린다 (revoke 와 같음)
             self.closed_by = "approval_revoked"   # 표시용 까닭: 기다리던 승인 · 앞선 본체 까닭보다 지금 승인 비움 (Codex 12/03 반려)
             return
@@ -591,6 +599,7 @@ class Gate:
             # checks above still apply; no lease or unlock is created here.
             if self.remember is not None:
                 self.remember(expiry)
+            self.approval = approval
             self.last_expiry = expiry
             self.deadline = self.now()+max(0., expiry-self.wall())
             for boundary in (self.active.sink.client, self.active.sink.emergency_client):
@@ -600,7 +609,7 @@ class Gate:
         self.revoke_with_cause(self.invalid_cause if self.active is not None else "approval_replaced")
         self.last_expiry = expiry
         self.deadline = self.now()+max(0., expiry-self.wall())
-        self.pending = approval
+        self.pending = self.approval = approval
 
     def _link_close(self):
         active, self.active = self.active, None
@@ -634,6 +643,9 @@ class Gate:
         cause = getattr(self, 'revoke_cause', 'approval_revoked')
         self.revoke_cause = 'approval_revoked'
         self.closed_by = cause
+        body = cause in BODY_CHECK_CAUSES
+        self.rearm = (self.rearm or self.pending or (self.approval if self.active is not None else None)) if body else None
+        self.body_hold = body
         active, self.active = self.active, None
         self.pending = None
         self.epoch += 1
@@ -784,6 +796,8 @@ class Gate:
         return self.active is not None
 
     def prepare_activation(self):
+        if self.pending is None and self.rearm is not None and self.active is None and self._rebase_identity():
+            self.pending, self.rearm = self.rearm, None   # 기체 확인 회복: 서버 승인은 그대로, 출력만 다시 (잠긴 채 · lease 없음)
         if self.pending is None:
             return
         if self.active is None:

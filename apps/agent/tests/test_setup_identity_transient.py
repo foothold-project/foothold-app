@@ -436,3 +436,53 @@ def test_cause_after_a_body_check_latch_stays_body_link_not_approval_off(how):
         assert gate.closed_cause() == 'approval_revoked'
         gate.revoke_with_cause('approval_revoked')     # 서버의 진짜 승인 취소
         assert gate.closed_cause() == 'approval_revoked'
+
+
+def _activate(gate):
+    gate.activate(object(), connect=lambda *_: (FakeSport(), FakeSport()), sink_factory=OfflineSink)
+
+
+def test_new_lease_after_a_body_check_latch_is_taken_without_waiting_for_the_next_approval():
+    # 결함 3 (demo-fix-1405 18:03 예행): 1.1 s 막음으로 거둔 뒤 확인이 회복돼도 출력이 없어 「조종 시작」 의 새 lease 를
+    # receive 가 버렸다 (서버는 다시 보내지 않음). 15 s 뒤 승인 표지로 출력만 생겨 모든 동작이 「조종권 없음」.
+    # 서버 승인은 그대로이므로 확인이 회복되면 출력을 (잠긴 채 · lease 없이) 다시 만들고, 화면 까닭은 새 lease 까지 본체 까닭.
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    session.receive({'t': 'lease', 'lease_id': 'lease-1', 'holder_type': 'USER'})
+    assert session.lease_id == 'lease-1'
+    fail[0] = True
+    clock.value += 1.01
+    with pytest.raises(TimeoutError):
+        identity.check()
+    inputs.lowstate(low(3, sn=(0, 0)))
+    assert not gate.allowed() and gate.active is None and session.lease_id is None
+    _activate(gate)
+    assert gate.active is None                                  # 확인이 안 된 동안은 다시 만들지 않음
+    fail[0] = False
+    _recovered(clock, inputs, identity)
+    _activate(gate)                                              # 실행 루프의 다음 바퀴 (새 승인 표지 없이)
+    assert gate.active is not None
+    state = session._state()
+    assert state['field_gate'] == 'CLOSED' and state['field_gate_cause'] in (
+        'identity_unavailable', 'identity_check_failed', 'identity_check_delayed')
+    session.receive({'t': 'lease', 'lease_id': 'lease-2', 'holder_type': 'USER'})   # 「조종 시작」 한 번
+    assert session.lease_id == 'lease-2' and session.lease_confirmed and gate.active is not None
+    assert session._state()['field_gate'] == 'OPEN'
+    session.receive(dict(t='field_approval', expires_at=time.time()+120))   # 뒤이은 승인 표지는 갱신만
+    assert session.lease_id == 'lease-2' and gate.active is not None
+    session.receive({'t': 'lease', 'lease_id': None})            # 보통 반납 뒤에는 본체 까닭을 다시 내지 않음
+    assert session._state()['field_gate'] == 'OPEN'
+
+
+def test_server_approval_off_after_a_body_check_latch_does_not_rebuild_output():
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    fail[0] = True
+    clock.value += 1.01
+    with pytest.raises(TimeoutError):
+        identity.check()
+    inputs.lowstate(low(3, sn=(0, 0)))
+    assert not gate.allowed() and gate.active is None
+    session.receive(dict(t='field_approval', expires_at=None))   # 서버가 현장 승인을 거둠
+    fail[0] = False
+    _recovered(clock, inputs, identity)
+    _activate(gate)
+    assert gate.active is None and gate.closed_cause() == 'approval_revoked'
