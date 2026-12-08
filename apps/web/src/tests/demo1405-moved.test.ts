@@ -27,4 +27,17 @@ describe('demo-1405 몸짓 끝맺음 글', () => {
     expect(en(r('MOVED_UNFINISHED', 'FAILED'))).toBe('Stretch: did not finish');
     expect(en(r('PREP_TIMEOUT', 'FAILED'))).toBe('Stretch: timed out getting into position');
   });
+  it('시뮬 CONFIRMED 글은 9f76307c1 과 같음 (한국어 · 영어, Codex 15:53 막음)', () => {
+    // 9f76307c1 에서 잰 값 (12/08 15:58)
+    const base: [string, string, string][] = [
+      ['Sit', '앉기: 성공 · 시뮬레이터 동작을 마쳤습니다', 'Sit: Succeeded · 시뮬레이터 동작을 마쳤습니다'],
+      ['Stretch', '기지개: 성공 · 시뮬레이터 동작을 마쳤습니다', 'Stretch: Succeeded · 시뮬레이터 동작을 마쳤습니다'],
+      ['Greet', '인사: 성공 · 시뮬레이터 동작을 마쳤습니다', 'Hello: Succeeded · 시뮬레이터 동작을 마쳤습니다'],
+    ];
+    for (const [a, ko, eng] of base) {
+      expect(r('CONFIRMED', 'SUCCEEDED', a)).toBe(ko);
+      expect(en(ko)).toBe(eng);
+    }
+    expect(en('시뮬레이터 동작을 마쳤습니다')).toBeNull();
+  });
 });

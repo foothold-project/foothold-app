@@ -1,6 +1,11 @@
 // 영어 화면 글 사전(lang.tsx). 열쇠 = 화면에 그려지는 한국어 글 그대로(앞뒤 빈칸 뺌). 범위 = 머리줄 · 설정(u9) · 관제(u5) · 로봇(u4) · 지도(u7) · 임무(u6) · 기록(u8) 의 앱 글.
 // 숫자와 단위는 그대로 둔다(시안 u9_6 「숫자와 단위는 그대로입니다」). 사전에 없는 글은 한국어 그대로(서버 값 · 이름).
 /** 단추 글(동작) 사전: 같은 한국어가 상태 낱말이기도 한 것(「일시정지」 = 상태 Paused · 단추 Pause · GATE 5d890ced 7). 화면이 translate="no" 로 이 값을 직접 씀 */
+import { ACTION_NAMES } from './actioncopy';
+/** demo-1405 몸짓 끝맺음 글 (actiontrial MOVED_TEXT) 은 동작 이름 목록으로만 맞춘다: 「(.+) 동작을 마쳤습니다」 가 다른 글을 바꾸지 않게 */
+const ACT_ALT = Object.values(ACTION_NAMES).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+const ACT_DONE_RE = new RegExp(`^(${ACT_ALT}) 동작을 마쳤습니다$`), ACT_UNFINISHED_RE = new RegExp(`^(${ACT_ALT}): 끝까지 하지 못했습니다$`),
+  ACT_PREP_TIMEOUT_RE = new RegExp(`^(${ACT_ALT}): 준비 자세에서 시간이 초과됐습니다$`);
 export const EN_ACTION: Record<string, string> = { 일시정지: 'Pause' };
 export const EN_PAIR_STATUS: Record<string, string> = { '연결 중': 'Connecting', '끝': 'Complete' };
 /** 지도 이름 사전(현장 · 건물 · 층, 서버 값). 지도 탭 mapName 과 화면 글 사전 EN 이 같이 씀(영어 설정에서 지도 이름이 한글로 남지 않게 · 팀장 11/30 02:43 M17) */
@@ -2858,9 +2863,9 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^실효 상한: 앞 ([\d.]+) · (?:뒤 ([\d.]+)|후진 없음) · 옆 ([\d.]+) m\/s · 회전 (-?[\d.]+)~(-?[\d.]+) rad\/s(\(앞으로 밀면서만\))?$/, (m) => `Effective limits: forward ${m[1]} · ${m[2] ? 'back ' + m[2] : 'no reverse'} · side ${m[3]} m/s · turn ${m[4]}~${m[5]} rad/s${m[6] ? ' (only while pushing forward)' : ''}`],
   [/^· 배터리 (\d+)%$/, (m) => `· Battery ${m[1]}%`],
   [/^일어서는 중 · 이어서 (.+)$/, (m) => `Standing up · then ${part(m[1])}`],   // W116 동작 결과 code PREPARING(app-lx 01:12)
-  [/^(.+) 동작을 마쳤습니다$/, (m) => `${part(m[1])} motion finished`],   // demo-1405 MOVED_DONE
-  [/^([^:]+): 끝까지 하지 못했습니다$/, (m) => `${part(m[1])}: did not finish`],   // demo-1405 MOVED_UNFINISHED
-  [/^([^:]+): 준비 자세에서 시간이 초과됐습니다$/, (m) => `${part(m[1])}: timed out getting into position`],   // demo-1405 PREP_TIMEOUT
+  [ACT_DONE_RE, (m) => `${part(m[1])} motion finished`],   // demo-1405 MOVED_DONE (동작 이름만 · 「시뮬레이터 동작을 마쳤습니다」(CONFIRMED) 는 건드리지 않음)
+  [ACT_UNFINISHED_RE, (m) => `${part(m[1])}: did not finish`],   // demo-1405 MOVED_UNFINISHED
+  [ACT_PREP_TIMEOUT_RE, (m) => `${part(m[1])}: timed out getting into position`],   // demo-1405 PREP_TIMEOUT
   [/^([^:]+): (대기|접수|성공|거부|실패)(?: · ((?!(?:현재 모드|자동 일어나기): ).+?))?( · 현재 모드: .+?)?( · 자동 일어나기: (?:켜짐|꺼짐))?$/, (m) => `${part(m[1])}: ${({ 대기: 'Waiting', 접수: 'Accepted', 성공: 'Succeeded', 거부: 'Rejected', 실패: 'Failed' })[m[2]]}${m[3] ? ' · ' + part(m[3]) : ''}${m[4] ? ' · Current mode: ' + m[4].replace(' · 현재 모드: ', '') : ''}${m[5] ? ' · Auto recovery: ' + (m[5].endsWith('켜짐') ? 'on' : 'off') : ''}`],
   [/^(.+) · (로봇에서 결과를 받지 못했습니다\. 현장에서 로봇을 확인하세요\.)$/, (m) => `${part(m[1])} · ${part(m[2])}`],
   [/^(\d+)번 지점: 옛 판 임무 · 할 일을 다시 고른 뒤 저장하세요\.$/, (m) => `Point ${m[1]}: old mission version · pick the tasks again and save.`],
