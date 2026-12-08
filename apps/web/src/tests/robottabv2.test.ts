@@ -1,8 +1,8 @@
 // 점검 v2(팀장 12/08 18:54 시안 B2-robot-v2): 서버 · foothold-robot 두 줄을 「연결」 한 줄로 합치는 규칙
 import { describe, expect, it } from 'vitest';
-import { checkExtra, joinLink } from '../screens/u4/robotu4';
+import { checkExtra, checkHead, joinLink } from '../screens/u4/robotu4';
 import type { Robot } from '../fake';
-import type { SeqLine } from '../screens/readycheck';
+import { seqLines, type SeqLine } from '../screens/readycheck';
 const L = (key: string, state: SeqLine['state'], value: string, fix?: string): SeqLine => ({ key, name: key, state, value, why: key, ...(fix ? { fix } : {}) });
 describe('joinLink', () => {
   it('둘 다 통과 = 연결 한 줄 통과 · 값은 서버 응답 · 작은 글은 foothold-robot 값', () => {
@@ -23,5 +23,19 @@ describe('checkExtra (2 차 · 옛 상세의 자세 · 장치 · 위치)', () =>
       devices: [{ key: 'l', kind: 'LIDAR', label: 'QA 라이다', state: 'ERROR', status_code: { raw: 17, level: 'ERROR' } }, { key: 'c', kind: 'CAMERA_RGB', label: '앞 카메라', state: 'OK' }],
       location: { floor_id: 'none', x: 13.44, y: -5.71 } } as unknown as Robot;
     expect(checkExtra(r, null, null)).toEqual([['자세', 'roll +8.6° · pitch -5.7° · 상태 번호 37'], ['장치', 'QA 라이다 오류 상태 코드 17'], ['위치', 'x 13.4 · y -5.7 m']]);
+  });
+});
+describe('점검 판정 · 장치 오류 (3 차 · Codex 19:42)', () => {
+  const r = { id: 'a', name: 'A', online: true, sim: false, devices: [] } as unknown as Robot;
+  const ok = { metrics: { lidar_hz: 10, cam_fps: 14 } };
+  const lidar = (state: string, level?: string) => ({ key: 'l', kind: 'LIDAR', label: 'QA 라이다', state, ...(level ? { status_code: { raw: 17, level, reason: null } } : {}) });
+  it('목록이 비어도 실시간 프레임에 ERROR 가 있으면 센서 줄이 막히고 「모두 통과」 가 아님', () => {
+    const l = joinLink(seqLines(r, true, { ...ok, devices: [lidar('ERROR', 'ERROR')] } as never, false));
+    expect(l.find((x) => x.key === 'sensors')).toMatchObject({ state: 'blocked', value: 'QA 라이다 오류' });
+    expect(checkHead(l, '19:50', null)).not.toMatch(/모두 통과/);
+  });
+  it('상태는 OK 여도 상태 코드 등급 ERROR 면 막힘 · ACCEPTED 는 통과', () => {
+    expect(seqLines(r, true, { ...ok, devices: [lidar('OK', 'ERROR')] } as never, false).find((x) => x.key === 'sensors')?.state).toBe('blocked');
+    expect(seqLines(r, true, { ...ok, devices: [lidar('OK', 'ACCEPTED')] } as never, false).find((x) => x.key === 'sensors')?.state).toBe('ok');
   });
 });

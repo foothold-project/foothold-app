@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import { batPct } from '../fake';
 import type { Robot } from '../fake';
+import type { Device } from '../../../contracts/ts';
 import { pickInfo } from '../go2status';
 import { JOINTS, jointName } from '../go2model';
 import { TEMP_STALE_S } from '../go2model';
@@ -76,7 +77,9 @@ export type SeqState = 'ok' | 'blocked' | 'none' | 'skip';
 export type SeqLine = { key: string; name: string; state: SeqState; value: string; /** 막혔을 때 그 줄 아래 한 줄(까닭 · 할 일) */ fix?: string; /** 줄 이름 아래 작은 글(점검 v2 「연결」 줄의 foothold-robot 값) */ sub?: string; /** 마우스를 올리면 보일 긴 글 */ why: string };
 /** 점검이 읽는 실시간 값(rt state 의 일부 · 계약 LiveMetrics · gait · posture) */
 export type SeqLive = { metrics?: { link?: string | null; gait_mode?: string | null; policy_hz?: number | null; rtt_ms?: number | null; cam_fps?: number | null; lidar_hz?: number | null; depth_fps?: number | null; imu_hz?: number | null } | null;
-  latency_ms?: number | null; gait?: { gait?: string | null } | null; posture?: { state?: string | null } | null } | null | undefined;
+  latency_ms?: number | null; gait?: { gait?: string | null } | null; posture?: { state?: string | null } | null; devices?: Device[] | null } | null | undefined;
+/** 장치 오류 = 상태 ERROR 또는 상태 코드 등급 ERROR(ACCEPTED 는 서버가 허용한 코드라 오류 아님). 화면이 만드는 시뮬 센서는 뺌 */
+export const deviceFault = (list: Device[] | null | undefined): Device | undefined => (list ?? []).find((d) => !SCREEN_MADE(d) && (d.state === 'ERROR' || d.status_code?.level === 'ERROR'));
 export const SEQ_NAME: Record<string, string> = { server: '서버', agent: 'foothold-robot', wifi: 'Wi-Fi', policy: '걷기 정책', body: '몸통', sensors: '센서', power: '배터리 · 관절' };
 export const SEQ_ORDER = ['server', 'agent', 'wifi', 'policy', 'body', 'sensors', 'power'] as const;
 export const SEQ_NO_VALUE = '받기 전', SEQ_SIM_WIFI = '시뮬 로봇은 재지 않음';
@@ -94,8 +97,10 @@ const STREAM_NAME: [keyof NonNullable<NonNullable<SeqLive>['metrics']>, string][
 /** 일곱 줄 판정(보기 전용 · 조종 가부를 말하지 않음). sim = 순수 시뮬 꼴(데모는 실제와 같은 꼴 · 팀장 B2 「데모 = 실제」) */
 /** serverMs = 이 화면 ↔ 관제 서버 왕복(rt.link().latencyMs · 실시간 ping). 로봇 에이전트 왕복(metrics.rtt_ms · latency_ms)은 서버 줄에 쓰지 않음(Codex 12/08 막음) */
 export function seqLines(r: Robot, server: boolean, s: SeqLive, sim: boolean, serverMs?: number | null): SeqLine[] {
-  const base = Object.fromEntries(checks(r, server).map((x) => [x.key, x]));
   const live = r.online && !r.unknown, m = live && s?.metrics ? s.metrics : null;
+  // 실시간 프레임 장치가 있으면 목록 응답보다 그것을 읽음(점검 아래 행 「장치」 와 같은 값 · Codex 19:42 2 차: 목록 빈 채 실시간 ERROR 인데 「모두 통과」)
+  const devs = live && s?.devices ? s.devices : r.devices ?? [], fault = live ? deviceFault(devs) : undefined;
+  const base = Object.fromEntries(checks(devs === r.devices ? r : { ...r, devices: devs }, server).map((x) => [x.key, x]));
   const line = (key: string, state: SeqState, value: string, why: string, fix?: string): SeqLine => ({ key, name: SEQ_NAME[key], state, value, why, ...(fix && { fix }) });
   const out: SeqLine[] = [];
   // 응답 시간 = 서버 줄(시안 B2 m1 「서버 · 응답 41 ms」 · 팀장 12/08 13:12) · 아직 못 쟀으면 「연결됨」
@@ -124,6 +129,7 @@ export function seqLines(r: Robot, server: boolean, s: SeqLive, sim: boolean, se
     : pose ? line('body', 'ok', pose, '로봇이 알린 자세') : line('body', 'none', live ? '자세 받기 전' : SEQ_NO_VALUE, b.why));
   const sn = base.sensors, streams = STREAM_NAME.filter(([k]) => { const v = m?.[k]; return typeof v === 'number' && Number.isFinite(v) && v > 0; }).map(([, n]) => n);
   out.push(sn.state === 'blocked' ? line('sensors', 'blocked', sn.why, sn.why, `${sn.why.replace(/ (없음|오류)$/, '')} 연결을 확인한 뒤 점검 하기를 누르세요.`)
+    : fault ? line('sensors', 'blocked', `${fault.label} 오류`, `${fault.label} 오류`, `${fault.label} 연결을 확인한 뒤 점검 하기를 누르세요.`)
     : sn.state === 'ok' ? line('sensors', 'ok', sn.why, sn.why)
     : streams.length ? line('sensors', 'ok', `${streams.join(' · ')} 받는 중`, '로봇이 보내는 센서 흐름') : line('sensors', 'none', live ? '목록 받기 전' : SEQ_NO_VALUE, sn.why));
   const p = base.power, bat = live && r.battery != null ? `${batPct(r.battery)} %` : null, hot = hotJoint(r).replace(/ \(.*\)$/, '').replace(`최고 관절 온도 ${STATE.none[1]}`, '관절 온도 받기 전');
