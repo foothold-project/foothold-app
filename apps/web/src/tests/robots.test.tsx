@@ -883,6 +883,17 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       expect(s.querySelector('[data-u4-limit-look="sim"]')).not.toBeNull();
       expect([(lim() as HTMLInputElement).value, $('[data-u4-limit-unit]')!.textContent, $('[data-u4-limit-range]')!.textContent]).toEqual(['0.8', 'm/s', '0.2 ~ 1.5']);
     });
+    it('시뮬 속도 입력은 값 · m/s 가 칸 안에 다 보이고 포커스 테두리는 다른 입력칸(.fld)과 같음(Codex 14:47)', async () => {
+      serve(signedIn(LEE, [SIMC(0.8)]));
+      await open('#/fleet'); await settings();
+      const inp = lim() as HTMLInputElement, unit = $('[data-u4-limit-unit]')!;
+      // 입력칸 자체가 .fld(테두리 · :focus-visible 를 다른 칸과 공유) · outline/border 를 지우지 않음
+      expect([inp.tagName, inp.className, inp.style.outline, inp.style.border, inp.style.width, inp.style.paddingRight]).toEqual(['INPUT', 'fld', '', '', '180px', '44px']);
+      // 「m/s」 는 입력칸과 같은 래퍼 안 겹침 글(입력 오른쪽 여백 44px 안) · 값은 잘리지 않음
+      expect([unit.parentElement, unit.textContent, unit.style.position, unit.style.right, unit.style.pointerEvents]).toEqual([inp.parentElement, 'm/s', 'absolute', '14px', 'none']);
+      expect([inp.parentElement!.style.position, inp.value]).toEqual(['relative', '0.8']);
+      expect(inp.closest('label')).toBeNull();
+    });
     it('시뮬 담당 운영자도 바꿈(A9 서버 087e97bc · 200) · 남 담당 운영자는 잠금 + 까닭', async () => {
       serve(signedIn(LEE, [SIMC(null)], { 'PATCH /robots/s-1': { status: 200, body: SIMC(0.6) } }));
       await open('#/fleet');

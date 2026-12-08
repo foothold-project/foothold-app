@@ -1299,10 +1299,10 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
       {row('속도 한도', r.maxSpeed === undefined ? <b className="sval mu2" data-u4-limit data-a23="speedcap">기본값</b>
         : speedWhy ? <b className="sval" title={speedWhy} data-u4-limit data-a23="speedcap">{r.maxSpeed != null ? `${r.maxSpeed} m/s` : !r.sim && realCap != null ? `${realCap.toFixed(1)} m/s` : '기본'}<small data-u4-limit-why>{speedWhy}</small></b>
         : simLook ? <div className="sspd" data-u4-limit-look="sim">{/* 시뮬 = 승인 시안 m6: 칸 안 「값 m/s」 + 오른쪽 끝 범위 */}
-          <label className="fld" style={{ width: '180px', height: '40px', boxSizing: 'border-box', gap: '4px' }}><input style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', border: 0, background: 'transparent', outline: 'none', padding: 0, width: '100%', minWidth: 0 }} type="number" inputMode="decimal"
+          <span style={{ position: 'relative', display: 'inline-flex', flex: 'none' }}><input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '180px', height: '40px', boxSizing: 'border-box', paddingRight: '44px' }} type="number" inputMode="decimal"
           min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder="기본" aria-label="속도 한도 m/s(비우면 기본)" value={speed} disabled={busy}
           onChange={(e) => setSpeed(e.target.value)} onBlur={(e) => saveSpeed(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') saveSpeed(e.currentTarget); }} data-u4-limit data-a23="speedcap" />
-          {speed.trim() !== '' && <span style={{ fontWeight: 800, fontSize: '15px', flex: 'none' }} data-u4-limit-unit>m/s</span>}</label>
+          {speed.trim() !== '' && <span style={{ position: 'absolute', right: '14px', top: '50%', transform: 'translateY(-50%)', fontWeight: 800, fontSize: '15px', pointerEvents: 'none' }} data-u4-limit-unit>m/s</span>}</span>
           <span className="mu2" style={{ fontSize: '13px', fontWeight: 600, marginLeft: 'auto' }} data-u4-limit-range>{SPEED_MIN} ~ {SPEED_MAX}</span></div>
         : <div className="sspd" data-u4-limit-look="demo"><input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '120px', height: '40px', boxSizing: 'border-box' }} type="number" inputMode="decimal"
           min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder="기본" aria-label="속도 한도 m/s(비우면 기본)" value={speed} disabled={busy}
