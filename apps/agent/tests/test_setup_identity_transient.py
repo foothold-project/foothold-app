@@ -333,3 +333,8 @@ def test_unlock_paths_need_a_fresh_body_check_not_the_grace():
     assert not identity.valid() and gate.allowed()        # 유지는 유예로
     session.unlock_verified({'t': 'unlock'})
     assert gate.active is None and session.lease_id is None   # 풀기는 거부하고 거둠
+    # 거절 까닭은 확인이 다시 돼도 「확인 늦음」 으로 남는다 (서버 BODY_LINK · 조정 12/08 16:56)
+    fail[0] = False
+    identity.check(started=clock())
+    inputs.lowstate(low(4, sn=(0, 0)))
+    assert gate.closed_cause() == 'identity_check_delayed'
