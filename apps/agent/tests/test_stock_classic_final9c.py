@@ -129,7 +129,7 @@ def test_finished_gesture_hold_releases_with_joint_jitter(dq):
 def test_human_stop_after_gesture_still_needs_joint_stop():
     r = Replay()
     assert r.act('Stretch', 'gesture') == ('SUCCEEDED', 'SDK_ACCEPTED')
-    r.dq = .14
+    r.dq = .25   # 12/09: 서 있는 흔들림 0.20 안 (0.14 등) 은 정지 확인 · 그 위 관절 움직임은 그대로 막음
     r.code = 100
     r.go(2.5)
     r.frame('stop', cause='user_stop', stop_ref=5)

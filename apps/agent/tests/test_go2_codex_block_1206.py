@@ -32,14 +32,15 @@ def test_sitting_joint_jitter_confirms_stop_and_internal_latch_releases():
 
 
 def test_standing_joint_jitter_still_blocks_stop_confirm():
-    # 서 있는 몸은 기존 기준 그대로: 관절 0.155 rad/s 떨림이면 정지 확인이 서지 않고 잠금이 남는다.
+    # 서 있는 몸: 12/09 부터 균형 흔들림 (관절 평균 STAND_SWAY_DQ_MAX 0.20 안 · 0.155 포함) 은 정지 확인
+    # (test_go2_stop_confirm_standing_sway_1209). 그 위 관절 속도 (0.25) 는 그대로 정지 확인이 서지 않고 잠금이 남는다.
     now, sink, normal, emergency, session, client, measured, frame = rig()
     for seq in range(200, 230):
-        _replay(now, sink, session, client, frame, seq, sitting=False)
+        _replay(now, sink, session, client, frame, seq, sitting=False, jitter=.25)
     assert session.feedback.posture_snapshot()['state'] == 'STANDING'
     session.core.stop('local feedback unavailable', cause='identity_unavailable')
     for seq in range(230, 280):
-        _replay(now, sink, session, client, frame, seq, sitting=False)
+        _replay(now, sink, session, client, frame, seq, sitting=False, jitter=.25)
     assert session.core.latch
     assert not session.feedback.stop_confirmed_now()
     assert session._state()['stop_confirm']['reason'] in ('body_moving', 'body_settling')
