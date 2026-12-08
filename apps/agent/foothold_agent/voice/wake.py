@@ -484,16 +484,21 @@ class Flow:
                 return f[:best]
         return f'#{len(f)}:{near:.2f}'
 
-    def step(self, utterance, peek=False, defer=False):
+    def step(self, utterance, peek=False, defer=False, heard=None):
         """peek=True: 말 도중 미리 본 조각 (Segmenter.take_peek). 깨움 (「헤이 <이름>」 뒤 아무것도 없음) 일 때만 'wake',
-        아니면 ('pending', None) 이고 상태를 바꾸지 않는다 (말이 끝나면 보통 판정)."""
+        아니면 ('pending', None) 이고 상태를 바꾸지 않는다 (말이 끝나면 보통 판정).
+        peek · defer (마이크 실) 는 빠른 받아쓰기만 부른다 (Dual 이 그 자리에서 Whisper 로 넘어가지 않게). 빠른 것이 판독 도중
+        실패해 꺼지면 상태를 바꾸지 않고 ('whisper', None): Runner 가 그 말 전체를 따로 실에서 판정한다 (Codex 15:53 막음 1).
+        heard: 이미 받아쓴 글 (Runner 의 Whisper 실이 잠금 밖에서 받은 것). 받아쓰기를 다시 부르지 않는다 (Codex 15:53 막음 2)."""
         self.utterance, self.heard_log = utterance, None
+        mic = (peek or defer) and getattr(self.local, 'quick', None) is not None   # Dual: 마이크 실은 빠른 것만
+        first = self._quick if mic else self.hear
         if peek:
             if self.until is not None:
                 return 'pending', None
             # 빠른 글이 깨움이 아니면 시작 위치만 바꿔 한 번 더 (조각 경계에서 이름을 놓치지 않게 · 12/07 「1 초 안」)
             tried = []
-            for heard in self._texts(utterance):
+            for heard in self._texts(utterance, first):
                 tried.append(heard)
                 hit = match(heard, self.wake_names, self.threshold, greeting=True)
                 if hit is not None and len(hit[1]) < 1 and not stop_said(heard, self.names, self.threshold):
@@ -505,8 +510,11 @@ class Flow:
             self.until = self.now() + self.listen_s
             return 'wake', None
         if self.until is not None and self.now() < self.until:
-            until, self.until = self.until, None
-            heard = self.hear(utterance)  # 깨운 뒤에도 정지 말은 서버를 기다리지 않고 바로 (Codex P1)
+            until = self.until
+            heard = first(utterance) if heard is None else heard  # 깨운 뒤에도 정지 말은 서버를 기다리지 않고 바로 (Codex P1)
+            if mic and not self.trusted():
+                return 'whisper', None   # 빠른 받아쓰기가 판독 도중 꺼짐: 창은 그대로 두고 Whisper 실로
+            self.until = None
             rest = acked = strip_ack(heard)
             if rest is not None and self.retry_said:
                 rest = strip_echo(rest, self.retry_said)  # 다시 연 창: 다시 묻는 말의 메아리도 뗀다
@@ -523,10 +531,13 @@ class Flow:
             if self.stop_in(rest, utterance):  # 「헤이 <이름> 멈춰」 도 (Codex 6 차 P2)
                 return 'stop', utterance
             return 'command', utterance
+        given = heard is not None
+        fast = [first(utterance) if heard is None else heard]
+        if mic and not self.trusted():
+            return 'whisper', None   # 빠른 받아쓰기가 판독 도중 꺼짐: 상태를 바꾸지 않고 Whisper 실로
         self.until = self.retry_said = None
-        fast = [self.hear(utterance)]
         kind = self._decide(fast[0])
-        for heard in self._again(utterance) if kind == 'ignore' else ():
+        for heard in self._again(utterance) if kind == 'ignore' and not given else ():
             fast.append(heard)
             kind = self._decide(heard)  # 빠른 글을 시작 위치만 바꿔 다시 (Whisper 보다 먼저 · 팀장 12/07 「기본은 빠른 것」)
             if kind != 'ignore':
@@ -539,7 +550,7 @@ class Flow:
             # Whisper 판정은 Runner 가 따로 실에서 (finish · apply). 그동안 마이크 실은 빠른 글 정지를 바로 듣는다 (Codex 15:40 막음 1)
             self.heard_log = ([self._log_text(t) for t in fast], None)
             return 'defer', (utterance, fast)
-        if kind == 'ignore':
+        if kind == 'ignore' and not given:
             again = self._full(utterance)  # 그래도 판정이 안 섬: 정확한 받아쓰기 (예전 길) 로 한 번 더
             if again is not None:
                 kind = self._decide(again)

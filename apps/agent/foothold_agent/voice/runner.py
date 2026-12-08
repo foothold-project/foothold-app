@@ -925,7 +925,7 @@ class Runner:
         if not self.flow.trusted() and self.flow.whisper() is not None:
             # 빠른 받아쓰기 없음: 꼬리는 Whisper 로 따로 실에서 (마이크 판정은 막히지 않음 · Codex 15:47 막음 2)
             self.late = [t for t in self.late if t.is_alive()]
-            thread = threading.Thread(target=self._tail_stop_run, args=(tail, self.now()), name='fh-voice-tail', daemon=True)
+            thread = threading.Thread(target=self._tail_stop_run, args=(tail, self.now(), getattr(self, 'stop_gen', 0)), name='fh-voice-tail', daemon=True)
             self.late.append(thread)
             thread.start()
             self._unlocked(thread.join, WHISPER_WAIT_S)
@@ -933,7 +933,7 @@ class Runner:
         heard = self._unlocked(self.flow._quick, tail)  # 빠른 글만 (Whisper 를 기다리지 않음 · Codex 15:25)
         return heard if stop_said(heard, self.flow.names, self.flow.threshold) and stop_ends(heard) else None
 
-    def _tail_stop_run(self, tail, t0):
+    def _tail_stop_run(self, tail, t0, gen):
         try:
             heard = self.flow.whisper()(tail)
         except Exception:
@@ -941,6 +941,8 @@ class Runner:
             return
         if stop_said(heard, self.flow.names, self.flow.threshold) and stop_ends(heard):
             with self.lock:
+                if getattr(self, 'stop_gen', 0) != gen:
+                    return   # 같은 말을 본 다른 Whisper (_late_stop) 가 이미 정지함: 두 번 내지 않는다 (Codex 15:53)
                 self.flow.until = None
                 self._trace('stop', t0, ('tail', 'late'))
                 self._stop_now(heard)
@@ -1658,6 +1660,9 @@ class Runner:
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
             if kind == 'defer':   # 표 밖 못 알아들은 말: Whisper 는 따로 실에서, 마이크는 계속 (빠른 글 정지는 바로)
                 self._start_full(audio, utterance, t0, key, mark)
+                continue
+            if kind == 'whisper':   # 빠른 받아쓰기가 판독 도중 실패해 꺼짐: 그 말 전체를 따로 실에서 (Codex 15:53 막음 1)
+                self._start_full(None, utterance, t0, key, mark)
                 continue   # 같은 묶음의 다음 말도 빠른 정지 검사를 거친다 (Codex 15:47 막음 1)
             if self._act(kind, audio, utterance, t0, key, mark):
                 return
@@ -1709,9 +1714,12 @@ class Runner:
 
     def _full_run(self, job):
         try:
-            if job['pending'] is None:   # 빠른 받아쓰기 없음: 판정 전체 (Flow.step) 를 여기서
-                kind, job['audio'] = self.flow.step(job['utterance'])
-                last, again = self.flow.last, None
+            if job['pending'] is None:
+                # 빠른 받아쓰기 없음: 받아쓰기만 여기서 (Flow 상태는 건드리지 않음). 판정 (Flow.step) 은 _full_done 이 잠금 안에서
+                # 이 일이 아직 유효할 때만 (취소된 일의 늦은 깨움이 창을 다시 열지 않게 · Codex 15:53 막음 2)
+                job['heard'] = heard = self.flow.hear(job['utterance'])
+                kind = 'stop' if self.flow.stop_in(heard, job['utterance']) else 'command'   # 잠정: 쥔 말 Whisper 정지 검사용
+                last, again = {'heard': heard, 'score': None}, None
             else:
                 kind, last, again = self.flow.finish(job['pending'])
         except Exception:
@@ -1758,13 +1766,15 @@ class Runner:
             kind = 'ignore'
         if not current:
             return   # 조종권 · 깨움 설정이 바뀌어 버린 일: 깨움 · 명령 · 쥔 말 모두 버림
-        if kind in ('wake', 'command') and (self.stop_gen != job['stop_gen'] or self._mark_now() != job['mark']):
-            # 그새 정지 (빠른 글) · 조종권 바뀜: Whisper 가 늦게 낸 깨움 · 이동 · 동작은 버린다
+        whole = job['pending'] is None
+        if (kind in ('wake', 'command') or whole) and (self.stop_gen != job['stop_gen'] or self._mark_now() != job['mark']):
+            # 그새 정지 (빠른 글) · 조종권 바뀜: Whisper 가 늦게 낸 깨움 · 이동 · 동작은 버린다 (Flow 에 쓰기 전에)
             self.flow.until = None
             self._trace('whisper_dropped', job['t0'], ('stopped',) if self.stop_gen != job['stop_gen'] else ('mark',))
-            kind = 'ignore'
-        if job['pending'] is None:   # step 이 이미 Flow 에 씀
-            audio = job.get('audio') if kind != 'ignore' else None
+            kind, whole = 'ignore', False
+            audio = None
+        elif whole:   # 아직 유효한 일만 Flow 에 쓴다 (받아쓴 글로 · 받아쓰기를 다시 부르지 않음)
+            kind, audio = self.flow.step(job['utterance'], heard=job.get('heard'))
         else:
             kind, audio = self.flow.apply(job['pending'], kind, last if kind != 'ignore' else None, again)
         done = self._act(kind, audio, job['utterance'], job['t0'], job['key'], job['mark'])
@@ -1782,12 +1792,12 @@ class Runner:
         if short_only and self.flow.trusted() and len(utterance) / 2 / WAKE_RATE > STOP_FULL_MAX_S:
             return
         self.late = [t for t in self.late if t.is_alive()]
-        thread = threading.Thread(target=self._late_stop_run, args=(utterance, t0, tuple(why)), name='fh-voice-stop2', daemon=True)
+        thread = threading.Thread(target=self._late_stop_run, args=(utterance, t0, tuple(why), getattr(self, 'stop_gen', 0)), name='fh-voice-stop2', daemon=True)
         self.late.append(thread)
         thread.start()
         self._unlocked(thread.join, WHISPER_WAIT_S)   # 짧으면 차례 그대로 · 긴 Whisper 는 기다리지 않음
 
-    def _late_stop_run(self, utterance, t0, why):
+    def _late_stop_run(self, utterance, t0, why, gen):
         try:
             said, heard = self.flow.stop_full(utterance)
         except Exception:
@@ -1796,6 +1806,8 @@ class Runner:
         if not said:
             return
         with self.lock:
+            if getattr(self, 'stop_gen', 0) != gen:
+                return   # 이 말 뒤로 이미 정지함 (꼬리 Whisper 등): 두 번 내지 않는다 (Codex 15:53)
             if self._echo_stop(heard, len(utterance) / 2 / WAKE_RATE):
                 return
             self.flow.until = None
@@ -1816,7 +1828,7 @@ class Runner:
             return False
         self.roll_at = n
         t0 = self.now()
-        heard = self._unlocked(self.flow.hear, sound.normalize(seg.tail(ROLL_WINDOW_S)))
+        heard = self._unlocked(self.flow._quick, sound.normalize(seg.tail(ROLL_WINDOW_S)))   # 빠른 것만 (실패해도 Whisper 로 안 넘어감)
         if not (stop_said(heard, self.flow.names, self.flow.threshold) and not self.flow.own_echo(heard, partial=True)):
             return False
         if self._echo_stop(heard, ROLL_WINDOW_S):

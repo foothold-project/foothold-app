@@ -726,3 +726,131 @@ def test_microphone_never_waits_for_whisper_without_a_fast_model(mode):
     finally:
         release.set()
         loop.__exit__(None, None, None)
+
+
+def test_sensevoice_failing_mid_decode_never_runs_whisper_on_the_microphone():
+    # Codex 12/08 15:53 막음 1 (raw/codex-r7 repro.py fallover_mid_decode 와 같은 입력): 아직 trusted 인 Dual 의 빠른 받아쓰기가
+    # 판독 도중 예외로 실패하면 Dual.__call__ 이 마이크 실에서 동기 Whisper 로 넘어가 마이크가 막혔다
+    import threading as _th
+    import time as _t
+    entered, release, done = _th.Event(), _th.Event(), _th.Event()
+
+    def full(pcm):
+        entered.set()
+        assert release.wait(5)
+        return '멈춰'
+    r, flow, loop = gray_runner(['unused'], full)
+
+    def stop_now(heard):
+        r.stop_gen += 1
+        r.stopped.append(heard)
+    r._stop_now = stop_now
+
+    def fail(pcm):
+        raise RuntimeError('test SenseVoice failure')
+    flow.local.fast = fail
+    assert flow.trusted()
+
+    def feed():
+        with r.lock:
+            r._utterances([tone(.5)], False, (1,), False)
+        done.set()
+    try:
+        mic = _th.Thread(target=feed)
+        mic.start()
+        assert entered.wait(2)
+        assert done.wait(.15), '마이크 판정이 Whisper 를 기다림'
+        assert r.stopped == []
+        release.set()
+        mic.join(2)
+        for _ in range(200):
+            if r.stopped and getattr(r, 'full_job', None) is None:
+                break
+            _t.sleep(.01)
+        settle(r)
+        assert r.stopped == ['멈춰'] and r.handled == []
+    finally:
+        release.set()
+        loop.__exit__(None, None, None)
+
+
+def test_cancelled_whisper_wake_does_not_reopen_the_window():
+    # Codex 12/08 15:53 막음 2 (raw/codex-r7 stale.py 와 같은 입력): Whisper 단독에서 깨움 말을 받아쓰는 동안 조종권 표식이 바뀌어
+    # 일이 취소됐는데, 늦게 온 「헤이 풋홀드」 가 _full_run 의 Flow.step 으로 창을 다시 열어 뒤의 「앞으로 가」 가 명령으로 나갔다
+    import threading as _th
+    A, B = tone(.5), tone(.7)
+    started, release, ended, dispatched = (_th.Event() for _ in range(4))
+    mark = [(1,)]
+
+    def full(pcm):
+        if len(pcm) == len(A):
+            started.set()
+            assert release.wait(5)
+            return '헤이 풋홀드'
+        return '앞으로 가'
+    r, flow, loop = gray_runner(['unused'], full)
+    flow.local = full
+    r._mark_now = lambda: mark[0]
+    r.segmenter.feed = lambda chunk: []
+    woke = []
+    r._wake = lambda *_a, **_k: woke.append(1)
+    r.handle = lambda *args: dispatched.set()
+    original_done = r._full_done
+
+    def completion(*args):
+        original_done(*args)
+        ended.set()
+    r._full_done = completion
+    try:
+        with r.lock:
+            r._utterances([A], False, mark[0], False)
+        assert started.wait(2)
+        mark[0] = (2,)
+        r.feed(tone(.1))
+        assert r.full_job is None and flow.until is None
+        release.set()
+        assert ended.wait(2)
+        assert flow.until is None, '취소된 일의 늦은 깨움이 창을 다시 엶'
+        assert woke == []
+        with r.lock:
+            r._utterances([B], False, mark[0], False)
+        assert not dispatched.wait(.5), '이름 없는 「앞으로 가」 가 명령으로 나감'
+    finally:
+        release.set()
+        loop.__exit__(None, None, None)
+
+
+def test_whisper_only_tail_stop_runs_stop_once():
+    # Codex 12/08 15:53 (raw/codex-r7 repro.py tail_whisper_only): 꼬리 Whisper 와 말 전체 Whisper 덤이 같은 말로 STOP 을 두 번 냈다
+    import threading as _th
+    import time as _t
+    from foothold_agent.voice.runner import TAIL_STOP_S
+    release = _th.Event()
+
+    def full(pcm):
+        assert release.wait(5)
+        return '멈춰'
+    r, flow, loop = gray_runner(['unused'], full)
+    order = []
+
+    def stop_now(heard):
+        r.stop_gen += 1
+        order.append('stop')
+    r._stop_now = stop_now
+    flow.local = full
+    r._why = lambda tail: ('busy', 'echo')
+    r.heard_end = r.now()
+    r.spoke = [(r.now() - 2, r.now() + 1)]
+    try:
+        def feed():
+            with r.lock:
+                r._utterances([tone(TAIL_STOP_S + .5)], False, (1,), False)
+        assert _returns_within(feed, .15), '마이크 판정이 Whisper 를 기다림'
+        release.set()
+        settle(r)
+        _t.sleep(.05)
+        settle(r)
+        assert order == ['stop']
+    finally:
+        release.set()
+        loop.__exit__(None, None, None)
