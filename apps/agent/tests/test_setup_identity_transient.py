@@ -615,3 +615,38 @@ def test_rebuild_canceled_by_approval_off_does_not_latch_a_later_output():
     assert gate.active is None
     _reapprove(gate, session)
     assert gate.active is not None and gate.active.sink.feedback_context()[1] is False
+
+
+def test_reconnect_lease_before_approval_during_a_check_gap_is_taken_once_the_output_is_up():
+    # Codex 19:20 막음 B: 사람 STOP 뒤 재연결 · 300 ms 확인 실패 중 실제 인사 순서 stop → lease → field_approval.
+    # 승인보다 먼저 온 같은 lease 를 버리면 서버 · 화면만 쥐고 에이전트는 lease 없음 (조종 시작이 아무것도 안 보냄).
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    session.receive({'t': 'lease', 'lease_id': 'lease-1', 'holder_type': 'USER'})
+    session.voice_stop()
+    session.disconnect()
+    assert gate.active is None and session.lease_id is None
+    session.connect()
+    fail[0] = True
+    clock.value += .3
+    with pytest.raises(TimeoutError):
+        identity.check()
+    inputs.lowstate(low(3, sn=(0, 0)))
+    session.receive({'t': 'stop', 'cause': 'agent_connected'})
+    session.receive({'t': 'lease', 'lease_id': 'lease-1', 'holder_type': 'USER'})
+    assert session.lease_id is None and session.parked_lease is not None
+    session.receive(dict(t='field_approval', expires_at=time.time()+90))
+    assert session._state()['field_gate_cause'] != 'body_link_revoked'
+    fail[0] = False
+    _recovered(clock, inputs, identity)
+    _activate(gate)
+    session.tick()
+    assert session.lease_id == 'lease-1' and session.lease_confirmed and gate.active is not None
+    assert session.operator_stop and session._state()['latched']   # 사람 STOP 은 unlock 까지 잠김
+
+
+def test_parked_lease_does_not_survive_a_disconnect():
+    clock, inputs, identity, fail, gate, session = _latched_and_recovered()
+    session.receive({'t': 'lease', 'lease_id': 'lease-2', 'holder_type': 'USER'})
+    assert session.parked_lease is not None
+    session.disconnect()
+    assert session.parked_lease is None

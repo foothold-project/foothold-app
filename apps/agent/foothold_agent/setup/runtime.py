@@ -411,12 +411,13 @@ class GatedSession(DriveSession):
         if kind == 'lease':
             self.parked_lease = None   # 서버의 마지막 lease 프레임만 다시 쓴다
         if not (getattr(self.gate, 'fresh', self.gate.allowed)() if new_lease else self.gate.allowed()):   # 조종 시작은 유예 없이 새 기체 확인
-            activating = getattr(self.gate, 'activating', None)
-            if new_lease and (getattr(self.gate, 'rearm', None) is not None or getattr(self.gate, 'pending', None) is not None
-                              or (activating is not None and activating == self.gate.epoch)):
+            if new_lease:
                 # 결함 3 · Codex 18:03 막음 2: 기체 확인 회복 뒤 출력을 다시 만드는 중에 온 「조종 시작」. 서버는 lease 를
                 # 다시 보내지 않으므로 두었다가 출력이 생기고 새 확인이 되면 한 번 받는다 (tick).
                 # Codex 18:52 막음 A: SDK 초기화 중 (prepare_activation 뒤 · finish_activation 전) 에 온 것도 같다.
+                # Codex 19:20 막음 B: 재연결 인사 (stop → lease → field_approval) 처럼 승인보다 먼저 온 lease 도 둔다.
+                # 서버는 이 연결에서 마지막으로 보낸 lease 를 쥐고 있으므로 같은 값을 받는다. 다음 lease 프레임 · 끊김이 지우고,
+                # 받은 뒤에도 STOP 잠김 · 중립 뒤 이동은 그대로.
                 self.parked_lease = frame
             if (self.connected and not self.reconnect_required and isinstance(frame, dict)
                     and frame.get('t') == 'stop' and server_cause(frame) in ('unknown', 'user_stop')):
@@ -470,6 +471,7 @@ class GatedSession(DriveSession):
 
     def disconnect(self):
         self.voice_replies.clear()
+        self.parked_lease = None   # 둔 lease 는 그 연결의 서버 holder 다. 새 연결은 새 인사의 lease 만 쓴다
         self.note_link_loss()   # 승인 철회가 조종권을 지우기 전에 (같은 조종권자 재연결, mai 11/30 23:57)
         if not self.link_hold():   # LINK-CHAIN L2: 같은 조종권자 후보면 승인 · 출력을 남긴다
             self.gate.revoke_with_cause("connection_changed")
