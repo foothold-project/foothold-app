@@ -47,7 +47,7 @@ const key = (type: 'keydown' | 'keyup', code: string) => act(() => { window.disp
 const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r, { stop_applied: true, field_gate: 'OPEN' } as Partial<ScreenState>)), ...p }; w.recv(st[r]); };
 const rtSock = () => FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!;
 function serve(...ids: string[]) {
-  w = rtSock(); st = {}; served = ids[0];
+  w = rtSock(); st = {};
   w.auto = (m) => {
     w.recv({ t: 'reply', id: m.id, ok: true });
     const r = m.robot as string;
