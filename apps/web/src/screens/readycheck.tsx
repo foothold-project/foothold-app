@@ -92,14 +92,14 @@ const POSE_NAME: Record<string, string> = { STANDING: '서 있음', SITTING: '�
 const STREAM_NAME: [keyof NonNullable<NonNullable<SeqLive>['metrics']>, string][] = [['cam_fps', '앞 카메라'], ['lidar_hz', '라이다'], ['depth_fps', '깊이'], ['imu_hz', 'IMU']];
 
 /** 일곱 줄 판정(보기 전용 · 조종 가부를 말하지 않음). sim = 순수 시뮬 꼴(데모는 실제와 같은 꼴 · 팀장 B2 「데모 = 실제」) */
-export function seqLines(r: Robot, server: boolean, s: SeqLive, sim: boolean): SeqLine[] {
+/** serverMs = 이 화면 ↔ 관제 서버 왕복(rt.link().latencyMs · 실시간 ping). 로봇 에이전트 왕복(metrics.rtt_ms · latency_ms)은 서버 줄에 쓰지 않음(Codex 12/08 막음) */
+export function seqLines(r: Robot, server: boolean, s: SeqLive, sim: boolean, serverMs?: number | null): SeqLine[] {
   const base = Object.fromEntries(checks(r, server).map((x) => [x.key, x]));
   const live = r.online && !r.unknown, m = live && s?.metrics ? s.metrics : null;
-  const rtt = live ? m?.rtt_ms ?? s?.latency_ms ?? null : null;
   const line = (key: string, state: SeqState, value: string, why: string, fix?: string): SeqLine => ({ key, name: SEQ_NAME[key], state, value, why, ...(fix && { fix }) });
   const out: SeqLine[] = [];
-  // 응답 시간 = 서버 줄(시안 B2 m1 「서버 · 응답 41 ms」 · foothold-robot 줄은 「켜짐 · 판 1.4」 · 팀장 12/08 13:12)
-  out.push(server ? line('server', 'ok', rtt != null && Number.isFinite(rtt) ? `응답 ${Math.round(rtt)} ms` : '연결됨', base.server.why)
+  // 응답 시간 = 서버 줄(시안 B2 m1 「서버 · 응답 41 ms」 · 팀장 12/08 13:12) · 아직 못 쟀으면 「연결됨」
+  out.push(server ? line('server', 'ok', serverMs != null && Number.isFinite(serverMs) ? `응답 ${Math.round(serverMs)} ms` : '연결됨', base.server.why)
     : line('server', 'blocked', '끊김', base.server.why, '이 화면이 관제 서버와 끊겼습니다. 이 컴퓨터의 네트워크를 확인한 뒤 점검 하기를 누르세요.'));
   const ag = base.agent, on = ag.state === 'ok';
   // 판 = 로봇 설정 「로봇 프로그램」 줄과 같은 값(RobotSummary.agent_version · 시안 B2 m1 「켜짐 · 판 1.4」)

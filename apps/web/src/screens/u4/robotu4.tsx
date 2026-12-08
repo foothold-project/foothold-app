@@ -1389,7 +1389,7 @@ function Check({ c, r, meas, measLock = '' }: { c: Ctx; r: Robot; meas?: NonNull
   useRt();
   const [lockWhy, setLockWhy] = useState(false);
   const mineOrAdmin = r.owner === c.user.id || c.user.role === 'ORG_ADMIN';
-  const list = seqLines(r, rt.link().at === 'open', rt.get(r.id).state, useSimLook()(r));
+  const list = seqLines(r, rt.link().at === 'open', rt.get(r.id).state, useSimLook()(r), rt.link().latencyMs);
   const [sub, setSub] = useState<'list' | 'detail' | 'meas'>('list');
   const [run, setRun] = useState<{ at: string; i: number | null }>(() => ({ at: hhmm(), i: null }));
   const stopAt = list.findIndex((x) => x.state === 'blocked');
