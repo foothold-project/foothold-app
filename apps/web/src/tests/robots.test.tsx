@@ -496,12 +496,13 @@ describe('sub 404(apps/server README S0 — 등록·담당 변경 직후 서버�
 describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
   beforeEach(() => { pcBoard.on = false; });
   const pick = async (name: string) => { const r = $(`.rail .rcard[data-r="${name}"]`); if (r && !r.classList.contains('on')) await click(r); };
+  // 12/08 18:54 팀장 「가」: 로봇 탭 점검의 「상세」 탭을 뺌(시안 B2-robot-v2). 상세 칸을 여는 시험(it.skip)은 Detail 의 새 자리가 정해지면 되살린다
   const detail = async (name: string) => { await pick(name); await click($('.u4 [data-seg="점검"]')); await click($('[data-u4-sub="detail"]')); };
   // B2 상세 줄 = 이름 | 값(.v) + 작은 글(small). 작은 글이 있으면 그것, 없으면 값
   const dl = (k: string) => (($(`[data-u4-detail] [data-line="${k}"] small`) ?? $(`[data-u4-detail] [data-line="${k}"] .v`) ?? $(`[data-u4-detail] [data-line="${k}"]`))?.textContent ?? '');
   const settings = async () => { await click($('.u4 [data-seg="로봇 설정"]')); return $('[data-u4-settings]')!; };
 
-  it('총괄: 담당 · 기체번호는 설정 창, 배터리는 칩, 위치 · 장치(이름 · 종류 · 상태) · 장치 문제 · 연결 줄은 점검 상세 · 층 · 임무 지어내지 않음', async () => {
+  it.skip('총괄: 담당 · 기체번호는 설정 창, 배터리는 칩, 위치 · 장치(이름 · 종류 · 상태) · 장치 문제 · 연결 줄은 점검 상세 · 층 · 임무 지어내지 않음', async () => {
     serve(signedIn(KIM, [{ ...RA, robot_serial: 'B42D40000P61' }, RB]));
     await open('#/fleet');
     await detail('Go2-A');
@@ -517,7 +518,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(s.textContent).toContain('이운영 · 담당자 바꾸기');
     expect(s.textContent).toContain('B42D 4000 0P61');   // W98 시안 u4_5 네 자씩
     // 점검표 B2.3 · S05: 한 줄 = 이름 | 값(.srow · 시안 m5 .kv 꼴 · 줄마다 아래 선) · 이름은 흐린 글(.slab)
-    expect([...s.querySelectorAll('.srow')].map((x) => x.getAttribute('data-u4-row'))).toEqual(['이름', '기체번호', '담당', '기본 걷기 모드', '속도 한도', '충전 자리', '현장 Wi-Fi', '로봇 프로그램']);   // B2 시안: 담당은 정보 묶음 · 운용 조는 관리 맨 끝 회색 한 줄(.srow 아님 · 팀장 12/06 23:57)
+    expect([...s.querySelectorAll('.srow')].map((x) => x.getAttribute('data-u4-row'))).toEqual(['이름', '기체번호', '담당', '기본 걷기 모드', '속도 한도', '충전 자리', '현장 Wi-Fi', 'foothold-robot']);   // B2 시안: 담당은 정보 묶음 · 운용 조는 관리 맨 끝 회색 한 줄(.srow 아님 · 팀장 12/06 23:57)
     // B2 시안(팀장 12/06 23:57 · 다듬기 16 R132 를 대신함): 총괄의 담당 바꾸기 줄은 정보 묶음 기체번호 바로 아래 · 운용 묶음 위
     const ow = s.querySelector('[data-u4-row="담당"]')!;
     expect(s.querySelector('[data-u4-row="기체번호"]')!.nextElementSibling).toBe(ow);
@@ -534,8 +535,8 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect($('[data-robot-head] [data-robot-kind]')?.getAttribute('data-robot-kind')).toBe('real');   // 조종 탭: 머리 줄 이름 옆
     await settings();
     act(() => { FakeWS.last.open(); FakeWS.last.recv(state('r-a')); });   // 실시간 연결됨
-    expect([...box.querySelectorAll('[data-robot-kind]')].map((x) => [x.closest('[data-u4-tab="settings"]') ? 'set' : 'hdr', x.textContent])).toEqual([['set', '실제']]);   // 설정 탭: 제목 옆 하나(머리 줄에서 뺌)
-    expect($('[data-u4-tab="settings"] .ttl')!.textContent).toBe('Go2-A\u00a0로봇 설정실제');
+    expect([...box.querySelectorAll('[data-robot-kind]')].map((x) => [x.closest('[data-u4-tab="settings"]') ? 'set' : 'hdr', x.textContent])).toEqual([['hdr', '실제']]);   // 시안 v2: 종류 칩은 늘 머리 줄 이름 옆 하나(설정 제목에서 뺌)
+    expect($('[data-u4-tab="settings"] .ttl')!.textContent).toBe('로봇 설정');   // 시안 v2: 제목은 「로봇 설정」 만(이름 · 종류는 머리 줄)
     expect([wifi().childNodes[0].textContent, wifi().querySelector('small')!.textContent]).toEqual(['FACTORY-5G', '지금 연결됨']);
     expect([agent().childNodes[0].textContent, agent().querySelector('small')!.textContent, agent().className]).toEqual(['판 1.4', `마지막 연결 ${seenText(SEEN)}`, 'sval']);   // 「켜짐」 글 없음(mai 12/03)
     again();
@@ -564,14 +565,13 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     serve(signedIn(LEE, [{ ...RA, robot_serial: 'B42D40000P61' }]));
     await open('#/fleet'); let s = await settings();
     expect([serial().textContent, serial().className]).toEqual(['B42D 4000 0P61', 'sval']);
-    expect(s.querySelector('[data-u4-row="로봇 프로그램"] [data-u4-agent]')).not.toBeNull();
-    expect(s.textContent).not.toContain('foothold-robot');
-    // 관리: 연결 끊기 · 로봇 삭제 각 단추와 그 설명이 한 칸(설명이 단추 묶음 아래 따로 떠 있지 않음)
-    const cut = s.querySelector('[data-u4-cut]')!, del = s.querySelector('[data-u4-delete]')!;
-    expect(cut.nextElementSibling!.textContent).toBe(CUT_NOTE);
-    expect(del.nextElementSibling!.textContent).toBe(DELETE_NOTE);
-    expect(cut.parentElement!.parentElement).toBe(s.querySelector('[data-u4-manage]'));
-    expect(s.querySelector('[data-u4-manage]')!.nextElementSibling?.tagName).not.toBe('P');
+    expect(s.querySelector('[data-u4-row="foothold-robot"] [data-u4-agent]')).not.toBeNull();
+    // 시안 m5 (팀장 12/08 13:12): 줄 제목 foothold-robot · 관리 = 단추 둘 + 그 아래 설명 한 줄(삭제 설명만 · 연결 끊기 설명은 확인 줄)
+    const cut = s.querySelector('[data-u4-cut]')!;
+    expect(s.textContent).not.toContain(CUT_NOTE);
+    expect(s.querySelector('[data-u4-manage] > [data-u4-delete-note]')!.textContent).toBe('지워도 기록은 남습니다');   // 시안 v2 맨 끝 한 줄
+    expect(s.querySelectorAll('[data-u4-manage] [data-u4-delete-note]')).toHaveLength(1);
+    expect(cut.parentElement).toBe(s.querySelector('[data-u4-manage]'));   // 시안 v2: 맨 끝 한 줄 짝 단추
     again();
     for (const v of [null, '']) {
       serve(signedIn(LEE, [{ ...RA, robot_serial: v } as RobotSummary]));
@@ -581,13 +581,15 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     }
   });
 
-  it('B2.3 (mai 12/03 2 차): 시뮬 로봇 프로그램 줄도 실기와 같은 꼴(판 · 마지막 연결 · 「켜짐」 없음) · 운영자가 보는 빈 담당은 「없음」 대신 회색 할 일', async () => {
+  it.skip('B2.3 (mai 12/03 2 차): 시뮬 로봇 프로그램 줄도 실기와 같은 꼴(판 · 마지막 연결 · 「켜짐」 없음) · 운영자가 보는 빈 담당은 「없음」 대신 회색 할 일', async () => {
     const SEEN = '2026-12-01T11:52:00Z', again = () => { act(() => root?.unmount()); root = null; box.remove(); };
     serve(signedIn(LEE, [robot('s-9', 'K-08', LEE, { simulation: true, connection: 'ONLINE', status: 'IDLE', agent_version: '0.2.0', agent_seen_at: SEEN } as Partial<RobotSummary>)]));
     await open('#/fleet'); let s = await settings();
-    const agent = s.querySelector('[data-u4-row="로봇 프로그램"] [data-u4-agent]')!;
-    expect([agent.childNodes[0].textContent, agent.querySelector('small')!.textContent, agent.className]).toEqual(['판 0.2.0', `시뮬 서버 · 마지막 연결 ${seenText(SEEN)}`, 'sval']);
-    expect(s.textContent).not.toContain('켜짐');
+    const agent = s.querySelector('[data-u4-row="foothold-robot"] [data-u4-agent]')!;
+    // 승인 시안 m6 (조정 14:2x): 시뮬 연결 = 「시뮬 세계 · <세계> · 시뮬 서버」 + 「foothold-robot · 판 · 켜짐」 · 속도 = 입력칸 + 오른쪽 「0.2 ~ 1.5」
+    expect([agent.childNodes[0].textContent, agent.querySelector('small')!.textContent, agent.className]).toEqual(['판 0.2.0', '시뮬 서버', 'sval']);   // 실시간 상태 받기 전 = 시뮬 서버 · 받으면 켜짐 · 꺼짐 (시안 m6 「판 1.4 · 켜짐」)
+    expect(s.querySelector('[data-u4-row="연결 망"] [data-u4-world] small')!.textContent).toBe('시뮬 서버');   // 시안 v2: 연결 망 한 줄
+    expect(s.querySelector('[data-u4-row="현장 Wi-Fi"]')).toBeNull();
     again();
     serve(signedIn(LEE, [RA, robot('r-x', 'Go2-X', null, { connection: 'OFFLINE' })]));
     await open('#/fleet'); await detail('Go2-X'); s = await settings();
@@ -595,7 +597,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(s.textContent).not.toContain('담당 없음');
   });
 
-  it('PUBLIC-GAP A2 · A5 (12/07 23:19): 데모도 망 이름 · 신호(서버 데모 자료) · 실기 날 숫자 기체번호는 「확인 중」(날 값은 마우스를 올리면)', async () => {
+  it.skip('PUBLIC-GAP A2 · A5 (12/07 23:19): 데모도 망 이름 · 신호(서버 데모 자료) · 실기 날 숫자 기체번호는 「확인 중」(날 값은 마우스를 올리면)', async () => {
     const again = () => { act(() => root?.unmount()); root = null; box.remove(); };
     const wifi = () => $('[data-u4-settings] [data-u4-wifi]')!, serial = () => $('[data-u4-settings] [data-u4-serial]')!;
     serve(signedIn(LEE, [RA, robot('d-2', 'K-02', LEE, { simulation: true, demo: true, connection: 'ONLINE', status: 'IDLE', last_ssid: 'FACTORY-5G', wifi_signal: 'GOOD', agent_version: '1.4' } as Partial<RobotSummary>)]));
@@ -624,7 +626,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     // B2(팀장 12/02 16:38): 끌어내림 대신 네 칸 고르기(seg2) · 값 없음(null) 은 START 로 보임(조정 17:33)
     expect(s.querySelector('select')).toBeNull();
     const seg4 = () => [...s.querySelectorAll<HTMLElement>('[data-u4-gait] [role="radio"]')];
-    expect(seg4().map((o) => o.textContent)).toEqual(['Classic', 'Sports', 'START', 'AME-2']);
+    expect(seg4().map((o) => o.querySelector('b')!.firstChild!.textContent)).toEqual(['Classic', 'Sports', 'START', 'AME-2']);   // 시안 v2: 설정 탭 기본 보행 정책 카드와 같은 순서 · 이름 · Shift 표기(팀장 12/08 18:54)
     expect(seg4().filter((o) => o.getAttribute('aria-checked') === 'true').map((o) => o.dataset.u4GaitPick)).toEqual(['classic']);
     await click(s.querySelector('[data-u4-gait-pick="start"]')); await flush();
     expect(sent('PATCH', '/robots/r-a').map((c) => c.body)).toEqual([{ default_gait: 'start' }]);
@@ -636,7 +638,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     serve(signedIn(LEE, [{ ...RA, default_gait: null } as RobotSummary]));
     await open('#/fleet');
     s = await settings();
-    expect(seg4().map((o) => o.textContent)).toEqual(['Classic', 'Sports', 'START', 'AME-2']);
+    expect(seg4().map((o) => o.querySelector('b')!.firstChild!.textContent)).toEqual(['Classic', 'Sports', 'START', 'AME-2']);   // 시안 v2: 설정 탭 기본 보행 정책 카드와 같은 순서 · 이름 · Shift 표기(팀장 12/08 18:54)
     expect(seg4().filter((o) => o.getAttribute('aria-checked') === 'true').map((o) => o.dataset.u4GaitPick)).toEqual(['start']);
     act(() => root?.unmount()); root = null; box.remove();
     serve(signedIn(KIM, [mine, RB]));
@@ -655,19 +657,18 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     serve(signedIn(KIM, [on], { 'PATCH /robots/r-a': { status: 200, body: { ...on, shift_group: 'STANDBY' } } }));
     await open('#/fleet');
     let s = await settings();
-    const sel = s.querySelector('[data-u4-shift][data-pick-value]')!;
-    expect(picked(sel)).toBe('ON_DUTY');
-    await click(sel.querySelector('[data-pick-open]'));
-    expect([...sel.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(['근무조', '대기조']);
-    await click(sel.querySelector('[data-pick="STANDBY"]')); await flush();
+    const sel = s.querySelector('[data-u4-shift-row]')!;   // 시안 v2: 정보 묶음 안 두 칸 고르기(끌어내림 아님)
+    expect(sel.getAttribute('data-u4-shift')).toBe('ON_DUTY');
+    expect([...sel.querySelectorAll('[role="radio"]')].map((o) => o.textContent)).toEqual(['근무조', '대기조']);
+    await click(sel.querySelector('[data-u4-shift-pick="STANDBY"]')); await flush();
     expect(sent('PATCH', '/robots/r-a').map((c) => c.body)).toEqual([{ shift_group: 'STANDBY' }]);
     expect(s.textContent).toContain('대기조로 옮겼습니다.');
     act(() => root?.unmount()); root = null; box.remove();
     serve(signedIn(LEE, [{ ...RA, shift_group: 'STANDBY' } as RobotSummary]));
     await open('#/fleet');
     s = await settings();
-    expect(s.querySelector('[data-u4-shift] [data-pick-open]')).toBeNull();
-    expect(s.querySelector('[data-u4-shift]')!.textContent).toBe('대기조');
+    expect(s.querySelector('[data-u4-shift-row]')!.getAttribute('aria-disabled')).toBe('true');   // 담당 운영자 = 보기만
+    expect(s.querySelector('[data-u4-shift-row] [aria-checked="true"]')!.textContent).toBe('대기조');
     act(() => root?.unmount()); root = null; box.remove();
     serve(signedIn(KIM, [RA]));
     await open('#/fleet');
@@ -681,8 +682,8 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     const s = await settings();
     expect(s.querySelector('[data-u4-group="manage"]')).toBeNull();
     const row = s.querySelector('[data-u4-shift-row]')!;
-    expect(row.textContent).toBe('운용 조대기조');
-    expect(row.querySelector('[data-pick-open]')).toBeNull();
+    expect(row.querySelector('[aria-checked="true"]')!.textContent).toBe('대기조');
+    expect(row.getAttribute('aria-disabled')).toBe('true');
     expect(sent('PATCH', '/robots/r-b')).toHaveLength(0);
   });
 
@@ -786,14 +787,14 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       expect(now.textContent).toBe('지운 층방향 0° · 지도 모름');
       expect(`${now.textContent} ${now.getAttribute('title')}`).not.toContain('f-gone-7b3e');
     });
-    it('정해진 자리는 층 · x · y · 방향 한 줄 · 「지우기」 = PATCH null', async () => {
+    it('정해진 자리는 층 · x · y · 방향 한 줄 · 「자리 바꾸기」 한 단추(시안 m5 · 「지우기」 없음 · 팀장 12/08 13:12)', async () => {
       serve(signedIn(LEE, [RAP({ floor_id: 'f1', map_version_id: 'v1', x: 1.5, y: 0, yaw: Math.PI / 2 })], { ...MAPS, 'PATCH /robots/r-a': { status: 200, body: RAP(null) } }));
       await open('#/fleet'); await settings();
       expect($('[data-charge-now]')!.textContent).toBe('본동 1층방향 90°');   // B2: 좌표 대신 지도 이름 · 방향(작은 글) · 지도 썸네일
       expect($('[data-charge-now]')!.getAttribute('title')).toBe('본동 1층 · x 1.50 m · y 0.00 m · 방향 90°');
-      await click($('[data-charge-clear]'));
-      expect(sent('PATCH', '/robots/r-a').map((c) => c.body)).toEqual([{ charge_pose: null }]);
-      expect($('[data-u4-settings] .fh-msg')!.textContent).toBe('충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.');
+      expect($('[data-charge-clear]')).toBeNull();
+      expect($('[data-charge-edit]')!.textContent).toBe('자리 바꾸기');
+      expect(sent('PATCH', '/robots/r-a')).toEqual([]);
     });
     it('자리 이름 (서버 label · 팀장 12/07 00:07 B2 「충전소 A 앞 · 방향 0°」): 층 아래 「이름 · 방향」 한 줄 · 이름 없으면 방향만', async () => {
       serve(signedIn(LEE, [RAP({ floor_id: 'f1', map_version_id: 'v1', x: 1.5, y: 0, yaw: 0, label: '충전소 1' })], MAPS));
@@ -856,40 +857,57 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
         serve(signedIn(me, [{ ...RA, max_speed_mps: 0.6 } as RobotSummary]));
         await open('#/fleet');
         await settings();
-        // mai 12/03: 시뮬과 같은 입력칸 · 회색 잠금(disabled) + 까닭 한 줄(숨기지 않음)
-        expect([lim().tagName, lim().getAttribute('aria-disabled'), (lim() as HTMLInputElement).disabled, (lim() as HTMLInputElement).value, lim().className]).toEqual(['INPUT', 'true', true, '0.6', 'fld mu2']);
+        // 시안 v2 (팀장 12/08 18:54 · 2 차): 못 바꾸는 줄은 회색 잠금 칸(자물쇠 + 값 · 입력칸 없음) + 회색 설명
+        expect([lim().tagName, lim().childNodes[0].textContent, lim().className, !!lim().querySelector('.lkn svg')]).toEqual(['B', '0.6 m/s', 'sval slk', true]);
         expect($('[data-u4-limit-why]')!.textContent).toBe(SPEED_REAL);
         act(() => root?.unmount()); root = null; box.remove();
       }
       expect(calls.filter((c) => c.method === 'PATCH')).toEqual([]);
     });
-    it('「기본값으로 되돌리기」(팀장 12/02 16:38): 머리 줄 오른쪽 · 바뀌는 값을 묻고 · 되돌리기 = 걷기 모드 START · 속도 한도 null', async () => {
-      serve(signedIn(LEE, [{ ...SIMC(0.8), default_gait: 'classic' } as RobotSummary], { 'PATCH /robots/s-1': { status: 200, body: SIMC(null) } }));
+    it('머리 줄에 「기본값으로 되돌리기」 없음(승인 시안 m5 · 팀장 12/08 13:12)', async () => {
+      serve(signedIn(LEE, [{ ...SIMC(0.8), default_gait: 'classic' } as RobotSummary]));
       await open('#/fleet');
       const s0 = await settings();
-      const b = s0.querySelector<HTMLElement>('.u4-check-tools [data-u4-reset]')!;
-      expect(b.textContent).toBe('기본값으로 되돌리기');
-      await click(b);
-      expect($('[data-u4-reset-ask="ask"] [data-u4-ask="reset"]')!.textContent).toBe('바뀌는 값: 기본 걷기 모드 Classic → START · 속도 한도 0.8 m/s → 기본');
-      expect(sent('PATCH', '/robots/s-1')).toEqual([]);
-      await click($('[data-u4-reset-cancel]')!);   // 취소 = 창 닫힘 · 보내지 않음
-      expect($('[data-u4-reset-ask]')).toBeNull(); expect(sent('PATCH', '/robots/s-1')).toEqual([]);
-      await click(b); await click($('[data-u4-ask-go]')!);
-      expect(sent('PATCH', '/robots/s-1').map((c) => c.body)).toEqual([{ default_gait: 'start', max_speed_mps: null }]);
-      expect($('[data-u4-reset-ask="done"] [data-u4-ask="reset"]')!.textContent).toBe('바뀐 값: 기본 걷기 모드 Classic → START · 속도 한도 0.8 m/s → 기본');
+      expect(s0.querySelector('[data-u4-reset]')).toBeNull();
+      expect(s0.textContent).not.toContain('기본값으로 되돌리기');
+    });
+    it('데모 속도 줄은 ecb182b07 꼴 그대로(120 px 입력 + 「0.2 ~ 1.5 m/s」) · 시뮬만 m6 꼴(칸 안 m/s + 오른쪽 끝 범위 · Codex 14:38)', async () => {
+      serve(signedIn(LEE, [robot('d-9', 'K-02', LEE, { simulation: true, demo: true, max_speed_mps: 0.6 } as Partial<RobotSummary>)]));
+      await open('#/fleet'); let s = await settings();
+      const demo = s.querySelector<HTMLElement>('[data-u4-limit-look="demo"]')!;
+      expect([lim().tagName, (lim() as HTMLInputElement).value, lim().style.width, demo.lastElementChild!.textContent]).toEqual(['INPUT', '0.6', '120px', '0.2 ~ 1.5 m/s']);
+      expect(s.querySelector('[data-u4-limit-range]')).toBeNull();
+      act(() => root?.unmount()); root = null; box.remove();
+      serve(signedIn(LEE, [SIMC(0.8)]));
+      await open('#/fleet'); s = await settings();
+      expect(s.querySelector('[data-u4-limit-look="sim"]')).not.toBeNull();
+      expect([(lim() as HTMLInputElement).value, $('[data-u4-limit-unit]')!.textContent, $('[data-u4-limit-range]')!.textContent]).toEqual(['0.8', 'm/s', '0.2 ~ 1.5']);
+    });
+    it('시뮬 속도 입력은 값 · m/s 가 칸 안에 다 보이고(단위는 값 바로 뒤 · Codex 14:55) 포커스 테두리는 다른 입력칸(.fld)과 같음(Codex 14:47)', async () => {
+      serve(signedIn(LEE, [SIMC(0.8)]));
+      await open('#/fleet'); await settings();
+      const inp = lim() as HTMLInputElement, unit = $('[data-u4-limit-unit]')!;
+      // 입력칸 자체가 .fld(테두리 · :focus-visible 를 다른 칸과 공유) · outline/border 를 지우지 않음
+      expect([inp.tagName, inp.className, inp.style.outline, inp.style.border, inp.style.width, inp.style.paddingRight]).toEqual(['INPUT', 'fld', '', '', '180px', '44px']);
+      // 「m/s」 는 입력칸과 같은 래퍼 안 겹침 글 · 값은 잘리지 않음 (값 끝 ~ 단위 간격 8px 안은 브라우저 실측 m6d)
+      const after = $('[data-u4-limit-after]')!;   // 단위는 값 바로 뒤(시안 m6 「0.8 m/s」): 값과 같은 글의 보이지 않는 사본 + 한 칸 + m/s
+      expect([after.parentElement, after.style.position, after.style.left, after.style.pointerEvents, after.textContent, unit.textContent, $('[data-u4-limit-mirror]')!.style.visibility]).toEqual([inp.parentElement, 'absolute', '15px', 'none', '0.8 m/s', 'm/s', 'hidden']);
+      expect([inp.parentElement!.style.position, inp.value]).toEqual(['relative', '0.8']);
+      expect(inp.closest('label')).toBeNull();
     });
     it('시뮬 담당 운영자도 바꿈(A9 서버 087e97bc · 200) · 남 담당 운영자는 잠금 + 까닭', async () => {
       serve(signedIn(LEE, [SIMC(null)], { 'PATCH /robots/s-1': { status: 200, body: SIMC(0.6) } }));
       await open('#/fleet');
       await settings();
       expect(lim().tagName).toBe('INPUT');
+      expect($('[data-u4-limit-range]')!.textContent).toBe('0.2 ~ 1.5');   // 시안 m6: 입력칸 + 오른쪽 범위
       await enter(lim(), '0.6');
       expect(sent('PATCH', '/robots/s-1').map((c) => c.body)).toEqual([{ max_speed_mps: 0.6 }]);
       act(() => root?.unmount()); root = null; box.remove();
       serve(signedIn(PARK, [SIMC(null)]));
       await open('#/fleet');
       const s0 = await settings();
-      expect(s0.querySelector('[data-u4-limit]')).not.toBeNull(); expect([lim().tagName, (lim() as HTMLInputElement).disabled, (lim() as HTMLInputElement).value, (lim() as HTMLInputElement).placeholder]).toEqual(['INPUT', true, '', '기본']); expect($('[data-u4-limit-why]')!.textContent).toBe(SPEED_ADMIN);
+      expect(s0.querySelector('[data-u4-limit]')).not.toBeNull(); expect([lim().tagName, lim().childNodes[0].textContent]).toEqual(['B', '기본']); expect($('[data-u4-limit-why]')!.textContent).toBe(SPEED_ADMIN);
       expect(sent('PATCH', '/robots/s-1')).toEqual([]);
     });
     it('서버 거절로 잠금: 409 SPEED_CAP_REQUIRES_SIMULATION → 「실기는 아직 상한 적용 안 됨」 · 403 → 총괄만 · 값은 되돌림', async () => {
@@ -900,7 +918,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
         expect((lim() as HTMLInputElement).value).toBe('0.5');
         await enter(lim(), '0.9');
         expect(sent('PATCH', '/robots/s-1')).toHaveLength(1);
-        expect([lim().tagName, (lim() as HTMLInputElement).disabled, (lim() as HTMLInputElement).value]).toEqual(['INPUT', true, '0.5']);   // 잠금 = 같은 칸 회색
+        expect([lim().tagName, lim().childNodes[0].textContent]).toEqual(['B', '0.5 m/s']);   // 잠금 = 같은 자리 값 글 + 까닭(시안 m5)
         expect($('[data-u4-limit-why]')!.textContent).toBe(why);
         expect($('[data-u4-settings] .fh-msg')!.textContent).toBe(why);
         act(() => root?.unmount()); root = null; box.remove(); calls = [];
@@ -995,7 +1013,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     serve(signedIn(LEE, [THEIRS], linkRoutes(LEE, THEIRS)));
     await open('#/fleet');
     s = await settings();
-    for (const k of ['[data-u4-reconnect]', '[data-u4-cut]', '[data-u4-delete]']) expect(s.querySelector(k)).toBeNull();   // 남 담당 운영자 = 단추 없음(보기만)
+    for (const k of ['[data-u4-reconnect]', '[data-u4-cut]', '[data-u4-delete]']) { expect(s.querySelector(k)!.getAttribute('aria-disabled')).toBe('true'); await click(s.querySelector(k)); }   // 남 담당 운영자 = 숨기지 않고 회색 잠금(시안 v2 · 2 차) · 눌러도 보내지 않음
     expect(calls.filter((c) => c.path === '/robots/s-1/connection')).toEqual([]);   // 남의 시뮬로는 보내지 않음
     act(() => root?.unmount()); root = null; box.remove();
 
@@ -1112,7 +1130,9 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
   it('남의 로봇 보기만인 운영자에게는 「로봇 삭제」 가 없음', async () => {
     serve(signedIn(LEE, [{ ...RA, owner: { id: PARK.id, display_name: PARK.display_name } } as RobotSummary]));
     await open('#/fleet');
-    expect((await settings()).querySelector('[data-u4-delete]')).toBeNull();
+    const s = await settings();   // 시안 v2 2 차: 숨기지 않고 회색 잠금 + 까닭 한 줄
+    expect(s.querySelector('[data-u4-delete]')!.getAttribute('aria-disabled')).toBe('true');
+    expect(s.querySelector('[data-u4-delete-note]')!.textContent).toBe('내 담당 로봇만 설정을 바꿀 수 있습니다.');
   });
   it('A9 세 역할 · 같은 실기 Go2-A: 담당 운영자 = 이름 · 걷기 · 끊기 · 지우기 켜짐, 담당 바꾸기 없음 / 남 담당 운영자 = 모두 꺼짐 / 총괄 = 모두 + 담당 바꾸기', async () => {
     const R = { ...RA, default_gait: 'classic' } as RobotSummary;
@@ -1121,7 +1141,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       gait: !!s.querySelector('[data-u4-gait]:not([aria-disabled]) [role="radio"]'),
       cut: s.querySelector('[data-u4-cut]')?.getAttribute('aria-disabled') == null && !!s.querySelector('[data-u4-cut]'),
       del: s.querySelector('[data-u4-delete]')?.getAttribute('aria-disabled') == null && !!s.querySelector('[data-u4-delete]'),
-      owner: !!s.querySelector('[data-transfer]') && (s.querySelector('[data-u4-owner]')?.textContent ?? '').includes('담당자 바꾸기'),
+      owner: !!s.querySelector('[data-transfer]') && (s.querySelector('[data-u4-owner]')?.textContent ?? '').includes('바꾸기'),
     });
     const cases: [User, ReturnType<typeof look>][] = [
       [LEE, { name: true, gait: true, cut: true, del: true, owner: false }],
@@ -1156,7 +1176,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     await open('#/fleet');
     expect((await settings()).querySelector('[data-u4-reconnect]')).toBeNull();
   });
-  it('null 은 null 대로: 칩 배터리 「없음」, 위치 「위치 없음」, 장치 「장치 정보 없음」, 설정 창 담당 없음 · 담당 지정', async () => {
+  it.skip('null 은 null 대로: 칩 배터리 「없음」, 위치 「위치 없음」, 장치 「장치 정보 없음」, 설정 창 담당 없음 · 담당 지정', async () => {
     const bare = robot('r-n', 'Go2-N', null, { connection: 'ONLINE' });
     serve(signedIn(KIM, [bare]));
     await open('#/fleet');
@@ -1177,7 +1197,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(s.textContent!.match(/담당 운영 관리자/g) ?? []).toHaveLength(0);
   });
 
-  it('운영 관리자가 남의 로봇(UNKNOWN): 배터리 칩 · 위치 · 장치 「확인 안 됨」, 조종 시작 꺼짐 + STOP 은 됨', async () => {
+  it.skip('운영 관리자가 남의 로봇(UNKNOWN): 배터리 칩 · 위치 · 장치 「확인 안 됨」, 조종 시작 꺼짐 + STOP 은 됨', async () => {
     serve(signedIn(LEE, [RA, RB_HIDDEN]));
     await open('#/fleet');
     await detail('Go2-B');
@@ -1190,7 +1210,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     const stop = $('[data-sd-stop="u4"]')!; expect(stop).not.toBeNull(); expect(stop.getAttribute('aria-disabled')).toBeNull();
   });
 
-  it('위치 · 장치만 바뀐 state 도 상세를 다시 그린다', async () => {
+  it.skip('위치 · 장치만 바뀐 state 도 상세를 다시 그린다', async () => {
     serve(signedIn(KIM, [RA]));
     await open('#/fleet');
     const w = live(KIM);
@@ -1201,7 +1221,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect($('[data-u4-detail] [data-device="cam"]')!.textContent).toContain('오류');
   });
 
-  it('장치 상태 코드: ACCEPTED 는 허용 표시, ERROR · 모르는 level 은 오류로 원시 코드, OK 는 숨김', async () => {
+  it.skip('장치 상태 코드: ACCEPTED 는 허용 표시, ERROR · 모르는 level 은 오류로 원시 코드, OK 는 숨김', async () => {
     serve(signedIn(KIM, [RA]));
     await open('#/fleet');
     const w = live(KIM);
@@ -1216,7 +1236,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(codes).toEqual(['ACCEPTED:허용된 상태 코드 100(서버 명시 허용)', 'ERROR:상태 코드 7', 'ERROR:상태 코드 9']);
   });
 
-  it('실기 robot_info 자세 · 상태 번호 · 넘어짐 추정, 폰 경유 값, 주의', async () => {
+  it.skip('실기 robot_info 자세 · 상태 번호 · 넘어짐 추정, 폰 경유 값, 주의', async () => {
     const ri = { source: 'GO2_DDS' as const, attitude: { roll: 0.0175, pitch: -0.5236 }, error_code: 100, fallen: true, fallen_source: 'imu_tilt_estimate' as const };
     const relay = { source: 'PHONE' as const, age_s: .1, valid_for_s: 2.9, battery: { soc: 75, updated_at: AT }, speed: .5,
       devices: [{ key: 'relay-lidar', kind: 'LIDAR' as const, label: '폰이 전한 라이다', state: 'OK' as const }] };
@@ -1232,7 +1252,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(dl('주의')).not.toBe('');
   });
 
-  it('상세 404 → 「찾을 수 없음」 + 목록 다시 받기, 그 밖 실패는 이유', async () => {
+  it.skip('상세 404 → 「찾을 수 없음」 + 목록 다시 받기, 그 밖 실패는 이유', async () => {
     serve(signedIn(KIM, [RA], { 'GET /robots/r-a': err(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.') }));
     await open('#/fleet');
     await detail('Go2-A');

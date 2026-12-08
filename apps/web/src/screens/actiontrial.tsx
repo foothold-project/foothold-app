@@ -54,8 +54,17 @@ export function useActionSay(res: ActionResult | null | undefined, pending: stri
 }
 /** 이 화면이 모르는 원인 코드(영어 코드 이름을 그대로 보이지 않음 · W188) */
 export const ACT_UNKNOWN_REASON = '로봇이 동작을 하지 않았습니다';
+/** 몸짓 끝맺음 (에이전트 demo-1405 · actions.py _close_moved · chain.py PREP_TIMEOUT): 몸이 움직였는지에 맞춘 한 줄.
+ *  MOVED_DONE 은 동작이 끝남이지 그 몸짓을 확인한 성공이 아니고, MOVED_UNFINISHED 는 움직였으나 끝나지 않음(「하지 않았습니다」 아님) */
+const MOVED_TEXT: Record<string, (name: string) => string> = {
+  MOVED_DONE: (n) => `${n} 동작을 마쳤습니다`,
+  MOVED_UNFINISHED: (n) => `${n}: 끝까지 하지 못했습니다`,
+  PREP_TIMEOUT: (n) => `${n}: 준비 자세에서 시간이 초과됐습니다`,
+};
 export function actionResultText(result: ActionResult) {
   const note = actionNote(result); if (note) return note;
+  const moved = result.status !== 'RUNNING' ? MOVED_TEXT[result.code] : undefined;
+  if (moved) return moved(actionName(result.action) ?? '알 수 없는 동작');
   const queried = result.action === 'CheckMode' || result.action === 'AutoRecoveryGet';
   const accepted = !queried && result.status === 'SUCCEEDED' && (result.code === 'SDK_ACCEPTED' || result.code === 'RUNNER_SENT');
   const status = accepted ? '접수' : { RUNNING: '대기', SUCCEEDED: '성공', REJECTED: '거부', FAILED: '실패' }[result.status];

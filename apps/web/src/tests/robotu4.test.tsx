@@ -542,7 +542,7 @@ describe('순서 점검(팀장 12/02 B2): 위에서부터 한 줄씩 · 처음 �
     const r = { id: 'r', name: 'Go2 X', online: true, status: 'IDLE', battery: 71.6024, robotInfo: joints } as unknown as Robot;
     const l = seqLines(r, true, live, false);
     expect(l.map((x) => x.key)).toEqual(['server', 'agent', 'wifi', 'policy', 'body', 'sensors', 'power']);
-    expect(l.map((x) => x.value)).toEqual(['연결됨', '켜짐 · 응답 38 ms', 'Wi-Fi 연결', 'START 실행 중 · 50 Hz', '서 있음', '라이다 · IMU 받는 중', '71 % · 최고 관절 온도 48 °C']);
+    expect(l.map((x) => x.value)).toEqual(['연결됨', '켜짐', 'Wi-Fi 연결',   /* 서버 줄 = 화면 ↔ 서버 왕복 · 못 쟀으면 연결됨(로봇 rtt 안 씀) */ 'START 실행 중 · 50 Hz', '서 있음', '라이다 · IMU 받는 중', '71 % · 최고 관절 온도 48 °C']);
     expect(checkHead(l, '15:42', null)).toBe('15:42 · 모두 통과');
     expect(checkLooks(l, null)).toEqual(Array(7).fill('ok'));
   });
@@ -561,7 +561,7 @@ describe('순서 점검(팀장 12/02 B2): 위에서부터 한 줄씩 · 처음 �
   it('시뮬 Wi-Fi 는 같은 자리 회색(재지 않음) · 재는 중이면 앞은 결과 · 지금 줄은 돎 · 뒤는 빈 동그라미', () => {
     const r = { id: 'r', name: 'K-09', sim: true, online: true, status: 'IDLE', battery: 53 } as unknown as Robot;
     const l = seqLines(r, true, live, true);
-    expect(l[1].value).toBe('시뮬 서버 · 켜짐 · 응답 38 ms');
+    expect([l[0].value, l[1].value]).toEqual(['연결됨', '시뮬 서버 · 켜짐']);
     expect(l[2]).toMatchObject({ state: 'skip', value: '시뮬 로봇은 재지 않음' });
     expect(checkLooks(l, 3)).toEqual(['ok', 'ok', 'off', 'run', 'wait', 'wait', 'wait']);
     expect(checkHead(l, '15:42', 3)).toBe('점검 중 · 4 / 7');
@@ -1108,7 +1108,8 @@ describe('데모 = 실기 꼴 · 서버 값(11-28)', () => {
     expect(box.textContent).toContain('이 로봇은 걷기 모드를 바꿀 수 없습니다');
   });
 
-  it('시뮬도 서버 robot_info 가 오면 상세에 자세 · 넘어짐은 서버 fallen 그대로(각도로 판단하지 않음)', () => {
+  // 12/08 18:54 팀장 「가」: 점검 「상세」 탭을 뺌(시안 B2-robot-v2) · Detail 새 자리가 정해지면 되살린다
+  it.skip('시뮬도 서버 robot_info 가 오면 상세에 자세 · 넘어짐은 서버 fallen 그대로(각도로 판단하지 않음)', () => {
     const info = (fallen: boolean) => ({ attitude: { roll: 0.9, pitch: 0 }, error_code: 0, fallen, fallen_source: 'imu_tilt_estimate' });
     mount('u-park', [...ON, SIM]); serve('r7', 's9');
     act(() => { push('s9', { robot_info: info(false) } as unknown as Partial<ScreenState>); });
@@ -2099,10 +2100,18 @@ describe('공개 앱 로봇 설정 · 점검 차이(PUBLIC-GAP 12/07 23:19 A1 ~ 
   const live = { metrics: { gait_mode: 'start', rtt_ms: 41, lidar_hz: 2, imu_hz: 20 }, posture: { state: 'STANDING' } };
   it('A2 · A4: 데모 로봇에 서버 데모 자료(망 이름 · 신호 · 판)가 오면 Wi-Fi 「FACTORY-5G · 신호 좋음」 · foothold-robot 「켜짐 · 판 1.4」 · 머리 「모두 통과」(시안 B2 m1)', () => {
     const r = { id: 'r', name: 'K-02', sim: true, demo: true, online: true, status: 'IDLE', battery: 53, robotInfo: joints, lastSsid: 'FACTORY-5G', wifiSignal: 'GOOD', agentVersion: '1.4' } as unknown as Robot;
-    const l = seqLines(r, true, live, false);
-    expect(l[1].value).toBe('켜짐 · 판 1.4 · 응답 41 ms');
+    const l = seqLines(r, true, live, false, 41);
+    expect([l[0].value, l[1].value]).toEqual(['응답 41 ms', '켜짐 · 판 1.4']);   // 시안 B2 m1 그대로
     expect(l[2]).toMatchObject({ state: 'ok', value: 'FACTORY-5G · 신호 좋음' });
     expect(checkHead(l, '15:42', null)).toBe('15:42 · 모두 통과');
+  });
+  it('서버 줄 응답 = 화면 ↔ 관제 서버 왕복(rt.link latency) · 로봇 에이전트 rtt_ms · latency_ms 는 서버 줄에 쓰지 않음(Codex 12/08)', () => {
+    const r = { id: 'r', name: 'K-02', sim: true, demo: true, online: true, status: 'IDLE', battery: 53, robotInfo: joints, agentVersion: '1.4' } as unknown as Robot;
+    const robotOnly = { ...live, latency_ms: 7, metrics: { ...live.metrics, rtt_ms: 999 } };
+    expect(seqLines(r, true, robotOnly, false)[0].value).toBe('연결됨');   // 화면 ↔ 서버 아직 못 잼
+    expect(seqLines(r, true, robotOnly, false, 23.4)[0].value).toBe('응답 23 ms');
+    expect(seqLines(r, true, robotOnly, false, 23.4).map((x) => x.value).join(' ')).not.toMatch(/999|응답 7 ms/);
+    expect(seqLines(r, false, robotOnly, false, 23.4)[0].value).toBe('끊김');
   });
   it('A3: 망 이름을 못 받은 연결된 실기 = 점검도 「연결됨 · 망 이름 확인 중」(설정 「연결됨」 + 「망 이름 확인 중」 과 같은 말) · 끊기면 「받기 전」', () => {
     const r = { id: 'r', name: 'Go2 X', online: true, status: 'IDLE', battery: 13 } as unknown as Robot;

@@ -53,7 +53,8 @@ import { ACT_WAIT, actionTimeoutText } from '../../actioncopy';
 import { LATCH_GO, LATCH_HEAD, LATCH_LINE, LATCH_MOVING, REMOTE_LINE, SELF_LOCK_LINE, latchGapLine, latchLine, latchWith, sentence } from '../../stopcopy';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, requestLine, stickTok, usePoseActs, useRestartAsk, RESTART_ASK } from '../../robotact';
 import { approvedMapPlaces, boxCorners, floorName, floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
-import type { Ctx } from '../../screens';
+import { DEVICE, type Ctx } from '../../screens';
+import { pickInfo, sdeg } from '../../go2status';
 import { AssignOwner, TransferOwner } from '../../pairing';
 import { PairFlow } from '../u2/pairflow';
 import { Top, WifiChange } from './wifichange';
@@ -74,7 +75,7 @@ import { REAR_DIST, tiles as tileGl, type TileLook, type TileRay } from '../../p
 import { RearBack } from '../../rearback';
 import { ORBIT0, dragOrbit, orbitBack, type Orbit3 } from '../../orbit3';
 import { sitePose } from '../../proto/site';
-import { Detail } from './detail';
+import { RecentEvents } from '../history';
 import { HOT_LABEL, HotSteps, SERVER_DENIED, SERVER_OFF, giveLabel, serverDenied, useRobotLine } from '../../proto/u11';
 import { ISLAND_CAUTION_MS, ISLAND_DONE_MS, ISLAND_WARN_MS, ISLE_IC, TOAST_MS, holdsLine, isleLine, isleTop, lineIcon, lineTone as feedLineTone, lineText, noteKey, pushIsland, sameNote, useIslandFeedLines, useIslandPush, type IslandNote, type IslandTone } from '../../proto/toasts';
 import { ISLAND_MORPH_MS, ISLE_GROW_AT, reducedMotion, useIslandExpand, useIslandMorph } from './island';
@@ -1183,17 +1184,22 @@ export const SPEED_ADMIN = '담당자와 총괄만 바꿀 수 있습니다';   /
 /** 「Wi-Fi 바꾸기」 자리 단추를 눌렀을 때 한 줄(기능은 다음 판 · 팀장 12/02 16:38) */
 const LINK_WORD: Record<string, string> = { wifi: 'Wi-Fi 연결', lte: 'LTE 연결', wired: '유선 연결', ethernet: '유선 연결' };
 /** 로봇 설정 「연결」 묶음의 로봇 쪽 프로그램 줄 제목(사용자 말) */
-export const AGENT_ROW = '로봇 프로그램';
+export const AGENT_ROW = 'foothold-robot';   // 시안 m5 줄 제목 그대로(팀장 12/08 13:12)
 /** 관리 단추 아래 설명 · 단추마다 한 줄 */
 export const CUT_NOTE = '연결 키를 폐기합니다. 다시 쓰려면 로봇 추가로 다시 연결합니다.';
+export const DELETE_NOTE_V2 = '지워도 기록은 남습니다';
+/** 담당 · 운용 조는 총괄만 바꿈(서버 403) · 그 밖에게는 같은 자리 회색 잠금 까닭 */
+export const OWNER_LOCK = '총괄만 바꿀 수 있습니다';
 export const DELETE_NOTE = '지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.';
 export const SPEED_RANGE = '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.';
 /** 마지막 연결 시각 = 시안 m5 꼴 「12/01 20:52」(이 브라우저 시각) · 읽지 못하면 빈 글 */
 export const seenText = (iso: string) => { const d = new Date(iso), t = (n: number) => String(n).padStart(2, '0');
   return Number.isNaN(d.getTime()) ? '' : `${t(d.getMonth() + 1)}/${t(d.getDate())} ${t(d.getHours())}:${t(d.getMinutes())}`; };
+/** 로봇 설정 기본 걷기 모드 칸 순서 · 이름 = 승인 시안 m5 그대로(Sport · Classic · START · AME-2 · 팀장 12/08 13:12). 조종 칸 · Shift 숫자 키 순서(GAITS)는 그대로 */
+export const M5_GAITS = (['sport', 'classic', 'start', 'ame2'] as const).map((g) => ({ g, name: g === 'sport' ? 'Sport' : GAITS.find((x) => x.g === g)!.name }));
 function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
   const own = r.owner === c.user.id, admin = c.user.role === 'ORG_ADMIN', may = own || admin;   // 비담당 운영자: 남의 로봇은 보기만(담당 전용 단추 없음 · lead 09:14)
-  const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | 'reset' | null>(null), [wifi, setWifi] = useState(false), [assign, setAssign] = useState(false);
+  const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | null>(null), [wifi, setWifi] = useState(false), [assign, setAssign] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null), [busy, setBusy] = useState(false), box = useRef<HTMLDivElement>(null);
   const run = async (f: () => Promise<unknown>, ok: string, fail: (e: unknown) => string = robotFail) => {
     if (busy) return;
@@ -1242,30 +1248,13 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
   const not = '내 담당 로봇만 설정을 바꿀 수 있습니다.';
   // 연결 끊기 · 다시 연결 · 보관 = 서버 ROBOT_WRITE(A9): 담당 운영자 또는 총괄 · 시뮬 · 데모 · 실기 같음. 막히면 서버 403 · 409 쉬운 글(robotFail)
   const link = may, del = may;
-  const can = (k: 'cut' | 'delete' | 'reset') => (k === 'cut' ? link : k === 'delete' ? del : may), cant = (_k: 'cut' | 'delete' | 'reset') => not;
-  const press = (k: 'cut' | 'delete' | 'reset') => (!can(k) ? why(cant(k)) : busy ? undefined : k === 'reset' ? (setResetErr(''), setResetShown(resetList), setResetAsk('ask')) : setAsk(k));
-  // 「기본값으로 되돌리기」(팀장 12/02 16:38 설정 · 로봇 · 안전과 같은 단추 · 같은 자리 = 머리 줄 오른쪽): 이 로봇의 운용 값만(기본 걷기 모드 → START · 속도 한도 → 기본).
-  //  이름 · 담당 · 운용 조 · 충전 자리 · 연결은 그대로. 실기 속도 한도는 조직 한도라 여기서 바꾸지 않음. 되돌리기 전에 바뀌는 값을 한 줄로 묻는다
-  const gaitName = (g: GaitName | null | undefined) => GAITS.find((x) => x.g === (g ?? 'start'))?.name ?? 'START';
-  const resetGait = r.defaultGait !== undefined && r.defaultGait !== null && r.defaultGait !== 'start';
-  const resetSpeed = !speedWhy && speedNow != null;
-  const resetList = [resetGait && `기본 걷기 모드 ${gaitName(r.defaultGait)} → START`, resetSpeed && `속도 한도 ${speedNow} m/s → 기본`].filter(Boolean).join(' · ');
-  const [resetAsk, setResetAsk] = useState<'ask' | 'done' | null>(null), [resetErr, setResetErr] = useState(''), [resetShown, setResetShown] = useState('');
-  const resetAll = () => run(async () => {
-    const patch: { default_gait?: GaitName; max_speed_mps?: null } = {};
-    if (resetGait) patch.default_gait = 'start';   // null 은 시뮬이면 조직 기본 보행 정책을 따라 START 가 아닐 수 있다: 창에 쓴 대로 START 를 저장 (팀장 12/04 04:23)
-    if (resetSpeed) patch.max_speed_mps = null;
-    if (!Object.keys(patch).length) return;
-    const x = await api.saveRobot(r.id, patch, c.cancel);
-    if (resetSpeed) { setSpeedNow(x?.max_speed_mps ?? null); setSpeed(''); }
-    setResetAsk('done');
-  }, '', (e) => { const t = speedFail(e); setResetErr(t); return t; });
+  const can = (k: 'cut' | 'delete') => (k === 'cut' ? link : del), cant = (_k: 'cut' | 'delete') => not;
+  const press = (k: 'cut' | 'delete') => (!can(k) ? why(cant(k)) : busy ? undefined : setAsk(k));
   // 확인 줄이 열린 사이 목록 새로 고침으로 담당 · 권한이 바뀌면 확인을 닫고 까닭(Codex 0b3264b4 P2 #3) · 보낼 때도 다시 본다
   const askOk = !ask || can(ask);
   useEffect(() => { if (ask && !askOk) { setAsk(null); why(cant(ask)); } }, [ask, askOk]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const send = (k: 'cut' | 'delete' | 'reset') => {
+  const send = (k: 'cut' | 'delete') => {
     if (!can(k)) { setAsk(null); return why(cant(k)); }
-    if (k === 'reset') { setAsk(null); return resetAll(); }
     return k === 'cut' ? run(() => api.disconnectRobot(r.id, c.cancel), '연결을 끊었습니다. 연결 키를 폐기했습니다.') : run(() => api.deleteRobot(r.id, c.cancel), archivedText(r.name), delFail);
   };
   // 담당 바꾸기는 총괄만(A9 · 서버 PATCH owner_user_id 403 · 후보 목록도 총괄만). 운영자 화면에는 「담당자 바꾸기」 · 「담당 넘기기」 가 없다
@@ -1288,91 +1277,73 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
   const verWait = r.unknown === 'summary' ? '확인 안 됨' : live || r.status || r.agentSeenAt ? '판 받기 전' : '연결 전';
   // 한 줄 = 이름 | 값 · 줄마다 아래 선(시안 B2 m5 · m6 .kv 꼴 · 상세 칸과 같은 선 · 점검표 B2.3 · S05). more = 같은 줄 값 칸 아래(담당 넘기기 목록)
   const row = (t: string, v: ReactNode, more?: ReactNode) => <div className="srow" data-u4-row={t}><span className="slab">{t}</span>{v}{more}</div>;
-  return <div ref={box} role="group" aria-label={own ? '내 로봇 관리' : '로봇 설정'} {...(own ? { 'data-manage': '' } : {})} data-u4-settings data-u4-kind={kind}>
-    {head && <div className="row u4-check-tools" style={{ padding: '0 0 8px' }}>{head}
-      {may && <button type="button" className="btns sb u9-reset" style={{ marginLeft: 'auto', height: '40px', padding: '0 16px', fontSize: '13.5px' }} aria-expanded={!!resetAsk} onClick={() => press('reset')} data-u4-reset>기본값으로 되돌리기</button>}</div>}
-    {/* 확인 창 = 설정 › 로봇 · 안전의 「기본값으로 되돌리기」 와 같은 결(바뀌는 값 한 줄 · 취소 | 되돌리기 1:1) · 로봇 탭 바탕에 띄움(칸 아래 끝에 두면 잘림) */}
-    {resetAsk && <Top><div className="veil" onClick={() => !busy && setResetAsk(null)} />
-      <div className="g modal" style={{ width: '560px' }} role="dialog" aria-modal="true" aria-label={`${r.name} 기본값으로 되돌리기`} onKeyDown={(e) => { if (e.key === 'Escape' && !busy) setResetAsk(null); }} data-u4-reset-ask={resetAsk}>
-        <span className="ttl">{resetAsk === 'done' ? '기본값으로 되돌렸습니다' : `${r.name} 운용 값을 기본값으로 되돌릴까요?`}</span>
-        <p className="mu" style={{ fontSize: '14px', marginTop: '10px', lineHeight: '1.55' }} data-u4-ask="reset">{resetShown ? `${resetAsk === 'done' ? '바뀐 값' : '바뀌는 값'}: ${resetShown}` : '지금 값이 모두 기본값입니다.'}</p>
-        {resetAsk === 'ask' && resetShown && <p className="mu2" style={{ fontSize: '13px', marginTop: '6px' }}>이름 · 담당 · 운용 조 · 충전 자리 · 연결은 그대로 둡니다.</p>}
-        {resetErr && <p className="hwhy" role="alert">{resetErr}</p>}
-        <div style={{ display: 'flex', gap: '10px', marginTop: '22px' }}>
-          {resetAsk === 'ask' && resetShown ? <>
-            <div className="fld xclose" role="button" tabIndex={0} style={{ flex: 'none', width: 'calc(50% - 5px)', boxSizing: 'border-box', justifyContent: 'center', height: '52px' }} onClick={() => !busy && setResetAsk(null)} data-u4-reset-cancel>취소</div>
-            <div className="btnp" role="button" tabIndex={0} aria-disabled={busy || undefined} style={{ flex: 'none', width: 'calc(50% - 5px)', boxSizing: 'border-box', height: '52px', fontSize: '15px' }} onClick={() => !busy && send('reset')} data-u4-ask-go>되돌리기</div></>
-            : <div className="btnp" role="button" tabIndex={0} style={{ flex: 1, height: '52px', fontSize: '15px' }} onClick={() => setResetAsk(null)} data-u4-reset-cancel>닫기</div>}
-        </div>
-      </div></Top>}
+  const save = () => { rename(); const el = box.current?.querySelector<HTMLInputElement>('input[data-u4-limit]'); if (el) saveSpeed(el); };
+  const GDESC: Record<string, string> = { classic: '순정 · 기본 걸음', sport: '순정 · 빠른 걸음', start: '학습 정책', ame2: '학습 정책 · 지형' };
+  return <div ref={box} role="group" aria-label={own ? '내 로봇 관리' : '로봇 설정'} {...(own ? { 'data-manage': '' } : {})} data-u4-settings data-u4-kind={kind} data-u4-v2>
+    {/* 로봇 설정 v2(팀장 12/08 18:54 시안 B2-robot-v2 「가」): 칸 머리 「저장」 하나(설정 탭과 같은 자리) = 이름 · 속도 한도 저장(입력칸 떠날 때 저장도 그대로) */}
+    {head && <div className="row u4-check-tools" style={{ padding: '0 0 8px' }}>{head}{may ? <button type="button" className="btnp chkgo" style={{ marginLeft: 'auto', width: '96px' }} disabled={busy} onClick={save} data-u4-save>저장</button>
+      : <button type="button" className="btns chkgo lkb" style={{ marginLeft: 'auto', width: '96px' }} aria-disabled="true" title={not} onClick={() => why(not)} data-u4-save="lock"><Lock />저장</button>}</div>}
     <div className="sgrp" data-u4-group="info">정보</div>
     <div className="mrow">
       {row('이름', may ? <input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '100%', boxSizing: 'border-box' }} name="name" maxLength={128} aria-label="로봇 이름"
         value={name} disabled={busy} onChange={(e) => setName(e.target.value)} onBlur={rename} onKeyDown={(e) => { if (e.key === 'Enter') rename(); }} data-u4-name />
         : <div className="fld" style={{ fontWeight: 800 }} translate="no">{r.name}</div>)}
-      {/* 기체번호: 값이 있으면 네 자씩 · 없으면 회색 할 일 「연결 때 받음」(빈 칸 없음 · mai 12/03 B2.3) */}
-      {/* 날 숫자(DDS 값 두 개를 이은 「4294934045-1969288585」)는 읽을 수 없어 「확인 중」 · 날 값은 마우스를 올리면(PUBLIC-GAP A5) */}
       {row('기체번호', <b className={simLook || sn ? 'sval' : 'sval mu2'} translate={simLook || sn ? 'no' : undefined} title={r.serial && !sn ? `로봇이 보낸 값 ${r.serial}` : undefined} data-u4-serial={r.serial && !sn ? 'raw' : ''}>{simLook ? <>시뮬 로봇<small>시뮬 서버</small></> : sn ? serialGroups(sn) : r.serial ? '확인 중' : '연결 때 받음'}</b>)}
-      {/* 다듬기 16 (R132 · 팀장 11/29 18:31 「로봇 관리 누르면 담당 바꾸기」): 총괄의 담당 바꾸기 · 지정은 관리 묶음으로. 총괄이 아니면 정보 묶음에 읽기 줄 */}
-      {/* 담당 = 정보 묶음 기체번호 아래(B2 시안 3 절 아래 줄 · 팀장 12/06 23:57 「B2 대로」). 총괄은 「담당자 바꾸기」 · 넘기기 · 지정 목록이 그 줄 값 칸 아래(한 자리 · mai 12/03 「담당」 두 번 금지) */}
-      {admin ? row('담당', <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} aria-expanded={assignable ? assign : undefined} data-u4-owner>{!r.owner ? '담당 지정' : <>{own ? '나' : ownerName(r)}{' · 담당자 바꾸기'}</>}{CHEV}</div>,
+      {admin ? row('담당', <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} aria-expanded={assignable ? assign : undefined} data-u4-owner>{!r.owner ? '담당 지정' : <>{own ? '나' : ownerName(r)}</>}<span className="schg">바꾸기</span></div>,
       r.sim || !!r.owner ? <div className="smore" data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>
         : assignable && assign && <div className="smore" data-u4-assign-row><AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>)
-        : row('담당', <div className={r.owner ? 'fld' : 'fld mu2'} data-u4-owner>{own ? '나' : r.owner ? ownerName(r) : '총괄이 지정합니다'}</div>)}
+        : row('담당', <div className={r.owner ? 'fld' : 'fld mu2'} data-u4-owner>{own ? '나' : r.owner ? ownerName(r) : '총괄이 지정합니다'}
+          <span className="schg lkb" role="button" tabIndex={0} aria-disabled="true" title={OWNER_LOCK} onClick={() => why(OWNER_LOCK)} onKeyDown={(e) => { if (e.key === 'Enter') why(OWNER_LOCK); }} data-u4-owner-lock><Lock />바꾸기</span></div>)}
+      {/* 운용 조: 끌어내림 대신 두 칸 고르기 · 정보 묶음 안(옛 관리 묶음 아래 홀로) · 바꾸기는 총괄만 */}
+      {r.shiftGroup !== undefined && row('운용 조', <div className="seg2 sshift2" role="radiogroup" aria-label="운용 조" aria-disabled={!admin || busy || undefined} title={admin ? undefined : OWNER_LOCK} data-u4-lock={!admin || undefined} data-u4-shift-row data-u4-shift={r.shiftGroup}>
+        {SHIFT_PICK.map(([g, t]) => { const on = r.shiftGroup === g; return <span key={g} className={on ? 'on' : undefined} role="radio" aria-checked={on} tabIndex={admin ? 0 : -1} data-u4-shift-pick={g}
+          onClick={() => (admin ? !busy && !on && setShift(g) : undefined)} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && admin && !busy && !on) { e.preventDefault(); setShift(g); } }}>{t}</span>; })}</div>)}
     </div>
-    {/* 점검 상태(PUBLIC-GAP A1 · G25): 정비 칸 안일 때만 운용 묶음 머리 줄 오른쪽 회색 글 · 단추 없음 · 줄을 더하지 않음(충전 자리 그림이 있는 로봇도 1080 안 · 운용 조 줄이 칸 밖으로 밀리던 것) */}
-    <div className="sgrp" data-u4-group="ops">운용{maint && <span className="smaint" data-u4-maint>{MAINT_WORD} · {maintNote(maint)}</span>}</div>
+    <div className="sgrp" data-u4-group="ops">걷기{maint && <span className="smaint" data-u4-maint>{MAINT_WORD} · {maintNote(maint)}</span>}</div>
+    {/* 기본 걷기 = 설정 탭 「기본 보행 정책」 카드와 같은 순서 · 이름 · Shift 표기(Classic · Sports · START · AME-2) */}
+    {r.defaultGait === undefined ? <div className="fld mu2" data-u4-gait>기본값</div>
+      : <div className="gait4c" role="radiogroup" aria-label="기본 걷기 모드" aria-disabled={!may || busy || undefined} title={may ? undefined : not} data-u4-lock={!may || undefined} data-u4-gait>
+        {GAITS.map((x) => { const on = (r.defaultGait ?? 'start') === x.g; return <button type="button" key={x.g} className={on ? 'on' : undefined} role="radio" aria-checked={on} tabIndex={may ? 0 : -1} data-u4-gait-pick={x.g}
+          onClick={() => (!may ? why(not) : !busy && !on && setGait(x.g))}><b>{x.name}<kbd>Shift {x.n}</kbd></b><small>{GDESC[x.g]}</small></button>; })}</div>}
     <div className="mrow">
-      {row('기본 걷기 모드', r.defaultGait === undefined ? <div className="fld mu2" data-u4-gait>기본값</div>
-        : <div className="seg2 gait4" role="radiogroup" aria-label="기본 걷기 모드" aria-disabled={!may || busy || undefined} title={may ? undefined : not} data-u4-gait>
-          {/* 값 없음(null) = 기본 운행 모드 START 로 보임(팀장 14:52 「기본 운행 모드는 START」 · 조정 17:33). 고른 칸을 다시 눌러도 그대로 */}
-          {GAITS.map((x) => { const on = (r.defaultGait ?? 'start') === x.g; return <span key={x.g} className={on ? 'on' : undefined} role="radio" aria-checked={on} tabIndex={may ? 0 : -1} data-u4-gait-pick={x.g}
-            onClick={() => (!may ? why(not) : !busy && !on && setGait(x.g))} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && may && !busy) { e.preventDefault(); if (!on) setGait(x.g); } }}>{x.name}</span>; })}</div>)}
-      {/* 속도 한도(mai 12/03): 시뮬 · 실기 같은 입력칸. 못 바꾸면(실기 · 권한) 같은 칸을 회색 잠금 + 까닭 한 줄(숨기지 않음) */}
-      {row('속도 한도', r.maxSpeed === undefined ? <div className="fld mu2" data-u4-limit data-a23="speedcap">기본값</div>
-        : <div className="sspd"><input className={speedWhy ? 'fld mu2' : 'fld'} style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: speedWhy ? undefined : 'inherit', width: '180px', boxSizing: 'border-box' }} type="number" inputMode="decimal"
-          min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder={!r.sim && realCap != null ? `${realCap.toFixed(1)} m/s` : '기본'} aria-label="속도 한도 m/s(비우면 기본)" value={speedWhy ? (r.maxSpeed == null ? '' : String(r.maxSpeed)) : speed}
-          disabled={busy || !!speedWhy} aria-disabled={speedWhy ? true : undefined} title={speedWhy || undefined}
+      {row('속도 한도', r.maxSpeed === undefined ? <b className="sval mu2" data-u4-limit data-a23="speedcap">기본값</b>
+        : speedWhy ? <b className="sval slk" title={speedWhy} data-u4-limit data-a23="speedcap"><span className="lkn"><Lock />{r.maxSpeed != null ? `${r.maxSpeed} m/s` : !r.sim && realCap != null ? `${realCap.toFixed(1)} m/s` : '기본'}</span><small data-u4-limit-why>{speedWhy}</small></b>
+        : simLook ? <div className="sspd" data-u4-limit-look="sim">{/* 시뮬 = 승인 시안 m6: 칸 안 「값 m/s」 + 오른쪽 끝 범위 */}
+          <span style={{ position: 'relative', display: 'inline-flex', flex: 'none' }}><input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '180px', height: '40px', boxSizing: 'border-box', paddingRight: '44px' }} type="number" inputMode="decimal"
+          min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder="기본" aria-label="속도 한도 m/s(비우면 기본)" value={speed} disabled={busy}
           onChange={(e) => setSpeed(e.target.value)} onBlur={(e) => saveSpeed(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') saveSpeed(e.currentTarget); }} data-u4-limit data-a23="speedcap" />
-          {speedWhy ? <span className="mu2" style={{ fontSize: '13px' }} data-u4-limit-why>{speedWhy}</span>
-            : <span className="mu2" style={{ fontSize: '13px' }}>{SPEED_MIN} ~ {SPEED_MAX} m/s</span>}</div>)}
+          {speed.trim() !== '' && <span style={{ position: 'absolute', left: '15px', top: '50%', transform: 'translateY(-50%)', fontSize: '15px', whiteSpace: 'pre', pointerEvents: 'none' }} aria-hidden="true" data-u4-limit-after>{/* 시안 m6 「0.8 m/s」: 값과 같은 글꼴의 보이지 않는 사본 뒤에 한 칸 띄워 단위 (테두리 1 + 안쪽 여백 14 = 15px 에서 시작) */}<span style={{ visibility: 'hidden' }} data-u4-limit-mirror>{speed}</span> <span style={{ fontWeight: 800 }} data-u4-limit-unit>m/s</span></span>}</span>
+          <span className="mu2" style={{ fontSize: '13px', fontWeight: 600, marginLeft: 'auto' }} data-u4-limit-range>{SPEED_MIN} ~ {SPEED_MAX}</span></div>
+        : <div className="sspd" data-u4-limit-look="demo"><input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '120px', height: '40px', boxSizing: 'border-box' }} type="number" inputMode="decimal"
+          min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder="기본" aria-label="속도 한도 m/s(비우면 기본)" value={speed} disabled={busy}
+          onChange={(e) => setSpeed(e.target.value)} onBlur={(e) => saveSpeed(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') saveSpeed(e.currentTarget); }} data-u4-limit data-a23="speedcap" />
+          <span className="mu2" style={{ fontSize: '13px', fontWeight: 600 }}>{SPEED_MIN} ~ {SPEED_MAX} m/s</span></div>)}   {/* 데모 = ecb182b07 꼴 그대로(Codex 14:38) */}
       {row('충전 자리', <ChargePoseField pose={r.chargePose} may={may} why={not} busy={busy} cancel={c.cancel}
         save={(p) => run(() => api.saveRobot(r.id, { charge_pose: p }, c.cancel), p ? '충전 자리를 저장했습니다.' : '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.')} />)}
     </div>
     <div className="sgrp" data-u4-group="link">연결</div>
     <div className="mrow">
-      {simLook ? row('시뮬 세계', <b className="sval" data-u4-world>{world || (loc ? '지도 모름' : '위치 없음')}<small>시뮬 서버</small></b>)
-        : row('현장 Wi-Fi', <div className="sline"><b className={wifiName ? 'sval' : 'sval mu2'} translate={ssid ? 'no' : undefined} data-u4-wifi={wifiName ? '' : 'wait'}>{wifiName ?? wifiWait}
-          <small>{ssid && !live ? '마지막으로 붙은 망 · 지금 연결 안 됨' : wifiName ? (live ? ['지금 연결됨', signal].filter(Boolean).join(' · ') : '지금 연결 안 됨') : WIFI_NAME_WAIT}</small></b>
-          {/* 「Wi-Fi 바꾸기」(팀장 16:38 · 조정 17:10): 실기 로봇 추가 Wi-Fi 시안 4차와 같은 QR 흐름(wifichange.tsx). 담당 · 총괄만 */}
-          <button type="button" className="btns" style={{ height: '40px', padding: '0 16px', fontSize: '13.5px', whiteSpace: 'nowrap' }} aria-disabled={!may || undefined} title={may ? undefined : not}
-            onClick={() => (may ? (setMsg(null), setWifi(true)) : why(not))} data-u4-wifi-change>Wi-Fi 바꾸기</button></div>)}
-      {/* 줄 제목은 사용자 말(mai 12/03 B2.3 · 서비스 이름 foothold-robot 은 줄 제목에 쓰지 않음) */}
+      {/* 연결 망 한 줄(실기 · 데모 = 현장 Wi-Fi, 시뮬 = 시뮬 세계 · 같은 자리 · 바꾸기는 시뮬이면 회색 잠금) */}
+      {row('연결 망', <div className={simLook ? 'sline lk' : 'sline'}><b className={simLook || wifiName ? 'sval' : 'sval mu2'} translate={ssid ? 'no' : undefined} data-u4-wifi={simLook ? 'sim' : wifiName ? '' : 'wait'} {...(simLook ? { 'data-u4-world': '' } : {})}>
+          {simLook ? (world || (loc ? '지도 모름' : '위치 없음')) : wifiName ?? wifiWait}
+          <small>{simLook ? '시뮬 서버' : ssid && !live ? '마지막으로 붙은 망 · 지금 연결 안 됨' : wifiName ? (live ? ['지금 연결됨', signal].filter(Boolean).join(' · ') : '지금 연결 안 됨') : WIFI_NAME_WAIT}</small></b>
+          <button type="button" className="btns" style={{ height: '40px', padding: '0 16px', fontSize: '13.5px', whiteSpace: 'nowrap', marginLeft: 'auto' }} aria-disabled={simLook || !may || undefined} title={simLook ? '시뮬 로봇은 망을 바꾸지 않습니다' : may ? undefined : not}
+            onClick={() => (simLook ? undefined : may ? (setMsg(null), setWifi(true)) : why(not))} data-u4-wifi-change>{simLook && <Lock />}바꾸기</button></div>)}
       {row(AGENT_ROW, <b className={ver ? 'sval' : 'sval mu2'} data-u4-agent={ver ? 'ver' : 'wait'}>{ver ? <span translate="no">판 {ver}</span> : verWait}
-        <small>{[simLook ? '시뮬 서버' : '', seen ? `마지막 연결 ${seen}` : ''].filter(Boolean).join(' · ')}</small></b>)}
+        <small>{simLook ? (live ? '켜짐' : r.unknown ? '시뮬 서버' : '꺼짐') : seen ? `마지막 연결 ${seen}` : ''}</small></b>)}   {/* 시뮬 = 시안 m6 「판 1.4 · 켜짐」 */}
     </div>
 {wifi && <WifiChange robot={r.id} name={r.name} cancel={c.cancel} close={(moved) => {
       setWifi(false);
       if (moved !== null) { setMsg({ text: moved ? `현장 Wi-Fi 를 ${moved} 로 바꿨습니다.` : '현장 Wi-Fi 를 바꿨습니다.', ok: true }); c.refresh(); }
     }} />}
-{may && <>    <div className="sgrp" data-u4-group="manage">관리</div>
-    {/* 관리 단추 둘 · 각 단추 바로 아래 그 단추 설명(mai 12/03 B2.3: 단추 묶음 아래 떠 있던 「지우면 …」 이 어느 단추 글인지 모호) */}
-    {/* 담당 = 관리 묶음 첫 줄(다듬기 16 · R132). 넘기기 · 지정 목록은 그 줄 값 칸 아래(한 자리 · mai 12/03 「담당」 두 번 금지) */}
-    <div className="smanage" data-u4-manage>
-      <div className="smcol"><div className="fld" role="button" tabIndex={0} aria-disabled={!link || busy || undefined} onClick={() => press('cut')} data-u4-cut>연결 끊기</div>
-        <p className="mu" data-u4-cut-note>{CUT_NOTE}</p></div>
-      <div className="smcol"><div className="fld sdel" role="button" tabIndex={0} aria-disabled={!del || busy || undefined} onClick={() => press('delete')} data-u4-delete>로봇 삭제</div>
-        <p className="mu" data-u4-delete-note>{DELETE_NOTE}</p></div>
+<div className="smanage2" data-u4-manage data-u4-lock={!may || undefined}>
+      {/* 드문 일은 맨 끝 작은 짝 단추 1:1(시안 v2) · 설명 한 줄. 담당 · 총괄이 아니면 숨기지 않고 회색 잠금 + 까닭 한 줄(Codex 19:19 3 절) */}
+      <span className="mu2 snote" data-u4-delete-note>{may ? DELETE_NOTE_V2 : not}</span>
+      {r.sim && r.disconnectedAt && <button type="button" className={link ? 'btns' : 'btns lkb'} aria-disabled={!link || busy || undefined} title={link ? undefined : not}
+        onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>{!link && <Lock />}다시 연결</button>}
+      <button type="button" className={link ? 'btns' : 'btns lkb'} aria-disabled={!link || busy || undefined} title={link ? undefined : not} onClick={() => press('cut')} data-u4-cut>{!link && <Lock />}연결 끊기</button>
+      <button type="button" className={del ? 'btns sdel' : 'btns lkb'} aria-disabled={!del || busy || undefined} title={del ? undefined : not} onClick={() => press('delete')} data-u4-delete>{!del && <Lock />}로봇 삭제</button>
     </div>
-    {/* r.sim 하나로 데모도 든다: 서버 Robot 은 CHECK(simulation OR NOT demo) · 실기에 demo 를 줄 수 없음(models.py · api.py PATCH) = 데모는 늘 simulation=true */}
-    {r.sim && r.disconnectedAt && <div className="fld" style={{ marginTop: '10px', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined}
-      onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>다시 연결</div>}</>}
-    {/* 운용 조: B2 시안에 없는 줄이라 운용 묶음에서 뺌(팀장 12/06 23:57 · 12/07 03:08 item 7 답 1 「B2 대로 관리 자리 회색」). 조를 바꾸는 곳이 웹에 여기뿐이라(관제 · 로봇 목록은 읽기만) 관리 묶음 맨 끝 회색 한 줄로 남김. 바꾸기는 총괄만(서버 담당 403).
-        보기는 담당이 아닌 운영자도(관리 묶음 may 밖 · 기준판처럼 읽기 · Codex VERIFY-B2 막음 1) */}
-    {r.shiftGroup !== undefined && <div className="sshift" data-u4-shift-row>
-      <span className="mu2">운용 조</span>
-      {admin ? <Pick label="운용 조" disabled={busy} value={r.shiftGroup} onChange={(v) => setShift(v as ShiftGroup)} attrs={{ 'data-u4-shift': '' }} items={SHIFT_PICK.map(([value, label]) => ({ value, label }))} />
-        : <span className="mu2" data-u4-shift>{SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</span>}</div>}
     {ask && askOk && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }} data-u4-ask={ask}>{ask === 'cut'
         ? `${r.name} 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 로봇 추가에서 다시 연결합니다.`
@@ -1418,12 +1389,39 @@ export const maintNote = (j: Job) => { const d = j.until ? new Date(j.until) : n
 export const MAINT_WORD = '점검 중';
 /** 조종권 없는 총괄에게 「측정」 이 회색인 까닭 */
 export const MEAS_LOCK = '조종권을 받으면 잴 수 있습니다';
+/** 점검 v2(팀장 12/08 18:54 시안 B2-robot-v2 「가」 셋): 서버 · foothold-robot 두 줄 = 「연결」 한 줄(판정은 둘 중 나쁜 쪽), 센서 줄 아래 네 흐름 값,
+ *  「상세」 탭 뺌(최근 일 바로 아래) · 「다시 점검」 은 머리 오른쪽 · 「측정」 은 「움직여 재기」(조종권 없으면 회색 잠금). 판정 · 동작은 그대로(seqLines · start) */
+export function joinLink(list: SeqLine[]): SeqLine[] {
+  const sv = list.find((x) => x.key === 'server'), ag = list.find((x) => x.key === 'agent');
+  if (!sv || !ag) return list;
+  const bad = sv.state === 'blocked' ? sv : ag.state === 'blocked' ? ag : null;
+  const one: SeqLine = { key: 'server', name: '연결', state: bad ? 'blocked' : sv.state === 'ok' && ag.state === 'ok' ? 'ok' : sv.state === 'ok' ? ag.state : sv.state,
+    value: bad === ag ? ag.value : sv.value, why: [sv.why, ag.why].filter(Boolean).join(' · '), sub: `foothold-robot ${ag.value}`, ...(bad?.fix ? { fix: bad.fix } : {}) };
+  return list.flatMap((x) => (x.key === 'server' ? [one] : x.key === 'agent' ? [] : [x]));
+}
+/** 센서 줄 아래 네 흐름 값(옛 3D 위 「센서 흐름」 표를 이 줄로 옮김) */
+const SENS_V2: [string, string, string][] = [['cam_fps', '앞 카메라', 'fps'], ['lidar_hz', '라이다', 'Hz'], ['depth_fps', '깊이', 'fps'], ['imu_hz', 'IMU', 'Hz']];
+export const MEAS_V2 = '움직여 재기';
+export const NOT_RECEIVED = '미수신';
+export const EVENTS_NONE = '최근 일 없음';
+type LiveState = NonNullable<ReturnType<typeof rt.get>['state']>;
+/** 점검 센서 줄 아래 한 줄 = [자세 · 장치 · 위치] 이름과 값(옛 detail.tsx 자세 · 장치 · 위치 줄과 같은 값). 값이 없으면 「미수신」 */
+export function checkExtra(r: Robot, s: LiveState | null, tree: Parameters<typeof floorsOf>[0]): [string, string][] {
+  const info = r.unknown ? null : pickInfo(r.sim && r.robotInfo ? { ...r, sim: false } : r), v = info?.v ?? null;
+  const pose = v ? [`roll ${sdeg(v.roll) ?? NOT_RECEIVED} · pitch ${sdeg(v.pitch) ?? NOT_RECEIVED}`, v.code != null && v.code !== 0 ? `상태 번호 ${v.code}` : '', info?.via ?? ''].filter(Boolean).join(' · ') : '';
+  const devices = r.unknown ? [] : s ? s.devices ?? [] : r.devices ?? [];
+  const bad = devices.filter((x) => x.state !== 'OK' || (x.status_code && x.status_code.level !== 'OK'))
+    .map((x) => [x.label, (DEVICE[x.state] ?? DEVICE.ERROR).text, x.status_code?.raw != null && x.status_code.level !== 'OK' ? `상태 코드 ${x.status_code.raw}` : ''].filter(Boolean).join(' '));
+  const loc = r.unknown ? null : s ? s.location : r.location ?? null, p = floorsOf(tree).find((x) => x.floor.id === loc?.floor_id);
+  const xy = loc && loc.x != null && loc.y != null ? `${p ? `${p.building.name} ${floorName(p.floor.name)} · ` : ''}x ${loc.x.toFixed(1)} · y ${loc.y.toFixed(1)} m` : '';
+  return [['자세', pose || NOT_RECEIVED], ['장치', bad.length ? bad.join(' · ') : devices.length ? DEVICE.OK.text : NOT_RECEIVED], ['위치', xy || NOT_RECEIVED]];
+}
 function Check({ c, r, meas, measLock = '' }: { c: Ctx; r: Robot; meas?: NonNullable<D['measure']> | null; measLock?: string }) {
   useRt();
   const [lockWhy, setLockWhy] = useState(false);
   const mineOrAdmin = r.owner === c.user.id || c.user.role === 'ORG_ADMIN';
-  const list = seqLines(r, rt.link().at === 'open', rt.get(r.id).state, useSimLook()(r));
-  const [sub, setSub] = useState<'list' | 'detail' | 'meas'>('list');
+  const st = rt.get(r.id).state, list = joinLink(seqLines(r, rt.link().at === 'open', st, useSimLook()(r), rt.link().latencyMs));
+  const [sub, setSub] = useState<'list' | 'meas'>('list');
   const [run, setRun] = useState<{ at: string; i: number | null }>(() => ({ at: hhmm(), i: null }));
   const stopAt = list.findIndex((x) => x.state === 'blocked');
   useEffect(() => {
@@ -1433,27 +1431,32 @@ function Check({ c, r, meas, measLock = '' }: { c: Ctx; r: Robot; meas?: NonNull
   }, [run.i, stopAt]);   // eslint-disable-line react-hooks/exhaustive-deps
   const start = () => { if (run.i != null) return; c.refresh(); setSub('list'); setRun({ at: run.at, i: 0 }); };
   const looks = checkLooks(list, run.i), maint = useMaint(c, r);
-  return <div className="pane2 chk" style={{ position: 'absolute', inset: '0', padding: '22px 8px 8px' }} aria-label="점검" data-u4-tab="check" data-u4-check-run={run.i != null || undefined}>
-    <div className="row u4-check-tools" style={{ padding: '0 18px 12px' }}><span className="ttl">순서 점검</span>
-      {/* 팀장 12/02 14:30 A1: 「순서 점검 | 상세」 · 「설정 열기」 가운데 「상세」 만. 제목이 이미 「순서 점검」 이라 같은 칸 꼴 한 칸 = 상세 켜고 끄기 */}
-      <div className="seg2 chksub" role="group" aria-label="점검 보기"><button type="button" className={sub === 'detail' ? 'on' : ''} aria-pressed={sub === 'detail'} data-u4-sub="detail" onClick={() => setSub(sub === 'detail' ? 'list' : 'detail')}>상세</button></div>
-      {/* 측정은 「상세」 옆(팀장 20:03 · 15). 누르면 표 위에 뜨는 판이 아니라 상세처럼 이 칸 안 보기로 바뀜(팀장 12/03 22:30 261 「vy 단추 판이 표를 덮음」) */}
-      {/* 조종권이 없을 때도 같은 자리 · 회색 잠금(시안 B2 머리 「상세 · 측정」 · 숨기지 않음 · 조정 12/07 07:02). 누르면 까닭 한 줄 */}
-      {meas ? <span className="meas" data-u4-measure data-open={sub === 'meas' || undefined}><button type="button" className="btn" aria-expanded={sub === 'meas'} onClick={() => setSub(sub === 'meas' ? 'list' : 'meas')} data-u4-meas-open>측정</button></span>
-        : measLock && <span className="meas" data-u4-measure="lock"><button type="button" className="btn" aria-disabled="true" title={measLock} onClick={() => setLockWhy(!lockWhy)} data-u4-meas-open><Lock />측정</button></span>}
-      <span className="mu2" style={{ fontSize: '13px', marginLeft: 'auto' }} role="status" data-u4-check-head>{mineOrAdmin ? checkHead(list, run.at, run.i) : ''}</span></div>
+  const live = r.online && !r.unknown, mx = live ? (st?.metrics as Record<string, number | null | undefined> | null | undefined) : null;
+  const sens = SENS_V2.map(([k, n, u]) => { const v = mx?.[k]; const ok = typeof v === 'number' && Number.isFinite(v) && v > 0;
+    return <span key={k} data-u4-sens={k}><i className={ok ? '' : 'off'} />{n}<b>{ok ? `${Math.round(v * 10) / 10} ${u}` : '없음'}</b></span>; });
+  // 옛 「상세」 의 자세 수치 · 장치 상태 코드 · 위치 좌표(Codex 19:19 4 절): 센서 줄 아래 작은 회색 한 줄 · 값이 없으면 「미수신」
+  const extra = checkExtra(r, live ? st ?? null : null, useTree(c.cancel).tree);
+  return <div className="pane2 chk v2" style={{ position: 'absolute', inset: '0', padding: '22px 8px 8px' }} aria-label="점검" data-u4-tab="check" data-u4-check-run={run.i != null || undefined}>
+    <div className="row u4-check-tools" style={{ padding: '0 18px 12px' }}><span className="ttl">점검</span>
+      <span className="mu2" style={{ fontSize: '13px' }} role="status" data-u4-check-head>{mineOrAdmin ? checkHead(list, run.at, run.i) : ''}</span>
+      <span className="chkact">
+      {/* 움직여 재기(옛 「측정」): 조종권이 없으면 같은 자리 회색 잠금 · 누르면 까닭 한 줄(숨기지 않음) */}
+      {meas ? <span className="meas" data-u4-measure data-open={sub === 'meas' || undefined}><button type="button" className="btn" aria-expanded={sub === 'meas'} onClick={() => setSub(sub === 'meas' ? 'list' : 'meas')} data-u4-meas-open>{MEAS_V2}</button></span>
+        : measLock && <span className="meas" data-u4-measure="lock"><button type="button" className="btn" aria-disabled="true" title={measLock} onClick={() => setLockWhy(!lockWhy)} data-u4-meas-open><Lock />{MEAS_V2}</button></span>}
+      <button type="button" className="btnp chkgo" disabled={run.i != null || !mineOrAdmin} aria-busy={run.i != null || undefined} onClick={start} data-u4-recheck>
+        {run.i != null && <svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }}>{CHECK_IC.run}</svg>}{run.i != null ? '점검 중' : '다시 점검'}</button></span></div>
     {lockWhy && !meas && measLock && <p className="chkwhy" role="status" data-u4-meas-lock>{measLock}</p>}
-    {sub === 'meas' && meas ? <Measure m={meas} /> : sub === 'detail' ? <Detail key={r.id} c={c} r={r} /> : !mineOrAdmin ? <p className="mu" style={{ padding: '0 18px' }} data-u4-check-none>내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.</p>
-      : <div data-readycheck-list>{maint && <div className="r maint" data-check="maint" data-u4-maint title="정비 일정 칸 안입니다. 이 동안 임무를 맡지 않습니다.">
+    {sub === 'meas' && meas ? <Measure m={meas} /> : !mineOrAdmin ? <p className="mu" style={{ padding: '0 18px' }} data-u4-check-none>내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.</p>
+      : <><div data-readycheck-list>{maint && <div className="r maint" data-check="maint" data-u4-maint title="정비 일정 칸 안입니다. 이 동안 임무를 맡지 않습니다.">
           <span style={{ color: 'var(--mu2)' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}>{IC.wrench}</svg></span>{MAINT_WORD}<small>{maintNote(maint)}</small></div>}
         {list.map((x, k) => { const lk = looks[k], shown = lk !== 'wait' && lk !== 'run';
         return <Fragment key={x.key}><div className={`r ${lk}`} data-check={x.key} data-state={shown ? x.state : lk} title={shown ? x.why : undefined}>
-          <span style={{ color: CHECK_TONE[lk] }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}>{CHECK_IC[lk]}</svg></span>{x.name}
+          <span style={{ color: CHECK_TONE[lk] }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}>{CHECK_IC[lk]}</svg></span>
+          <span className="rn">{x.name}{x.sub && <em data-u4-check-sub>{x.sub}</em>}{x.key === 'sensors' && <><span className="sens" data-u4-sens-row>{sens}</span>
+            <span className="sx" title={extra.map(([k, v]) => `${k} ${v}`).join('  ')} data-u4-check-extra>{extra.map(([k, v]) => <span key={k} data-u4-extra={k}>{k}<b>{v}</b></span>)}</span></>}</span>
           <small>{lk === 'run' ? '재는 중' : shown ? x.value : ''}</small></div>
-          {lk === 'bad' && x.fix && <p className="chkwhy" data-check-fix={x.key}>{x.fix}</p>}</Fragment>; })}</div>}
-    <button type="button" className="btns" style={{ position: 'absolute', left: '18px', bottom: '18px', height: '50px', width: '200px', fontSize: '14.5px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
-      disabled={run.i != null || !mineOrAdmin} aria-busy={run.i != null || undefined} onClick={start} data-u4-recheck>
-      {run.i != null && <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}>{CHECK_IC.run}</svg>}{run.i != null ? '점검 중' : '점검 하기'}</button>
+          {lk === 'bad' && x.fix && <p className="chkwhy" data-check-fix={x.key}>{x.fix}</p>}</Fragment>; })}</div>
+        <div className="chkev"><div className="chkevh">최근 일</div><div className="u4-events"><RecentEvents robot={r.id} cancel={c.cancel} open code merge empty={<p className="chkev0" data-u4-events-none>{EVENTS_NONE}</p>} /></div></div></>}
   </div>;
 }
 /** 고정 속도 측정(조정 18:36 · 총괄만): 점검 칸 머리 「측정」 → 이 칸 안 보기(상세와 같은 자리 · 표를 덮지 않음). 옆 속도 단추 넷 · 마지막 한 줄 · 「JSON 받기」 = 이 탭 메모리의 마지막 20 개 */
@@ -2303,7 +2306,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const kindTag = demo ? DEMO : r.sim ? SIM_TAG : REAL_TAG;
   return <>
     <div className="hdr" data-robot-head={r.id}><span className="ttl" style={{ fontSize: '26px', marginRight: '6px', display: 'inline-flex', alignItems: 'center', minWidth: 0, maxWidth: '300px', flexShrink: 1 }}>
-      <span translate="no" title={r.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }} data-robot-name>{r.name}</span>{tab !== 'settings' && kindTag}</span>
+      <span translate="no" title={r.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }} data-robot-name>{r.name}</span>{kindTag}</span>
       <span className="g dk st" data-cell="link" data-cut={cut || undefined} data-body-lost={bodyLost || undefined} aria-label={cut ? LINK_CUT : undefined} title={cut ? LINK_CUT : undefined}>{cut || bodyLost ? <span style={{ color: '#f2b705', display: 'inline-flex' }}>{IC_LINK}</span> : IC_LINK}{bodyLost ? <span style={BODY_LOST_STYLE}>{linkMain}</span> : linkMain}<small>{linkSub}</small></span>
       <span data-go="u4_7_mode" className="g dk st" data-cell="mode" data-a23="mode" aria-disabled={noGait || d.gait.scan || undefined} data-scan-lock={d.gait.scan || undefined} title={noGait ? NO_GAIT : 'Shift + 1 ~ 4'} role="button" tabIndex={0} data-empty={modeNone || undefined}
         onClick={modeTap} onKeyDown={(e) => { if (e.key === 'Enter') modeTap(); }}>{IC_MODE}{mode}<small data-control={s?.control ?? ''} {...(noGait ? { 'data-gait-none': '' } : {})}>{modeSub}</small></span>
@@ -2321,20 +2324,20 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {stageBig && <div className="g dk zback" role="button" tabIndex={0} data-u4-stageback onClick={() => bigStage(false)} onKeyDown={(e) => { if (e.key === 'Enter') bigStage(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {/* 오른쪽 위(시안 u4_1 「끌어서 돌려 보기」 안내 자리) · 시점 바꾸기는 점 없는 단추(화살 + 바뀔 시점 · GUARD 5d890ced 1 · W98): 점 칩은 지금 시점 표지로 읽혔음 */}
       {/* 왼쪽 위 줄 칸(STOP 상태 → 잠금 안내 → 실시간 정보): 흐름으로 쌓고 줄바꿈 · 폭은 말풍선(left 58%) 앞에서 끝나 겹치지 않음(Codex a93b9c18 P2 · K5) */}
-      {!zoom && <div className="leftcol" style={{ top: `${tagTop + (stageBig ? 56 : 0)}px` }} data-u4-leftcol>
+      {!zoom && tab === 'drive' && <div className="leftcol" style={{ top: `${tagTop + (stageBig ? 56 : 0)}px` }} data-u4-leftcol>
         <LiveMetrics s={live ? s : null} robot={r.id} sim={robotKind(r) !== 'real'} />
       </div>}{/* D6 실시간 정보 · 안전 알림이 있으면 그 아래 */}
       {/* 오른쪽 위 줄 칸(W100 · 팀장 18:59 「모든 칸은 위아래 줄이 맞아야」): 시점 단추 줄 → 그 아래 안내 말풍선. 왼쪽 줄 칸과 같은 위 · 같은 안쪽 여백(24) */}
       <div className="stager" style={{ top: `${tagTop}px` }} data-u4-stager>
       <div className="stagetr" data-u4-stagetr><button type="button" className="g dk tag vbtn" style={{ position: 'static', cursor: 'pointer', pointerEvents: 'auto' }} data-u4-stageview={stageView} aria-pressed={stageView === 'follow'}
         aria-label={sideAria(stageView === 'front')} onClick={() => setStageView((v) => (v === 'front' ? 'follow' : 'front'))}>{SWAP_IC}{sideLabel(stageView === 'front')}</button>
-        <span className="g dk tag hint" style={{ position: 'static' }} data-u4-drag-hint>{DRAG_IC}끌어서 돌려 보기</span>
+        {tab === 'drive' && <span className="g dk tag hint" style={{ position: 'static' }} data-u4-drag-hint>{DRAG_IC}끌어서 돌려 보기</span>}
       </div>
       </div>
       {!zoom && island}{/* 로봇 탭 알림 섬: 3D 칸 위 가운데(W111) */}
-      {tab === 'check' ? <div className="foot" data-u4-legend><span className="g dk tag" style={{ position: 'static', color: '#00c389' }}>보통</span><span className="g dk tag" style={{ position: 'static', color: heatCss('warn') }}>주의 60 °C</span><span className="g dk tag" style={{ position: 'static', color: heatCss('crit') }}>위험 70 °C</span><span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다</span></div>
+      {tab === 'check' ? <div className="foot" data-u4-legend><span className="g dk tag" style={{ position: 'static', color: '#00c389' }}>보통</span><span className="g dk tag" style={{ position: 'static', color: heatCss('warn') }}>주의 60 °C</span><span className="g dk tag" style={{ position: 'static', color: heatCss('crit') }}>위험 70 °C</span></div>
       // 아래 알약 한 틀(팀장 12/03 04:55 168~174.png · 실기 = 데모 = 시뮬): 자세 · 걷기 알약 + 위치 알약. 시뮬은 위치 알약에 현장 이름(옛 파란 「시뮬 · 현장」 + 「시뮬 로봇」 따로 꼴)
-      : <div className="foot" data-u4-simfoot={sim ? '' : undefined}>{!zoom && infoEls}<span className="g dk tag" style={{ position: 'static', color: '#00c389', minWidth: '178px', justifyContent: 'center' }} data-u4-walk={walkNone ? 'none' : ''} data-a23="speed" aria-label={walkNone ? GAIT_UNKNOWN : undefined}>{walkTxt}</span>
+      : tab === 'settings' ? null : <div className="foot" data-u4-simfoot={sim ? '' : undefined}>{!zoom && infoEls}<span className="g dk tag" style={{ position: 'static', color: '#00c389', minWidth: '178px', justifyContent: 'center' }} data-u4-walk={walkNone ? 'none' : ''} data-a23="speed" aria-label={walkNone ? GAIT_UNKNOWN : undefined}>{walkTxt}</span>
         {/* 지도 위치 맞추기(W100 · 팀장 18:59): 승인 지도가 있고 맞출 수 있을 때(실기 · 위치 옴 · 담당 · 총괄)만 단추 하나 · 상태는 단추 글. 그 밖에는 글 · 단추 둘 다 없음 */}
         {sim ? <span className="g dk tag" style={{ position: 'static', color: '#ffffff' }} data-u4-loc data-u4-simplace>{place ? <span translate="no">{place}</span> : '현장 모름'}</span>
           : alignBtn ? <button type="button" className="g dk tag u4-al-open" style={{ position: 'static', ...(weak ? { color: '#f2b705' } : {}) }} title={weak ? ALIGN_WEAK_WHY : stale ? ALIGN_STALE : undefined}
@@ -2344,7 +2347,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     {tab === 'settings' ? <div className="right" data-u4-can={can || undefined}>{/* 로봇 설정도 점검처럼 오른쪽 칸(팀장 20:03 · 16) · 창(팝업) 아님 */}
       <div className="pane2 set" role="region" aria-label="로봇 설정" data-u4-tab="settings">
         {/* 「점검으로 돌아가기」 는 위 탭(점검)과 같은 일이라 뺌(시안 u4_5 · W98). 머리 줄은 Settings 가 그림(오른쪽 「기본값으로 되돌리기」) */}
-        <Settings c={c} r={r} head={<span className="ttl" style={{ display: 'inline-flex', alignItems: 'center' }}><span translate="no">{r.name}</span>&nbsp;로봇 설정{kindTag}</span>} /></div></div>
+        <Settings c={c} r={r} head={<span className="ttl">로봇 설정</span>} /></div></div>
       : tab === 'check' ? <div className="right" data-u4-can={can || undefined}><Check key={r.id} c={c} r={r} meas={c.user.role === 'ORG_ADMIN' && can && mine && d.measure ? d.measure : null} measLock={c.user.role === 'ORG_ADMIN' && !(can && mine) ? MEAS_LOCK : ''} /></div>
       : <div className="right" data-u4-can={can || undefined} {...(zoom || stageBig ? { 'data-u4-zoom': '' } : {})} {...(stageBig ? { 'data-u4-over': '' } : {})}><div className="views" ref={viewsEl} aria-label="로봇 보기" onDoubleClick={zoomDbl} title={zoom ? undefined : '더블클릭하면 크게 봅니다'}>
       {/* 큰 보기 왼쪽 위: 돌아가기 · 보기 고르기 줄 아래에 어떤 로봇인지(이름 · 종류 · 팀장 11/30 00:53) */}

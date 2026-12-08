@@ -496,8 +496,8 @@ describe('[Q1 lead 09:14] 운영자는 남의 로봇도 목록에 · 보기 + le
     expect(btn()?.getAttribute('data-u4-lease')).toBe('request');
     click($('[data-seg="로봇 설정"]')!);
     expect($('[data-u4-settings]')).not.toBeNull();
-    expect($('[data-u4-cut]')).toBeNull();
-    expect($('[data-u4-delete]')).toBeNull();
+    expect($('[data-u4-cut]')!.getAttribute('aria-disabled')).toBe('true');   // 시안 v2 2 차: 숨기지 않고 회색 잠금
+    expect($('[data-u4-delete]')!.getAttribute('aria-disabled')).toBe('true');
     expect($('[data-u4-owner]')!.textContent).not.toContain('담당자 바꾸기');
   });
   it('담당 로봇에는 그대로 있음', () => {

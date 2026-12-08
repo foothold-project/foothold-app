@@ -45,17 +45,19 @@ export function tempColor(c: number | null | undefined): string {
 const LEGEND = { w: 150, h: 18, pad: 4 };
 const PARTS = ['trunk', 'hip', 'thigh', 'thigh_mirror', 'calf'];
 
-export type Pose = { q: number[]; wxyz: number[] } | null;
+/** at = 관절 표본 시각(화면 시계 performance.now · ms) = state 받은 때 − age_s. 모르면 없음(라이다 칸은 배열이 바뀐 때로 셈) */
+export type Pose = { q: number[]; wxyz: number[]; at?: number } | null;
 /** 이만큼 넘게 새 보고가 없으면 «로봇 보고 없음»(서버 state 는 0.1 s 마다) */
 export const REPORT_STALE_MS = 1000;
 /** state.robot_info 에서 그림에 쓸 관절 12개 + 몸 자세. 모양이 틀리거나 연결이 끊겼거나 오래되면 null(지어내지 않음) */
-export function go2Pose(s: Live['state'], fresh: boolean): Pose {
+export function go2Pose(s: Live['state'], fresh: boolean, stateAt?: number): Pose {
   const j = s?.robot_info?.joints, w = s?.robot_info?.quaternion?.wxyz;
   if (!fresh || s?.connection !== 'ONLINE' || !j || j.positions.length !== 12 || j.names.length !== 12 || !j.positions.every(Number.isFinite) || !(j.age_s <= 1)) return null;
   const q = JOINTS.map((n) => j.positions[j.names.indexOf(n as never)]);
   if (q.some((v) => v === undefined)) return null;
   const norm = w && w.length === 4 && w.every(Number.isFinite) ? Math.hypot(...w) : 0;
-  return { q, wxyz: norm > 0.9 && norm < 1.1 ? w!.map((v) => v / norm) : [1, 0, 0, 0] };
+  const wxyz = norm > 0.9 && norm < 1.1 ? w!.map((v) => v / norm) : [1, 0, 0, 0];
+  return stateAt == null ? { q, wxyz } : { q, wxyz, at: stateAt - j.age_s * 1000 };
 }
 
 /** 움직임: 관절 각속도 12개(rad/s) · 몸 속도(몸 기준 앞 vx·왼쪽 vy, m/s) · 회전 wz(rad/s, 왼쪽 +). 모르면 null */
@@ -209,6 +211,23 @@ function dress(r: Rig, m: Map<string, Part> | null) {
 /** 몸 기울기(앞뒤 · 옆)만 = 방향(yaw)을 뺀 자세 회전(로봇 좌표 x 앞 · y 왼 · z 위). wxyz = robot_info.quaternion */
 export function tiltOf([qw, qx, qy, qz]: readonly number[]): THREE.Quaternion {
   return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -yawOf([qw, qx, qy, qz])).multiply(new THREE.Quaternion(qx, qy, qz, qw));
+}
+/** 발 공 반지름(m) · Go2 URDF foot 0.022 */
+const FOOT_R = 0.022;
+/** 받은 관절각 · 기울기로 몸통 원점(base_link)이 바닥에서 얼마나 높은지(m) = 네 발 공 · 몸통 상자 꼭짓점 중 가장 낮은 점까지.
+ *  다리 셈은 makeRig 와 같은 사슬(엉덩이 x 축 → 허벅지 · 종아리 y 축). 자세가 없으면 null(지어내지 않음). 팀장 12/08 「라이다 바닥이 떠 있음」(엎드림 몸 0.07 m) */
+export function bodyLift(pose: Pose): number | null {
+  if (!pose || pose.q.length !== 12 || !pose.q.every(Number.isFinite) || pose.wxyz?.length !== 4 || !pose.wxyz.every(Number.isFinite)) return null;
+  const t = tiltOf(pose.wxyz), v = new THREE.Vector3();
+  let low = Infinity;
+  ['FR', 'FL', 'RR', 'RL'].forEach((n, i) => {
+    const sx = n[0] === 'F' ? 1 : -1, sy = n[1] === 'L' ? 1 : -1, [b, a1, a2] = pose.q.slice(i * 3, i * 3 + 3);
+    const x = -G.l1 * Math.sin(a1) - G.l2 * Math.sin(a1 + a2), z = -G.l1 * Math.cos(a1) - G.l2 * Math.cos(a1 + a2), y = sy * G.ty;
+    v.set(x + sx * G.hx, y * Math.cos(b) - z * Math.sin(b) + sy * G.hy, y * Math.sin(b) + z * Math.cos(b)).applyQuaternion(t);
+    low = Math.min(low, v.z - FOOT_R);
+  });
+  for (const cx of [-1, 1]) for (const cy of [-1, 1]) for (const cz of [-1, 1]) low = Math.min(low, v.set(cx * G.body[0] / 2, cy * G.body[1] / 2, cz * G.body[2] / 2).applyQuaternion(t).z);
+  return -low;
 }
 /** 바닥 격자 높이(로봇 좌표 z · m). 몸은 이 위에 놓인다 */
 export const FIGURE_FLOOR = -0.33;

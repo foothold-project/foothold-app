@@ -1,6 +1,11 @@
 // 영어 화면 글 사전(lang.tsx). 열쇠 = 화면에 그려지는 한국어 글 그대로(앞뒤 빈칸 뺌). 범위 = 머리줄 · 설정(u9) · 관제(u5) · 로봇(u4) · 지도(u7) · 임무(u6) · 기록(u8) 의 앱 글.
 // 숫자와 단위는 그대로 둔다(시안 u9_6 「숫자와 단위는 그대로입니다」). 사전에 없는 글은 한국어 그대로(서버 값 · 이름).
 /** 단추 글(동작) 사전: 같은 한국어가 상태 낱말이기도 한 것(「일시정지」 = 상태 Paused · 단추 Pause · GATE 5d890ced 7). 화면이 translate="no" 로 이 값을 직접 씀 */
+import { ACTION_NAMES } from './actioncopy';
+/** demo-1405 몸짓 끝맺음 글 (actiontrial MOVED_TEXT) 은 동작 이름 목록으로만 맞춘다: 「(.+) 동작을 마쳤습니다」 가 다른 글을 바꾸지 않게 */
+const ACT_ALT = Object.values(ACTION_NAMES).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+const ACT_DONE_RE = new RegExp(`^(${ACT_ALT}) 동작을 마쳤습니다$`), ACT_UNFINISHED_RE = new RegExp(`^(${ACT_ALT}): 끝까지 하지 못했습니다$`),
+  ACT_PREP_TIMEOUT_RE = new RegExp(`^(${ACT_ALT}): 준비 자세에서 시간이 초과됐습니다$`);
 export const EN_ACTION: Record<string, string> = { 일시정지: 'Pause' };
 export const EN_PAIR_STATUS: Record<string, string> = { '연결 중': 'Connecting', '끝': 'Complete' };
 /** 지도 이름 사전(현장 · 건물 · 층, 서버 값). 지도 탭 mapName 과 화면 글 사전 EN 이 같이 씀(영어 설정에서 지도 이름이 한글로 남지 않게 · 팀장 11/30 02:43 M17) */
@@ -548,12 +553,12 @@ export const EN: Record<string, string> = {
   '서버 값 없음': 'No server value', '연결됨': 'Connected', '넘어지지 않음': 'Not fallen', '넘어짐 의심': 'Possible fall', "배터리 받기 전": "Battery not yet received", '걷기 정책': 'Walking policy', '몸통': 'Body',
   '센서': 'Sensors', '배터리 · 관절': 'Battery · joints', '로봇 이름을 넣으세요.': 'Enter a robot name.',
   '내 담당 로봇만 설정을 바꿀 수 있습니다.': 'You can only change settings of robots you own.', '내 로봇 관리': 'Manage my robot', '로봇 이름': 'Robot name', '기체번호': 'Serial',
-  '담당': 'Owner', '연결 끊기': 'Disconnect', '로봇 삭제': 'Delete robot', '확인': 'OK', '로봇을 지웠습니다.': 'Robot deleted.', '지우기': 'Delete', '순서 점검': 'Step check', '점검 보기': 'View check', '상세': 'Details', '모두 통과': 'All passed',
+  '담당': 'Owner', '연결 끊기': 'Disconnect', '로봇 삭제': 'Delete robot', '확인': 'OK', '로봇을 지웠습니다.': 'Robot deleted.', '지우기': 'Delete', '순서 점검': 'Step check', '상세': 'Details', '모두 통과': 'All passed',
   '내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.': 'You can only check robots you own · this robot shows a summary only.', '조종 준비': 'Drive readiness', '연결 방법': 'How to connect', '다시 점검': 'Check again', '엎드림': 'Lying down',
   '서버 계산': 'Server estimate', '서버 연결 안 됨': 'Server not connected', '걷는 중 · 멈춘 뒤 바꾸기': 'Walking · change after stopping', '리모컨 조종 중': 'Remote control in use', '연결 끊김 · 조종 끝': 'Connection lost · driving ended', '연결 끊김 · 15 초 안에 다시 붙으면 이어 감': 'Disconnected · resumes if reconnected within 15 s',
   '주의 60 °C': 'Caution 60 °C', '과열로 멈춤': 'Overheat stop', '80 °C 가까이 되면 스스로 주저앉습니다': 'Sits down by itself near 80 °C', '곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요': 'About to sit down to protect itself · sit it down to cool', '과열로 멈춤 · 50 도 아래까지 세우지 마세요': 'Overheat stop · do not stand it up until below 50 °C',
   '식히는 중': 'Cooling down', '식히는 중 · 60 °C 아래에서 다시 걸음': 'Cooling · walks again below 60 °C', '임무 중 · 잠깐 식히는 중 · 60 °C 아래에서 다시 걷습니다': 'On mission · cooling down briefly · walks again below 60 °C',
-  '관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다': 'Joint temperature shown by color · hover for values', '시뮬 로봇': 'Sim robot', '지도 위치 맞추기 전': 'Not aligned to the map yet', '지도 위치 맞추기': 'Align to map', '다시 맞추기': 'Align again', '담당자와 총괄만 맞출 수 있습니다': 'Only the owner or an admin can align', '승인된 지도가 없습니다. 지도 탭에서 먼저 승인하세요': 'No approved map. Approve one in the Maps tab first', '로봇이 선 자리를 누르고 머리 쪽으로 끄세요': 'Click where the robot stands and drag toward its head', '끌어서 방향을 바꿀 수 있습니다': 'Drag to change the heading', '지도 안을 누르세요': 'Click inside the map', '로봇이 멈춘 뒤 맞추세요': 'Stop the robot before aligning', '로봇이 맞추는 중': 'Robot is aligning', '로봇이 위치를 맞추지 못했습니다. 다시 찍으세요': 'The robot could not align. Pick the spot again', '지금 승인된 판이 아닙니다. 층을 다시 고르세요': 'Not the current approved map. Pick the floor again', '시뮬 로봇은 맞추지 않습니다': 'Sim robots are not aligned', '지도 위치를 맞췄습니다': 'Aligned to the map', '맞춤을 풀었습니다': 'Alignment cleared', '맞춤 약함': 'Weak match', '로봇 주변이 지도와 맞지 않습니다. 다시 맞추거나 지도를 확인하세요': 'The surroundings do not match the map. Align again or check the map', '지도 판이 바뀌었습니다. 위치를 다시 맞추세요': 'The map version changed. Align the robot again', '다시 찍기': 'Pick again', '맞출 층': 'Floor to align', '맞출 지도': 'Map to align', '맞추기': 'Align', '맞춤 풀기': 'Clear alignment', '이 서버에는 아직 지도 위치 맞추기가 없습니다': 'This server does not support map alignment yet', '현장 모름': 'Site unknown',
+  '시뮬 로봇': 'Sim robot', '지도 위치 맞추기 전': 'Not aligned to the map yet', '지도 위치 맞추기': 'Align to map', '다시 맞추기': 'Align again', '담당자와 총괄만 맞출 수 있습니다': 'Only the owner or an admin can align', '승인된 지도가 없습니다. 지도 탭에서 먼저 승인하세요': 'No approved map. Approve one in the Maps tab first', '로봇이 선 자리를 누르고 머리 쪽으로 끄세요': 'Click where the robot stands and drag toward its head', '끌어서 방향을 바꿀 수 있습니다': 'Drag to change the heading', '지도 안을 누르세요': 'Click inside the map', '로봇이 멈춘 뒤 맞추세요': 'Stop the robot before aligning', '로봇이 맞추는 중': 'Robot is aligning', '로봇이 위치를 맞추지 못했습니다. 다시 찍으세요': 'The robot could not align. Pick the spot again', '지금 승인된 판이 아닙니다. 층을 다시 고르세요': 'Not the current approved map. Pick the floor again', '시뮬 로봇은 맞추지 않습니다': 'Sim robots are not aligned', '지도 위치를 맞췄습니다': 'Aligned to the map', '맞춤을 풀었습니다': 'Alignment cleared', '맞춤 약함': 'Weak match', '로봇 주변이 지도와 맞지 않습니다. 다시 맞추거나 지도를 확인하세요': 'The surroundings do not match the map. Align again or check the map', '지도 판이 바뀌었습니다. 위치를 다시 맞추세요': 'The map version changed. Align the robot again', '다시 찍기': 'Pick again', '맞출 층': 'Floor to align', '맞출 지도': 'Map to align', '맞추기': 'Align', '맞춤 풀기': 'Clear alignment', '이 서버에는 아직 지도 위치 맞추기가 없습니다': 'This server does not support map alignment yet', '현장 모름': 'Site unknown',
   '관절값이 없어 충전 자세(엎드림)로 그림': 'No joint values · drawn in charging pose (lying)',
   '관절값이 없어 자세 값(엎드림)으로 그림': 'No joint values · drawn from pose (lying)', '관절값이 없어 걷는 속도로 걷기 꼴을 그림': 'No joint values · walking drawn from speed', '돌아가기': 'Back',
   // 팀장 14:33 정지 잠금 풀기 · 임무 재개(robotu4 lockHow · 재개 단추)
@@ -1684,7 +1689,7 @@ export const EN: Record<string, string> = {
   '계정을 만들었습니다. 임시 비밀번호를 본인에게 전하세요. 이 창을 닫으면 다시 볼 수 없습니다.': 'account created. Give the temporary password to that person. It cannot be shown again after you close this window.', '한국어': 'Korean', '카드 넘기기': 'Switch card',
   '지금 임무': 'Current mission', '다음 일': 'Next task', '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다': 'Several assignments share this name, so the route cannot be chosen',
   '이 임무의 배정을 찾지 못했습니다': 'Could not find this mission\'s assignment', '경로를 받지 못했습니다': 'Could not load the route', '3D 지도. 끌어 돌리기, 오른쪽 끌기 이동, 휠 확대': '3D map. Drag to rotate, right-drag to move, wheel to zoom',
-  '이 브라우저에서는 3D 화면을 볼 수 없습니다. 지도 보기로 보세요.': 'This browser cannot show the 3D view. Use Map.', 'm 까지 보기': 'm max', '보이는 높이': 'Visible height', '· 담당자 바꾸기': '· Change owner', '총괄이 지정합니다': 'Assigned by an admin', '연결 키를 폐기합니다. 다시 쓰려면 로봇 추가로 다시 연결합니다.': 'Revokes the connection key. To use it again, reconnect from Add robot.', '걷기 모드를': 'Switch walking mode to',
+  '이 브라우저에서는 3D 화면을 볼 수 없습니다. 지도 보기로 보세요.': 'This browser cannot show the 3D view. Use Map.', 'm 까지 보기': 'm max', '보이는 높이': 'Visible height', '총괄이 지정합니다': 'Assigned by an admin', '연결 키를 폐기합니다. 다시 쓰려면 로봇 추가로 다시 연결합니다.': 'Revokes the connection key. To use it again, reconnect from Add robot.', '걷기 모드를': 'Switch walking mode to',
   '로 바꿀까요?': '?', '로 바꾸기': '· switch', '요약 형식이 맞지 않습니다.': 'The summary format is invalid.', '상태 늦음': 'Status late', '장치 오류': 'Device error', '연결 확인 중': 'Checking connection',
   '결재 대기': 'Pending approvals', '요약을 받지 못했습니다.': 'Could not load the summary.', '운영 관리자 계정이 없습니다.': 'No operator accounts.', '연결 끊겨 확인 안 됨': 'Disconnected, not confirmed', '측정 안 됨': 'Not measured',
   '장치·위치': 'Devices · location', '현재 임무': 'Current mission', '연결·잠금': 'Link · latch', '▲ 장치 문제:': '▲ Device problem:', '대기열': 'Queued', '(최근': '(last', '회 중앙값': 'samples, median', '로봇 컴퓨터↔서버:': 'Robot computer↔server:',
@@ -1753,7 +1758,7 @@ export const EN: Record<string, string> = {
   '시뮬 자리를 띄우거나 정리하는 중입니다 · 잠시 뒤 다시': 'The sim slot is starting or being cleaned up · try again shortly',
   '조종 중 · 넘기는 중 · 임무 중인 로봇은 보관할 수 없습니다': 'A robot that is being driven, handed over or on a mission cannot be archived',
   // 속도 한도(S19 · W3 · lead 15:54)
-  '기본': 'Default', '실제 로봇은 설정 › 안전의 속도 한도를 따릅니다': 'Real robots follow the speed limit in Settings › Safety', '망 이름 확인 중': 'Checking network name', '점검 상태': 'Inspection status', '신호 좋음': 'Good signal', '신호 보통': 'Fair signal', '기본값으로 되돌렸습니다': 'Reset to defaults', '바뀐 값': 'Changed', '이름 · 담당 · 운용 조 · 충전 자리 · 연결은 그대로 둡니다.': 'Name, owner, shift, charge spot and link stay as they are.', '속도 한도 m/s(비우면 기본)': 'Speed limit m/s (empty = default)',
+  '기본': 'Default', '실제 로봇은 설정 › 안전의 속도 한도를 따릅니다': 'Real robots follow the speed limit in Settings › Safety', '망 이름 확인 중': 'Checking network name', '신호 좋음': 'Good signal', '신호 보통': 'Fair signal', '바뀐 값': 'Changed', '속도 한도 m/s(비우면 기본)': 'Speed limit m/s (empty = default)',
   '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.': 'Enter a speed limit between 0.2 and 1.5 m/s. Leave it empty for the default.',
   '속도 한도를 바꿨습니다.': 'Speed limit changed.', '속도 한도를 기본으로 돌렸습니다.': 'Speed limit set back to the default.',
   // A7 순정 · 저수준 표시(lead 16:55)
@@ -1931,7 +1936,7 @@ export const EN: Record<string, string> = {
   'Go2 EDU Jetson 용. 「설치 명령 복사」 한 줄을 Jetson 터미널에 붙여 넣으면 설치 · 자동 시작까지 합니다': 'For Go2 EDU Jetson. Paste the line from "Copy install command" into the Jetson terminal to install and set up auto start',
   '복사했습니다. 10 분 안에 Jetson 터미널에 붙여 넣으세요 (한 번만 쓰임)': 'Copied. Paste it into the Jetson terminal within 10 min (single use)', '복사하지 못했습니다. 다시 누르세요': 'Could not copy. Press again', '복사됨 · 10 분': 'Copied · 10 min',
   // Codex 재검증 05:02 영어 화면 남은 고정 글(로봇 설정 · 점검 · 임무 편집 · 하루 모의 실행 · 실제 보고서 빈 안내 · 시뮬 고정물)
-  'Wi-Fi 바꾸기': 'Change Wi-Fi', '임무 목록 (Esc)': 'Mission list (Esc)', '줄을 끌거나 Alt + 위 · 아래': 'Drag a row or press Alt + Up · Down', '할 일 종류': 'Task kind',
+  'Wi-Fi 바꾸기': 'Change Wi-Fi', '최근 일': 'Recent', '움직여 재기': 'Walk test', '연결 망': 'Network', '지워도 기록은 남습니다': 'Records stay after deleting', '미수신': 'Not received', '최근 일 없음': 'No recent activity', '시뮬 로봇은 망을 바꾸지 않습니다': 'Sim robots do not change networks', '임무 목록 (Esc)': 'Mission list (Esc)', '줄을 끌거나 Alt + 위 · 아래': 'Drag a row or press Alt + Up · Down', '할 일 종류': 'Task kind',
   '끝까지': 'To the end', '끌면 멈춤': 'Drag to pause', '지점 차례': 'Point order', '모의 실행 시각': 'Simulation time', '끝난 칸': 'Done slots', '도는 칸': 'Running slots', '남은 칸': 'Remaining slots', '빈 시간': 'Idle time',
   '물리 점검 MuJoCo · 이 재생 밖 (일정 · 경로 · 걷기 속도로 셈)': 'Physics check (MuJoCo) is outside this replay (computed from schedule · route · walking speed)',
   '로봇마다 맡은 양': 'Load per robot', '로봇마다 맡은 양 앞 쪽': 'Load per robot, previous page', '로봇마다 맡은 양 다음 쪽': 'Load per robot, next page',
@@ -2861,6 +2866,9 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^실효 상한: 앞 ([\d.]+) · (?:뒤 ([\d.]+)|후진 없음) · 옆 ([\d.]+) m\/s · 회전 (-?[\d.]+)~(-?[\d.]+) rad\/s(\(앞으로 밀면서만\))?$/, (m) => `Effective limits: forward ${m[1]} · ${m[2] ? 'back ' + m[2] : 'no reverse'} · side ${m[3]} m/s · turn ${m[4]}~${m[5]} rad/s${m[6] ? ' (only while pushing forward)' : ''}`],
   [/^· 배터리 (\d+)%$/, (m) => `· Battery ${m[1]}%`],
   [/^일어서는 중 · 이어서 (.+)$/, (m) => `Standing up · then ${part(m[1])}`],   // W116 동작 결과 code PREPARING(app-lx 01:12)
+  [ACT_DONE_RE, (m) => `${part(m[1])} motion finished`],   // demo-1405 MOVED_DONE (동작 이름만 · 「시뮬레이터 동작을 마쳤습니다」(CONFIRMED) 는 건드리지 않음)
+  [ACT_UNFINISHED_RE, (m) => `${part(m[1])}: did not finish`],   // demo-1405 MOVED_UNFINISHED
+  [ACT_PREP_TIMEOUT_RE, (m) => `${part(m[1])}: timed out getting into position`],   // demo-1405 PREP_TIMEOUT
   [/^([^:]+): (대기|접수|성공|거부|실패)(?: · ((?!(?:현재 모드|자동 일어나기): ).+?))?( · 현재 모드: .+?)?( · 자동 일어나기: (?:켜짐|꺼짐))?$/, (m) => `${part(m[1])}: ${({ 대기: 'Waiting', 접수: 'Accepted', 성공: 'Succeeded', 거부: 'Rejected', 실패: 'Failed' })[m[2]]}${m[3] ? ' · ' + part(m[3]) : ''}${m[4] ? ' · Current mode: ' + m[4].replace(' · 현재 모드: ', '') : ''}${m[5] ? ' · Auto recovery: ' + (m[5].endsWith('켜짐') ? 'on' : 'off') : ''}`],
   [/^(.+) · (로봇에서 결과를 받지 못했습니다\. 현장에서 로봇을 확인하세요\.)$/, (m) => `${part(m[1])} · ${part(m[2])}`],
   [/^(\d+)번 지점: 옛 판 임무 · 할 일을 다시 고른 뒤 저장하세요\.$/, (m) => `Point ${m[1]}: old mission version · pick the tasks again and save.`],

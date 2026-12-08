@@ -973,7 +973,7 @@ describe('고정 속도 측정 단추', () => {
     const b = $('.chk [data-u4-measure="lock"] [data-u4-meas-open]')!;
     expect(b).not.toBeNull(); expect(b.getAttribute('aria-disabled')).toBe('true'); expect(b.title).toBe(MEAS_LOCK);
     expect($('[data-u4-meas-lock]')).toBeNull();
-    expect(b.querySelector('svg')).not.toBeNull(); expect(b.textContent).toBe('측정');   // 자물쇠로 잠김이 보임(공개 어두운 판에서 「상세」 와 같은 단추로 보였음 · 12/07 11:35)
+    expect(b.querySelector('svg')).not.toBeNull(); expect(b.textContent).toBe('움직여 재기');   // 시안 v2 「가」: 측정 = 움직여 재기 · 회색 잠금   // 자물쇠로 잠김이 보임(공개 어두운 판에서 「상세」 와 같은 단추로 보였음 · 12/07 11:35)
     click(b);
     expect($('[data-u4-meas-lock]')!.textContent).toBe(MEAS_LOCK);
     expect($('.chk [data-u4-meas-pane]')).toBeNull(); expect($('.chk [data-readycheck-list]')).not.toBeNull();   // 잠금이면 측정 보기로 바뀌지 않음

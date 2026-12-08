@@ -178,7 +178,7 @@ const hm = (t: Date) => `${String(t.getHours()).padStart(2, '0')}:${String(t.get
 export function PhonePre({ robot, server, go, again, light }: { robot: Robot; server: boolean; go: (t: TabId, id?: string) => void; again: () => void; light: boolean }) {
   useRt();
   const [at, setAt] = useState(() => new Date());
-  const l = rt.get(robot.id), lines: SeqLine[] = seqLines(robot, server, l.state ?? null, robotKind(robot) === 'sim');
+  const l = rt.get(robot.id), lines: SeqLine[] = seqLines(robot, server, l.state ?? null, robotKind(robot) === 'sim', rt.link().latencyMs);
   const first = lines.find((x) => x.state === 'blocked');
   const toDrive = () => go('drive', robot.id);
   // 「나중에」 = 막힌 채 건너뜀(MB43 · 건너뛰면 기록에 남긴다): 기록이 남은 뒤에만 조종 화면으로. 기록 실패(옛 서버 404 · 끊김)면 이 화면에 알리고 머문다(FIX-LIST 0131 4)

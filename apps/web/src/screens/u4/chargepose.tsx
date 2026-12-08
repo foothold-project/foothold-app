@@ -104,8 +104,8 @@ export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
       {pose && <ChargeThumb pose={pose} cancel={cancel} />}
       {now}
       {!open && <span style={{ display: 'inline-flex', gap: '6px', whiteSpace: 'nowrap', marginLeft: 'auto' }}>
-        <button type="button" className="btn" disabled={busy} onClick={start} data-charge-edit>{pose ? '자리 바꾸기' : '자리 정하기'}</button>
-        {pose && <button type="button" className="btn" disabled={busy} onClick={() => save(null)} data-charge-clear>지우기</button>}</span>}
+        {/* 시안 m5: 「자리 바꾸기」 한 단추(Wi-Fi 바꾸기와 같은 꼴) · 「지우기」 없음(팀장 12/08 13:12) */}
+        <button type="button" className="btns" style={{ height: '40px', padding: '0 16px', fontSize: '13.5px', whiteSpace: 'nowrap' }} disabled={busy} onClick={start} data-charge-edit>{pose ? '자리 바꾸기' : '자리 정하기'}</button></span>}
     </div>
     {open && <div role="group" aria-label="충전 자리 고르기" data-charge-pick style={{ display: 'grid', gap: '6px' }}>
       <div className="fh-row" style={{ alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
