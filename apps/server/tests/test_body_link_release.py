@@ -31,19 +31,33 @@ def test_body_link_close_releases_the_app_lease_and_take_works_again(trial, seed
         subscribe(ws, rid)
         take(ws, ag, rid)
         ag.send_json(state(3, field_gate='OPEN'))
-        ag.send_json(state(4, field_gate='CLOSED', field_gate_cause='identity_check_delayed'))
+        ag.send_json(state(4, field_gate='CLOSED', field_gate_cause='body_link_revoked'))
         assert receive(ag, 'lease')['lease_id'] is None
         assert receive(ag, 'stop')['cause'] == 'field_approval_revoked'   # 에이전트 NO_LATCH: 서기만
         assert receive(ws, 'lease', predicate=lambda m: m.get('lease_id') is None)['holder'] is None
         assert gate(ws, 'BODY_LINK')['robot'] == str(rid)   # 앱 「로봇 본체와 연결이 끊겨 …」
         # 까닭이 그대로 BODY_LINK 인 채 다시 「조종 시작」: 새 lease 는 거두지 않는다 (바뀐 순간만)
-        take_closed(ws, ag, rid, 5, field_gate='CLOSED', field_gate_cause='identity_check_delayed')
+        take_closed(ws, ag, rid, 5, field_gate='CLOSED', field_gate_cause='body_link_revoked')
         ag.send_json(state(6, field_gate='CLOSED', field_gate_cause='activation_pending'))
         gate(ws, 'APPROVAL_PENDING')
         ag.send_json(state(7, field_gate='OPEN'))
         receive(ws, 'state', predicate=lambda msg: msg.get('field_gate') == 'OPEN')
         assert reply(ws, send(ws, 'lease.release', rid))['ok']
         assert receive(ag, 'stop')['cause'] == 'lease_release'   # 앞에 다른 lease null 이 없었다
+
+
+def test_body_check_gap_without_an_agent_revoke_keeps_the_lease(trial, seeded):
+    # Codex 18:03 막음 1: 재연결 직후 300 ms 기체 확인 실패처럼 에이전트가 거두지 않은 BODY_LINK 로는 풀지 않는다
+    rid = seeded['robots']['mine']
+    with agent(trial, seeded) as ag, screen(trial, app_token(trial)) as ws:
+        ready(ag)
+        subscribe(ws, rid)
+        take(ws, ag, rid)
+        for gen, cause in enumerate(('identity_check_delayed', 'identity_unavailable', 'identity_check_failed'), 3):
+            ag.send_json(state(gen, field_gate='CLOSED', field_gate_cause=cause))
+            gate(ws, 'BODY_LINK')
+        assert reply(ws, send(ws, 'lease.release', rid))['ok']
+        assert receive(ag, 'stop')['cause'] == 'lease_release'   # 앞에 풀림 (field_approval_revoked) 이 없었다
 
 
 def test_other_closed_reasons_keep_the_lease(trial, seeded):

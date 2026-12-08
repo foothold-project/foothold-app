@@ -93,7 +93,7 @@ def mac_placeholder_serial(serial):
 
 # Agent gate cause name (agent setup/runtime.py Gate.closed_cause) -> FieldGateReason. Display only.
 FIELD_GATE_REASONS = {
-    **_names('BODY_LINK', 'identity_unavailable identity_check_failed identity_check_delayed activation_feedback_lost'),
+    **_names('BODY_LINK', 'identity_unavailable identity_check_failed identity_check_delayed activation_feedback_lost body_link_revoked'),
     **_names('IDENTITY', 'identity_changed identity_unconfirmed feedback_identity_conflict'),
     **_names('APPROVAL_OFF', 'approval_missing approval_revoked'),
     **_names('APPROVAL_EXPIRED', 'approval_expired'),

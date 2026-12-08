@@ -4682,11 +4682,13 @@ class Realtime:
                     t='lease.result', request_id=None, result='CANCELED', error='REMOTE_HELD')))
             self.apply(effects)
 
-    def release_on_body_link(self, rid, peer, previous):
-        """에이전트가 기체 확인 (본체 끊김) 으로 출력 · 조종권을 스스로 거뒀다: 서버 lease 도 푼다 (demo-fix-1405 17:50).
-        에이전트는 상태 보고의 관문 까닭 (BODY_LINK 묶음) 으로만 알린다. 그 까닭으로 바뀐 순간에만 · 사람이 쥔 lease 만 푼다:
-        까닭이 그대로 남은 채 다시 「조종 시작」 한 새 lease 는 건드리지 않는다. field_approval_revoked 는 에이전트에서 잠그지 않는 STOP."""
-        if peer.simulation or previous == 'BODY_LINK' or peer.state.get('field_gate_reason') != 'BODY_LINK':
+    def release_on_body_link(self, rid, peer, revoked):
+        """에이전트가 기체 확인 (본체 끊김) 으로 출력 · 조종권을 실제로 거뒀다: 서버 lease 도 푼다 (demo-fix-1405 17:50).
+        에이전트는 거둔 뒤 새 lease 전까지만 관문 까닭 body_link_revoked 를 싣는다. 그 까닭이 새로 온 순간에만 · 사람 lease 만
+        푼다. 거두지 않은 잠깐의 확인 실패 (재연결 직후 300 ms 등 · identity_* 까닭) 로는 풀지 않는다 (Codex 18:03 막음 1).
+        field_approval_revoked 는 에이전트에서 잠그지 않는 STOP."""
+        was, peer.body_link_revoked = getattr(peer, 'body_link_revoked', False), revoked
+        if peer.simulation or was or not revoked:
             return
         record = self.arbiter.robots.get(rid)
         if record and record.holder and record.holder.holder_type == 'USER':
@@ -4718,9 +4720,8 @@ class Realtime:
         # Display only: the latch decision is the agent's latched bit, not this name.
         peer.state['latch_reason'] = latch_reason(msg.latch_cause) if msg.latched else None
         peer.state['latch_cause'] = msg.latch_cause if msg.latched else None  # 음성 우선: 사람 STOP 과 시스템 잠금 가름 (agent_voice.human_stop)
-        previous_gate = peer.state.get('field_gate_reason')
         peer.state['field_gate_reason'] = field_gate_reason(msg.field_gate, msg.field_gate_cause)
-        Realtime.release_on_body_link(self, rid, peer, previous_gate)
+        Realtime.release_on_body_link(self, rid, peer, msg.field_gate == 'CLOSED' and msg.field_gate_cause == 'body_link_revoked')
         peer.state['body_age_s'] = msg.body_age_s
         peer.state['battery'] = C.Battery(soc=msg.battery.soc, updated_at=now(), minutes_left=msg.battery.minutes_left).model_dump(mode='json') if msg.battery.soc is not None else None
         pose = data['pose']
