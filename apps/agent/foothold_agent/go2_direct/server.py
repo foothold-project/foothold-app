@@ -34,6 +34,7 @@ SCAN_GAIT_FAILED = 'SCAN_GAIT_FAILED'
 SCAN_CONFIRM_S = 3.
 # 바꾸기 요청이 접수 (SUCCEEDED · REJECTED · FAILED) 되지 않은 채 머무는 상한. 몸 표본이 끊기면 pending 이 끝나지 않아
 # start 를 영영 붙잡았다 (조선대 12/04 16:17). 넘으면 SCAN_GAIT_FAILED (다시 누르기) 로 닫는다.
+# START 실행기 넘김 (route 'runner') 은 이 값 대신 그 요청의 마감 (gait.DEADLINE_S 20 초) 을 따른다 (팀장 12/08 19:06).
 SCAN_PENDING_S = 8.
 # 엎드림 · 앉음에서 스캔 시작: 일어서기 단계 (chain.STEP_S) 만큼 더 기다린다.
 SCAN_PREP_S = 20.
@@ -185,7 +186,15 @@ class DriveSession(Session):
             held['after'], held['low'] = self.feedback.latest_sport_sequence(), low
         gait = self.posture_sink.gait
         if gait.pending is not None:
-            if self.now() - held['held_at'] >= SCAN_PENDING_S + (SCAN_PREP_S if held.get('prep') else 0.):
+            p = gait.pending
+            if p['request_id'] == held['request_id'] and p['route'] == 'runner':
+                # START 실행기 넘김은 그 요청의 마감 (gait.DEADLINE_S) 을 따른다 (팀장 12/08 19:06 「스캔 한 번에」): 8 초에 끊으면
+                # 넘김이 끝나 Classic 이 된 몸에서 스캔만 실패했다. 넘김이 끝나면 아래 Classic 확인으로, 마감이면 gait 가
+                # GAIT_TIMEOUT 으로 끝내 사실대로 거절한다. 여기 상한은 refresh 가 불리지 않을 때의 마지막 받침.
+                late = self.now() >= p['deadline'] + SCAN_CONFIRM_S
+            else:
+                late = self.now() - held['held_at'] >= SCAN_PENDING_S + (SCAN_PREP_S if held.get('prep') else 0.)
+            if late:
                 self._refuse_scan_start((SCAN_GAIT_FAILED, '다시 누르기'))
             return
         result = gait.result
@@ -240,9 +249,12 @@ class DriveSession(Session):
         return True
 
     def _refuse_scan_start(self, refuse):
-        """기다리던 start 를 녹화 · Point-LIO 없이 닫게 넘긴다. 뒤에 쌓인 pause · resume · save 는 버린다 (세션이 FAILED)."""
+        """기다리던 start 를 녹화 · Point-LIO 없이 닫게 넘긴다. 뒤에 쌓인 pause · resume · save 는 버린다 (세션이 FAILED).
+        시작하지 못한 스캔은 스캔 전 모드로 되돌리지 않는다 (팀장 12/08 19:06): 되돌리기 키 (START+UP) 가 넘김 직후 몸을 다시
+        START 로 보내 두 번째 누름까지 GAIT_BUSY 로 막았다. 앞 스캔이 남긴 되돌리기만 그대로 둔다."""
         held, self.scan_start = self.scan_start, None
         if held is not None:
+            self.scan_restore = held.get('restore_prev')
             self.mapping.command(held['frame'], refuse=refuse)
 
     def _scan_frame(self, frame):
@@ -261,6 +273,7 @@ class DriveSession(Session):
                 self.mapping.command(frame)
                 return Effects((), self.tick().messages)
             self._refuse_scan_start((SCAN_GAIT_FAILED, '다시 누르기'))   # 다른 세션 프레임: 앞 start 는 닫는다
+        restore_prev = self.scan_restore   # 이 start 가 거절되면 이것으로 돌린다 (_refuse_scan_start)
         if frame.get('op') == 'start' and frame.get('gait') == 'classic' and self.posture_sink is not None:
             # 스캔 전 모드를 적어 둔다 (끝나면 되돌림). 되돌리기 전에 다시 시작하면 처음 모드를 그대로 쓴다.
             prev = self.scan_restore['gait'] if self.scan_restore is not None else self.posture_sink.gait.mode()
@@ -273,7 +286,7 @@ class DriveSession(Session):
             self.scan_start = dict(frame={key: value for key, value in frame.items() if key != 'gait'},
                                    request_id=request_id, deadline=None, queued=[],
                                    after=self.feedback.latest_sport_sequence(), low=False,
-                                   held_at=self.now())   # 요청 뒤 받은 표본만
+                                   held_at=self.now(), restore_prev=restore_prev)   # 요청 뒤 받은 표본만
             moving = self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.)
             # 스캔 시작은 사람이 누른 것이라 연결 · 자세 · 이전 바꾸기가 건 잠금 (조종 시작 전) 으로 막지 않는다
             # (팀장 12/04 17:54 · 17:13 실기 GAIT_LATCHED). 앱 STOP (사람 STOP) 잠금만 그대로 막는다 (SF-02).

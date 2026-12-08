@@ -344,6 +344,9 @@ def test_scan_start_failure_says_reason_then_restore(tmp_path):
     assert step(scan=None, scan_back=True, scan_fail='move') == ['scan-fail-move+gait-restore']
     assert step(scan='prep', scan_back=False, scan_fail=None) == []
     assert step(scan=None, scan_back=False, scan_fail='data') == ['scan-fail-data']
+    # 걸음 바꾸기 중 (wait) 거절된 스캔은 되돌리지 않는다 (팀장 12/08 19:06): 되돌림 말 없음
+    assert step(scan='wait', scan_back=True, scan_fail=None) == []
+    assert step(scan=None, scan_back=False, scan_fail=None) == []
     r.close()
 
 
