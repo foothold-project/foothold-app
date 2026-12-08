@@ -362,14 +362,18 @@ class Feedback:
 
     def sample(self, *, record_failure=False):
         with self._lock:
-            now = self.now()
-            if (self._fault or self._low is None or self._sport is None or
-                    any(not 0 <= now-s['received'] <= FEEDBACK_MAX_AGE_S for s in (self._low, self._sport))):
-                if record_failure:
-                    self.lock_evidence['feedback_failed'] = ','.join(
-                        self._sample_failures(now, self._low, self._sport, self._fault))
-                return None
-            return deepcopy((self._low, self._sport))
+            return self._sample_locked(record_failure)
+
+    def _sample_locked(self, record_failure=False):
+        # Caller owns the cache lock.
+        now = self.now()
+        if (self._fault or self._low is None or self._sport is None or
+                any(not 0 <= now-s['received'] <= FEEDBACK_MAX_AGE_S for s in (self._low, self._sport))):
+            if record_failure:
+                self.lock_evidence['feedback_failed'] = ','.join(
+                    self._sample_failures(now, self._low, self._sport, self._fault))
+            return None
+        return deepcopy((self._low, self._sport))
 
     def telemetry(self):
         """Measured display cache; reporting freshness is separate from motion."""
@@ -457,20 +461,21 @@ class Feedback:
             failures = [field for field in failures if field == 'tilt']
         return not failures
 
-    def _start_sample(self):
+    def _start_sample(self, *, with_gap=False):
         """START + 실행기 길: (LowState, 실행기 상태) 둘 다 신선할 때만. 순정 SportModeState 는 START 중 쓰지 않는다.
-        실행기 상태는 실행기가 앱 묶음에 돌려준 응답 (runner_link · 0.2 초 안). 없으면 None (닫힌 쪽)."""
+        실행기 상태는 실행기가 앱 묶음에 돌려준 응답 (runner_link · 0.2 초 안). 없으면 None (닫힌 쪽).
+        with_gap: (표본, 같은 잠금에서 읽은 마지막 공백 끝)."""
         sink = self.sink
         runner = getattr(sink, 'runner', None)
         if runner is None:
-            return None
+            return (None, self.gap_end()) if with_gap else None
         status = runner.status()
         with self._lock:
             low = self._low
-            if (status is None or self._fault or low is None
-                    or not 0 <= self.now()-low['received'] <= FEEDBACK_MAX_AGE_S):
-                return None
-            return deepcopy(low), status
+            value = (None if (status is None or self._fault or low is None
+                              or not 0 <= self.now()-low['received'] <= FEEDBACK_MAX_AGE_S)
+                     else (deepcopy(low), status))
+            return (value, self._gap_end) if with_gap else value
 
     def activation_ready(self):
         """출력 켜기 (현장 승인 activation) 에 쓸 신선한 같은 기체 표본. 순정은 sample() (LowState + SportModeState) 그대로,
@@ -626,9 +631,18 @@ class Feedback:
         recoveryStand, 0 idle/default stand, 1 balanceStand, 3 locomotion.
         Height/progress/attitude disambiguate incomplete stand transitions.
         """
+        # 자세 표본과 마지막 수신 공백 끝 (gap_end) 을 한 캐시 잠금에서 함께 읽는다 (Codex 12/08 21:33 4 차). sink 출력은
+        # 이 한 번의 읽기로 「걸을 수 있음」 과 「입력이 공백 끝보다 뒤」 를 같이 판정하므로, 복구 표본이 읽기 앞에 오면
+        # gap_end 가 보이고 뒤에 오면 표본이 낡아 걷지 않는다. 어느 순서든 공백 전 입력은 나가지 않는다.
         if self._start_mode():
-            return self._start_posture(self._start_sample())
-        return self._posture(self.sample())
+            sample, gap_end = self._start_sample(with_gap=True)
+            result = self._start_posture(sample)
+        else:
+            with self._lock:
+                sample, gap_end = self._sample_locked(), self._gap_end
+            result = self._posture(sample)
+        result['gap_end'] = gap_end
+        return result
 
     def _posture(self, sample):
         result = dict(state='UNKNOWN', mode=None, still=False, body_still=False, sequence=-1, sitting_settled=False,

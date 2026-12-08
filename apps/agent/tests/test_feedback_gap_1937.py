@@ -188,3 +188,39 @@ def test_output_worker_before_apply_does_not_send_the_pre_gap_input():
     sink.apply(command(velocity=FORWARD), source='phone', input_received_at=clock())
     sink.drain()
     assert sink.client.calls[-1] == ('Move', FORWARD) and not sink.latched
+
+
+def test_recovery_between_gap_read_and_posture_read_still_sends_zero():
+    """Codex 12/08 21:33 4 차: 출력 실이 gap_end (None) 를 읽은 뒤 자세를 읽기 전에 복구 표본이 오면 공백 전 W 가 한 번 나갔다.
+    자세와 gap_end 는 한 표본 (feedback 한 잠금) 에서 오므로, 걸을 수 있는 표본이면 그 표본의 공백 끝으로 0 이 된다."""
+    from foothold_agent.go2_direct.sink import ZERO
+    from test_go2_direct import command
+    from test_go2_input_gap import FORWARD, phone_sink
+    clock, sink = phone_sink()
+    gap = dict(armed=False, end=None, reads=[])
+
+    def gap_end():
+        gap['reads'].append(gap['end'])
+        return gap['end']
+
+    def posture():
+        if gap['armed'] and gap['end'] is None:
+            gap['end'] = clock()   # 잠금 안의 gap_end 조회 (None) 뒤 · 자세 조회 직전에 복구 표본 도착
+        return dict(state='STANDING', mode=1, still=False, walkable=True, sequence=1, gap_end=gap['end'])
+
+    sink.feedback_gap_end, sink.posture_feedback = gap_end, posture
+    clock.value += .02
+    sink.drain()
+    assert sink.client.calls[-1] == ('Move', FORWARD)   # 공백 없음: 그대로
+    sink.client.calls.clear()
+    clock.value += .205
+    gap['armed'], gap['reads'] = True, []
+    sink.drain()
+    assert gap['reads'] and gap['reads'][0] is None      # 출력 실은 복구 전 gap_end 를 먼저 읽었다
+    assert all(args == ZERO for method, args in sink.client.calls if method == 'Move')
+    assert not sink.latched
+    sink.client.calls.clear()
+    clock.value += .01
+    sink.apply(command(velocity=FORWARD), source='phone', input_received_at=clock())
+    sink.drain()
+    assert sink.client.calls[-1] == ('Move', FORWARD) and not sink.latched
