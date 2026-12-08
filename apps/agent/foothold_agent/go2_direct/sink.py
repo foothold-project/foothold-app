@@ -500,6 +500,16 @@ class Go2Sink:
         self_lock = not self._human_stop and self.error is None and self._self_latch
         return not self_lock or self._app_motion_open()
 
+    def gesture_running(self):
+        """앱이 보낸 순정 몸짓 (actions.GESTURES · 하트 · 인사 등) 을 SDK 에 보내는 중이거나 접수돼 도는 중.
+        그동안 순정이 몸을 세우는 기울기는 넘어짐 · 피드백 끊김이 아니다 (feedback.healthy · 12/09 실기)."""
+        from .actions import GESTURES, FACTORY_SDK
+        with self._lock:
+            a = self.actions
+            job = a.executing or (a.job if a.inflight else None)
+            name = None if job is None else job.get('action')
+            return name in GESTURES or FACTORY_SDK.get(name) in GESTURES
+
     def finished_action_hold(self):
         """지금 정지 세대가 몸 멈춤으로 끝난 순정 동작의 앞 정지 묶음뿐인가 (사람 STOP · 걸린 일감 없음).
         참이면 정지 확인은 서 있는 몸통 정지 (settled) 로 본다: 관절 떨림 (dq 0.11 ~ 0.14) 이 관절 정지를 끝내 세우지 않아

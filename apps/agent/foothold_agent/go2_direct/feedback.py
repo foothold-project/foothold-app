@@ -479,7 +479,16 @@ class Feedback:
         if sport['error'] in REMOTE_MOTION_STATES or sport['error'] in FACTORY_POSE_STATES:
             # 리모컨 · 순정 자세 동작 중 값: 자세 (높이 · 다리 접힘) 는 건강 판정에 넣지 않는다 (기울기만 · remote.py)
             failures = [field for field in failures if field == 'tilt']
+            if self._gesture_upright(sport):
+                failures = []
         return not failures
+
+    def _gesture_upright(self, sport):
+        """앱이 보낸 순정 몸짓 (하트 · 인사) 이 도는 중이고 순정 동작 상태값 (FACTORY_POSE_STATES) 이면 몸을 세운 기울기를 넘어짐으로
+        보지 않는다. 12/09 00:3x 실기 Go2 X: 하트 · 인사 직후 기울기 60° 이상으로 healthy 가 거짓 → GO2_LOCK feedback_lost STOP
+        (low_rx_ms 2.5, 수신 지연 아님) 으로 동작이 취소되고 앱은 fallen=true · 1006. 표본 없음 · 낡음 (진짜 끊김) 은 그대로 잠근다."""
+        running = getattr(self.sink, 'gesture_running', None)
+        return bool(sport['error'] in FACTORY_POSE_STATES and running is not None and running())
 
     def _start_sample(self, *, with_gap=False):
         """START + 실행기 길: (LowState, 실행기 상태) 둘 다 신선할 때만. 순정 SportModeState 는 START 중 쓰지 않는다.
@@ -787,7 +796,7 @@ class Feedback:
         hub.on_robot_state(dict(schema=SCHEMA, episode=0, sim_t=None,
             still_violations=violations,
             stop_requested=bool(latched and confirmed), reset_in_progress=False, policy_running=ready,
-            body_still=still, fallen=None if tilt is None else tilt >= math.pi/3,
+            body_still=still, fallen=None if tilt is None else tilt >= math.pi/3 and not self._gesture_upright(sport),
             tilt_deg=None if tilt is None else math.degrees(tilt), z=sport['height'],
             vx=sport['velocity'][0], vy=sport['velocity'][1], wz=sport['yaw']))
         return ready
