@@ -44,6 +44,7 @@ export const EN_MSG: Record<string, string> = {
   SHIFT_SOURCE_STILL_MOVING: '{robot} has not stopped yet, so the stop is sent again ({reason}). Standby takes over once it has stopped.',
   SIM_EVENT_INJECTED: 'Simulated field event during the {robot} patrol · {action} ({reason}).',
   SIM_EVENT_LINK_RESTORED: 'The {robot} link is back. State and video for the {seconds} s gap were not captured.',
+  SIM_EVENT_FORCE_EXPIRED: 'The {action} event for {robot} was not injected within 15 min ({reason}).',
   RUN_HANDOVER: "{person} handed the remaining {points} points of '{scenario}' on {robot} to another robot.",
   RUN_HANDOVER_RECEIVED: "{robot} took over and started the remaining {points} points of '{scenario}'.",
   RUN_HANDOVER_FAILED: "Could not hand over the remaining points of '{scenario}' on {robot}. Reason {reason}.",

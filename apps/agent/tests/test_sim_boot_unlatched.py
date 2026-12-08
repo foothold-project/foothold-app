@@ -325,3 +325,20 @@ def test_an_unknown_kind_robot_latches_like_a_real_one():
         assert h.hub.session.core.latch
     finally:
         h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()
+
+
+def test_boot_stop_released_while_lying_hot_so_it_stands_once_cool():
+    """Codex VERIFY-AME2-C9: a sim restarted hot comes up lying (heat rest, policy_running false) with its boot STOP.
+    The boot release used to wait for a running policy, and the child waits for the release before it stands, so the
+    body lay there cold and no walk slot ever opened. The Hub now releases the boot STOP while it lies; motion stays 0
+    until the policy runs. No new STOP and no latch."""
+    h = booted()
+    gen = h.hub.session.core.stop_gen
+    h.state(True, policy_running=False)                # 누운 채 (과열 쉼) 기동 STOP 확인
+    assert any(c.kind == 'unlock' for c in h.outputs)
+    h.clock.t += .05
+    h.state(False, policy_running=False)               # 자식이 STOP 을 내려놓음: 기동 풀기 끝
+    core = h.hub.session.core
+    assert not core.boot_release and not core.latch and core.stop_gen == gen
+    assert core.applied() == (0, 0, 0) or not any(core.applied())   # 정책이 멈춘 동안 0
+    h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()

@@ -27,6 +27,11 @@ OPERATORS = (
 )
 
 DIRECTOR_ROBOTS = ('Go2 X',)
+
+# 데모 로봇 연결 정보 (PUBLIC-GAP 12/07 23:19 A2 · A4 · 시안 B2 m1 「FACTORY-5G · 신호 좋음」 · 「켜짐 · 판 1.4」).
+# 데모는 실제와 같은 꼴로 보이는 시연 로봇이라 망을 거치지 않아도 로봇 설정 · 점검이 시안처럼 채워지게 서버가 이 값을 싣는다.
+# 실기는 에이전트가 보낸 값만 (지어내지 않음), 순수 시뮬은 싣지 않는다.
+DEMO_LINK = {'last_ssid': 'FACTORY-5G', 'wifi_signal': 'GOOD', 'agent_version': '1.4'}
 S30_ROBOTS = ('K-03', 'K-05')
 
 

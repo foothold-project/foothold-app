@@ -45,6 +45,11 @@ export const STILL_ENTER_UPRIGHT = 0.98, STILL_EXIT_UPRIGHT = 0.95;
 // 붙잡는 동안 몸무게로 처지는 만큼 (Kp 60 만으로 허벅지 0.07 rad) 을 적분으로 지운다. 우리 제어 선택 (SDK 값 아님):
 // 0.1 s 안팎에 처짐을 지우는 크기 · 관절마다 ±STILL_I_MAX N·m 로 막는다. 토크는 실제 물리 값 그대로 열 · 배터리에 들어간다.
 export const STILL_KI = 100, STILL_I_MAX = 8;
+// 넘어짐 (12/07 03:14 K-10 · K-18): 걷는 중 곧추섬 (몸 위 · 월드 위 내적) 이 FALL_UPRIGHT 아래로 FALL_HOLD_S 이어지면 정책을 멈추고
+// 힘을 뺀다 (DAMP_PD, 주저앉으면 LYING). 실기 저수준 실행기 (apps/agent/foothold_agent/policy/lowlevel.py 4 단계 FALL_GRAV_Z · FALL_HOLD_S,
+// 기울기 60° · 0.5 초) 와 같은 값. 없을 때는 넘어진 몸에서도 정책이 돌아 다리를 버둥이며 걷기의 약 16 배 τ² 를 냈고 (8830 03:02 ~ 03:15)
+// 관절이 2 분에 10 °C 씩 올라 72 · 75 °C 가 됐다. 일으키기는 child.mjs (fell · settle · standFromFall).
+export const FALL_UPRIGHT = 0.5, FALL_HOLD_S = 0.5;
 
 /**
  * 상태 줄 cmd_applied: 받은 cmd (다음 물리 걸음을 기다리지 않는다, c92dde5a 와 같음) · 이번 걸음이 짧은 누름을 되풀이했으면 그 값.
@@ -55,7 +60,8 @@ export function reportedCmd({ blocked, policy, replayed, cmd, lastApplied }) {
 }
 
 const fromSdk = (sdk) => { const out = new Array(12); SDK_FROM_MJ.forEach((mj, i) => { out[mj] = sdk[i]; }); return out; };
-const LIE_MJ = fromSdk(LIE_SDK), STAND_MJ = fromSdk(STAND_SDK);
+export const LIE_MJ = fromSdk(LIE_SDK);
+const STAND_MJ = fromSdk(STAND_SDK);
 // 기록 동작 PD (우리 제어 선택, SDK 값 아님). 11/30: Kp 100 은 기록 토크를 더해도 기지개 숙임에서 뒤 다리가 0.09 rad 처져
 // 숙임 pitch 0.20 (기록 0.29) 이었고, Kp 150 이면 0.23 · 관절 기록 대비 0.15 rad 안 (tests/posture-real-motion.test.mjs).
 const ACTION_PD = { kp: 150, kd: 3 };
@@ -123,6 +129,8 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
   // still: 반듯한 서기 자세를 붙잡음 · held: halt 로 붙잡은 관절 각 · quiet: 걸으며 이동 명령 0 이 이어진 시뮬 초
   // tap: 반듯한 서기에서 걷기로 옮기는 동안 눌린 이동 명령 { v: 마지막 값, s: 눌린 초 }. 넘겨받은 뒤 손이 떨어졌으면 그만큼 정책에 준다
   let state = 'STANDING', walking = true, job = null, still = false, held = null, quiet = 0, tap = null, replayed = false;
+  // fallT: 걸으며 넘어진 채 흐른 시뮬 초 · fell: 넘어져 힘을 뺐고 아직 일으키지 않음 (child.mjs 가 일으킨다)
+  let fallT = 0, fell = false;
   let action = null, actionResult = null;
   // sitting: 앉기 마지막 틀 { target, tau } (SITTING 동안 ACTION_PD + 기록 토크로 붙잡음) · sitWasWalking: 앉기 전 걷기 정책이 돌았음 (일어선 뒤 같은 데로)
   let sitting = null, sitWasWalking = false;
@@ -266,7 +274,19 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
       if (action === 'stand_down' && (state === 'STANDING' || held)) start(LIE_MJ, 'LYING');
       else if (action === 'stand_up' && (state === 'LYING' || held)) start(STAND_MJ, 'STILL');
       else return false;
-      state = 'TRANSITIONING';
+      state = 'TRANSITIONING'; fell = false; // 사람 · 전원 길의 자세가 넘어짐 일으키기를 대신한다
+      return true;
+    },
+    /** 넘어져 힘을 뺐고 아직 일으키지 않음 (FALL_UPRIGHT · FALL_HOLD_S) */
+    get fell() { return fell; },
+    /** 걷기 밖 (반듯이 서기 · 옮기는 중 등) 에서 넘어진 채 이어짐을 부모가 봤을 때 (child.mjs 고정 시뮬 되돌리기): 걸으며 넘어짐과 같은 길 */
+    fallen() { fallT = 0; fell = true; tap = null; this.settle(); },
+    /** 넘어짐 일으키기: 몸을 곧추 굴려 놓은 (world.rightPlace) 뒤 힘을 뺀 채 다시 내려앉힘 (주저앉으면 LYING) */
+    settle() { pausePolicy(); job = null; damping = 0; state = 'TRANSITIONING'; },
+    /** 넘어짐 일으키기: 곧추 엎드린 몸을 일으킨다 (stand_up 과 같은 길). LYING 이 아니면 false */
+    standFromFall() {
+      if (state !== 'LYING' || !fell) return false;
+      fell = false; start(STAND_MJ, 'STILL'); state = 'TRANSITIONING';
       return true;
     },
     /** 이미 엎드린 몸을 넘겨받음 (child.mjs 걷기 정책 바꾸기): 옮기지 않고 곧바로 엎드림 붙잡기 (LYING) */
@@ -303,6 +323,10 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
       return v.slice();
     },
     update(moving, upright) {
+      if (walking && state === 'STANDING' && !action) {
+        fallT = upright < FALL_UPRIGHT ? fallT + policyDt : 0;
+        if (fallT >= FALL_HOLD_S - 1e-9) { fallT = 0; fell = true; tap = null; this.settle(); return; }
+      } else fallT = 0;
       if (state !== 'STANDING') { quiet = 0; return; }
       if (moving) {
         quiet = 0;
@@ -358,6 +382,6 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
       }
     },
     /** sim.reset (출발 자리, 정책 기본 자세) 뒤 */
-    reset() { damping = null; sitting = null; sitWasWalking = false; action = actionResult = null; state = 'STANDING'; walking = true; job = null; still = false; held = null; quiet = 0; tap = null; replayed = false; integral.fill(0); },
+    reset() { fallT = 0; fell = false; damping = null; sitting = null; sitWasWalking = false; action = actionResult = null; state = 'STANDING'; walking = true; job = null; still = false; held = null; quiet = 0; tap = null; replayed = false; integral.fill(0); },
   };
 }

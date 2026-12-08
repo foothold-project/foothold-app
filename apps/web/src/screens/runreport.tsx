@@ -37,6 +37,15 @@ export function stops(evs: Ev[]): Stop[] {
   }
   return [...by.values()].sort((a, b) => a.idx - b.idx);
 }
+/** RUN_WAYPOINT_SKIPPED 의 까닭(지점 할 일은 안 돎). HANDOVER = 앞 로봇의 남은 지점을 이어받아 그 앞 지점부터 시작하지 않음(에이전트 scenario_run start_reason) */
+export const SKIP_WHY: Record<string, string> = { MANUAL_CONTROL: '멈춘 동안 사람 조종으로 이미 닿은 지점이라 할 일 안 함', OPERATOR_RETURN: '복귀를 눌러 가지 않음', OPERATOR_SELECTED: '이어 갈 지점을 골라 가지 않음', ROUTE_RECOVERY: '길이 막혀 빠져나오고 다시 찾아도 닿지 못해 건너뜀', HANDOVER: '이어받은 임무라 앞 로봇 몫 지점은 가지 않음' };
+/** 보고서 지점 줄에 RUN_WAYPOINT_SKIPPED(까닭) 지점을 더한다(stops 는 다른 화면 저장 값이라 그대로) */
+export function withSkips(list: Stop[], evs: Ev[]): (Stop & { skip?: string })[] {
+  const by = new Map<number, Stop & { skip?: string }>(list.map((s) => [s.idx, { ...s }]));
+  for (const e of evs) { const d = (e.data ?? {}) as Record<string, unknown>; if (e.code !== 'RUN_WAYPOINT_SKIPPED' || typeof d.idx !== 'number') continue;
+    const s = by.get(d.idx) ?? { idx: d.idx, name: typeof d.mission_name === 'string' ? d.mission_name : '' }; s.skip ??= typeof d.reason === 'string' ? d.reason : ''; by.set(d.idx, s); }
+  return [...by.values()].sort((a, b) => a.idx - b.idx);
+}
 export const result = (r?: Stop['results']) => {
   if (!r) return '결과 기록 없음';
   if (r.mode !== 'EXECUTED') return '표시만 · 실행 단계 없음';

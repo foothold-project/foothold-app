@@ -285,7 +285,8 @@ describe('PC 웹 운영 관리자', () => {
     expect($('[aria-label="로봇 설정"]')).toBeNull();
     await seg('로봇 설정');
     expect($('[aria-label="로봇 설정"] [data-manage]')).not.toBeNull();   // 내 로봇 관리는 «로봇 설정» 창(시안 u4_5)
-    expect($('[aria-label="로봇 설정"]')!.textContent).toContain(SERIAL);
+    // 날 숫자(DDS 두 값) 기체번호는 「확인 중」 · 날 값은 마우스를 올리면(PUBLIC-GAP 12/07 A5)
+    expect([$('[aria-label="로봇 설정"] [data-u4-serial]')!.textContent, $('[aria-label="로봇 설정"] [data-u4-serial]')!.title]).toEqual(['확인 중', `로봇이 보낸 값 ${SERIAL}`]);
     await seg('조종');   // 로봇 설정은 오른쪽 칸(팀장 20:03 · 16) · 닫기 대신 다른 탭
     expect($('[aria-label="로봇 설정"]')).toBeNull();
     await click($('[data-u4-add]')); await click($('[data-u4-next]'));   // 시안 u4_6: 실제 고르고 다음 → u2_1

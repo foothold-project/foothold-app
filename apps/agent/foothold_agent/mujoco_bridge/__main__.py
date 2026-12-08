@@ -199,7 +199,8 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
                     x=p[1], y=p[2], yaw=p[3], confidence=1.))
     journal = RunOutbox(cfg['outbox'])
     source = GridSource(ScenarioSource(cfg['origin'], settings.token), grids)
-    source.shape = lambda grid: shape_grid(grid, sim_map_folder(os.environ))  # 경기장 학습 판 (다른 지도는 그대로)
+    source.shape = lambda grid: shape_grid(grid, sim_map_folder(os.environ),  # 경기장 학습 판 (다른 지도는 그대로)
+                                           fixed=os.environ.get('FH_SIM_FIXED') == '1')
     hub = Hub(verifier, sink, nav=nav, run_context=context, arrival_evidence=arrival,
               policy_name=cfg.get('policy', 'start-m15500'), policy_version='mujoco-local', simulation=True,
               scenario_source=source, run_journal=journal, simulation_binding=binding)
@@ -332,9 +333,54 @@ def open_grid_bays(grid, folder, inflate_m=.3, step_max=STEP_MAX_M, step_kinds=N
     return grid
 
 
-def shape_grid(grid, folder):
+AME2_TRAINED_FAMILY = 'B'  # obstacle_arena.json family B = oa-14~25: AME-2 ame2-m30001 의 12 학습 지형 (석헌 task N9P12)
+AME2_RETARGET_INSET_M = 1.  # 옮긴 경유점은 학습 판 가장자리에서 이만큼 안쪽 (판 둘레 경계에 걸려 판 밖 지형을 밟지 않게)
+AME2_RETARGET_MAX_M = 30.  # 이보다 멀리 옮겨야 하면 옮기지 않고 건너뜀 (임무 경유점의 뜻을 너무 바꾸지 않게)
+
+
+def ame2_retarget(folder):
+    """장애물 경기장 (obstacle-arena) 만 (조사 보고 ame2-why-1207 §6-3, 12/07 조정 07:42): AME-2 걸음의 임무 경유점이 학습 밖 판
+    (family B 아닌 판: 피라미드 계단 oa-01 · oa-31 등, 오프라인에서 오르지 못하고 기울어 멈춤 · 넘어짐) 안이면 가장 가까운 학습 판
+    (oa-14~25) 안 점으로 옮긴다. 돌려주는 함수 (x, y) -> ('keep', x, y) · ('moved', x2, y2, 판 id, 옮긴 판 id) · ('skip', 판 id).
+    임무 정의 (서버 DB) 는 그대로이고 이 자리 (시뮬 LocalNav) 에서만 바꾼다. 경기장이 아니거나 판 정보가 없으면 None."""
+    import json
+    if folder is None or folder.name != 'obstacle-arena':
+        return None
+    try:
+        meta = json.loads((folder / 'metadata.json').read_text())
+        bays = [(b['id'], b.get('family'), tuple(float(v) for v in b['rect_m']))
+                for b in json.loads(Path(meta['source']['json']).read_text())['bays']]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    # rect_m = 경기장 북서 모서리 기준 [x, y 남쪽, 폭, 높이] -> 세계 (x0, x1, y0, y1) (세계 y = -남쪽)
+    world = [(bid, fam, (x, x + w, -y - h, -y)) for bid, fam, (x, y, w, h) in bays]
+    trained = [(bid, r) for bid, fam, r in world if fam == AME2_TRAINED_FAMILY]
+    if not trained:
+        return None
+
+    def retarget(x, y):
+        inside = next((bid for bid, fam, (x0, x1, y0, y1) in world if x0 <= x <= x1 and y0 <= y <= y1
+                       and fam != AME2_TRAINED_FAMILY), None)
+        if inside is None:
+            return ('keep', x, y)
+        best = None
+        for bid, (x0, x1, y0, y1) in trained:
+            m = AME2_RETARGET_INSET_M
+            px, py = min(max(x, x0 + m), x1 - m), min(max(y, y0 + m), y1 - m)
+            d = math.hypot(px - x, py - y)
+            if best is None or d < best[0]:
+                best = (d, px, py, bid)
+        if best[0] > AME2_RETARGET_MAX_M:
+            return ('skip', inside)
+        return ('moved', best[1], best[2], inside, best[3])
+    return retarget
+
+
+def shape_grid(grid, folder, fixed=False):
     """시나리오 길 격자 둘: 모든 걸음의 grid (open_grid_bays, STEP_MAX_M) 와 AME-2 걸음일 때만 LocalNav 가 쓰는 grid.ame2
-    (AME2_STEP_MAX_M, AME2_STEP_KINDS 판만). 판 정보가 없는 지도는 손대지 않고 grid.ame2 도 없다 (LocalNav 는 grid 그대로)."""
+    (AME2_STEP_MAX_M, AME2_STEP_KINDS 판만). 판 정보가 없는 지도는 손대지 않고 grid.ame2 도 없다 (LocalNav 는 grid 그대로).
+    fixed: 고정 시뮬 (simmgr FH_SIM_FIXED_ROBOTS → FH_SIM_FIXED=1) 일 때만 경유점 옮기기를 건다. 근무조 AME-2 는 임무
+    경유점 그대로 (Codex VERIFY-AME2-C 막음 1, 12/07 11:09)."""
     import copy
     if folder is None or not terrain_bays(folder):
         return grid
@@ -342,6 +388,7 @@ def shape_grid(grid, folder):
     ame2.blocked = [row[:] for row in grid.blocked]
     open_grid_bays(grid, folder)
     grid.ame2 = open_grid_bays(ame2, folder, step_max=AME2_STEP_MAX_M, step_kinds=AME2_STEP_KINDS)
+    grid.ame2.retarget = ame2_retarget(folder) if fixed else None  # 고정 시뮬 경기장만 (LocalNav 가 AME-2 걸음일 때만 본다)
     return grid
 
 
@@ -481,6 +528,17 @@ def event_handler(bridge, client):
     return handle
 
 
+async def holder_loop(driver, bridge, period=0.2):
+    """Tell the child whether a USER (app) lease is held (bridge.holder, sent on change): a fixed sim (FH_SIM_FIXED)
+    then rights a fallen body where it lies instead of carrying it back to a safe spot."""
+    while True:
+        try:
+            bridge.holder(getattr(driver, 'holder_type', None) == 'USER')
+        except (OSError, ValueError, AttributeError):
+            pass  # child gone or not started: bridge.wait_failure ends the agent
+        await asyncio.sleep(period)
+
+
 def install_battery_gate(observer, posture, bridge):
     """Refuse run.start / resume (observer) and stand_up (posture) while the child is charging or empty.
     The reason comes from the bridge's own parse of the child line (bridge.battery_refusal)."""
@@ -560,6 +618,8 @@ async def run(settings, command, cfg=None):
         if local is not None:  # route.LocalNav: ame2 arrival radius · middle-waypoint heading skip
             local.gait = lambda: driver.gait_handler.current
             local.is_final = lambda binding, runs=hub.runs: final_goal(runs, binding)
+            local.resting = getattr(bridge, 'heat_resting', lambda: False)  # 고정 시뮬 스스로 식히는 쉼: 같은 경유점에서 기다림
+            local.rest_hold = lambda seconds, runs=hub.runs: runs.hold_goal(seconds)
             local.child_goal = lambda point: bridge.goal(point)  # AME-2: world waypoint goal (same child line as goal.py · the app)
         goal = (attach_goal(session, cfg, pose, bridge, driver.gait_handler, __import__('time').monotonic)
                 if hub is not None else None)
@@ -570,7 +630,7 @@ async def run(settings, command, cfg=None):
         client.update_telemetry(bridge.inputs.telemetry.snapshot())
         client.update_devices(bridge.inputs.device_observations())
         tasks = [asyncio.create_task(client.run()), asyncio.create_task(bridge.wait_failure()),
-                 asyncio.create_task(stop.wait())]
+                 asyncio.create_task(stop.wait()), asyncio.create_task(holder_loop(driver, bridge))]
         if hub is not None:
             tasks.append(asyncio.create_task(hub_loop(hub, local, goal)))
         # Drive-media lidar beside the link (media.py); off/unavailable = None. Not in `tasks`:

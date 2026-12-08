@@ -7,11 +7,11 @@ from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session as DBSession, sessionmaker
 
 from apps.server.fh_server import scheduler, shift
-from apps.server.fh_server.models import Assignment, ScheduleSlot
+from apps.server.fh_server.models import Assignment, Robot, ScheduleSlot
 from .test_maps import auth
 from .test_mission_handover import tick
 from .test_realtime import hello, reply, send
@@ -41,8 +41,62 @@ def shifts(seeded):
                             scenario_id=UUID(good['scenario_id']), scenario_version=1, assignment_id=assignment.id,
                             created_by=owner, confirmed_by=owner, start_at=start, end_at=start + timedelta(minutes=30),
                             memo=''))
+        # 충전 중인 다른 조 시뮬 하나 (third): 하나뿐인 충전 로봇은 대신 맡기로 부르지 않으므로 (Codex 4 차) 자른 충전 칸을
+        # 되살리는 이 시험들은 충전 로봇이 둘인 경우를 본다
+        third = Robot(org_id=org, name='third', model='unitree_go2', owner_user_id=owner, agent_token_hash=b'',
+                      simulation=True, shift_group='STANDBY', shift_crew='NIGHT')
+        db.add(third)
+        db.flush()
+        db.add(ScheduleSlot(org_id=org, robot_id=third.id, kind='BATTERY_SWAP', created_by=owner,
+                            start_at=start - timedelta(minutes=30), end_at=start + timedelta(hours=2), memo='other charge'))
     yield factory, org, target, slot_id, good, owner, start + timedelta(minutes=1)
     engine.dispose()
+
+
+def live(factory, target):
+    """연결된 로봇: 대신 맡길 대기조 target 과, 충전 중인 다른 조 시뮬 third (Codex 5 차 1: 연결된 로봇의 충전만 센다)."""
+    with factory() as db:
+        return {str(target), str(db.scalar(select(Robot.id).where(Robot.name == 'third')))}
+
+
+def test_a_lone_connected_charger_is_not_called_out_even_with_a_disconnected_swap_row(shifts):
+    """Codex 5 차 1: 끊긴 로봇 (third) 의 활성 충전 일정 행을 충전 자리로 세어 실제로 충전 중인 유일한 로봇을 잘랐다.
+    연결된 로봇의 충전만 세면 target 이 유일한 충전이라 부르지 않고 충전 칸도 그대로다."""
+    factory, org, target, slot_id, good, owner, at = shifts
+    swap_id = uuid4()
+    with factory.begin() as db:
+        db.add(ScheduleSlot(id=swap_id, org_id=org, robot_id=target, kind='BATTERY_SWAP', created_by=owner,
+                            start_at=at - timedelta(minutes=10), end_at=at + timedelta(minutes=40), memo='charge'))
+    ready = {str(target): (80, good['floor_id'], good['map_version_id'])}
+    assert shift.claim(factory, org, slot_id, 'OVERHEAT', 0, ready, at, 30, connected={str(target)}) is None
+    with factory() as db:
+        assert db.get(ScheduleSlot, swap_id).end_at == at + timedelta(minutes=40)
+    # 사진 못 하는 후보: 사진 단계 칸이면 넘기지 않는다 (needs_photo 를 참으로 두고 photo_ok 거짓)
+    from apps.server.fh_server import shift as shift_mod
+    real = shift_mod.needs_photo
+    shift_mod.needs_photo = lambda *_: True
+    try:
+        assert shift.claim(factory, org, slot_id, 'OVERHEAT', 0, ready, at, 30, connected=live(factory, target),
+                           photo_ok=lambda rid: False) is None
+    finally:
+        shift_mod.needs_photo = real
+
+
+def test_a_charge_row_of_a_robot_in_maintenance_is_not_a_charging_seat(shifts):
+    """Codex 재검수 2: 연결된 점검 로봇 (third) 의 충전 행과 정비 칸이 함께 활성이면 스케줄러는 그 충전을 끈다. 그 행을 충전
+    자리로 세면 실제 유일한 충전 target 을 불러 잘랐다. 정비 중 로봇은 세지 않아 target 을 부르지 않는다."""
+    factory, org, target, slot_id, good, owner, at = shifts
+    swap_id = uuid4()
+    with factory.begin() as db:
+        third = db.scalar(select(Robot.id).where(Robot.name == 'third'))
+        db.add(ScheduleSlot(id=swap_id, org_id=org, robot_id=target, kind='BATTERY_SWAP', created_by=owner,
+                            start_at=at - timedelta(minutes=10), end_at=at + timedelta(minutes=40), memo='charge'))
+        db.add(ScheduleSlot(org_id=org, robot_id=third, kind='MAINTENANCE', created_by=owner,
+                            start_at=at - timedelta(minutes=5), end_at=at + timedelta(minutes=55), memo='점검'))
+    ready = {str(target): (80, good['floor_id'], good['map_version_id'])}
+    assert shift.claim(factory, org, slot_id, 'OVERHEAT', 0, ready, at, 30, connected=live(factory, target)) is None
+    with factory() as db:
+        assert db.get(ScheduleSlot, swap_id).end_at == at + timedelta(minutes=40)
 
 
 def charge_on(worker):
@@ -166,7 +220,8 @@ def test_restore_leaves_room_for_a_new_operator_slot(shifts, client, restart):
         db.add(ScheduleSlot(id=swap_id, org_id=org, robot_id=target, kind='BATTERY_SWAP', created_by=owner,
                             start_at=at - timedelta(minutes=10), end_at=at + timedelta(minutes=40), memo='old charge'))
     item = shift.claim(factory, org, slot_id, 'OVERHEAT', 0,
-                       {str(target): (80, good['floor_id'], good['map_version_id'])}, at, 30)
+                       {str(target): (80, good['floor_id'], good['map_version_id'])}, at, 30,
+                       connected=live(factory, target))
     assert item and item['swap_cut'][0]['action'] == 'ENDED'
     start, end = at + timedelta(minutes=30), at + timedelta(minutes=39)
     response = client.post('/api/v1/schedule/slots', headers=auth(client, 'one'),
@@ -199,7 +254,8 @@ def test_restart_restore_does_not_deadlock_with_a_schedule_patch(shifts, client)
         db.add(ScheduleSlot(id=swap_id, org_id=org, robot_id=target, kind='BATTERY_SWAP', created_by=owner,
                             start_at=at - timedelta(minutes=10), end_at=at + timedelta(minutes=40), memo='charge'))
     item = shift.claim(factory, org, slot_id, 'OVERHEAT', 0,
-                       {str(target): (80, good['floor_id'], good['map_version_id'])}, at, 30)
+                       {str(target): (80, good['floor_id'], good['map_version_id'])}, at, 30,
+                       connected=live(factory, target))
     assert item and item['swap_cut']
     ready_to_restore, edit_holds_robot = Event(), Event()
     scheduler_engine, api_engine = factory.kw['bind'], client.app.state.engine

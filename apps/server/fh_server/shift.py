@@ -38,6 +38,7 @@
   claim_due 가 SKIPPED MAINTENANCE 로 건너뛰고 대기조가 맡는다. 받을 로봇이 없을 때 충전 자리로 보내는 것은 배터리 낮음 · 과열.
 """
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
@@ -297,11 +298,15 @@ def finished_step(status, results):
     return status == 'DONE' or (status == 'SKIPPED' and not returned_step(status, results))
 
 
-def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, source_stop=None):
+def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, source_stop=None, *, connected=None,
+          photo_ok=None):
     """Make the substitute slot (STARTING) and return the start item for Scheduler.begin, or None.
 
     ready: {robot_id str: (soc, floor_id str, map_version_id str)} of standby simulation robots the scheduler
-    could start now (unready is None). Writes SHIFT_SUBSTITUTED, or SHIFT_SUBSTITUTE_NONE once per slot."""
+    could start now (unready is None). Writes SHIFT_SUBSTITUTED, or SHIFT_SUBSTITUTE_NONE once per slot.
+    connected: 연결된 (에이전트가 붙은) 로봇 id 집합. 충전 자리 보존은 이 로봇들의 충전 칸만 센다 (끊긴 로봇의 일정 행은 실제
+    충전이 아님, Codex 5 차 1). None 이면 일정 행 전부 (예전). photo_ok(rid): 사진 단계 칸이면 이것이 거짓인 후보를 뺀다
+    (실행 검사와 같은 기준, Codex 5 차 2)."""
     from .scheduler import run_id_for  # scheduler imports this module
     from .schedule import robot_gait
     new_id = substitute_slot_id(slot_id)
@@ -325,6 +330,18 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, 
         # 에이전트가 다시 켜져 실행을 잃은 칸 (AGENT_RESTARTED): 다시 붙은 원래 로봇도 받을 수 있다 (같은 자리 · 같은 지도,
         # 12/05 Codex final4 막음 2 「인계받을 로봇 없음 4」: 격리 스택을 다시 띄우자 실패 6 칸 가운데 넷이 받을 로봇 없이 비었다).
         mine = reason == 'AGENT_RESTARTED'
+        # 지금 충전 칸 안의 조 시뮬. 충전 중인 로봇이 이 하나뿐이면 대신 맡기로 부르지 않는다: 부르면 call_out 이 교체 칸을
+        # 잘라 관제 충전 자리가 0 대가 된다 (Codex 4 차 2 · 3: 00:51:26 K-06 충전을 잘라 9 분 50 초 공백)
+        charging_now = set(db.scalars(select(ScheduleSlot.robot_id).join(Robot, (Robot.org_id == ScheduleSlot.org_id)
+            & (Robot.id == ScheduleSlot.robot_id)).where(ScheduleSlot.org_id == org_id, ScheduleSlot.kind == 'BATTERY_SWAP',
+            ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at, Robot.simulation.is_(True), Robot.shift_crew.is_not(None),
+            Robot.archived_at.is_(None))))
+        # 정비 (점검 · 쉬는 칸) 안인 로봇은 스케줄러가 충전을 끈다 (in_maintenance): 충전 행이 겹쳐도 충전 자리가 아니다 (Codex 재검수 2)
+        charging_now -= set(db.scalars(select(ScheduleSlot.robot_id).where(ScheduleSlot.org_id == org_id,
+            ScheduleSlot.kind == 'MAINTENANCE', ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at)))
+        if connected is not None:
+            charging_now = {r for r in charging_now if str(r) in connected}
+        photo = photo_ok is not None and needs_photo(db, version)
         for robot in db.scalars(select(Robot).where(Robot.org_id == org_id, Robot.archived_at.is_(None),
                 Robot.simulation.is_(True), Robot.shift_group.in_(('STANDBY', 'ON_DUTY')),
                 Robot.shift_crew.is_not(None), *(() if mine else (Robot.id != source.id,)),
@@ -340,6 +357,10 @@ def claim(factory, org_id, slot_id, reason, start_from, ready, at, min_battery, 
                 ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at).limit(1)) is not None
             if charging and soc <= CALL_OUT_PCT:
                 continue
+            if charging and not (charging_now - {robot.id}):
+                continue   # 하나뿐인 충전 로봇: 충전 자리를 비우지 않는다
+            if photo and not photo_ok(str(robot.id)):
+                continue   # 사진 단계 칸을 사진 못 하는 로봇에 넘기지 않는다 (서버가 EXECUTION_UNAVAILABLE 로 거절)
             busy = db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id,
                 ScheduleSlot.robot_id == robot.id, ScheduleSlot.start_at < slot.end_at, ScheduleSlot.end_at > at,
                 ScheduleSlot.kind.in_(BLOCKING if soc > CALL_OUT_PCT else BLOCKING + ('BATTERY_SWAP',)), LIVE).limit(1))
@@ -659,8 +680,10 @@ async def tick(sched, at, started_items, failed_slots):
             fallen[slot_id] = (done, item['end_at'])
             outcomes.append((slot_id, 'FAILED', 'ROBOT_FALLEN'))
             sched._release(item['robot_id'], None, item['run_id'])
+        live = {rid for rid, p in sched.rt.agents.items() if not p.closing}
         claimed = await asyncio.to_thread(claim, sched.factory, sched.org_id, slot_id, why, done, ready, at, floor,
-                                          stops.get(slot_id))
+                                          stops.get(slot_id), connected=live,
+                                          photo_ok=lambda rid: can_photo(sched.rt, rid))
         if claimed is None and why == 'LINK_LOST' and item is not None and not sched.user_holds(item['robot_id']):
             # SIM-REAL-1556: 받을 로봇이 없으면 다시 붙은 원래 로봇이 이어 간다 (대기조 출발 없음 = 한 임무 한 몸 그대로).
             # 사람 STOP 잠금 · 넘어짐 · 사람 조종권은 relink · rearm_relink 가 그대로 둔다.
@@ -1024,6 +1047,44 @@ def seat_rows(factory, org_id, at):
         return [(str(r.id), r.name, r.shift_crew, r.shift_group, kinds.get(str(r.id), set())) for r in robots]
 
 
+def needs_photo(db, version):
+    """시나리오 판의 임무 단계가 photo.rgb 를 쓰는가 (runs 실행 검사가 요구하는 기능과 같은 계산)."""
+    from .models import MissionVersion
+    for w in version.waypoints or ():
+        try:
+            v = db.scalar(select(MissionVersion).where(MissionVersion.mission_id == UUID(str(w['mission_id'])),
+                                                       MissionVersion.number == w['mission_version']))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if v is not None and 'photo.rgb' in C.mission_capabilities([C.MissionStep.model_validate(x) for x in v.steps]):
+            return True
+    return False
+
+
+def can_photo(rt, rid):
+    """사진 순찰을 받을 수 있는가: RGB 카메라가 OK 아님이 아니고 (MISSING · 데워지는 중) 실행 검사로 photo.rgb 가 된다."""
+    peer = rt.agents.get(str(rid))
+    state = peer.state if peer is not None and not peer.closing else {}
+    if any(d.get('kind') == 'CAMERA_RGB' and d.get('state') != 'OK'
+           for d in state.get('devices') or () if isinstance(d, dict)):
+        return False
+    return photo_ready(rt, rid)
+
+
+def photo_ready(rt, rid):
+    """실행 검사 (runs.execution_capabilities) 와 같은 기준으로 photo.rgb 를 할 수 있는지. 기능을 광고한 몸이 photo.rgb 를
+    SUPPORTED 로 못 받으면 (장치 보고가 비었거나 RGB 카메라가 OK 아님) False: 1 층 순찰 칸은 사진 단계가 있어 서버가
+    EXECUTION_UNAVAILABLE 로 거절한다 (Codex 4 차 4: devices=[] 인 K-12 에 F-F 칸을 열었다). 광고 전 (None) 은 판단하지 않는다."""
+    from .runs import execution_capabilities
+    try:
+        caps = execution_capabilities(rt, rid)
+    except Exception:   # noqa: BLE001 깨진 광고는 실행 검사도 거절한다
+        return False
+    if caps is None:
+        return True
+    return any(a.key == 'photo.rgb' and a.state == 'SUPPORTED' for a in caps.actions)
+
+
 def seat_bots(sched, rows, at):
     """배정기 입력. 사람이 조종권을 쥐었거나 받는 중인 로봇은 넣지 않는다 (배정기가 빼앗지도 조를 바꾸지도 않음)."""
     from .duty_roles import Bot
@@ -1055,15 +1116,11 @@ def seat_bots(sched, rows, at):
             role = 'maint'
         elif 'BATTERY_SWAP' in kinds:
             role = 'charge'
-        elif any(d.get('kind') == 'CAMERA_RGB' and d.get('state') != 'OK'
-                 for d in state.get('devices') or () if isinstance(d, dict)):
-            # 새 일을 받을 로봇인데 카메라가 OK 가 아님 (MISSING · 데워지는 중): 사진 단계 순찰은 서버가 EXECUTION_UNAVAILABLE 로
-            # 거절하고 그 실패가 자리 쉬기로 세어진다 (12/06 격리 23:12 · 23:25). 진행 중인 순찰 · 충전 · 점검은 위에서 그 역할을
-            # 지킨다 (Codex 3 차 3: 카메라 하나로 빼면 자리를 더 열었다). 장치 보고가 빈 경우는 예전대로 idle (시험 몸이 빈 보고)
-            role = 'down'
         else:
             role = 'idle'
-        out.append(Bot(rid, name, group or 'STANDBY', role, float(soc or 0.0), (crew == 'DAY') == bool(day)))
+        # 사진 조건은 새 순찰에만 (duty_roles.needs 의 photo): 카메라 MISSING · 장치 보고 빔이어도 충전 · 점검은 받는다 (Codex 5 차 3)
+        out.append(Bot(rid, name, group or 'STANDBY', role, float(soc or 0.0), (crew == 'DAY') == bool(day),
+                       photo=state is not None and can_photo(rt, rid)))
     return out
 
 
@@ -1182,6 +1239,16 @@ async def seat_keeper(sched, at, started_items):
 FIXED_WALK = timedelta(minutes=80)
 FIXED_MEMO = '상시 시뮬 · 걷기'
 FIXED_COOLDOWN = SEAT_COOLDOWN  # 실패한 걷기 칸 뒤 새 칸까지
+# 고정 시뮬 충전 칸 = 배터리 교체 (조정 12/07 07:56: 대신 맡을 로봇이 없어 27 % 에서 80 %/h 충전 55 분을 근무 중 앉아 있었다).
+# 실기 Go2 X 처럼 꺼서 배터리를 바꿔 끼우는 시간 [가정 5 분] 뒤 100 % (apps/simagent/child.mjs SWAP · simmgr FH_SIM_FIXED_ROBOTS)
+FIXED_SWAP = timedelta(minutes=5)
+SWAP_REFLECT = timedelta(minutes=1)  # 끝난 교체가 state 에 닿기를 기다리는 동안 (fixed_walk)
+
+
+def fixed_swap(robot_id):
+    """이 고정 시뮬이 배터리 교체 (FIXED_SWAP) 를 하는가. simmgr 가 FH_SIM_FIXED=1 (child.mjs SWAP) 을 주는 같은 목록
+    FH_SIM_FIXED_ROBOTS 에 있을 때만. 없으면 예전 그대로 다 찰 때까지 충전 (Codex VERIFY-AME2-GAP 막음 2, 12/07 09:36)."""
+    return str(robot_id) in {i.strip() for i in os.environ.get('FH_SIM_FIXED_ROBOTS', '').split(',') if i.strip()}
 # 쉼을 거는 끝: 실패만이 아니라 건너뜀 · 놓침도. 8830 12/06 09:15 무너진 집 칸이 SKIPPED · SAFETY_STOP (에이전트
 # safety_reason sim_stale) 로 닫히자 쉼 없이 30 초 뒤 새 칸이 열려 약 1 분마다 쌓였다.
 FIXED_REST = ('FAILED', 'SKIPPED', 'MISSED', 'ABORTED')
@@ -1257,7 +1324,8 @@ def fixed_rows(factory, org_id, at, ends=None):
 
 
 def fixed_write(factory, org_id, robot_id, at, kind, soc=None):
-    """고정 시뮬 칸 하나: 'walk' = 마지막 확정 칸을 본뜬 CONFIRMED 80 분, 'charge' = 다 찰 때까지 BATTERY_SWAP."""
+    """고정 시뮬 칸 하나: 'walk' = 마지막 확정 칸을 본뜬 CONFIRMED 80 분, 'charge' = BATTERY_SWAP (FH_SIM_FIXED_ROBOTS 에
+    있으면 배터리 교체 FIXED_SWAP, 없으면 다 찰 때까지)."""
     with factory() as db, db.begin():
         robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == UUID(robot_id))
                           .with_for_update(key_share=True))
@@ -1268,8 +1336,10 @@ def fixed_write(factory, org_id, robot_id, at, kind, soc=None):
                 ScheduleSlot.kind.in_(('CONFIRMED', 'MAINTENANCE', 'BATTERY_SWAP')), LIVE).limit(1)) is not None:
             return None
         if kind == 'charge':
+            swap = fixed_swap(robot.id)
             row = ScheduleSlot(org_id=org_id, robot_id=robot.id, kind='BATTERY_SWAP', start_at=at,
-                               end_at=at + charge_minutes(soc or 0.0), memo=f'{FIXED_MEMO} · 충전 {round(soc or 0)} %',
+                               end_at=at + (FIXED_SWAP if swap else charge_minutes(soc or 0.0)),
+                               memo=f"{FIXED_MEMO} · {'배터리 교체' if swap else '충전'} {round(soc or 0)} %",
                                created_by=robot.owner_user_id)
         else:
             # 사용자가 일정에 넣은 칸이 늘 이긴다 (12/06 18:00 조정 · 12/03 결정 「예약 칸 건너뛰지 않음」). 걷기는 칸 끝에
@@ -1320,11 +1390,26 @@ async def fixed_walk(sched, at):
                 or (state.get('latched') and sched.latch_kind(rid, peer) != 'AUTO')
                 or state.get('safety_reason') is not None
                 or ((state.get('robot_info') or {}).get('fallen')) is True
+                # 식히려 엎드려 쉬는 중 (에이전트 sim_heat_rest, child.mjs heat_rest): 정책이 멈춰 에이전트가 run.start 를
+                # NOT_CONTROLLER 로 거절한다 (_safe · sim_block 「정책 미실행」). 12/07 8830 K-10 08:35 · K-18 10:25
+                # JOINT_HEAT_GUARD_DOWN 뒤 5 분마다 연 걷기 칸 47 개가 그렇게 실패했다. 60 °C 아래로 식어 스스로 서면 연다
+                or ((state.get('robot_info') or {}).get('sim_heat_rest')) is True
                 or (run is not None and run not in ACTIVE_DONE) or rid in getattr(rt, 'scheduled_runs', {})
                 or any(str(p.get('robot_id')) == rid for p in sched.pending.values())):
             continue
-        last[rid] = at
         kind = 'charge' if soc < settings.run_min_battery_pct else 'walk'
+        # 방금 끝난 교체 (Scheduler.swaps_ended, 이 틱 앞에서 기록) 가 아직 state 에 닿지 않은 낮은 SoC 로 다음 교체 칸을
+        # 열지 않는다 (Codex VERIFY-AME2-C5 막음 1: 21.6 % 로 두 번째 칸이 열려 완료가 가려짐). 완료는 이 틱 끝 sim.charge 로
+        # 간다. SWAP_REFLECT 안에 닿지 않으면 (끊김 등) 예전처럼 연다 (그 ON 도 완료를 싣는다).
+        swapped = sched.__dict__.get('_swap_done', {}).get(rid)
+        if kind == 'charge' and swapped is not None and at - swapped[1] < SWAP_REFLECT:
+            continue
+        # 열 쉼이 끝나도 (sim_heat_rest 꺼짐) 몸은 약 1 초 일어서는 중 (posture TRANSITIONING, 정책 미실행) 이라 그 틱에 연
+        # 걷기 칸은 NOT_CONTROLLER 로 거절된다 (Codex VERIFY-AME2-C8 · K-18 · K-10). 걷기는 선 (STANDING) 것을 본 뒤 연다
+        posture = (state.get('posture') or {}).get('state')
+        if kind == 'walk' and posture is not None and posture != 'STANDING':
+            continue
+        last[rid] = at
         opened = await asyncio.to_thread(fixed_write, sched.factory, sched.org_id, rid, at, kind, soc)
         if opened is not None:
             log_.info('fixed sim %s opened %s %s', rid, kind, opened)

@@ -4,7 +4,7 @@
 
 고르기 (pick)
 - 운영일 = 현장 벽시계로 주간 교대 시각 (shift_change_times[0], 정본 07:00) 부터 다음 날 같은 시각까지. 교대가 없으면 자정.
-- 그날의 임무 = 시뮬 로봇의 확정 칸 (CONFIRMED, 예행 이력 아님, 대신 맡기 칸 아님). 실기 (simulation false · Go2 X) 칸은
+- 그날의 임무 = 근무조 (shift_crew) 시뮬 로봇의 확정 칸 (CONFIRMED, 고정 시뮬 아님, 예행 이력 아님, 대신 맡기 칸 아님). 실기 (simulation false · Go2 X) 칸은
   세지도 고르지도 않는다.
 - 칸마다 sha256(씨앗:운영일:칸 id) 의 앞 4 바이트를 0~1 로 보아 비율보다 작으면 고른다 (칸마다 따로 정해지는 약 10 %).
   같은 씨앗 · 같은 칸이면 같은 결정 · 같은 종류 · 같은 시점 (재현). 종류는 같은 해시의 다른 바이트로 무게를 둔다 (KINDS).
@@ -33,10 +33,17 @@
   보내지 않는다) · 쉬는 칸 (회수).
 
 켜기: 환경 변수 FH_SIM_EVENT_RATE (0~0.5, 기본 0 = 끔), FH_SIM_EVENT_SEED (기본 '1203'). 운영 반영은 mai 몫.
+
+운영자 지정 (12/07 03:24 발표 영상 · 사건을 운에 맡기지 않기)
+- POST /api/v1/simulation/robots/{robot_id}/event {kind, at?} (ORG_ADMIN): 그 시뮬 로봇이 at (없으면 바로) 뒤 처음 임무를
+  걷는 틱에 그 종류 사건을 넣는다. 고르기 (비율 · 씨앗) 만 건너뛰고 보내기 · 기록 · 뒤처리는 위 tick 과 같은 길이다
+  (SIM_EVENT_INJECTED data.forced true). 비율이 0 이어도 된다. 로봇마다 하나, 다시 보내면 바꾼다. FORCE_WAIT 안에 걷지 않거나
+  보내기가 거절되기만 하면 잊고 적는다 (SIM_EVENT_FORCE_EXPIRED, 거절은 다음 틱에 다시 보낸다). 명령 줄 도구: tools/demo_event.py.
 """
 import asyncio
 import hashlib
 import os
+import threading
 from datetime import datetime, timedelta
 from uuid import UUID, uuid5
 
@@ -45,7 +52,7 @@ from sqlalchemy import select
 from apps.contracts import models as C
 from .event_messages import render
 from .models import Event, Robot, ScheduleSlot
-from .shift import SITE_TZ, substitute_slot_id
+from .shift import SITE_TZ, fixed_sim, substitute_slot_id
 
 NAMESPACE = UUID('0f6b1c52-7d3e-4a2b-9c84-3e5a1d7f9b20')
 # 12/07 01:05 PUSH 더함 (팀장 00:45 「가만히 서 있는 관절 재현을 보여 줄 거냐」): 몸이 실제로 움직이는 사건 (FALL · PUSH) 을 35 %로
@@ -58,6 +65,33 @@ LINK_WAIT = timedelta(minutes=10)  # 끊긴 뒤 이만큼 다시 붙지 않으�
 HEAT_WATCH = timedelta(minutes=30)   # 과열 주입 뒤 대신 맡기를 기다리는 동안 (넘으면 잊는다)
 COOL_BELOW_WARNING_C = 5               # 대신 맡긴 로봇은 경고 온도보다 이만큼 아래까지 식는다 (빨간 관절이 풀림)
 REFRESH = timedelta(seconds=60)    # 그날 고른 칸을 다시 읽는 간격 (사람이 칸을 더하거나 지움)
+FORCE_WAIT = timedelta(minutes=15)  # 운영자 지정 사건이 걷는 실행을 기다리는 동안
+# 지정 요청 쓰기 (총괄 API, 동기 요청 작업 스레드) 와 스케줄러의 「지금 값이 그 요청이면 지움」 을 같은 잠금으로 묶는다.
+# 묶지 않으면 확인과 지움 사이에 202 로 받은 교체가 지워졌다 (Codex 12/07 09:10 막음). 잠금 안에서는 await 하지 않는다.
+FORCED_LOCK = threading.Lock()
+
+
+def put_forced(sched, rid, entry):
+    """총괄 API 가 로봇 rid 의 지정 요청을 넣거나 바꾼다."""
+    with FORCED_LOCK:
+        sched.__dict__.setdefault('sim_event_forced', {})[rid] = entry
+
+
+def forced_items(forced):
+    """[(rid, 요청)] 잠금 안에서 뜬 복사본. 순회는 이것으로 잠금 밖에서 한다: 공유 사전을 그대로 돌면 그 사이 다른 로봇의
+    202 쓰기로 RuntimeError (dictionary changed size) 가 나 틱과 뒤이은 근무조 처리 (shift.tick) 가 그 틱을 건너뛰었다
+    (Codex 12/07 09:3x 막음, 4091b6ce5 부터 있던 것)."""
+    with FORCED_LOCK:
+        return list(forced.items())
+
+
+def drop_forced(forced, rid, entry):
+    """지금 값이 entry 일 때만 지운다 (그 사이 바뀐 요청은 남김). 지웠으면 True."""
+    with FORCED_LOCK:
+        if forced.get(rid) is not entry:
+            return False
+        del forced[rid]
+        return True
 
 
 def config(env=None):
@@ -132,14 +166,19 @@ def params(kind, n, settings):
 
 
 def day_slots(factory, org_id, start, end):
-    """[slot_id] 그날의 시뮬 임무 칸 (대신 맡기 칸 빼고)."""
+    """[slot_id] 사건 후보: 그날 shift_crew 있는 시뮬 로봇의 확정 칸 가운데 고정 시뮬이 아니고 대신 맡기 칸이 아닌 것.
+    - 고정 시뮬 (무너진 집 K-18 · 장애물 경기장 K-10, shift.fixed_sim) · 조 없는 데모는 대신 맡을 로봇이 없어 뺀다
+      (12/07 07:14: K-10 FALL 뒤 넘어진 채 관절 71 °C).
+    - 대신 맡기 칸은 오늘과 전날 운영일의 모든 시뮬 칸 (조 · 고정 판정 전) 에서 만든 id 로 뺀다: 인계 뒤 원본의 조를
+      풀거나, 원본은 전날 · 대신 맡기 칸만 오늘이어도 후보가 되지 않게 (Codex VERIFY-EVENT-FIXED 08:49 · 09:24 막음)."""
     with factory() as db:
-        ids = set(db.scalars(select(ScheduleSlot.id).join(Robot, (Robot.org_id == ScheduleSlot.org_id)
+        rows = db.execute(select(ScheduleSlot.id, ScheduleSlot.start_at, Robot).join(Robot, (Robot.org_id == ScheduleSlot.org_id)
             & (Robot.id == ScheduleSlot.robot_id)).where(ScheduleSlot.org_id == org_id, ScheduleSlot.kind == 'CONFIRMED',
             ScheduleSlot.sim_history.is_(False), Robot.simulation.is_(True),
-            ScheduleSlot.start_at >= start, ScheduleSlot.start_at < end)))
-    subs = {substitute_slot_id(i) for i in ids}
-    return sorted((i for i in ids if i not in subs), key=str)
+            ScheduleSlot.start_at >= start - timedelta(days=1), ScheduleSlot.start_at < end)).all()
+        subs = {substitute_slot_id(i) for i, _, _ in rows}
+        return sorted((i for i, at, robot in rows if at >= start and robot.shift_crew is not None and not fixed_sim(robot)
+                       and i not in subs), key=str)
 
 
 def chosen(factory, org_id, at, times, rate, seed):
@@ -167,7 +206,8 @@ def record(factory, org_id, slot_id, at, code, **data):
 
 
 async def cool_handed_over(sched, at, seed):
-    """과열 주입을 받은 로봇의 실행이 대신 맡기로 넘어가면 (받은 로봇이 STARTED, shift.settled 의 handed_over_runs) 그 로봇에
+    """과열 주입을 받은 로봇의 실행이 대신 맡기로 넘어가면 (받은 로봇이 STARTED: handed_over_runs 에 있고 shift.substitutes 에
+    기다리는 대체가 없음) 그 로봇에
     OVERHEAT 식힘 값 (경고 - COOL_BELOW_WARNING_C) 을 한 번 보낸다 (12/07 조정 02:00). 임무 짐이 빠져 더 오르지 않고 식으며 충전
     자리로 걸어가고, 길 위에서 80 °C 보호 엎드림을 하지 않는다. 받을 로봇이 없으면 실행이 넘어가지 않아 보내지 않는다 (그대로 올라
     보호 엎드림). 교대 · 대신 맡기 (shift.py) 는 읽기만 한다. 사건 줄은 남기지 않는다 (몸 상태는 관절 온도 그대로 보임)."""
@@ -181,7 +221,10 @@ async def cool_handed_over(sched, at, seed):
         if at - since > HEAT_WATCH or peer is None or peer.closing:
             heat.pop(rid)
             continue
-        if str(run_id) not in handed:
+        if str(run_id) not in handed or any(str(s.get('run_id')) == str(run_id)
+                                            for s in (getattr(sched, 'substitutes', None) or {}).values()):
+            # 받은 로봇이 아직 출발 확정 (STARTED) 전이다: shift.tick 은 STARTING 때 이미 handed_over_runs 에 넣고,
+            # 시작이 실패하면 shift.settled 가 지운다 (Codex 12/07 02:30 막음 1: START_TIMEOUT 인데 원본이 식었다)
             continue
         temp = float(max(1, sched.settings.joint_temp_warning_c - COOL_BELOW_WARNING_C))
         frame = C.AgentSimEvent(event_id=uuid5(NAMESPACE, f'{seed}:{slot_id}:cool'), kind='OVERHEAT', soc_pct=None,
@@ -193,11 +236,12 @@ async def cool_handed_over(sched, at, seed):
 async def tick(sched, at, items):
     """Scheduler tick part (after started()): fire due planned events, note links that came back."""
     rate, seed = sched.__dict__.setdefault('sim_event_config', config())
-    if rate <= 0:
+    forced = sched.__dict__.setdefault('sim_event_forced', {})
+    links = sched.__dict__.setdefault('sim_event_links', {})
+    if rate <= 0 and not (forced or links or sched.__dict__.get('sim_event_heat')):
         return
     rt = sched.rt
     fired = sched.__dict__.setdefault('sim_event_fired', set())
-    links = sched.__dict__.setdefault('sim_event_links', {})
     for rid, (old, since, slot_id, seconds) in list(links.items()):
         peer = rt.agents.get(rid)
         if peer is not None and peer is not old and not peer.closing and peer.state_received_at != float('-inf'):
@@ -211,45 +255,108 @@ async def tick(sched, at, items):
             links.pop(rid)
     await cool_handed_over(sched, at, seed)
     fired.intersection_update(i['slot_id'] for i in items)  # 끝난 칸은 잊는다 (며칠 돌아도 늘지 않게 · DB 사건이 다시 막음)
-    live = [i for i in items if not i['lost'] and i['slot_id'] not in fired]
+    for rid, f in forced_items(forced):
+        # 앞 만료를 저장하는 (await) 사이 총괄 API 가 이 로봇의 요청을 바꿨으면 옛 요청은 바뀐 것이지 만료가 아니다. 새 요청을
+        # 지우지 않는다 (Codex 12/07 08:52 막음: 202 로 받은 미래 예약이 사라짐). 확인과 지움은 FORCED_LOCK 안에서 한 번에 (09:10 막음)
+        if at - f['at'] > FORCE_WAIT and drop_forced(forced, rid, f):
+            await asyncio.to_thread(note_expired, sched.factory, sched.org_id, rid, at, f)
+    wanted = {rid for rid, f in forced_items(forced) if at >= f['at']}  # 거르기만: 쓸 때 아래에서 다시 읽는다
+    live = [i for i in items if not i['lost'] and (i['slot_id'] not in fired or i['robot_id'] in wanted)]
     if not live:
         return
-    cache = sched.__dict__.get('sim_event_plan')
-    if cache is None or at - cache[0] >= REFRESH or op_day(at, sched.settings.shift_change_times) != cache[1]:
-        day, picked = await asyncio.to_thread(chosen, sched.factory, sched.org_id, at,
-                                              sched.settings.shift_change_times, rate, seed)
-        cache = sched.sim_event_plan = (at, day, picked)
-    picked = cache[2]
+    picked = {}
+    if rate > 0:
+        cache = sched.__dict__.get('sim_event_plan')
+        if cache is None or at - cache[0] >= REFRESH or op_day(at, sched.settings.shift_change_times) != cache[1]:
+            day, chosen_slots = await asyncio.to_thread(chosen, sched.factory, sched.org_id, at,
+                                                        sched.settings.shift_change_times, rate, seed)
+            cache = sched.sim_event_plan = (at, day, chosen_slots)
+        picked = cache[2]
+    day = op_day(at, sched.settings.shift_change_times)
     for item in live:
-        p = picked.get(item['slot_id'])
+        rid = item['robot_id']
+        # 지정은 이 칸을 볼 때 다시 읽는다: 위 계획 조회 (await) 동안 같은 로봇의 요청이 더 늦은 시각으로 바뀌면 그 시각 전에는
+        # 나가지 않는다 (Codex 12/07 04:32 막음 1: 바뀐 요청이 300 초 일찍 나감)
+        f = forced.get(rid)
+        manual = f if f is not None and at >= f['at'] else None
+        p = (dict(kind=manual['kind'], frac=0.0, n=manual['n']) if manual is not None
+             else None if item['slot_id'] in fired else picked.get(item['slot_id']))
         if p is None or item.get('run_at') is None:
             continue
-        rid = item['robot_id']
         peer = rt.agents.get(rid)
         run = (peer.state.get('reported_run') if peer is not None else None) or {}
-        if not due(item, p, at, run if str(run.get('run_id')) == item['run_id'] else None):
+        if manual is None and not due(item, p, at, run if str(run.get('run_id')) == item['run_id'] else None):
             continue
         if (peer is None or peer.closing or peer.simulation is not True or str(run.get('run_id')) != item['run_id']
                 or run.get('status') not in WALKING):
             continue  # 다음 틱에 다시 (끝난 실행이면 그 칸의 사건은 없다)
-        if await asyncio.to_thread(already, sched.factory, sched.org_id, item['slot_id']):
+        if manual is None and await asyncio.to_thread(already, sched.factory, sched.org_id, item['slot_id']):
             fired.add(item['slot_id'])
             continue
         values = params(p['kind'], p['n'], sched.settings)
-        frame = C.AgentSimEvent(event_id=uuid5(NAMESPACE, f'{seed}:{item["slot_id"]}'), kind=p['kind'],
-                                **values).model_dump(mode='json')
-        fired.add(item['slot_id'])
+        key = f'{seed}:{item["slot_id"]}' if manual is None else f'force:{item["slot_id"]}:{manual["at"].isoformat()}'
+        frame = C.AgentSimEvent(event_id=uuid5(NAMESPACE, key), kind=p['kind'], **values).model_dump(mode='json')
         if not rt.put(peer, frame):
+            # 보내지 못했다 (큐 가득 등): 칸 · 지정을 그대로 두어 다음 틱에 다시 보낸다. 지정은 FORCE_WAIT 를 넘으면
+            # SIM_EVENT_FORCE_EXPIRED (reason NOT_SENT) 로 남는다 (Codex 12/07 04:32 막음 2: 거절되면 기록 없이 사라짐)
+            if manual is not None:
+                manual['refused'] = manual.get('refused', 0) + 1
             continue
+        fired.add(item['slot_id'])
+        if manual is not None:
+            drop_forced(forced, rid, manual)
         soc = (peer.state.get('battery') or {}).get('soc')
         await asyncio.to_thread(record, sched.factory, sched.org_id, item['slot_id'], at, 'SIM_EVENT_INJECTED',
                                 kind=p['kind'], action=LABEL[p['kind']], reason=p['kind'], seed=seed, rate=rate,
-                                op_day=cache[1].date().isoformat(), frac=p['frac'], soc_before=soc,
+                                op_day=day.date().isoformat(), frac=p['frac'], soc_before=soc,
                                 done=(run.get('progress') or {}).get('done'), event_id=frame['event_id'],
-                                **{k: v for k, v in values.items() if v is not None})
+                                forced=manual is not None, **{k: v for k, v in values.items() if v is not None})
         if p['kind'] == 'OVERHEAT':
             sched.__dict__.setdefault('sim_event_heat', {})[rid] = (item['run_id'], item['slot_id'], at)
         if p['kind'] == 'LINK_DROP':
             links[rid] = (peer, at, item['slot_id'], values['seconds'])
             # 계획된 끊김은 인계를 보이려는 사건 (Codex 1203p 3 차): 원본은 이어 가지 않고 대기조가 넘겨받는다
             rt.__dict__.setdefault('relink_refused', set()).add(str(item['run_id']))
+
+
+def note_expired(factory, org_id, robot_id, at, f):
+    """운영자 지정 사건이 FORCE_WAIT 안에 걷는 실행을 만나지 못했거나 보내기가 계속 거절됨 (조용히 잊지 않는다)."""
+    with factory() as db, db.begin():
+        db.add(render(db, Event(org_id=org_id, category='RUN', code='SIM_EVENT_FORCE_EXPIRED', severity='INFO',
+                                robot_id=UUID(robot_id), user_id=f['user_id'], at=at,
+                                data=dict(kind=f['kind'], action=LABEL[f['kind']],
+                                          reason='NOT_SENT' if f.get('refused') else 'NOT_WALKING',
+                                          refused=f.get('refused', 0), asked_at=f['at'].isoformat()))))
+
+
+def install(app, DB, Identity, fail):
+    """운영자 지정 사건 (머리말 「운영자 지정」). 보내기는 다음 스케줄러 틱이 한다."""
+    from datetime import timezone
+    from typing import Literal, Optional
+    from pydantic import BaseModel
+
+    class Ask(BaseModel):
+        kind: Literal['BATTERY_DRAIN', 'OVERHEAT', 'LINK_DROP', 'FALL', 'PUSH']
+        at: Optional[datetime] = None  # 시각대 붙은 ISO, 없으면 바로
+
+    @app.post('/api/v1/simulation/robots/{robot_id}/event', status_code=202)
+    def ask(robot_id: UUID, body: Ask, auth: Identity, db: DB):
+        user = auth[0]
+        if user.role != 'ORG_ADMIN':
+            fail(403, 'SIM_EVENT_FORBIDDEN', '사건 넣기는 총괄만 할 수 있습니다.')
+        row = db.get(Robot, robot_id)
+        if row is None or row.org_id != user.org_id or row.simulation is not True or row.archived_at:
+            fail(404, 'NOT_FOUND', '시뮬 로봇을 찾을 수 없습니다.')
+        now = datetime.now(timezone.utc)
+        when = now if body.at is None else body.at
+        if when.tzinfo is None:
+            fail(422, 'SIM_EVENT_AT_TZ', '시각에 시각대를 붙여 주세요 (예: 2026-12-07T04:00:00+09:00).')
+        rid = str(robot_id)
+        peer = app.state.realtime.agents.get(rid)
+        run = ((peer.state.get('reported_run') if peer is not None else None) or {})
+        if when <= now and (peer is None or run.get('status') not in WALKING):
+            fail(409, 'SIM_EVENT_NOT_WALKING', '이 로봇은 지금 임무를 걷고 있지 않습니다. 걷는 로봇을 고르거나 시각을 주세요.')
+        n = int(hashlib.sha256(f'{rid}:{when.isoformat()}'.encode()).hexdigest()[:2], 16)
+        put_forced(app.state.scheduler, rid, dict(kind=body.kind, at=when, n=n, user_id=user.id))
+        return dict(robot_id=rid, kind=body.kind, at=when.isoformat(), walking=run.get('status') in WALKING,
+                    run_id=run.get('run_id'))

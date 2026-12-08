@@ -2,7 +2,7 @@
  *  다음 임무 설정을 안내하고 사고를 미리 막는다. proto u15_3 「모의 실행 보고서와 같은 양식 · 예상 → 실제」).
  *  화면은 팀장 시안 논의 뒤에 붙인다(조정 16:46). 여기는 형식 · 만들기 · 비교 · 읽기 검사만.
  *  저장 자리: 서버 저장소가 생기기 전까지 이 브라우저(localStorage)에 판 번호와 함께 쌓는다. 서버 저장은 별도 가지 몫. */
-import type { RunHistory } from '../../../contracts/ts';
+import type { RunDayItem, RunDayReport, RunHistory } from '../../../contracts/ts';
 import type { DayResult } from './dayrehearse';
 
 export const REPORT_FORMAT = 'fh.mission-report/1';
@@ -12,7 +12,7 @@ export type ReportRun = {
   slot_id: string | null; run_id: string | null; scenario_id: string; robot_id: string;
   /** ISO 시각 */ start: string; end: string | null;
   minutes: number | null; end_battery_pct: number | null; walk_m: number | null;
-  /** 지점별: 도착(출발 뒤 초) · 결과 */ points: { idx: number; name: string | null; arrive_s: number | null; result: 'OK' | 'FAIL' | 'NOT_REACHED' | null }[];
+  /** 지점별: 도착(출발 뒤 초) · 결과 */ points: { idx: number; name: string | null; arrive_s: number | null; result: 'OK' | 'FAIL' | 'NOT_REACHED' | 'SKIPPED' | null }[];
   /** 지점 할 일별 걸린 초(모르면 null) */ tasks: { idx: number; action: string; seconds: number | null; ok: boolean | null }[];
 };
 /** 점검 줄: 겹침 · 충전소 입구 · 끝 배터리 · 늦음 · 물리. count null = 이 보고서에서 재지 않음(「없음」 과 다름) */
@@ -54,7 +54,7 @@ export function rehearsalReport(r: DayResult, o: { id: string; day: string; floo
 
 /** 끝난 실행 기록 하나 → 실제 임무 보고서(같은 양식). 지점 도착은 실행 사건에서(arrive_s = 도착 시각 - 시작) */
 export function actualReport(h: RunHistory, o: { id: string; slot_id: string | null; scenario_id: string; robot_id: string; end_battery_pct: number | null; walk_m: number | null;
-  stops: { idx: number; name: string | null; arrived: string | null; failed: boolean }[]; planned_end?: string | null; now?: number }): MissionReport {
+  stops: { idx: number; name: string | null; arrived: string | null; failed: boolean; /** RUN_WAYPOINT_SKIPPED 까닭(건너뛴 지점) */ skip?: string | null }[]; planned_end?: string | null; now?: number }): MissionReport {
   const t0 = Date.parse(h.started_at), t1 = h.ended_at ? Date.parse(h.ended_at) : null;
   const late = o.planned_end && t1 != null && t1 > Date.parse(o.planned_end) ? [{ t: h.ended_at!, robots: [o.robot_id], text: `예정 끝보다 ${Math.round((t1 - Date.parse(o.planned_end)) / 60000)} 분 늦음` }] : [];
   return {
@@ -63,7 +63,7 @@ export function actualReport(h: RunHistory, o: { id: string; slot_id: string | n
     basis: { speed: 1, source: 'ROBOT_RUN', note: '실행 기록 · 지점 사건' },
     runs: [{ slot_id: o.slot_id, run_id: h.id, scenario_id: o.scenario_id, robot_id: o.robot_id, start: h.started_at, end: h.ended_at, minutes: t1 != null ? Math.round((t1 - t0) / 6000) / 10 : null,
       end_battery_pct: o.end_battery_pct, walk_m: o.walk_m,
-      points: o.stops.map((s) => ({ idx: s.idx, name: s.name, arrive_s: s.arrived ? Math.round((Date.parse(s.arrived) - t0) / 1000) : null, result: s.failed ? 'FAIL' : s.arrived ? 'OK' : 'NOT_REACHED' })), tasks: [] }],
+      points: o.stops.map((s) => ({ idx: s.idx, name: s.name, arrive_s: s.arrived ? Math.round((Date.parse(s.arrived) - t0) / 1000) : null, result: s.failed ? 'FAIL' : s.arrived ? 'OK' : s.skip != null ? 'SKIPPED' : 'NOT_REACHED' })), tasks: [] }],
     checks: [{ key: 'OVERLAP', count: null, items: [] }, { key: 'DOCK_CROWD', count: null, items: [] }, { key: 'LOW_BATTERY', count: o.end_battery_pct == null ? null : o.end_battery_pct < 35 ? 1 : 0, items: [] },
       { key: 'LATE', count: o.planned_end && t1 != null ? late.length : null, items: late }, { key: 'PHYSICS', count: null, items: [] }],
   };
@@ -82,8 +82,9 @@ export function compare(plan: MissionReport, real: MissionReport): RunDiff[] {
       return e?.arrive_s != null && q.arrive_s != null && q.arrive_s > e.arrive_s * SLOW && q.arrive_s - e.arrive_s > SLOW_S ? [{ idx: q.idx, plan_s: e.arrive_s, real_s: q.arrive_s }] : []; }) : [];
     const reasons: string[] = [], next: string[] = [];
     if (!p) reasons.push('같은 칸의 예행 보고서가 없음');
-    const miss = a.points.filter((q) => q.result !== 'OK');
+    const miss = a.points.filter((q) => q.result === 'FAIL' || q.result === 'NOT_REACHED'), skip = a.points.filter((q) => q.result === 'SKIPPED');
     if (miss.length) reasons.push(`지점 ${miss.map((q) => q.idx + 1).join(' · ')} 에서 할 일을 마치지 못함`);
+    if (skip.length) reasons.push(`지점 ${skip.map((q) => q.idx + 1).join(' · ')} 건너뜀`);
     if (late.length) reasons.push(`지점 ${late.map((q) => q.idx + 1).join(' · ')} 도착이 예상보다 늦음`);
     if (p?.minutes != null && a.minutes != null && a.minutes > p.minutes * SLOW) next.push(`이 임무 · 걷기 모드의 걸린 시간을 ${a.minutes} 분으로 잡기 (예상 ${p.minutes} 분)`);
     if (p?.end_battery_pct != null && a.end_battery_pct != null && a.end_battery_pct < p.end_battery_pct - 5) next.push(`끝 배터리를 ${Math.round(a.end_battery_pct)} % 로 잡고 다음 출동 간격 다시 보기`);
@@ -148,7 +149,7 @@ export function planFor(reports: MissionReport[], a: { slot_id: string | null; r
 }
 
 /** r2 · r3 지점 줄: 예행 도착 · 실제 도착 · 차이(초) · 까닭. 까닭은 실제 기록에서(실패 단계 · 이 지점에서 더 늘어남 · 앞 지점 지연이 이어짐) */
-export type SideRow = { idx: number; name: string | null; plan_s: number | null; real_s: number | null; diff_s: number | null; why: string };
+export type SideRow = { idx: number; name: string | null; plan_s: number | null; real_s: number | null; diff_s: number | null; why: string; /** 실제에서 건너뛴 지점(도착 기록 없음과 다름) */ skip: boolean };
 /** 차이를 「같음」 으로 볼 초 · 앞 지점보다 이만큼 더 늘면 그 지점 까닭 */
 export const SAME_S = 30;
 export function sideRows(plan: ReportRun | null, real: ReportRun | null, fails: Record<number, string> = {}): SideRow[] {
@@ -157,14 +158,16 @@ export function sideRows(plan: ReportRun | null, real: ReportRun | null, fails: 
   return idx.map((i) => {
     const p = plan?.points.find((x) => x.idx === i), q = real?.points.find((x) => x.idx === i);
     const plan_s = p?.arrive_s ?? null, real_s = q?.arrive_s ?? null, diff_s = plan_s != null && real_s != null ? real_s - plan_s : null;
-    let why = fails[i] ?? (q?.result === 'FAIL' ? '할 일을 마치지 못함' : q && q.result === 'NOT_REACHED' ? '도착 기록 없음' : '');
+    let why = fails[i] ?? (q?.result === 'FAIL' ? '할 일을 마치지 못함' : q?.result === 'SKIPPED' ? '건너뜀' : q && q.result === 'NOT_REACHED' ? '도착 기록 없음' : '');
     if (!why && diff_s != null && diff_s > SAME_S) why = diff_s - prev > SAME_S ? `이 지점에서 ${Math.round((diff_s - prev) / 6) / 10} 분 더 걸림` : '앞 지점 지연이 이어짐';
     if (diff_s != null) prev = diff_s;
-    return { idx: i, name: p?.name ?? q?.name ?? null, plan_s, real_s, diff_s, why };
+    return { idx: i, name: p?.name ?? q?.name ?? null, plan_s, real_s, diff_s, why, skip: q?.result === 'SKIPPED' };
   });
 }
 /** 처음 늦어진 지점이 표에서 몇 번째 줄인가(1 부터) · 없으면 null */
 export const firstLate = (rows: SideRow[]) => { const i = rows.findIndex((x) => x.diff_s != null && x.diff_s > SAME_S); return i >= 0 ? i + 1 : null; };
+/** 처음 빨라진 지점(예행보다 SAME_S 넘게 일찍 닿음) · 없으면 null. 빠른 것도 「1 분 안」 으로 묻지 않음(K-14 12/07 07:06 · 73 → 35 분) */
+export const firstEarly = (rows: SideRow[]) => { const i = rows.findIndex((x) => x.diff_s != null && x.diff_s < -SAME_S); return i >= 0 ? i + 1 : null; };
 
 /** 저장: 이 브라우저에 먼저 두고 서버(POST /mission-reports)에도 올림. 서버에 칸이 없거나(404) 못 닿으면 이 브라우저에만 */
 /** 서버 저장 한도(apps/contracts/models.py MISSION_REPORT_MAX_BYTES 와 같은 값 · 빈칸 없는 JSON 의 UTF-8 바이트) */
@@ -193,3 +196,62 @@ export async function findReports(day: string | null, get: (q: URLSearchParams) 
 }
 /** 현지 날짜 yyyy-mm-dd(UTC 날짜는 06:00 KST 가 전날로 감) */
 export const localDay = (ms: number) => new Date(ms).toLocaleDateString('sv');
+
+/* ── 하루 실제 보고서(팀장 12/08 02:41 「만든다」): 예행 보고서와 같은 양식으로 그날 그 층 실제 실행(서버 GET /runs/day-report) ── */
+
+/** 운영일 [07:00, 다음 날 07:00) 의 ISO 두 끝. 경계는 서버 일정과 같은 Asia/Seoul(+09:00, 서머타임 없음) 로 못박음:
+ *  브라우저 시간대를 따르면 UTC 단말에서 9 시간 밀려 같은 예행의 실제가 179 → 77 건이 됨(Codex 검증 1). 예행 보고서 scope.day 가 운영일 시작 날 */
+/** 운영일 기준 시간대(서버 일정 · GET /runs/day-report 와 같음 · 한국 표준시 +09:00 일광 절약 없음) */
+export const OPS_TZ = 'Asia/Seoul';
+/** 그 시각의 서울 날짜 yyyy-mm-dd (운영일 시작 ms → 예행 scope.day · 일정 요청 날 · 단말 시간대와 무관) */
+export const opsDate = (ms: number) => new Date(ms + 9 * 3600_000).toISOString().slice(0, 10);
+export function opsWindow(day: string): [string, string] {
+  const a = Date.parse(`${day}T07:00:00+09:00`);
+  return [new Date(a).toISOString(), new Date(a + 864e5).toISOString()];
+}
+/** 예행 출동 중 그 운영일 [07:00, 다음 07:00) 안에 시작한 것만(하루 비교 집계용). 실제 쪽(서버 GET /runs/day-report)이 실행 시작으로 운영일을 가르는 것과 같은 규칙:
+ *  06:59 에 시작해 07:14 에 끝나는 칸은 전날 운영일 하나에만 셈. 모의 지도 · 예행 보고서에는 07:00 뒤 진행 중인 칸이 그대로 남음(Codex 검증 5) */
+export function opsRuns(r: MissionReport): ReportRun[] {
+  const [a, b] = opsWindow(r.scope.day).map(Date.parse);
+  return r.runs.filter((x) => { const t = Date.parse(x.start); return t >= a && t < b; });
+}
+/** 실행 상태 → 완료 · 실패 · 취소 · 끝 모름(진행 중으로 남은 것) */
+export const runEnd = (x: Pick<RunDayItem, 'status'>) =>
+  x.status === 'COMPLETED' ? 'done' : x.status === 'FAILED' ? 'failed' : x.status === 'CANCELED' || x.status === 'ABORTED' ? 'canceled' : 'open';
+const mins = (x: RunDayItem) => (x.ended_at ? (Date.parse(x.ended_at) - Date.parse(x.started_at)) / 60000 : null);
+const avg = (l: number[]) => (l.length ? l.reduce((a, b) => a + b, 0) / l.length : null);
+/** 실패 · 취소 까닭 많은 순 [코드(없으면 ''), 번] */
+export function failTop(l: RunDayItem[]): [string, number][] {
+  const n = new Map<string, number>();
+  for (const x of l) { const e = runEnd(x); if (e === 'failed' || e === 'canceled') n.set(x.fail_code ?? '', (n.get(x.fail_code ?? '') ?? 0) + 1); }
+  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+/** 실제 표 한 줄: 예행 DayRow 와 같은 칸(횟수 · 한 번 · 길이 · 끝 배터리 · 로봇 · 처음 ~ 끝) + 완료 · 실패 · 취소 · 까닭.
+ *  한 번 · 길이 = 완료한 실행의 평균 분 · 걸은 거리(예행 칸과 맞댐 · 완료가 없으면 끝난 것 모두) · 끝 배터리 = 가장 낮음 */
+export type ActualRow = { scenario_id: string; name: string; count: number; done: number; failed: number; canceled: number; open: number;
+  minutes: number | null; walk_m: number | null; low_battery: number | null; robots: string[]; first: string; last: string | null; why: [string, number][] };
+export function actualRows(d: Pick<RunDayReport, 'runs'>): ActualRow[] {
+  const by = new Map<string, RunDayItem[]>();
+  for (const x of d.runs) { const k = x.scenario_id ?? `name:${x.scenario_name}`; by.set(k, [...(by.get(k) ?? []), x]); }
+  return [...by.entries()].map(([id, l]) => {
+    const c = { done: 0, failed: 0, canceled: 0, open: 0 }; for (const x of l) c[runEnd(x)]++;
+    const done = l.filter((x) => runEnd(x) === 'done'), m = avg((done.length ? done : l).map(mins).filter((x): x is number => x != null));
+    const walks = l.filter((x) => runEnd(x) === 'done' && x.walk_m != null), w = avg((walks.length ? walks : l.filter((x) => x.walk_m != null)).map((x) => x.walk_m!));
+    const bats = l.map((x) => x.end_battery_pct).filter((x): x is number => x != null), ends = l.map((x) => x.ended_at).filter((x): x is string => !!x).sort();
+    return { scenario_id: id, name: l[0].scenario_name, count: l.length, ...c, minutes: m != null ? Math.round(m) : null, walk_m: w, low_battery: bats.length ? Math.min(...bats) : null,
+      robots: [...new Set(l.map((x) => x.robot_name))], first: l.map((x) => x.started_at).sort()[0], last: ends[ends.length - 1] ?? null, why: failTop(l) };
+  }).sort((a, b) => b.count - a.count || a.first.localeCompare(b.first));
+}
+/** 위 네 칸 값: 출동 · 걸린 시간 합(끝난 것) · 끝 배터리 가장 낮음 · 주의선 아래 수 */
+export function actualTotals(d: Pick<RunDayReport, 'runs'>) {
+  const hours = d.runs.reduce((a, x) => a + (mins(x) ?? 0), 0) / 60, bats = d.runs.map((x) => x.end_battery_pct).filter((x): x is number => x != null);
+  return { runs: d.runs.length, hours, low: bats.length ? Math.min(...bats) : null, lowN: bats.filter((x) => x < LOW_BAT).length, measuredBat: bats.length };
+}
+/** 예행 | 실제 한 줄: 같은 임무(시나리오 id)끼리. 예행에만 · 실제에만 있는 임무도 한 줄 */
+export type BothRow = { scenario_id: string; plan: DayRow | null; real: ActualRow | null };
+export function bothRows(plan: MissionReport, real: ActualRow[]): BothRow[] {
+  const p = dayRows({ ...plan, runs: opsRuns(plan) }), seen = new Set<string>();
+  const rows: BothRow[] = p.map((x) => { seen.add(x.scenario_id); return { scenario_id: x.scenario_id, plan: x, real: real.find((y) => y.scenario_id === x.scenario_id) ?? null }; });
+  for (const y of real) if (!seen.has(y.scenario_id)) rows.push({ scenario_id: y.scenario_id, plan: null, real: y });
+  return rows.sort((a, b) => Math.max(b.plan?.count ?? 0, b.real?.count ?? 0) - Math.max(a.plan?.count ?? 0, a.real?.count ?? 0));
+}

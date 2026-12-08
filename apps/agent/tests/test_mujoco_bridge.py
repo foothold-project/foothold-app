@@ -13,7 +13,7 @@ import pytest
 from foothold_agent.link.session import MotionCommand, Session
 from foothold_agent.mujoco_bridge.gait import SimGait
 from foothold_agent.mujoco_bridge.node import MujocoNode
-from foothold_agent.mujoco_bridge.__main__ import identity
+from foothold_agent.mujoco_bridge.__main__ import charge_receiver, identity
 
 FAKE = r'''
 import json, os, sys, threading, time
@@ -51,7 +51,7 @@ while True:
         'wz': 0.0, 'fallen': False, 'cmd_applied': [0, 0, 0], 'battery_soc': 88.5,
         'joint_temp_c': [25.4, 31.6, 40.2, 25.0, 30.9, 39.5, 25.1, 33.2, 41.0, 24.6, 32.8, 40.4],
         'joint_q': [-0.1, 0.8, -1.5, 0.1, 0.81, -1.51, -0.11, 1.0, -1.52, 0.12, 1.01, -1.53],
-        'battery_minutes_left': 287, 'roll': 0.01, 'pitch': -0.02, 'posture': 'STANDING', 'base_height': 0.31,
+        'battery_minutes_left': 287, 'roll': 0.01, 'pitch': -0.02, 'posture': 'STANDING', 'base_height': 0.31, 'heat_rest': True,
         'battery_empty': mode == 'empty', 'battery_charging': mode == 'charging', 'charge_ack': ack,
         'policy': gait[0], 'policy_ack': gait[1], 'policy_failed': None, 'policy_wait': None}), flush=True)
     time.sleep(.05)
@@ -341,6 +341,8 @@ def test_sim_body_quaternion_reaches_robot_info(tmp_path):
             # 12/07: 사건 기록 몸 높이 (시뮬 전용 칸, 실기 position 오돔과 따로)
             assert parsed.robot_info.position is None
             assert parsed.robot_info.sim_body_height_m == .31
+            # 12/07 Codex VERIFY-AME2-C 막음 2: 고정 시뮬 스스로 식히는 쉼 (시뮬 전용 보기 값)
+            assert parsed.robot_info.sim_heat_rest is True
         finally:
             bridge.close()
     asyncio.run(run())
@@ -508,3 +510,61 @@ def test_map_pose_uses_heading_not_flipped_zyx_yaw():
     assert heading_of({'yaw': 0.2}) == 0.2                    # older child without heading
     assert heading_of({'yaw': 0.2, 'heading': float('nan')}) == 0.2
     assert heading_of({'yaw': 0.2, 'heading': 9.0}) == 0.2
+
+
+def test_holder_line_on_change_and_loop_follows_user_lease():
+    """Codex VERIFY-AME2-GAP 막음 1 (12/07): USER 조종권이면 자식에게 'holder' user=True (바뀔 때만)."""
+    from types import SimpleNamespace
+    from foothold_agent.mujoco_bridge.__main__ import holder_loop
+    node = MujocoNode.__new__(MujocoNode)
+    sent = []
+    node._send = sent.append
+    driver = SimpleNamespace(holder_type=None)
+
+    async def drive():
+        task = asyncio.create_task(holder_loop(driver, node, period=0.01))
+        await asyncio.sleep(0.05)
+        driver.holder_type = 'USER'
+        await asyncio.sleep(0.05)
+        driver.holder_type = 'RUN'
+        await asyncio.sleep(0.05)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    asyncio.run(drive())
+    assert sent == [{'t': 'holder', 'user': False}, {'t': 'holder', 'user': True}, {'t': 'holder', 'user': False}]
+
+
+def test_charge_relays_the_server_swap_state_only():
+    """Codex VERIFY-AME2-C4 · C5 · C6 (12/07): 교체 끝은 서버가 정한다. 브리지는 on 의 칸 id (slot) 와 서버의 마지막 완료 교체
+    칸 id (swapped) 를 그대로 옮기고 시각을 재지 않는다. 판정 (같은 칸 · 한 번) 은 자식."""
+    from datetime import datetime, timedelta, timezone
+    node = MujocoNode.__new__(MujocoNode)
+    node.now = lambda: 1e9   # 시각과 무관
+    node._charge_seq, node.charge_sent = 0, None
+    sent = []
+    node._send = sent.append
+    receive = charge_receiver(lambda _: None, node.charge)
+    a, sb = '3fd5a7d0-6b5e-5c2a-9719-56de1b331748', '9b0c1e1a-1111-4222-8333-444455556666'
+    b = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat().replace('+00:00', 'Z')
+    receive({'t': 'sim.charge', 'on': False, 'until': None, 'swapped': a})
+    receive({'t': 'sim.charge', 'on': False, 'until': None})
+    receive({'t': 'sim.charge', 'on': True, 'until': b, 'slot': sb, 'swapped': a})
+    assert sent[:2] == [{'t': 'charge', 'on': False, 'swapped': a, 'seq': 1}, {'t': 'charge', 'on': False, 'swapped': None, 'seq': 2}]
+    on = sent[2]
+    assert (on['on'], on['slot'], on['swapped'], on['seq']) == (True, sb, a, 3) and 290 < on['for_s'] <= 300
+
+
+def test_heat_resting_reads_a_fresh_child_flag_only():
+    """VERIFY-AME2-C2 막음 1: LocalNav 가 기다리는 신호 = 1 초 안의 자식 heat_rest True."""
+    from types import SimpleNamespace
+    clock = [50.0]
+    node = MujocoNode.__new__(MujocoNode)
+    node.now = lambda: clock[0]
+    node.inputs = SimpleNamespace(telemetry=SimpleNamespace(heat_rest=None))
+    assert not node.heat_resting()
+    node.inputs.telemetry.heat_rest = (True, 49.5)
+    assert node.heat_resting()
+    clock[0] = 51.0
+    assert not node.heat_resting()   # stale
+    node.inputs.telemetry.heat_rest = (False, 51.0)
+    assert not node.heat_resting()

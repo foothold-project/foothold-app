@@ -2433,6 +2433,18 @@
           "default": null,
           "title": "Sim Body Height M"
         },
+        "sim_heat_rest": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sim Heat Rest"
+        },
         "source": {
           "const": "GO2_DDS",
           "title": "Source",

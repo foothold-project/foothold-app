@@ -115,6 +115,9 @@ const PARK = { id: 'u-park', name: '박OO' }, KIM = { id: 'u-kim', name: '김OO'
 let w: FakeWS, st: Record<string, ScreenState> = {};
 /** 서버가 robot 상태를 보냄(앞 값 위에 덮음) */
 const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r)), ...p }; w.recv(st[r]); };
+
+/** 12/07 Codex 막음 2: 폰 「조종 시작」 은 정지 확인(stop_applied true · 출력 · 속도 0) 뒤에만 풂 → 누르기 전 이 고정 상태에 정지 적용 보고를 넣는다 */
+const confirmStop = () => act(() => { Object.keys(st).forEach((id) => { if (st[id]?.latched === true) push(id, { stop_applied: true } as Partial<ScreenState>); }); });
 const recv = (m: object) => act(() => { w.recv(m); });
 /** 서버 흉내: 연결을 열고 ids 상태를 보낸다. 모든 요청에 ok, take → 내 lease + 결과 ACCEPTED(정지 확인은 끝난 것으로), unlock → 풀림,
  *  stop → 잠금·stop_gen+1, release·hidden → 빔 */
@@ -135,12 +138,10 @@ const end = <T,>(a: T[]) => a[a.length - 1];
 const lastAxes = () => end(cmds())?.axes;
 const ask = (from = KIM, role = 'ORG_ADMIN') => ({ t: 'lease.requested', robot: 'r7', request_id: 'q1', requester: { display_name: from.name, role }, expires_at: new Date(Date.now() + REQUEST_S * 1000).toISOString() });
 /** 조종권 받고 잠금 해제·중립까지(움직일 수 있음) */
-/** 「조종 시작」(W181 · 옛 「다시 시작」 · 시안 u1_3 자리 · 잠금 해제 · PC 와 같은 풀기 말) → 확인 창(u4_10 과 같은 글) 「일어서기」 = unlock 한 번 */
+/** 「조종 시작」(W181 · 옛 「다시 시작」 · 시안 u1_3 자리 · 잠금 해제 · PC 와 같은 풀기 말) 한 번 = unlock 한 번 · 확인 창 없음(팀장 12/07 21:11) */
 function unlock() {
-  click(btn('조종 시작'));
-  const go = $('[data-restart-ask] button.dpri');
-  expect(go.textContent).toBe('일어서기');
-  click(go);
+  (confirmStop(), click(btn('조종 시작')));
+  expect($('[data-restart-ask]')).toBeNull();
 }
 function ready() {
   click(btn('조종'));
@@ -148,6 +149,34 @@ function ready() {
   tick(100);
   expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
 }
+
+// Codex VERIFY-WEB-UNLOCK 22:23 막음 2 재현: 서 있는 잠금 · stop_applied false · 출력 [0.2,0,0] · 속도 0.3 에서 「조종 시작」 빠르게 두 번
+describe('[12/07 Codex 막음 2] 폰 「조종 시작」 은 정지 확인 뒤 한 누름당 unlock 최대 1', () => {
+  it('정지 확인 전 두 번 빠르게 누름 → unlock 0 · 정지 확인이 서면 정확히 1 · 그 뒤 더 없음', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    const a0 = w.auto!; w.auto = (m) => (m.t === 'unlock' ? void w.recv({ t: 'reply', id: m.id, ok: true }) : a0(m));   // 답만 · 잠금은 그대로(늦게 풀림)
+    click(btn('조종'));
+    act(() => { push('r7', { latched: true, stop_gen: 20, stop_applied: false, applied: [0.2, 0, 0], speed: 0.3 } as Partial<ScreenState>); });
+    click(btn('조종 시작')); click(btn('조종 시작')); tick(300);
+    expect(w.of('unlock')).toHaveLength(0); expect(st.r7.latched).toBe(true);
+    act(() => { push('r7', { stop_applied: true, applied: [0, 0, 0], speed: 0 } as Partial<ScreenState>); }); tick(300);
+    expect(w.of('unlock')).toMatchObject([{ robot: 'r7', stop_gen: 20 }]);
+    click(btn('조종 시작')); tick(300);   // 풀기 답을 기다리는 동안 또 누름 = 무시
+    expect(w.of('unlock')).toHaveLength(1);
+    expect(w.of('posture').length + w.of('action').length + w.of('gait').length).toBe(0);
+    expect(cmds().every((c) => (c.axes as number[]).every((v) => v === 0))).toBe(true);
+  });
+  it('누른 뒤 새 STOP(세대 +1) 이 걸리면 그 누름은 끝남 · unlock 0', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    click(btn('조종'));
+    act(() => { push('r7', { latched: true, stop_gen: 20, stop_applied: false, speed: 0.3 } as Partial<ScreenState>); });
+    click(btn('조종 시작')); tick(100);
+    act(() => { push('r7', { stop_gen: 21, stop_applied: true, speed: 0 } as Partial<ScreenState>); }); tick(500);
+    expect(w.of('unlock')).toHaveLength(0); expect(st.r7.latched).toBe(true);
+  });
+});
 
 describe('[reviewer c2b00e99] 폰 조종 입력 고리 등록', () => {
   it('조종권을 쥔 동안 rt.driving(r7) · 화면을 내리면 풂', () => {
@@ -4292,11 +4321,24 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     expect(says()).toBe('로봇과 서버 연결을 확인하세요.');
   });
 
-  it('「다시 시작」 은 확인 창을 거쳐야 잠금 해제 · 취소면 아무것도 안 보냄 · 정지는 창 위에서도 그 자리', () => {
+  // 팀장 12/07 실기 21:11 (owner-test-2101): 선 로봇 잠금 「조종 시작」 = 창 없이 unlock 한 번 · 자세 명령 0
+  it('[12/07] 선 채 정지 잠금 · 「조종 시작」 한 번 = unlock 1 · 확인 창 없음 · 자세 · 동작 0 · 풀린 뒤 단추 없음', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     click(btn('조종'));
-    click(btn('조종 시작'));
+    (confirmStop(), click(btn('조종 시작')));
+    expect($('[data-restart-ask]')).toBeNull();
+    expect(w.of('unlock')).toMatchObject([{ robot: 'r7' }]);
+    expect(w.of('posture').length + w.of('action').length).toBe(0);
+    expect(btn('조종 시작')).toBeUndefined();
+  });
+  // 「일으킬까요?」 창은 엎드려 잠김(u1_5 큰 초록 단추 「조종 시작 · 일어섭니다」)에만 남음 · 아래는 그 창으로 같은 규칙(H1)을 지킴
+  it('엎드림 「조종 시작 · 일어섭니다」 는 확인 창을 거쳐야 잠금 해제 · 취소면 아무것도 안 보냄 · 정지는 창 위에서도 그 자리', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    click(btn('조종'));
+    act(() => push('r7', { posture: { state: 'LYING' } } as never));
+    click($('[data-u1-rise]'));
     expect(w.of('unlock')).toHaveLength(0);
     const ask = $('.u1d [data-restart-ask]');
     expect(ask.getAttribute('role')).toBe('dialog');
@@ -4306,11 +4348,11 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     click(btn('취소'));
     expect($('.u1d [data-restart-ask]')).toBeNull();
     expect(w.of('unlock')).toHaveLength(0);
-    click(btn('조종 시작'));
+    click($('[data-u1-rise]'));
     click($('[data-restart-ask] button.dpri'));
     expect(w.of('unlock')).toHaveLength(1);
     expect($('.u1d [data-restart-ask]')).toBeNull();
-    expect(btn('조종 시작')).toBeUndefined();                            // 풀린 뒤 단추 없음
+    expect($('[data-u1-rise]')).toBeNull();                              // 풀린 뒤 단추 없음
   });
 
   // reviewer H1 (REVIEW-web-u4-simdrive-restart): 창 열림 상태는 연 때의 stop_gen 에 묶인다. 잠금 풀림 · stop_gen 바뀜 · 조종권 잃음이면 열림 자체를 닫음
@@ -4318,8 +4360,9 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     click(btn('조종'));
+    act(() => push('r7', { posture: { state: 'LYING' } } as never));
     act(() => push('r7', { latched: true, stop_gen: 2 }));
-    click(btn('조종 시작'));
+    click($('[data-u1-rise]'));
     expect($('.u1d [data-restart-ask]')).not.toBeNull();
     act(() => push('r7', { latched: false }));                          // 다른 곳(PC · 다른 창)에서 풀림
     expect($('.u1d [data-restart-ask]')).toBeNull();
@@ -4332,16 +4375,17 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     click(btn('조종'));
-    click(btn('조종 시작'));
+    act(() => push('r7', { posture: { state: 'LYING' } } as never));
+    click($('[data-u1-rise]'));
     act(() => push('r7', { latched: true, stop_gen: 5 }));
     expect($('.u1d [data-restart-ask]')).toBeNull();
     expect(w.of('unlock')).toHaveLength(0);
-    click(btn('조종 시작'));
+    click($('[data-u1-rise]'));
     recv(lease('r7', null));                                            // 조종권 잃음
     recv(lease('r7', KIM, 'L9'));                                       // 다시 받음
     expect($('.u1d [data-restart-ask]')).toBeNull();
     expect(w.of('unlock')).toHaveLength(0);
-    click(btn('조종 시작'));
+    click($('[data-u1-rise]'));
     click($('[data-restart-ask] button.dpri'));
     expect(w.of('unlock')).toMatchObject([{ robot: 'r7', stop_gen: 5 }]);   // 연 때와 같은 세대일 때만 한 번
   });
@@ -4350,7 +4394,8 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     click(btn('조종'));
-    click(btn('조종 시작'));
+    act(() => push('r7', { posture: { state: 'LYING' } } as never));
+    click($('[data-u1-rise]'));
     const ask = $('.u1d [data-restart-ask]');
     expect(ask.classList.contains('dlg')).toBe(true);
     expect(ask.parentElement!.classList.contains('u1d')).toBe(true);     // 100% = 무대(.u1d) 폭
@@ -4366,7 +4411,8 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     click(btn('조종'));
-    click(btn('조종 시작'));
+    act(() => push('r7', { posture: { state: 'LYING' } } as never));
+    click($('[data-u1-rise]'));
     expect($('.u1d [data-restart-ask]')).not.toBeNull();
     recv(lease('r7', KIM, 'L10'));
     expect($('.u1d [data-restart-ask]')).toBeNull();
@@ -5326,7 +5372,8 @@ describe('W94 GATE 208d5a68 맞춤', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     click(btn('조종'));
-    click(btn('조종 시작'));
+    act(() => push('r7', { posture: { state: 'LYING' } } as never));
+    click($('[data-u1-rise]'));   // 12/07: 창은 엎드려 잠김에만
     expect($('[data-restart-ask] .s').textContent).toBe('그 자리에서 일어선 뒤 스틱과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.');
     expect(EN['그 자리에서 일어선 뒤 스틱과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.']).toBeTruthy();
   });

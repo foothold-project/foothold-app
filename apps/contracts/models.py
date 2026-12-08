@@ -612,12 +612,20 @@ class Go2RobotInfo(Contract):
     # 시뮬 전용 (MuJoCo 에이전트만 보냄): 몸통 − 네 발 평균 높이 m. 실기 position (오돔 · BOOT_ORIGIN_UNVERIFIED) 과 따로 두어
     # 오돔 뜻을 바꾸지 않는다. 사건 기록 (incident_capture) 의 몸 z 로만 쓴다 (팀장 12/07 00:45 넘어진 몸이 떠 있던 문제).
     sim_body_height_m: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    # 시뮬 전용 (MuJoCo 에이전트만 보냄): 고정 시뮬이 80 °C 보호 전에 스스로 식히려 엎드려 쉬는 중 (72 °C 쉼 · 60 °C 아래 다시 섬,
+    # apps/simagent/child.mjs REST_*). 관제는 이것으로 「과열로 멈춤」 대신 「임무 중 · 잠깐 식히는 중」 을 고른다 (12/07 Codex VERIFY-AME2-C 막음 2)
+    sim_heat_rest: bool | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @field_validator('sim_body_height_m', mode='before')
     @classmethod
     def sim_height(cls, value):
         # 보기 전용 값: 틀린 값이 상태 전체를 버리게 하지 않는다
         return value if type(value) in (int, float) and math.isfinite(value) and -1 <= value <= 2 else None
+
+    @field_validator('sim_heat_rest', mode='before')
+    @classmethod
+    def sim_rest(cls, value):
+        return value if type(value) is bool else None
 
     @field_validator('temperature', mode='wrap')
     @classmethod
@@ -703,17 +711,20 @@ class RobotSummary(Contract):
         'last_state_received_at', 'status_since', 'latch_reason', 'field_gate_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
         'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier',
         'shift_group', 'shift_crew', 'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps', 'charge_pose', 'measure_vy',
-        'agent_version', 'agent_seen_at', 'last_ssid', 'rehearsal'))
+        'agent_version', 'agent_seen_at', 'last_ssid', 'wifi_signal', 'rehearsal'))
     robot_info: Go2RobotInfo | None = None
     agent_version: str | None = Field(default=None, max_length=128, description=(
         '실기 로봇 연결 프로그램 (foothold-robot 에이전트) 이 이 서버가 켜진 뒤 마지막 hello 에 알린 판 (B2.3 로봇 설정 「연결」). '
-        'GET /system/info robots[].agent_version 과 같은 값. 서버가 다시 켜진 뒤 아직 hello 가 없거나, 시뮬 · 전체 보기가 아니면 null. 표시 전용.'))
+        'GET /system/info robots[].agent_version 과 같은 값. 데모 로봇은 hello 가 없으면 서버 데모 자료 (demo_org.DEMO_LINK). 서버가 다시 켜진 뒤 아직 hello 가 없거나, 순수 시뮬 · 전체 보기가 아니면 null. 표시 전용.'))
     agent_seen_at: UTCDateTime | None = Field(default=None, description=(
         '실기 로봇 연결 프로그램이 마지막으로 연결 (hello) 한 UTC (B2.3 「마지막 연결」). 이 서버가 켜진 뒤 hello 시각, '
         '없으면 저장된 robots.last_seen_at (장치 목록을 마지막으로 저장한 때). 한 번도 연결하지 않았거나 시뮬 · 전체 보기가 아니면 null. 표시 전용.'))
     last_ssid: str | None = Field(default=None, max_length=32, description=(
-        '실기 로봇이 마지막으로 붙은 Wi-Fi 이름 (B2.3 「현장 Wi-Fi」). 지금 에이전트는 SSID 를 보내지 않아 늘 null '
+        '실기 로봇이 마지막으로 붙은 Wi-Fi 이름 (B2.3 「현장 Wi-Fi」). 지금 에이전트는 SSID 를 보내지 않아 실기는 늘 null, 데모 로봇은 서버 데모 자료 (demo_org.DEMO_LINK) '
         '(LiveMetrics.link 는 wifi · lte · wired 종류만). 에이전트가 보내기 시작하면 채운다. 표시 전용.'))
+    wifi_signal: Literal['GOOD', 'FAIR', 'WEAK'] | None = Field(default=None, description=(
+        '현장 Wi-Fi 신호 세기 (B2 시안 m1 점검 「FACTORY-5G · 신호 좋음」). 실기 에이전트는 아직 보내지 않아 null. '
+        '데모 로봇만 서버 데모 자료 (fh_server.demo_org.DEMO_LINK) 로 채운다 (PUBLIC-GAP 12/07 A2). 표시 전용.'))
     phone_relay: PhoneRelayState | None = None
     last_state_received_at: UTCDateTime | None = None
     status_since: UTCDateTime | None = Field(default=None,
@@ -2718,16 +2729,25 @@ class AgentLimits(Contract):
 class AgentSimCharge(Contract):
     """Demo simulation robot on the charger (S16, 11/29): scheduler.py sends it while a BATTERY_SWAP slot covers
     now (same rule as RobotAvailability CHARGING), once per connection and on every change. on=true carries the
-    slot end (until) so a missed off frame never extends charging; on=false has until null. The MuJoCo agent turns
-    it into the child's charge line (apps/simagent/README.md). Other agents ignore it."""
+    slot end (until) so a missed off frame never extends charging; on=false has until null. An on for a schedule
+    slot carries its id (slot, the BATTERY_SWAP row UUID; null for a dock charge). swapped is a state, not an event
+    (Codex VERIFY-AME2-C5 · C6): the slot id of this robot's last battery swap the scheduler recorded as complete
+    (the slot ran in the DB to the end its first on carried, not ended early or shortened; a person's or an early
+    off never completes one), on every frame, also resent on reconnect. A fixed sim's child goes to 100 % once for
+    that id, and only when it is the slot it charged for (apps/simagent/child.mjs). The MuJoCo agent turns it into
+    the child's charge line (apps/simagent/README.md). Other agents ignore it."""
     t: Literal['sim.charge'] = 'sim.charge'
     on: StrictBool
     until: UTCDateTime | None
+    slot: UUID | None = None
+    swapped: UUID | None = None
 
     @model_validator(mode='after')
     def deadline_only_when_on(self):
         if self.on != (self.until is not None):
             raise ValueError('until required when on, null when off')
+        if self.slot is not None and not self.on:
+            raise ValueError('slot only on an on')
         return self
 
 
@@ -5763,6 +5783,59 @@ class RunHistory(Contract):
     status: RunStatus
     started_at: UTCDateTime
     ended_at: UTCDateTime | None
+
+
+class RunDayItem(Contract):
+    """하루 실제 보고서의 실행 한 줄 (GET /runs/day-report · 팀장 12/08 02:41).
+    end_battery_pct · walk_m 은 RunChecks 와 같은 셈 (끝 표본 soc · 같은 지도 판 자취 점 사이 거리 합). 재지 못하면 null."""
+    id: UUID
+    robot_id: UUID
+    robot_name: str
+    scenario_id: UUID | None
+    scenario_name: str
+    status: RunStatus | Literal['ABORTED']
+    simulation: bool
+    started_at: UTCDateTime
+    ended_at: UTCDateTime | None
+    end_battery_pct: float | None
+    walk_m: float | None
+    fail_code: str | None
+    path_samples: int = Field(ge=0)
+
+
+class RunDayHit(Contract):
+    at: UTCDateTime
+    robots: list[str]
+    text: str
+    x: float
+    y: float
+
+
+class RunDayCheck(Contract):
+    """count = 전체 수 · items = 앞 RUN_DAY_ITEMS 개 (시각 순)"""
+    count: int = Field(ge=0)
+    items: list[RunDayHit]
+
+
+RUN_DAY_ITEMS = 20
+
+
+class RunDayReport(Contract):
+    """한 층 · 한 운영일 [from_at, to_at) 에 시작한 실행 묶음 (읽기 전용).
+    층 = 실행이 돈 층 또는 그 실행 시나리오 판의 층 (같은 이름의 층이 둘이어도 시나리오 쪽으로 묶임).
+    overlap · dock 는 실제 자취 (runs.path_actual) 로 웹 예행 (dayrehearse) 과 같은 규칙으로 잼:
+    겹침 = near_m 안 · 둘 중 하나 움직임 · 같은 두 로봇은 300 초 안에 한 번 · 6 초 간격 표본.
+    입구 몰림 = 서로 다른 로봇의 첫 · 끝 자리가 dock_m 안 · dock_s 초 안. 자취가 있는 실행이 하나도 없으면 null (재지 않음)."""
+    floor_id: UUID
+    from_at: UTCDateTime
+    to_at: UTCDateTime
+    runs: list[RunDayItem]
+    trail_runs: int = Field(ge=0)
+    near_m: float
+    dock_m: float
+    dock_s: int
+    overlap: RunDayCheck | None
+    dock: RunDayCheck | None
 
 
 class PairingStart(Contract):

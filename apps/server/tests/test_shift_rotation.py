@@ -491,7 +491,9 @@ def test_charging_standby_is_called_out_and_else_the_next_free_robot(demo, seede
             tick(client, sched, a, b)
             if any(r[1].startswith('대신 맡기') and r[2] == 'STARTED' for r in slots(seeded)):
                 break
-        if case == 'charging_low':
+        if case in ('charging_low', 'charging_standby'):
+            # charging_standby: 충전 중인 조 시뮬이 theirs 하나뿐이라 부르지 않는다 (Codex 4 차: 충전 자리 0 대 막기).
+            # 충전 로봇이 둘 이상일 때 불려 나가 칸이 잘리는 것은 test_shift_round3 (충전 로봇 둘) 이 본다
             assert 'run.start' not in b.kinds() and len(events(seeded, 'SHIFT_SUBSTITUTE_NONE')) == 1
             return
         assert slot_row(seeded, sub)['state'] == 'STARTED'
@@ -561,6 +563,16 @@ def test_site_location_reads_the_yard_projection_without_freshness():
 def test_charge_minutes_follow_the_sim_charger():
     assert shift.charge_minutes(25) == timedelta(minutes=55)  # 70 % / 80 %/h = 52.5 분 -> 55 분 (팀장 12/05 충전 속도)
     assert shift.charge_minutes(94) == timedelta(minutes=10)
+    assert shift.FIXED_SWAP == timedelta(minutes=5) < shift.charge_minutes(94)  # 고정 시뮬은 충전이 아니라 교체 (12/07)
+
+
+def test_fixed_swap_only_for_listed_robots(monkeypatch):
+    """Codex VERIFY-AME2-GAP 막음 2 (12/07): FH_SIM_FIXED_ROBOTS 에 없는 고정 시뮬은 예전 그대로 다 찰 때까지 충전."""
+    rid = '439a0ab4-ea6b-4b65-a3da-23fb93d2edf0'
+    monkeypatch.delenv('FH_SIM_FIXED_ROBOTS', raising=False)
+    assert not shift.fixed_swap(rid)
+    monkeypatch.setenv('FH_SIM_FIXED_ROBOTS', f' {rid} ,735aa9ac-5d96-4aaa-94f5-23f2df6a2884')
+    assert shift.fixed_swap(rid) and not shift.fixed_swap('00000000-0000-0000-0000-000000000000')
 
 
 def started(seeded, slot_id):

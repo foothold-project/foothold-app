@@ -460,7 +460,7 @@ describe('관제 탭', () => {
     const all = (r: Partial<Robot> = {}, a: object = {}) => (['real', 'demo', 'sim'] as const).map((k) => B(k, r, a));
     expect(all({ online: false, status: null })).toEqual(['연결 끊김', '연결 끊김', '연결 끊김']);
     expect(all({ status: 'STOP_LATCHED' })).toEqual(['정지 잠금', '정지 잠금', '정지 잠금']);
-    expect(B('real', { robotInfo: { fallen: true } as Robot['robotInfo'] })).toBe('넘어짐');
+    expect(all({ robotInfo: { fallen: true } as Robot['robotInfo'] })).toEqual(['넘어짐', '넘어짐', '넘어짐']);   // 시뮬도(12/07 03:13 K-10 · K-18 「대기 · 임무 전」)
     expect(all({}, { job: { kind: 'maint', text: '정기 점검' } })).toEqual(['점검 중', '점검 중', '점검 중']);
     expect(all({}, { charging: true })).toEqual(['충전 중', '충전 중', '충전 중']);
     expect(all({ status: 'RUNNING', run: RUNX('MOVING') })).toEqual(['임무 중', '임무 중', '임무 중']);   // 팀장 12/03 03:46 실기 = 데모 = 시뮬

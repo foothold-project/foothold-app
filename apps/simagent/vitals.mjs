@@ -146,6 +146,8 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale =
     setCharging(on) { if (typeof on !== 'boolean') throw new Error('setCharging(bool)'); charging = on; },
     charging() { return charging; },
     /** 현실 사건 모의 BATTERY_DRAIN (서버 sim.event, 셀 이상 흉내): 남은 에너지를 soc % 로 (이미 아래면 그대로) */
+    /** 배터리 교체 (고정 시뮬, child.mjs FIXED): 다 찬 배터리로 바꿔 끼운다 */
+    swap() { energyWh = BATTERY.capacityWh; },
     drainTo(soc) {
       if (!(Number.isFinite(soc) && soc >= 0 && soc <= 100)) throw new Error('drainTo 0~100');
       energyWh = Math.min(energyWh, BATTERY.capacityWh * soc / 100);

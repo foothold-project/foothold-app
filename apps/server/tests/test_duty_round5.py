@@ -73,10 +73,10 @@ def test_source_resume_races_substitute_claim(demo, seeded, monkeypatch, trigger
     claim_entered, claim_continue = Event(), Event()
     original = shift.claim
 
-    def gate(*args):
+    def gate(*args, **kw):   # claim 의 키워드 (connected · photo_ok) 도 넘긴다
         claim_entered.set()
         assert claim_continue.wait(10)
-        return original(*args)
+        return original(*args, **kw)
 
     monkeypatch.setattr(shift, 'claim', gate)
     with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb:

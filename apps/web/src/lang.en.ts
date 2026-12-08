@@ -49,6 +49,9 @@ export const EN_MAP: Record<string, string> = {
   '스캔 테스트': 'Scan Test',
 };
 export const EN: Record<string, string> = {
+  // 임무 탭 빈 일정 칸 · 시작 전 점검 (장부 v2 N8 · Codex 03:38 검수 화면 경로)
+  '새로 넣기': 'Add new', '새로 넣기 · 빈 곳을 누르거나 임무를 끌어 놓음': 'Add new · tap an empty slot or drop a mission', '들어가는 임무': 'Missions that fit',
+  '다른 로봇에게 넘기기 ›': 'Hand over to another robot ›', '‹ 점검으로': '‹ Back to checks', '배정 · 지도 판': 'Assignment · map version', '지금 시작': 'Start now',
   ...EN_MAP,
   // 혼잡 시간 기본 이름(서버 shift.py 정본 busy_hours): 영어 판에서 한글로 남음(FIX-LIST 다듬기 38 · S56)
   '아침 교대': 'Morning shift change', '출근 집중': 'Morning rush', '점심 집중': 'Lunch rush', '저녁 교대': 'Evening shift change',
@@ -479,7 +482,7 @@ export const EN: Record<string, string> = {
   '탭을 떠나도 임무는 계속 갑니다 · 직접 조종하던 로봇만 멈춤': 'Missions keep going when you leave the tab · only a robot you were driving stops',
   '앱을 나가거나 다른 탭으로 옮기면 직접 조종하던 로봇은 멈춥니다. 돌아와서 다시 조종하세요. 임무 중인 로봇은 계속 갑니다.': 'If you leave the app or switch tabs, a robot you were driving stops. Come back to drive it again. Robots on a mission keep going.', '누르면 정지할 로봇 고르기': 'Press to pick robots to stop', '받은 조종권을 돌려줌': 'gave back the control it took',
   '재개함 · 조종권은 내가 쥔 채(임무 중) · 끝나면 돌려주기': 'Resumed · you still hold control (mission running) · give it back when done', '그 뒤 다른 STOP 이 걸림 · 모두 재개에서 빠짐': 'Another stop came after · left out of Resume all', '재개 접수 · 다시 돎 확인 못 함 · 조종권은 쥔 채 · 상태 확인 뒤 돌려주기': 'Resume accepted · running not confirmed · you still hold control · check status, then give it back', '멈춰 있지 않아 재개할 것이 없습니다': 'Not stopped, so there is nothing to resume', '이 모두 정지가 건 잠금이 아님 · 모두 재개에서 빠짐': 'Not latched by this Stop all · left out of Resume all', '재개 접수 · 임무 실행 확인 기다리는 중 · 조종권은 쥔 채': 'Resume accepted · waiting for the mission to run · you still hold control', '조종권이 바뀌어 재개는 보내지 않았습니다': 'Control changed, so resume was not sent', '조종권 받기 답 안 옴': 'No reply to taking control', '잠금 해제 확인 안 옴': 'Unlock not confirmed', '잠금 풀림 · 재개를 보내지 못했습니다(조종권 · 연결)': 'Unlocked · could not send resume (control · connection)', '잠금 풀림 · 중립 확인 못 해 재개는 보내지 않았습니다': 'Unlocked · neutral not confirmed, so resume was not sent', '재개 답 안 옴': 'No reply to resume', 'STOP 으로 멈춤': 'Stopped by STOP', '잠기지 않음': 'Not latched', '정지 확인 전': 'Stop not confirmed yet', '연결 끊김 · 상태 모름': 'Disconnected · status unknown',
-  '좌': 'Left', '우': 'Right', '안 옴': 'Not arriving', '– 받기 전': '– not yet received', '다시 시작': 'Resume', '재개': 'Resume', '정지 풀기': 'Release stop', '임무 이어 가기': 'Continue mission', '조종권 필요 · 로봇 탭에서 재개': 'Needs control · resume from the robot tab', '재개함': 'Resumed', '잠금 풀림': 'Unlocked', '그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'The robot stands up where it is, then driving and actions turn back on. Make sure no one is nearby.', '그 자리에서 일어선 뒤 스틱과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'The robot stands up where it is, then the sticks and actions turn back on. Make sure no one is nearby.', '방향키': 'Arrow keys', '풀고 조종 시작': 'Release and drive', '그 자리에서 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'Driving and actions turn back on where it stands. Check that no one is nearby.',
+  '좌': 'Left', '우': 'Right', '안 옴': 'Not arriving', '– 받기 전': '– not yet received', '다시 시작': 'Resume', '재개': 'Resume', '정지 풀기': 'Release stop', '임무 이어 가기': 'Continue mission', '조종권 필요 · 로봇 탭에서 재개': 'Needs control · resume from the robot tab', '재개함': 'Resumed', '잠금 풀림': 'Unlocked', '그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'The robot stands up where it is, then driving and actions turn back on. Make sure no one is nearby.', '그 자리에서 일어선 뒤 스틱과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'The robot stands up where it is, then the sticks and actions turn back on. Make sure no one is nearby.', '방향키': 'Arrow keys',
   '먼저 조종을 누르세요.': 'Press Drive first.', '먼저 다시 시작을 누르세요.': 'Press Resume first.',
   '이어가려면 조종을 누르세요.': 'To resume, press Drive.', '이어가려면 정지 잠금을 확인한 뒤 다시 시작을 누르세요.': 'To resume, check the stop lock, then press Resume.',
   '실행 중에는 수동 조종이 막혀 있습니다. 수동으로 바꾸려면 일시정지 → 로봇이 멈춘 뒤 조종 → 다시 시작.': 'Manual driving is blocked while a run is going. To switch to manual, Pause → once the robot stops, Drive → Resume.',
@@ -549,6 +552,7 @@ export const EN: Record<string, string> = {
   '내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.': 'You can only check robots you own · this robot shows a summary only.', '조종 준비': 'Drive readiness', '연결 방법': 'How to connect', '다시 점검': 'Check again', '엎드림': 'Lying down',
   '서버 계산': 'Server estimate', '서버 연결 안 됨': 'Server not connected', '걷는 중 · 멈춘 뒤 바꾸기': 'Walking · change after stopping', '리모컨 조종 중': 'Remote control in use', '연결 끊김 · 조종 끝': 'Connection lost · driving ended', '연결 끊김 · 15 초 안에 다시 붙으면 이어 감': 'Disconnected · resumes if reconnected within 15 s',
   '주의 60 °C': 'Caution 60 °C', '과열로 멈춤': 'Overheat stop', '80 °C 가까이 되면 스스로 주저앉습니다': 'Sits down by itself near 80 °C', '곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요': 'About to sit down to protect itself · sit it down to cool', '과열로 멈춤 · 50 도 아래까지 세우지 마세요': 'Overheat stop · do not stand it up until below 50 °C',
+  '식히는 중': 'Cooling down', '식히는 중 · 60 °C 아래에서 다시 걸음': 'Cooling · walks again below 60 °C', '임무 중 · 잠깐 식히는 중 · 60 °C 아래에서 다시 걷습니다': 'On mission · cooling down briefly · walks again below 60 °C',
   '관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다': 'Joint temperature shown by color · hover for values', '시뮬 로봇': 'Sim robot', '지도 위치 맞추기 전': 'Not aligned to the map yet', '지도 위치 맞추기': 'Align to map', '다시 맞추기': 'Align again', '담당자와 총괄만 맞출 수 있습니다': 'Only the owner or an admin can align', '승인된 지도가 없습니다. 지도 탭에서 먼저 승인하세요': 'No approved map. Approve one in the Maps tab first', '로봇이 선 자리를 누르고 머리 쪽으로 끄세요': 'Click where the robot stands and drag toward its head', '끌어서 방향을 바꿀 수 있습니다': 'Drag to change the heading', '지도 안을 누르세요': 'Click inside the map', '로봇이 멈춘 뒤 맞추세요': 'Stop the robot before aligning', '로봇이 맞추는 중': 'Robot is aligning', '로봇이 위치를 맞추지 못했습니다. 다시 찍으세요': 'The robot could not align. Pick the spot again', '지금 승인된 판이 아닙니다. 층을 다시 고르세요': 'Not the current approved map. Pick the floor again', '시뮬 로봇은 맞추지 않습니다': 'Sim robots are not aligned', '지도 위치를 맞췄습니다': 'Aligned to the map', '맞춤을 풀었습니다': 'Alignment cleared', '맞춤 약함': 'Weak match', '로봇 주변이 지도와 맞지 않습니다. 다시 맞추거나 지도를 확인하세요': 'The surroundings do not match the map. Align again or check the map', '지도 판이 바뀌었습니다. 위치를 다시 맞추세요': 'The map version changed. Align the robot again', '다시 찍기': 'Pick again', '맞출 층': 'Floor to align', '맞출 지도': 'Map to align', '맞추기': 'Align', '맞춤 풀기': 'Clear alignment', '이 서버에는 아직 지도 위치 맞추기가 없습니다': 'This server does not support map alignment yet', '현장 모름': 'Site unknown',
   '관절값이 없어 충전 자세(엎드림)로 그림': 'No joint values · drawn in charging pose (lying)',
   '관절값이 없어 자세 값(엎드림)으로 그림': 'No joint values · drawn from pose (lying)', '관절값이 없어 걷는 속도로 걷기 꼴을 그림': 'No joint values · walking drawn from speed', '돌아가기': 'Back',
@@ -1729,7 +1733,7 @@ export const EN: Record<string, string> = {
   // 다시 연결(W4 07:24)
   '다시 연결했습니다.': 'Reconnected.',
   // 고정 속도 측정(총괄 · 조정 18:36)
-  '측정': 'Measure', '손을 떼고 다시 누르세요': 'Release and press again', 'JSON 받기': 'Download JSON', '이 서버에서는 측정을 쓸 수 없습니다': 'Measurement is not available on this server', '이 로봇은 측정을 쓸 수 없습니다': 'Measurement is not available for this robot', '실제 로봇은 측정을 쓸 수 없습니다 · 시뮬 로봇에서 재세요': 'Measurement is not available for real robots · Use a sim robot', '정한 옆 속도로 10 초 동안 걷게 하고 보낸 명령 수를 남깁니다.': 'Walks sideways at a set speed for 10 s and logs the commands sent.', '옆 속도': 'Side speed', '마지막 측정': 'Last measurement', '이 창에서 잰 마지막 20 개 · 관절 · IMU · 오도메트리 자동 기록': 'Last 20 in this window · joints, IMU and odometry recorded automatically', '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.': 'Measure only while driving, unlocked, with no input held.',
+  '측정': 'Measure', '조종권을 받으면 잴 수 있습니다': 'Take control to measure', '손을 떼고 다시 누르세요': 'Release and press again', 'JSON 받기': 'Download JSON', '이 서버에서는 측정을 쓸 수 없습니다': 'Measurement is not available on this server', '이 로봇은 측정을 쓸 수 없습니다': 'Measurement is not available for this robot', '실제 로봇은 측정을 쓸 수 없습니다 · 시뮬 로봇에서 재세요': 'Measurement is not available for real robots · Use a sim robot', '정한 옆 속도로 10 초 동안 걷게 하고 보낸 명령 수를 남깁니다.': 'Walks sideways at a set speed for 10 s and logs the commands sent.', '옆 속도': 'Side speed', '마지막 측정': 'Last measurement', '이 창에서 잰 마지막 20 개 · 관절 · IMU · 오도메트리 자동 기록': 'Last 20 in this window · joints, IMU and odometry recorded automatically', '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.': 'Measure only while driving, unlocked, with no input held.',
   // 데모 표시는 시뮬만(A9 · 서버 409 DEMO_REQUIRES_SIMULATION)
   '데모 표시는 시뮬 로봇에만 켤 수 있습니다. 실기는 데모로 바꿀 수 없습니다.': 'Demo mode is only for sim robots. A real robot cannot be made a demo.',
   '첫 임무 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다': 'first mission · Add tasks and save, then you can simulate',
@@ -1749,7 +1753,7 @@ export const EN: Record<string, string> = {
   '시뮬 자리를 띄우거나 정리하는 중입니다 · 잠시 뒤 다시': 'The sim slot is starting or being cleaned up · try again shortly',
   '조종 중 · 넘기는 중 · 임무 중인 로봇은 보관할 수 없습니다': 'A robot that is being driven, handed over or on a mission cannot be archived',
   // 속도 한도(S19 · W3 · lead 15:54)
-  '기본': 'Default', '실제 로봇은 설정 › 안전의 속도 한도를 따릅니다': 'Real robots follow the speed limit in Settings › Safety', '망 이름 확인 중': 'Checking network name', '기본값으로 되돌렸습니다': 'Reset to defaults', '바뀐 값': 'Changed', '이름 · 담당 · 운용 조 · 충전 자리 · 연결은 그대로 둡니다.': 'Name, owner, shift, charge spot and link stay as they are.', '속도 한도 m/s(비우면 기본)': 'Speed limit m/s (empty = default)',
+  '기본': 'Default', '실제 로봇은 설정 › 안전의 속도 한도를 따릅니다': 'Real robots follow the speed limit in Settings › Safety', '망 이름 확인 중': 'Checking network name', '점검 상태': 'Inspection status', '신호 좋음': 'Good signal', '신호 보통': 'Fair signal', '기본값으로 되돌렸습니다': 'Reset to defaults', '바뀐 값': 'Changed', '이름 · 담당 · 운용 조 · 충전 자리 · 연결은 그대로 둡니다.': 'Name, owner, shift, charge spot and link stay as they are.', '속도 한도 m/s(비우면 기본)': 'Speed limit m/s (empty = default)',
   '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.': 'Enter a speed limit between 0.2 and 1.5 m/s. Leave it empty for the default.',
   '속도 한도를 바꿨습니다.': 'Speed limit changed.', '속도 한도를 기본으로 돌렸습니다.': 'Speed limit set back to the default.',
   // A7 순정 · 저수준 표시(lead 16:55)
@@ -1905,8 +1909,12 @@ export const EN: Record<string, string> = {
   '출동 · 걸린 시간 합': 'Runs · total time', '겹침 · 같은 길 2 m 안': 'Overlap · same path within 2 m', '충전소 입구 몰림 · 1 분 안': 'Dock entrance crowding · within 1 min',
   '횟수': 'Runs', '한 번': 'Per run', '처음 ~ 끝': 'First ~ last', '끝 모름': 'End unknown', '임무별 예행': 'Rehearsal by mission', '지점별 예행과 실제': 'Rehearsal and actual per point',
   '실제 임무가 끝나면': 'When the real mission ends', '같은 양식으로 실제 임무 보고서가 생기고, 지점마다 이 예행과 맞대어 기록 탭에서 봅니다.': 'A real mission report in the same format is made and compared with this rehearsal point by point in the History tab.',
-  '그래도 배정': 'Assign anyway', '모두 배정되어 있습니다': 'Everything is already assigned',   // 예행 「이대로 배정」(팀장 12/07 01:52)
-  '이 예행의 근거': 'Basis of this rehearsal', '기록 탭에서 보기': 'View in History', '실제 임무가 끝나면 고를 수 있습니다': 'Available once a real mission ends',
+  '같은 로봇의 다른 일정과 겹칩니다.': 'It overlaps another schedule for the same robot.', '오른쪽 입력이 이 예행 때와 다릅니다 · 새로 예행한 뒤 배정하세요': 'The input on the right differs from this rehearsal · Rehearse again before assigning', '새로 예행': 'Rehearse again', '배정 확인': 'Confirm assignment', '그래도 배정': 'Assign anyway', '모두 배정되어 있습니다': 'Everything is already assigned',   // 예행 「이대로 배정」(팀장 12/07 01:52)
+  '이 예행의 근거': 'Basis of this rehearsal', '기록 탭에서 보기': 'View in History', // 하루 실제 보고서(팀장 12/08 02:41): 기록 탭 하루 예행 보고서의 「실제」 · 「예행 | 실제」
+  '실제 실행을 받지 못했습니다.': 'Could not load actual runs.', '실제 실행을 받는 중…': 'Loading actual runs…', '실패 · 취소 까닭': 'Failure · cancel reasons',
+  '그날 이 층에서 시작한 실제 실행이 없습니다.': 'No actual runs started on this floor that day.', '예행 횟수': 'Rehearsal count', '실제 횟수': 'Actual count', '횟수 차이': 'Count diff',
+  '예행 한 번': 'Rehearsal per run', '실제 한 번': 'Actual per run', '시간 차이': 'Time diff', '실제에서 재지 않음': 'Not measured in actual runs', '실제 출동 없음': 'No actual runs',
+  '완료 · 실패 · 취소': 'Done · failed · canceled',
   '서버에 저장 자리가 아직 없어 이 브라우저에만 두었습니다. 같은 브라우저 기록 탭에서 봅니다.': 'The server has no place to save this yet, so it is kept in this browser only. View it in the History tab of the same browser.',
   '저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.': 'Could not save. Check the browser storage.',
   '예행(모의 실행)과 실제를 같은 지점끼리 한 줄로': 'Rehearsal (simulation) and actual, point by point',
@@ -1997,7 +2005,7 @@ export const EN: Record<string, string> = {
 };
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
 const en0 = (t: string) => EN[t.trim()] ?? t;
-const LV: Record<string, string> = { 위험: 'Danger', 경고: 'Warning', 주의: 'Caution', '과열로 멈춤': 'Overheat stop' };
+const LV: Record<string, string> = { 위험: 'Danger', 경고: 'Warning', 주의: 'Caution', '과열로 멈춤': 'Overheat stop', '식히는 중': 'Cooling down' };
 const SIDE: Record<string, string> = { '왼쪽 앞다리': 'Front-left', '오른쪽 앞다리': 'Front-right', '왼쪽 뒷다리': 'Rear-left', '오른쪽 뒷다리': 'Rear-right', '앞 왼': 'Front-left', '앞 오른': 'Front-right', '뒤 왼': 'Rear-left', '뒤 오른': 'Rear-right' };
 /** 정지 잠금 까닭(서버 latch_reason 화면 글 · proto/u5 LATCH_WHY) */
 const LOCK_WHY: Record<string, string> = { '기동 잠금': 'boot latch', '사람 정지': 'stopped by a person', 넘어짐: 'fall', '연결 끊김': 'link lost', '장치 고장': 'device fault', '권한 확인 늦음': 'permission check late', '조종권 끝남': 'control ended', 기타: 'other', '까닭 미상': 'reason unknown' };
@@ -2032,15 +2040,60 @@ const low = (x: string) => { const w = part(x); return w === x ? x : w.charAt(0)
 const reason = (t: string): string => (part(t.trim()) !== t.trim() ? part(t.trim()) : t.split(' · ').map((x) => { const k = x.trim(), w = part(k); if (w !== k) return w; const n = [...NAMES].sort((a, b) => b.length - a.length).find((n) => k.startsWith(`${n} `)); return n ? `${n} ${part(k.slice(n.length + 1))}` : k; }).join(' · '));   // 「 · 」 가 든 알려진 사유는 통째로 먼저(쪼개지 않음)
 /** 「 · 」 로 이은 글: 조각이 모두 바뀌면 이어 붙임. 마지막 조각 하나만 한글 그대로(이름 · 서버 값)여도 앞 조각이 둘 넘게 바뀌었으면 씀 */
 const join = (s: string): string => { const ps = s.split(' · '), out = ps.map(part), miss = out.map((o, i) => /[가-힣]/.test(o) && o === ps[i]); const n = miss.filter(Boolean).length; return n === 0 || (n === 1 && miss[miss.length - 1] && ps.length >= 3) ? out.join(' · ') : (null as unknown as string); };
+/** 임무 · 경로 이름 낱말(장부 v2 N8 · 12/07 공개 임무 탭: 씨앗 시나리오 이름 「F-H 가스 측정 · 공정 E · 변전소 둘레」 가 영어 설정에서 한글로 남음).
+ *  조각(「 · 」 사이) 하나를 빈칸 낱말로 나눠 긴 말부터 맞춤. 한글 낱말이 하나라도 남으면 통째로 그대로(사용자가 지은 이름 · 모르는 글은 건드리지 않음) */
+const MISSION_WORDS: Record<string, string> = {
+  '교대 순찰': 'Shift patrol', '야간 순찰': 'Night patrol', '공정 순찰': 'Process patrol', '누수 순찰': 'Leak patrol', '순찰': 'patrol',
+  '가스 측정': 'Gas measurement', '가스 점검': 'Gas check', '게이지 읽기': 'Gauge reading', '계기 점검': 'Instrument check', '점검 순회': 'inspection round', '확인': 'check',
+  '공정동': 'Process building', '공정': 'Process', '공장': 'Plant', '변전소': 'Substation', '변전': 'Substation', '발전': 'Generator', '전력': 'Power', '통신실': 'Comms room',
+  '상수': 'Water supply', '난방실': 'Boiler room', '둘레': 'perimeter', '남측': 'South', '북측': 'North', '동측': 'East', '서측': 'West', '서편': 'West',
+  '남쪽': 'south', '북쪽': 'north', '동쪽': 'east', '서쪽': 'west', '동서': 'East-west', '가운데 두 통로': 'Two center aisles', '통로': 'aisle', '벽': 'wall',
+  '창고': 'Warehouse', '사무동': 'Office building', '소방서': 'Fire station', '출입': 'entrance', '출입구': 'Entrance', '입구': 'Entrance', '정비': 'Maintenance',
+  '탱크 마당': 'Tank yard', '탱크': 'Tanks', '구형 저장': 'Spherical storage', '폐수': 'Wastewater', '가스 설비': 'gas equipment', '설비': 'equipment',
+  '주도로': 'Main road', '출하장': 'Shipping area', '철골 계단': 'Steel stairs', '냉각탑': 'Cooling tower', '반응기': 'Reactor', '작업대': 'platform', '오르내림': 'climb',
+  '지붕 배관': 'Roof piping', '한 바퀴': 'loop', '남 배관 건너 계단 앞': 'Stairs across south piping', '계단실과 서쪽 길': 'Stairwell and west path',
+  '출입구와 칸막이 문': 'Entrances and partition doors', '구간': 'section', '방화문': 'Fire door', '서문': 'West gate', '배관대': 'Pipe rack', '계기': 'instruments',
+  '점군': 'point cloud', '조명 구간': 'lighting section', '저녁 교대 직전': 'Before evening shift change', '점심': 'Lunch', '북쪽 길': 'North path', '경로 막힘)': 'route blocked)',
+  '시계 방향 세 방': 'three rooms clockwise', '학습 지형 차례 넘기': 'Training terrain in turn', '철골 3 층 밸브': 'Steel frame floor 3 valves',
+  '배터리 교체': 'Battery swap', '충전소': 'Charging station', '(정비동 옆)': '(next to maintenance building)', '충전 기다림 칸': 'Charging wait bay',
+  '빈 공간': 'Open area', '장애물': 'Obstacle', '초안': 'Draft', '제안': 'Proposed',
+};
+const MISSION_KEYS = Object.keys(MISSION_WORDS).map((k) => k.split(' ')).sort((a, b) => b.length - a.length);
+/** 「 · 」 없는 조각 하나 → 영어 · 한글 낱말이 남으면 null */
+export const missionPiece = (t: string): string | null => {
+  const ws = t.trim().split(/\s+/), out: string[] = [];
+  for (let i = 0; i < ws.length;) {
+    const k = MISSION_KEYS.find((ks) => ks.every((w, j) => ws[i + j] === w));
+    if (k) { out.push(MISSION_WORDS[k.join(' ')]); i += k.length; continue; }
+    const w = ws[i], code = /^([A-Z]-[A-Z0-9]+)\/우회$/.exec(w), fl = /^(\d+)층$/.exec(w);
+    if (code) out.push(`${code[1]}/Detour`); else if (fl) out.push(`Floor ${fl[1]}`); else if (/[가-힣]/.test(w)) return null; else out.push(w);
+    i += 1;
+  }
+  return out.join(' ');
+};
 /** 값이 섞인 글(숫자 · 이름 · 시각). 위에서부터 처음 맞는 것 하나 */
 /** 안쪽 글도 사전 · 규칙으로 (규칙 표는 아래 · 부를 때 읽음) */
-const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) return EN[k]; for (const [re, f] of EN_RULES) { const g = re.exec(k); if (g) return f(g); } return t; };
+const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) return EN[k]; for (const [re, f] of EN_RULES) { const g = re.exec(k); if (g) return f(g) ?? t; } return t; };
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 const P4_VIEW: Record<string, string> = { 카메라: 'Camera', 라이다: 'Lidar', 깊이: 'Depth', 지도: 'Map', '3D': '3D' };
 const P4_STREAM: Record<string, string> = { '앞 카메라': 'Front camera', 라이다: 'Lidar', 깊이: 'Depth', IMU: 'IMU' };
 const durEn = (t: string) => t.replace(/(\d+) 시간/g, '$1 h').replace(/(\d+) 분/g, '$1 min').replace(/(\d+) 초/g, '$1 s');
+/** 예행 「이대로 배정」 문제 예상 한 줄(missionreport riskLine) 조각을 영어로 */
+const riskEn = (t: string) => t.split(' · ').map((x) => { let g = /^겹침 (\d+) 곳$/.exec(x); if (g) return `${g[1]} overlaps`;
+  g = /^충전소 입구 몰림 (\d+) 번$/.exec(x); if (g) return `${g[1]} dock entrance crowding`;
+  g = /^끝 배터리 (\d+) % 아래 (\d+) 번$/.exec(x); if (g) return `${g[2]} end battery below ${g[1]} %`; return x; }).join(' · ');
+/** 서버 까닭 글: 사전 → 규칙(앞 규칙부터 · 부를 때 EN_RULES 가 이미 있음) · 없으면 그대로 */
+// 규칙이 null 을 돌려주면(N8 이름 규칙 등) 다음 규칙 · 끝까지 없으면 원문(Codex 재검수 N8 합침 막음 1)
+const whyEn = (t: string): string => { if (EN[t] != null) return EN[t]; for (const [re, f] of EN_RULES) { const g = re.exec(t); if (g) { const o = f(g) as string | null; if (o != null) return o; } } return t; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 예행 「이대로 배정」(팀장 12/07 01:52 · Codex VERIFY-UIOWNER 막음 3)
+  [/^이대로 배정 · (\d+) 건$/, (m) => `Assign as rehearsed · ${m[1]}`],
+  [/^예행에서 (.+) 예상$/, (m) => `Rehearsal expects ${riskEn(m[1])}`],
+  [/^예행에서 (.+) 이 예상됩니다\. 그래도 (\d+) 건을 이대로 배정할까요\?$/, (m) => `Rehearsal expects ${riskEn(m[1])}. Assign ${m[2]} as rehearsed anyway?`],
+  [/^(\d+) 건을 실제 배정으로 확정했습니다\.$/, (m) => `Confirmed ${m[1]} as real assignments.`],
+  [/^(\d+) 건 배정 · (\d+) 건 못 함 · ([\s\S]*)$/, (m) => `${m[1]} assigned · ${m[2]} failed · ${whyEn(m[3])}`],
+
   // Codex 재검증 06:51 · 조각으로 나뉘던 글을 한 마디로 묶은 문장들
   [/^방향 (-?\d+)°$/, (m) => `Heading ${m[1]}°`],
   [/^방향 (-?\d+)° · 지도 모름$/, (m) => `Heading ${m[1]}° · map unknown`],
@@ -2211,7 +2264,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^지난 점검이 끝난 시각 (\d{2}:\d{2}|--:--)$/, (m) => `Last inspection ended at ${m[1]}`],
   [/^겹치지 않고 시작할 수 있는 시각 (\d{2}:\d{2}|--:--)$/, (m) => `No overlap from ${m[1]}`],
   // 일정 칸 title(GATE c2878d44 X01): 「임무 이름 · 08:15~09:00 · 확정」 · 이름은 사전에 있으면 바꾸고 없으면 그대로(사용자 이름)
-  [/^(.+) · (\d{2}:\d{2}~\d{2}:\d{2}) · (확정|작성 중|배터리 교체|점검|진행 중)(?: · 실패 (\d+) 번)?$/, (m) => `${part(m[1])} · ${m[2]} · ${EN[m[3]] ?? m[3]}${m[4] ? ` · failed ${m[4]} ${m[4] === '1' ? 'time' : 'times'}` : ''}`],   // 실패 꼬리(임무 일정 칸 title · N8)
+  [/^(.+) · (\d{2}:\d{2}~\d{2}:\d{2}) · (확정|작성 중|배터리 교체|점검|진행 중)(?: · 실패 (\d+) 번)?$/, (m) => `${placeOne(m[1])} · ${m[2]} · ${EN[m[3]] ?? m[3]}${m[4] ? ` · failed ${m[4]} ${m[4] === '1' ? 'time' : 'times'}` : ''}`],   // 실패 꼬리(임무 일정 칸 title · N8)
   [/^저장하면 (\d+) 일보다 오래된 영상이 지워지고, 지운 영상은 되살릴 수 없습니다\.$/, (m) => `Once saved, videos older than ${m[1]} days are deleted, and deleted videos can't be recovered.`],
   [/^시뮬 로봇을 만들었습니다\. 이름을 저장하지 못했습니다\. (.+)$/, (m) => `Sim robot created. Could not save its name. ${part(m[1])}`],
   [/^(\d+)층$/, (m) => `Floor ${m[1]}`],
@@ -2269,7 +2322,6 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+) 시간(?: (\d+) 분)?$/, (m) => `${m[1]} h${m[2] ? ` ${m[2]} min` : ''}`], [/^(\d+) 분$/, (m) => `${m[1]} min`],   // 중복 점검 기준(orgbusy durText)
   [/^([^·]+) 지우기$/, (m) => `Remove ${m[1]}`],   // 혼잡 막대 지우기 단추
   [/^(.+?) ?(?:을|를) 일으킬까요\?$/, (m) => `Stand ${m[1]} up?`],
-  [/^(.+) 정지 잠금을 풀고 조종을 시작할까요\?$/, (m) => `Release the stop lock on ${m[1]} and start driving?`],   // W95 robotu4 UNLOCK_GO_ASK   // 다시 시작 확인 창(u4_10 · robotact RESTART_ASK)
   [/^로봇 (\d+) 대 연결$/, (m) => `${m[1]} robots connected`],
   [/^내 로봇 (\d+) 대 연결$/, (m) => `${m[1]} of my robots connected`],
   [/^([^가-힣]+) 정지$/, (m) => `Stop ${m[1]}`],
@@ -2320,16 +2372,16 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^사건 (\d+) 건 이상$/, (m) => `${m[1]}+ events`],
   [/^오늘 · (\d+)월 (\d+)일$/, (m) => `Today · ${m[1]}/${m[2]}`],
   [new RegExp(`^(?:(위험|경고|주의) · )?정지 잠금 · (${Object.keys(LOCK_WHY).join('|')})$`), (m) => `${m[1] ? `${LV[m[1]]} · ` : ''}Stop latched · ${LOCK_WHY[m[2]]}`],
-  [/^(위험|경고|주의|과열로 멈춤) · (.+ 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `${LV[m[1]]} · ${joint(m[2])} ${heatVals(m[3])}`],
+  [/^(위험|경고|주의|과열로 멈춤|식히는 중) · (.+ 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `${LV[m[1]]} · ${joint(m[2])} ${heatVals(m[3])}`],
   [/^((?:(?:앞|뒤|오른|왼) )?(?:고관절|허벅지|종아리|관절) (?:두|세|네|\d+) 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `${joint(m[1])} ${heatVals(m[2])}`],
   // GATE bd265a1e X01: 칩 · 카드는 이름 몫과 온도 몫을 따로 그림(proto/u5 heatGroup) · 「관절 세 곳」 · 「가장 높음 68 °C」 홀로
   [/^((?:(?:앞|뒤|오른|왼) )?(?:고관절|허벅지|종아리|관절) (?:두|세|네|\d+) 곳)$/, (m) => joint(m[1])],
   [/^가장 높음 ([\d.]+) ?°C$/, (m) => `highest ${m[1]} °C`],
   [/^(.+?)이 조종 중이라 누를 수 없습니다$/, (m) => `${m[1] === '다른 운영자' ? 'Another operator' : m[1].replace(/ 님$/, '')} is driving · not available`],
-  [/^관절 (위험|주의|과열로 멈춤) · (.+ 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `Joint ${LV[m[1]]} · ${joint(m[2])} ${heatVals(m[3])}`],
-  [/^관절 (위험|주의|과열로 멈춤) · (.+) (\d+) °C$/, (m) => `Joint ${LV[m[1]]} · ${joint(m[2])} ${m[3]} °C`],
-  [/^(위험|경고|주의|과열로 멈춤) · (.+) (\d+) °C$/, (m) => `${LV[m[1]]} · ${joint(m[2])} ${m[3]} °C`],
-  [/^(.+) (\d+) °C · (위험|경고|주의|과열로 멈춤)$/, (m) => `${joint(m[1])} ${m[2]} °C · ${LV[m[3]]}`],
+  [/^관절 (위험|주의|과열로 멈춤|식히는 중) · (.+ 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `Joint ${LV[m[1]]} · ${joint(m[2])} ${heatVals(m[3])}`],
+  [/^관절 (위험|주의|과열로 멈춤|식히는 중) · (.+) (\d+) °C$/, (m) => `Joint ${LV[m[1]]} · ${joint(m[2])} ${m[3]} °C`],
+  [/^(위험|경고|주의|과열로 멈춤|식히는 중) · (.+) (\d+) °C$/, (m) => `${LV[m[1]]} · ${joint(m[2])} ${m[3]} °C`],
+  [/^(.+) (\d+) °C · (위험|경고|주의|과열로 멈춤|식히는 중)$/, (m) => `${joint(m[1])} ${m[2]} °C · ${LV[m[3]]}`],
   [/^(.+?)이? (\d+) °C 입니다\.$/, (m) => `${joint(m[1])} is ${m[2]} °C.`],
   [/^((?:왼쪽|오른쪽) (?:앞|뒷)다리 \S+|(?:앞|뒤) (?:오른|왼) \S+) (\d+) °C$/, (m) => `${joint(m[1])} ${m[2]} °C`],
   [/^((?:왼쪽|오른쪽) (?:앞|뒷)다리 \S+|(?:앞|뒤) (?:오른|왼) \S+)$/, (m) => joint(m[1])],
@@ -2526,7 +2578,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+)번 단계 끌어 옮기기$/, (m) => `Drag step ${m[1]}`],
   [/^실행 불가 · (.+)$/, (m) => `Cannot run · ${part(m[1])}`],
   [/^(.+) (앞|다음) 쪽$/, (m) => `${m[2] === '앞' ? 'Previous' : 'Next'} page · ${part(m[1])}`],
-  [/^접근 금지 구역 (.+)$/, (m) => `No-go zone ${m[1]}`],
+  [/^접근 금지 구역 (.+)$/, (m) => `No-go zone ${m[1].replace(/^금지 구역 /, '')}`],   // 이름이 「금지 구역 1」 이면 「No-go zone 1」(12/07 공개: 「No-go zone 금지 구역 1」)
   [/^· 다른 층 지점 (\d+)$/, (m) => `· ${m[1]} points on other floors`],
   [/^오늘 (\d+) 번$/, (m) => `${m[1]} today`],
   [/^· 오늘 (\d+) 번$/, (m) => `· ${m[1]} today`],
@@ -2538,7 +2590,8 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^출입 금지 (\d+) 곳$/, (m) => `${m[1]} no-entry zones`],
   [/^로봇 일정을 받지 못했습니다\. (.+)$/, (m) => `Could not load robot schedules. ${part(m[1])}`],
   [/^접근 금지 구역을 지납니다\((\d+) 곳\)\. 지점을 옮기세요\.$/, (m) => `Crosses no-go zones (${m[1]}). Move the points.`],
-  [/^(.+) 할 일$/, (m) => `${m[1]} tasks`],
+  [/^(.+) 일정에 넣기$/, (m) => `Add to ${m[1]} schedule`],   // 빈 일정 칸 단추(로봇 이름 그대로 · N8 03:39)
+  [/^(.+) 할 일$/, (m) => `${JOIN.test(m[1]) ? placeOne(m[1]) : missionPiece(m[1]) ?? m[1]} tasks`],   // 임무 이름도 영어로(N8 Codex 03:38 · 할 일 목록 aria)
   [/^방금 넣은 「(.+)」 까지 더하면$/, (m) => `Including the just-added ${part(m[1])},`],
   [/^배터리 (\d+) %$/, (m) => `Battery ${m[1]} %`],
   [/^첫 지점과 ([\d.]+) m$/, (m) => `${m[1]} m from the first point`],
@@ -2562,7 +2615,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+) ~ 끝나지 않음$/, (m) => `${m[1]} ~ not finished`],
   [/^시나리오를 마쳤습니다 · 지점 (\d+)\/(\d+)$/, (m) => `Scenario finished · point ${m[1]}/${m[2]}`],
   [/^시작 전 준비 단계에서 끝나 서버 기록에 남지 않았습니다\(기록되지 않은 (실패|실행)\) · 기록 탭에서 찾을 수 없습니다\.$/, (m) => `It ended in preparation before starting, so the server has no record (unrecorded ${m[1] === '실패' ? 'failure' : 'run'}) · it cannot be found in the History tab.`],
-  [/^(.+) 경로 · (.+)$/, (m) => `${part(m[1])} route · ${placeEn(m[2]) !== m[2] ? placeEn(m[2]) : m[2].split(' · ').map((x) => placeEn(x)).join(' · ')}`],   // 뒤 층 조각도 지도 이름 길로(Codex 재검증 07:41 · M17)
+  [/^(.+) 경로 · (.+)$/, (m) => `${placeOne(m[1])} route · ${placeEn(m[2]) !== m[2] ? placeEn(m[2]) : m[2].split(' · ').map((x) => placeEn(x)).join(' · ')}`],   // 뒤 층 조각도 지도 이름 길로(Codex 재검증 07:41 · M17)
   [/^(.+) (시뮬|실제) · 지금 자리$/, (m) => `${m[1]} ${m[2] === '시뮬' ? 'sim' : 'real'} · current position`],
   [/^서버 · 로봇(?: (\d+) ms)?$/, (m) => `Server · robot${m[1] ? ' ' + m[1] + ' ms' : ''}`],
   [/^오늘 (\d+) 번 · (.+)$/, (m) => `${m[1]} today · ${m[2]}`],
@@ -2798,7 +2851,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^라이다 3D · 높이별 색 (상자|점)( · 끌어서 돌리기, 휠·두 손가락 확대)?(, 오른쪽 끌기·Shift\+끌기 옮기기)?$/, (m) => `Lidar 3D · height colors, ${m[1] === '상자' ? 'boxes' : 'points'}${m[2] ? ' · drag to rotate, wheel or two fingers to zoom' : ''}${m[3] ? ', right-drag or Shift+drag to pan' : ''}`],   // 지금 lidar3d 이름은 옮기기 없는 꼴(GATE 058372ea · 한글 남음)
   [/^라이다로 그린 지도 · 위에서 본 그림(\(끌어서 옮기고 휠로 확대\))?$/, (m) => `Lidar map · top view${m[1] ? ' (drag to pan, wheel to zoom)' : ''}`],
   [/^(.+) 카메라$/, (m) => `${part(m[1])} camera`],
-  [/^관절 (위험|경고|주의|과열로 멈춤)$/, (m) => `Joint ${part(m[1])}`],
+  [/^관절 (위험|경고|주의|과열로 멈춤|식히는 중)$/, (m) => `Joint ${part(m[1])}`],
   [/^(.+) · ([^·]+) · 할 일 (\d+) \/ (\d+)$/, (m) => `${m[1]} · ${part(m[2])} · Task ${m[3]} / ${m[4]}`],
   [/^([^·]+) · 할 일 (\d+) \/ (\d+)$/, (m) => `${m[1]} · Tasks ${m[2]} / ${m[3]}`],
   [/^전체화면 안 됨\((.+)\) · 큰 칸으로 보입니다$/, (m) => `Full screen unavailable (${part(m[1])}) · shown in a large pane`],
@@ -2908,6 +2961,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(아침 교대|출근 집중|점심 집중|저녁 교대) (\d{1,2}:\d{2}~\d{1,2}:\d{2})$/, (m) => `${EN[m[1]]} ${m[2]}`],
   [/^(.+) 타일$/, (m) => `${m[1]} tile`],
   [MAP_PAIR, (m) => { const p = placeEn(m[0]); return p === m[0] ? (null as unknown as string) : p; }],   // 「건물 층」 지도 이름(M17)
+  [/^[^·]*[가-힣][^·]*$/, (m) => missionPiece(m[0]) as string],   // 임무 이름 조각(N8 · 12/07) · 다 못 옮기면 null = 그대로
   [JOIN, (m) => join(m[0])],
 ];
 
@@ -2918,6 +2972,6 @@ function enSentence(s: string): string | null {
   if (who) return `${who[1]} is driving.`;
   const v = EN[s] ?? (EN[bare] != null ? `${EN[bare].replace(/[.]$/, '')}.` : null);
   if (v != null) return v;
-  for (const [re, f] of EN_RULES.slice(2)) { const g = re.exec(bare); if (g) return `${f(g).replace(/[.]$/, '')}.`; }
+  for (const [re, f] of EN_RULES.slice(2)) { const g = re.exec(bare); if (g) { const v = f(g); return v == null ? null : `${v.replace(/[.]$/, '')}.`; } }
   return null;
 }

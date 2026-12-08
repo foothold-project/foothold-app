@@ -4,7 +4,10 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 /** 한 하루 모의 실행의 재생 상태. t = w0 때의 모의 시각 · running 이면 지금 모의 시각 = t + (지금 - w0) × speed(끝에서 멈춤) */
-export type DayRun = { floor: string; map: string; t0: number; end: number; t: number; w0: number; speed: number; running: boolean; reportId: string | null };
+export type DayRun = { floor: string; map: string; t0: number; end: number; t: number; w0: number; speed: number; running: boolean; reportId: string | null;
+  /** 「이대로 배정」 대상: 저장한 보고서의 scope.slot_ids · 그때 오른쪽 입력 칸(돌아와도 이 범위로만 · Codex VERIFY-UIOWNER2 막음 1 · 2) */ scope?: string[]; draft?: import('../../contracts/ts').ScheduleSlot | null;
+  /** 저장한 보고서 그대로(돌아와도 최신 일정으로 다시 계산하지 않음 · Codex VERIFY-UIOWNER2 재검수 막음 2) */ report?: import('./screens/rehearsereport').MissionReport;
+  /** 이 보고서로 이미 확정한 칸 id(돌아와도 다시 제안하지 않음 · Codex 06:50 막음) */ done?: string[] };
 let cur: DayRun | null = null;
 const subs = new Set<() => void>();
 const emit = () => { for (const f of subs) f(); };

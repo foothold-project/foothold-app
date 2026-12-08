@@ -29,6 +29,7 @@ export type Robot = { id: string; name: string; owner: string; ownerName?: strin
   measureVy?: boolean;
   /** 서버 RobotSummary.agent_version · agent_seen_at · last_ssid(B2.3 로봇 설정 「연결」 · 실기만 · 서버 fix/b23-robot-link-1203). 받지 못하면 null · 옛 서버면 칸 없음 = null */
   agentVersion?: string | null; agentSeenAt?: string | null; lastSsid?: string | null;
+  /** 서버 RobotSummary.wifi_signal(실기 · 데모 · 서버 fix/public-settings-check-srv-2327). 받지 못하면 null */ wifiSignal?: 'GOOD' | 'FAIR' | 'WEAK' | null;
   battery: number | null; online: boolean; seenAt: string; status: Status | null; mission?: string;
   /** 서버 요약 current_run 그대로(임무 이름 · 진행) · 없으면 null */
   run?: CurrentRun | null;
@@ -163,8 +164,10 @@ export const toRobot = (r: RobotSummary, sims: string[] = []): Robot => ({
 });
 // B2.3 실기 연결 정보(계약 생성물에 오기 전이라 선택 칸으로 읽음 · 글자가 아니거나 비면 null)
 const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
-const linkOf = (r: RobotSummary) => { const x = r as { agent_version?: unknown; agent_seen_at?: unknown; last_ssid?: unknown };
-  return { agentVersion: str(x.agent_version), agentSeenAt: str(x.agent_seen_at), lastSsid: str(x.last_ssid) }; };
+const SIGNALS = ['GOOD', 'FAIR', 'WEAK'] as const;
+const linkOf = (r: RobotSummary) => { const x = r as { agent_version?: unknown; agent_seen_at?: unknown; last_ssid?: unknown; wifi_signal?: unknown };
+  return { agentVersion: str(x.agent_version), agentSeenAt: str(x.agent_seen_at), lastSsid: str(x.last_ssid),
+    wifiSignal: SIGNALS.find((v) => v === x.wifi_signal) ?? null }; };
 // status_since: 서버 RobotSummary 의 선택 칸(계약 생성물에 오기 전이라 여기서 선택 칸으로 읽음)
 const sinceOf = (r: RobotSummary & { status_since?: string | null }) => (typeof r.status_since === 'string' && r.status_since ? { status: r.status, at: r.status_since } : null);
 /** 임시 예행 로봇(내 것만 서버가 줌): 목록 · 관제 · 근무조 · 로봇 탭에 넣지 않고 시뮬 보기만 이 배열을 씀 */

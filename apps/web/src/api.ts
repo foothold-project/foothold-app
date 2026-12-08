@@ -418,6 +418,9 @@ export const api = {
   estimate: (p: EstimateRequest, cancel?: AbortSignal) => call<Estimate>('POST', '/estimates', p, { cancel }),
   /** 예행 · 실제 임무 보고서(fh.mission-report/1). 같은 id 다시 = 409 MISSION_REPORT_EXISTS. 옛 서버(칸 없음)는 404 → 부른 쪽이 이 브라우저에만 둠 */
   missionReports: (q: URLSearchParams, cancel?: AbortSignal) => call<MissionReportList>('GET', `/mission-reports?${q}`, undefined, { cancel }),
+  /** 하루 실제 보고서(GET /runs/day-report · 읽기 전용): 한 층 · 운영일 [from, to) 에 시작한 실행 묶음 + 실제 자취로 잰 겹침 · 입구 몰림. 하루 자취를 서버가 세므로 길게 기다림 */
+  runDay: (floor: string, from: string, to: string, cancel?: AbortSignal) =>
+    call<import('../../contracts/ts').RunDayReport>('GET', `/runs/day-report?${new URLSearchParams({ floor_id: floor, from, to })}`, undefined, { cancel, ms: 30_000 }),
   saveMissionReport: (p: MissionReportWrite, cancel?: AbortSignal) => call<MissionReportRecord>('POST', '/mission-reports', p, { cancel }),
   // 배정(05 §6.4, S5b). 총괄 = 바로 ACTIVE, 운영 관리자 = PENDING + 시나리오 배정 결재. 남의 로봇 403, 없음 404, 같은 로봇·판이 ACTIVE·PENDING 이면 409 ASSIGNMENT_EXISTS, 보관 시나리오 422
   /** robot 없음 = 조직 전체(서버에 시나리오 거르기가 없어 부른 쪽이 scenario_id 로 거른다). archived = 휴지통·삭제된 시나리오의 배정 이력까지(§5.1 — scenario_id·판 null) */

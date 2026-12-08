@@ -47,7 +47,7 @@ describe('시안 밝은 판 light.pv.css', () => {
   it('어둠 판 상태 표지(dark.pv.css): 경고 칸 #FF4D4F 12 % · 「과열」 #FF4D4F 바탕 검은 글자 · 예행 #4C9BFF 점선', () => {
     const dk = readFileSync(join(__dirname, '..', 'proto', 'dark.pv.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const r = Object.fromEntries([...dk.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1].trim(), m[2]]));
-    expect(Object.keys(r)).toEqual(['.proto .warncell', '.proto .warntag', '.proto .rehearse:not(.btnp)']);
+    expect(Object.keys(r)).toEqual(['.proto .warncell', '.proto .warntag', '.proto .rehearse:not(.btnp)', '.proto [data-dim-seg]:not(.mx-seg)', '.proto [data-dim-seg] button', '.proto [data-dim-seg]:not(.mx-seg) button', '.proto [data-dim-seg] button[aria-pressed="true"]', '.proto [data-dim-seg] button:disabled']);   // 넷째부터 = 2D · 3D 전환 두 판 공통(12/07 12:14 · dimseg-1207)
     expect(r['.proto .warncell']).toBe('background:rgba(255,77,79,.12);border:1px solid #FF4D4F');
     expect(r['.proto .warntag']).toBe('background:#FF4D4F;color:#000000');
     expect(r['.proto .rehearse:not(.btnp)']).toBe('border:1px dashed #4C9BFF;color:#4C9BFF');

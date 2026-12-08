@@ -67,8 +67,8 @@ function serve(...ids: string[]) {
   act(() => { w.open(); ids.forEach((id) => push(id)); });
 }
 const drive = () => $('[data-u4-drive]')!;
-/** 잠긴 채 조종권만 받음 (한 번 누름은 받고 바로 풀어 버리므로, 잠금 중 화면을 보는 시험은 이 길) */
-const take = () => { act(() => { rt0.take('r7', false); }); tick(100); };
+/** 내 조종권 · 정지 잠김(조종 중 STOP 뒤와 같은 자리). 12/07 부터 「조종 시작」 은 받기와 풀기를 한 번에 하므로 잠긴 채 쥔 상태는 lease 프레임으로 둔다 */
+const take = () => { act(() => { w.recv(lease('r7', PARK, 'L-own')); }); tick(100); };
 
 describe('W133 (1) 정지 뒤 「힘 빼기」 한국어 하나', () => {
   it('잠금 · 내 조종 · 서 있음 → 「힘 빼기」 · 영어판은 Damping 그대로', () => {
@@ -100,9 +100,9 @@ describe('W133 (2) 조종 단추 한 자리', () => {
     expect(w.of('lease.release').length).toBe(1);
     expect(drive().textContent).toBe('조종 시작');
   });
-  it('섬 「조종 시작」 누름 → (확인 창 없음) unlock 한 번 · 풀린 뒤 조종 중 = 같은 단추 「조종 놓기」', () => {
+  it('섬 「조종 시작」 누름 → 창 없이 unlock 한 번 · 풀린 뒤 조종 중 = 같은 단추 「조종 놓기」', () => {
     mount('u-park'); serve('r7'); take();
-    click($('[data-u4-isle-go]')!); goIf(); tick(100);
+    click($('[data-u4-isle-go]')!); tick(100);
     expect(w.of('unlock').length).toBe(1);
     expect(w.of('lease.release').length).toBe(0);
     expect(drive().getAttribute('data-u4-drive')).toBe('mine');

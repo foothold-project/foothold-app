@@ -23,6 +23,7 @@ import { keptMission } from './keep';
 import { oldScenario } from '../menu';   // 11-29 keep.ts 로(App 이 이 화면 없이 쓰게)
 import { KIND_NAME, robotKind } from '../fleetorder';
 import { RELOAD_MS, transient } from './field-settings';
+import { OPS_TZ, opsDate } from './rehearsereport';
 /** 목록 한 쪽을 기다리는 한도(ms): 넘으면 TIMEOUT 으로 끊고 위 간격으로 다시 받는다 */
 const LIST_MS = 20_000;
 export { keptMission };
@@ -445,10 +446,27 @@ export async function activeAssignment(rid: string, scen: string, ver: number, c
   return made.id;
 }
 /** 예행 「이대로 배정」 할 칸: 아직 확정 · 배정이 안 된 것(DRAFT · 배정 없는 칸 · 오른쪽 칸에서 고르던 칸) · 시작 전 · 실행 전 */
-export const toConfirm = (slots: ScheduleSlot[], now = Date.now()) => slots.filter((s) => s.scenario_id && s.scenario_version != null && !s.run_state && Date.parse(s.start) > now
-  && (s.kind === 'DRAFT' || !s.assignment_id));
+/** only = 예행 보고서에 든 칸 id(scope.slot_ids): 보고서를 연 뒤 새로 생긴 칸은 예행하지 않았으므로 뺌(Codex VERIFY-UIOWNER 막음 1) · skip = 이미 확정한 칸 */
+export const toConfirm = (slots: ScheduleSlot[], now = Date.now(), only?: readonly string[], skip: readonly string[] = []) => slots.filter((s) => s.scenario_id && s.scenario_version != null && !s.run_state && Date.parse(s.start) > now
+  && (s.kind === 'DRAFT' || !s.assignment_id) && (!only || only.includes(s.id)) && !skip.includes(s.id));
 /** 예행 결과대로 그날 일정을 실제 배정으로 확정(임무 탭 「일정에 추가」 와 같은 API: 배정 찾기 · 만들기 → 칸 확정).
  *  draft = 서버에 없는 칸(오른쪽 칸 고르던 것)은 POST /schedule/slots · 서버 칸은 PATCH kind CONFIRMED + assignment_id. 칸마다 결과(하나가 실패해도 나머지는 감) */
+/** 「이대로 배정」 대상: 저장한 보고서 칸(keep.scope)만 · 그때의 오른쪽 입력 칸(keep.draft)은 지금 입력이 비어도 다시 넣음
+ *  (다른 탭 복귀 · 겹침 실패 뒤 가용성 갱신에도 같은 범위 · Codex VERIFY-UIOWNER2 막음 1 · 2) */
+export const assignTargets = (mine: ScheduleSlot[], keep: { scope: readonly string[]; draft: ScheduleSlot | null }, done: readonly string[], now = Date.now()) => {
+  const d = keep.draft;
+  // 예행 때 입력이 이미 확정돼 일정에 있으면(같은 로봇 · 임무 판 · 시각 · 배정 붙음) 다시 넣지 않음: 돌아와 다시 POST 하면 409(Codex 06:50 막음)
+  const made = !!d && mine.some((x) => x.id !== d.id && x.kind === 'CONFIRMED' && !!x.assignment_id && x.robot_id === d.robot_id && x.scenario_id === d.scenario_id
+    && x.scenario_version === d.scenario_version && Date.parse(x.start) === Date.parse(d.start) && Date.parse(x.end) === Date.parse(d.end));
+  // 같은 임시 id(draft)라도 지금 입력이 아닌 예행 때 입력을 씀(재검수 막음 1)
+  const rest = d ? mine.filter((x) => x.id !== d.id) : mine;
+  return toConfirm(d && !made ? [...rest, d] : rest, now, keep.scope, done);
+};
+/** 오른쪽 입력 두 칸이 같은 일정인가(로봇 · 임무 판 · 시각 · 걷기 모드) */
+export const sameDraft = (a: ScheduleSlot | null, b: ScheduleSlot | null) => !!a && !!b && a.robot_id === b.robot_id && a.scenario_id === b.scenario_id
+  && a.scenario_version === b.scenario_version && a.start === b.start && a.end === b.end && a.gait === b.gait;
+/** 예행 「이대로 배정」 겹침 까닭(SCHEDULE_CONFLICT) */
+export const CONFLICT_WHY = '같은 로봇의 다른 일정과 겹칩니다.';
 export async function confirmDay(slots: ScheduleSlot[], draftId: string | null, cancel?: AbortSignal) {
   const out: { id: string; ok: boolean; why?: string }[] = [];
   for (const s of slots) {
@@ -457,7 +475,9 @@ export async function confirmDay(slots: ScheduleSlot[], draftId: string | null, 
       if (s.id === draftId) await api.addSlot({ robot_id: s.robot_id, scenario_id: s.scenario_id, scenario_version: s.scenario_version, gait: s.gait ?? undefined, start: s.start, end: s.end, kind: 'CONFIRMED', assignment_id }, crypto.randomUUID(), cancel);
       else await api.moveSlot(s.id, { kind: 'CONFIRMED', assignment_id }, cancel);
       out.push({ id: s.id, ok: true });
-    } catch (e) { if ((e as ApiFail).code === 'CANCELED') throw e; out.push({ id: s.id, ok: false, why: (e as ApiFail).message }); }
+    } catch (e) { const f = e as ApiFail; if (f.code === 'CANCELED') throw e;
+      // 겹침은 코드로 정한 글(영어판 사전에 있음 · 서버 글은 번역이 없을 수 있음 · Codex VERIFY-UIOWNER2 막음 3)
+      out.push({ id: s.id, ok: false, why: f.code === 'SCHEDULE_CONFLICT' ? CONFLICT_WHY : f.message }); }
   }
   return out;
 }
@@ -604,10 +624,11 @@ export const previewBody = (b: ScenarioWrite): ScenarioWrite => (b.name.trim() ?
 export function useOpsDay(from: number, to: number) {
   const [slots, setSlots] = useState<ScheduleSlot[] | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0);
   useEffect(() => {
-    const ab = new AbortController(), key = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+    const ab = new AbortController();
     setSlots(null); setErr('');
-    const days = [...new Set([key(from), key(to - 1)])];
-    Promise.all(days.map((d) => api.schedule(d, zone(), ab.signal))).then((rs) => {
+    // 운영일은 서울 기준(opsDay) → 걸친 날도 서울 날짜 · 서울 시간대로 받음(단말 시간대와 무관 · Codex 검증 2)
+    const days = [...new Set([opsDate(from), opsDate(to - 1)])];
+    Promise.all(days.map((d) => api.schedule(d, OPS_TZ, ab.signal))).then((rs) => {
       const seen = new Set<string>();
       setSlots(rs.flatMap((r) => r.slots).filter((s) => { if (seen.has(s.id)) return false; seen.add(s.id); return Date.parse(s.end) > from && Date.parse(s.start) < to; }));
     }, (e: ApiFail) => { if (e.code !== 'CANCELED') setErr(e.message || '연결 실패'); });

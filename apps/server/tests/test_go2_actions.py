@@ -96,7 +96,7 @@ def prepared(relay):
 @pytest.mark.parametrize('action', ['Stretch', 'Hello', 'Heart', 'Greet'])
 @pytest.mark.parametrize(('control', 'posture', 'applied', 'blocked'), [
     ('LOWLEVEL', 'STANDING', [0, 0, 0], None),
-    ('LOWLEVEL', 'SITTING', [0, 0, 0], 'WRONG_POSTURE'),
+    ('LOWLEVEL', 'SITTING', [0, 0, 0], None),   # 실기: 에이전트 이어 하기 (demo-fix-1405)
     ('LOWLEVEL', 'STANDING', [.1, 0, 0], 'ACTION_MOVING'),
     ('FACTORY', 'STANDING', [0, 0, 0], None),
 ])
@@ -221,7 +221,20 @@ def test_sim_rise_sit_reaches_child(relay):
     assert peer.queue.get_nowait()['action'] == 'RiseSit' and records
 
 
-@pytest.mark.parametrize('simulation', [True, False])
+def test_real_robot_sitting_passes_actions_to_agent_chain(relay):
+    # 12/08 실기 (demo-fix-1405): 실기는 앉음에서도 동작 · 자세를 에이전트로 보낸다 (에이전트가 RiseSit 뒤 이어 한다)
+    realtime, rid, peer, actor, msg, records = prepared(relay)
+    peer.simulation = False
+    peer.state['posture'] = dict(state='SITTING', mode=None)
+    for name in ('Hello', 'Stretch', 'StandDown'):
+        realtime.send_action(rid, actor, msg.model_copy(update={'id': name, 'action': name}))
+        assert peer.queue.get_nowait()['action'] == name
+    req = C.ScreenPosture(t='posture', id='p-down', robot=rid, lease_id=msg.lease_id, action='stand_down')
+    realtime.send_posture(rid, actor, req)
+    assert peer.queue.get_nowait()['action'] == 'stand_down'
+
+
+@pytest.mark.parametrize('simulation', [True])
 def test_sitting_allows_only_rise_sit(relay, simulation):
     # 앉아 유지 (posture SITTING): 앉은 자세에서 일어서기 (RiseSit) 만 보낸다. 다른 동작 · 앉기 · 일어서기 ·
     # 엎드리기 (순정 동작이든 자세 명령이든) 는 WRONG_POSTURE 로 막고 기록 · 줄에 넣지 않는다.

@@ -1,5 +1,4 @@
 """Robot presentation and durable hello inventory; no inferred telemetry."""
-import math
 from datetime import timedelta
 from uuid import UUID
 
@@ -9,6 +8,7 @@ from apps.contracts import models as C
 from .models import Organization, Robot, RobotDevice, Run, RunStep, Scenario, ScenarioVersion, ScheduleSlot, User, now
 from .shift import finished_step, returned_step
 from .org_roster_0052 import manages_lease
+from .demo_org import DEMO_LINK
 
 
 # 충전 자리 이름 (팀장 12/07 00:07 · B2 시안): 같은 조직 · 같은 지도 판 시나리오 지점 가운데 이름에 「충전」 이 든 가장 가까운 곳.
@@ -34,9 +34,9 @@ def nearest_charge_name(points, x, y):
             continue
         if dx > CHARGE_LABEL_M or dy > CHARGE_LABEL_M:
             continue
-        d = math.hypot(dx, dy)
-        if d <= CHARGE_LABEL_M and (best is None or (d, name) < best):
-            best = (d, name)
+        d2 = dx * dx + dy * dy   # 제곱 거리 · 이전 오프라인 SQL 의 float8 (dx*dx)+(dy*dy) <= 225 와 같은 판정 (Codex VERIFY-CHARGE3 2 절)
+        if d2 <= CHARGE_LABEL_M * CHARGE_LABEL_M and (best is None or (d2, name) < best):
+            best = (d2, name)
     return best and best[1]
 
 
@@ -356,6 +356,7 @@ def robot_objects(db, robots, user, realtime, session=None):
         online, state = snapshots[str(robot.id)] if full else (False, {})
         real = full and robot.simulation is not True
         hello = agent_versions.get(str(robot.id), {}) if real else {}
+        demo_link = DEMO_LINK if full and robot.simulation is True and robot.demo is True else {}
         if server_drive_blocked == [] and state.get('field_gate') == 'CLOSED':
             # Only when no server-side reason explains it: the fresh agent report
             # says its local gate is closed, so app STOP does not reach the robot.
@@ -420,8 +421,10 @@ def robot_objects(db, robots, user, realtime, session=None):
             robot_serial=robot.serial, field_approval_expires_at=approval,
             robot_info=state.get('robot_info'),
             # B2.3 로봇 설정 「연결」: 실기 · 전체 보기만. 판은 hello 메모리 (system/info 와 같은 값), 시각은 hello 가 없으면 저장된 last_seen_at.
-            # last_ssid 는 에이전트가 SSID 를 보내지 않아 늘 기본값 null (지어내지 않음).
-            agent_version=hello.get('agent_version'), agent_seen_at=hello.get('seen_at') or (getattr(robot, 'last_seen_at', None) if real else None),
+            # 실기 last_ssid · wifi_signal 은 에이전트가 보내지 않아 null (지어내지 않음). 데모 로봇만 서버 데모 자료 (demo_org.DEMO_LINK · PUBLIC-GAP A2 · A4).
+            agent_version=hello.get('agent_version') or demo_link.get('agent_version'),
+            agent_seen_at=hello.get('seen_at') or (getattr(robot, 'last_seen_at', None) if real else None),
+            last_ssid=demo_link.get('last_ssid'), wifi_signal=demo_link.get('wifi_signal'),
             phone_relay=phone_relay(realtime, str(robot.id)) if full else None,
             owner=C.Person(id=owner.id, display_name=owner.display_name) if owner else None,
             lease_supervisor=True if lease_admin and user.role != 'ORG_ADMIN' else None,

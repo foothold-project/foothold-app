@@ -196,7 +196,7 @@ export function MissionsU6(c: MissionProps & { initial?: View }) {
   const making = view.at === 'plan' && !view.id && view.floor === noScen, noScenFloor = floorName(places.find((p) => p.floor.id === noScen)?.floor.name ?? '그 층');
   useToast('mission-no-scen', noneYet && (view.at === 'main' || making) ? <span data-no-scen data-tone="info">{making ? `${noScenFloor} 첫 임무 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다` : `${noScenFloor} 첫 임무를 만든 뒤 모의 실행하세요`}</span> : null);
   return <div className={`proto u6${light ? ' light' : ''}`} data-u6={view.at}>
-    {view.at === 'day' && <DayRehearse scens={m.all ?? []} robots={c.robots} route={route} floor={floor0} mapName={mi.place ? mapName(floorName(mi.place.floor.name), lang) : '지도'} close={main}
+    {view.at === 'day' && <DayRehearse scens={m.all ?? []} robots={c.robots} route={route} floor={floor0} mapName={mi.place ? mapName(floorName(mi.place.floor.name), lang) : '지도'} close={main} assigned={plan.again}
       draft={m.cur && plan.rid && plan.ok && plan.gait ? { id: 'draft', robot_id: plan.rid, scenario_id: m.cur.id, scenario_version: m.cur.number, gait: plan.gait, gait_chosen: true, start: isoAt(plan.start), end: isoAt(plan.end), kind: 'DRAFT', assignment_id: null, memo: '', created_by: c.user.id, created_at: new Date().toISOString(), run_state: null, run_id: null, run_code: null, confirmed_by: null } : null} />}
     {view.at === 'main' && <Main c={c} m={m} mi={mi} plan={plan} route={route} go={setView} fix={fix} fixOff={fixOff} setFixOff={setFixOff}
       rehearseFix={(sid) => { m.setSel(sid); setPend(true); setView({ at: 'rehearse' }); }} />}
@@ -521,7 +521,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
       <Chips hide={hide} flip={(k) => setHide((h) => ({ ...h, [k]: !h[k] }))} busy={org.busy} />
       {route.v && (x || has3D(route.v)) && <div className="u6-tags">
         {/* 3D: 고른 임무가 있으면 B4 경로(따라가기) · 없으면 로봇 뒤 2m(이 층 로봇이 없으면 경로 시점) */}
-        {has3D(route.v) && <span className="g seg2 u6-dim" role="group" aria-label="2D · 3D">{(['top', 'tilt'] as const).map((k) => { const on = k === 'top' ? cam.view === 'top' : cam.view !== 'top';
+        {has3D(route.v) && <span className="g seg2 u6-dim" role="group" aria-label="2D · 3D" data-dim-seg>{(['top', 'tilt'] as const).map((k) => { const on = k === 'top' ? cam.view === 'top' : cam.view !== 'top';
           return <button key={k} type="button" className={on ? 'on' : ''} aria-pressed={on} data-view={k === 'top' ? '2d' : '3d'}
             onClick={() => setCam({ view: k === 'top' ? 'top' : x || !bot ? 'tilt' : 'rear', follow: k === 'top' || !(x || !bot) || !n ? null : 0, stopped: k === 'top' })}>{k === 'top' ? '2D' : '3D'}</button>; })}</span>}
         {x && <FleetPill robots={c.robots} floor={route.floor} />}</div>}
@@ -746,12 +746,12 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
     <div className="row" style={{ justifyContent: 'space-between' }}><div className="lab">{heading}</div>
       {slot && <button type="button" className="lab u6-link" data-unpick onClick={unpick}>새로 넣기 ›</button>}</div>
     <div className="ttl u6-schedule-name row" style={{ marginTop: '4px', gap: '8px' }} title={x?.name} data-side-name>{ins ? <span className="num"><span translate={insRobot ? 'no' : undefined}>{insRobot?.name ?? '로봇'}</span>{` · ${minText(Math.max(ins.at, minOf(p.start)))} 부터`}</span>
-      : x ? <><Code c={cd!.code} /><span translate="no" className="u6-ellip">{cd!.title}</span></> : slot ? (english ? 'Mission unavailable' : '임무 확인 불가') : '임무를 고르세요'}</div>
+      : x ? <><Code c={cd!.code} /><span className="u6-ellip">{cd!.title}</span></> : slot ? (english ? 'Mission unavailable' : '임무 확인 불가') : '임무를 고르세요'}</div>
     {flds}
     {ins ? <>
       <div className="lab" style={{ margin: '14px 0 8px' }}>이 빈 시간에 들어가는 임무</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }} aria-label="들어가는 임무">{fit.map(({ y, d }) => { const c2 = nameIn(m.nm(y), m.list.map(m.nm)), on = y.id === x?.id;
-        return <button key={y.id} type="button" className={`rob${on ? ' on' : ''}`} aria-pressed={on} onClick={() => pickScen(y.id)} data-fit={y.id}><Code c={c2.code} /><span translate="no" className="u6-ellip">{c2.title}{c2.area && !c2.title.includes(' · ') ? ` · ${c2.area.split(' · ')[0]}` : ''}</span><span className="r num">{d} 분</span></button>; })}
+        return <button key={y.id} type="button" className={`rob${on ? ' on' : ''}`} aria-pressed={on} onClick={() => pickScen(y.id)} data-fit={y.id}><Code c={c2.code} /><span className="u6-ellip">{`${c2.title}${c2.area && !c2.title.includes(' · ') ? ` · ${c2.area.split(' · ')[0]}` : ''}`}</span><span className="r num">{d} 분</span></button>; })}
         {!fit.length && <Why>더 긴 빈 곳을 누르면 들어가는 임무가 보입니다.</Why>}</div>
       {m.list.length > fit.length && fit.length > 0 && <div className="lab" style={{ marginTop: '6px' }}>{`더 긴 임무 ${m.list.length - fit.length} 개는 목록에서 끌어 놓으면 들어가는지 봅니다`}</div>}
     </> : grid && !slot ? <TimeGrid p={p} robotName={robots.find((r) => r.id === p.rid)?.name} busy={(p.slots ?? []).filter((y) => y.robot_id === p.rid)} close={() => setGrid(false)} /> : <>

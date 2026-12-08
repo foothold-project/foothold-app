@@ -1486,6 +1486,8 @@ def create_app(settings: Settings | None = None):
     live_splat.install(app, DB, Identity, fail, authorize)   # 지도 없는 실기 지도 칸의 카메라 3DGS 배경 (팀장 12/05 22:40)
     from . import mission_reports
     mission_reports.install(app, DB, Identity, fail)
+    from . import run_day
+    run_day.install(app, DB, Identity, fail)   # 하루 실제 보고서 (팀장 12/08 02:41)
     notifications.install(app, DB, Identity, fail)
     web_push.install(app, DB, Identity, fail, push_sender)
     maps.install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity, upload_write)
@@ -1501,6 +1503,8 @@ def create_app(settings: Settings | None = None):
                                               low_battery_pairs=settings.sim_low_battery_pairs)
     from . import handover
     handover.install(app, DB, Identity, fail)
+    from . import sim_events
+    sim_events.install(app, DB, Identity, fail)
     from . import route_recovery
     route_recovery.install(app, DB, Identity, fail, authorize)
     from . import mapping

@@ -355,6 +355,9 @@
 /* 측정(총괄 · 팀장 20:03 · 15): 점검 칸 머리 「순서 점검 · 상세」 옆 단추 · 누르면 그 아래 칸 */
 .u4 .chk .meas{position:relative;display:inline-flex}
 .u4 .chk .meas>.btn{height:34px;padding:0 14px;font-size:13px}
+/* 조종권 없는 「측정」 잠금: 자물쇠 + 회색 글 · 옅은 테두리(경보 칸 잠금 .u4-al-open 과 같은 결). 흐림 .55 만으로는 어두운 판에서 「상세」 와 같은 단추로 보였음(공개 12/07 11:35) */
+.u4 .chk .meas[data-u4-measure="lock"]>.btn{flex-direction:row;gap:6px;opacity:1;color:rgba(255,255,255,.55);border-color:rgba(255,255,255,.22);background:transparent;cursor:default}
+.proto.light .u4 .chk .meas[data-u4-measure="lock"]>.btn{color:#5E6662;border-color:#DCE0DE}
 .u4 .chk .measpane .btn{height:34px;padding:0 12px;font-size:13px}
 .u4 .chk .measpane .chkwhy{margin:12px 18px 0;color:var(--mu2);font-size:13.5px}
 /* 점검 「상세」 최근 사건은 접지 않고 바로(팀장 20:03 · 15) */
@@ -700,6 +703,8 @@
 .u4 .mapv [data-u4-weak]{opacity:.32}
 /* B2 순서 점검(팀장 12/02 16:38): 위에서부터 한 줄씩 · 처음 막힌 줄은 붉은 바탕 + 그 아래 까닭과 할 일(proto u2_4 결) · 안 잰 줄 · 값 없는 줄은 흐리게 */
 .u4 .chk div.r.wait,.u4 .chk div.r.off{color:var(--mu2)}
+/* 점검 중(정비 칸 · G25 「점검 중 = 쉐이딩」 · PUBLIC-GAP A1): 표 맨 위 회색 바탕 한 줄 · 막힘 줄과 같은 둥근 바탕, 색만 회색 */
+.u4 .chk div.r.maint{background:rgba(255,255,255,.05);border-radius:12px;color:var(--mu)}
 .u4 .chk div.r.bad{background:rgba(255,77,79,.08);border-radius:12px;color:#ff6b6b}
 .u4 .chk div.r.bad small{color:#ff6b6b}
 .u4 .chk div.r.run small{color:var(--pr3)}
@@ -714,6 +719,7 @@
 .u4 .chk [data-u4-detail] .kv .v small,.u4 .chk .measpane .kv .v small{font-size:13px;font-weight:600;color:var(--mu2);overflow:hidden;text-overflow:ellipsis}
 /* B2 로봇 설정: 정보 · 운용 · 연결 · 관리 네 묶음(한 화면 · 스크롤 0) */
 .u4 .set .sgrp{font-size:13px;font-weight:700;color:var(--mu2);margin:12px 0 0}
+.u4 .set .sgrp .smaint{float:right;padding:2px 10px;border-radius:8px;background:rgba(255,255,255,.05);color:var(--mu);font-weight:700}   /* 점검 중(G25 쉐이딩 · PUBLIC-GAP A1) */
 .u4 .set .sgrp:first-child,.u4 .set .u4-check-tools+.sgrp{margin-top:4px}   /* 충전 자리 그림이 있는 로봇(데모 · 시뮬)도 1920x1080 스크롤 0(12/03 23:2x 넘침 48 px) */
 .u4 .set .mrow{display:block;margin-top:6px}
 .u4 .set .mrow+.smanage{margin-top:2px}   /* 다듬기 16: 관리 묶음에 담당 줄이 들면 그 줄 아래 선 바로 밑에 단추(충전 자리 그림 있는 시뮬도 1920x1080 스크롤 0 · 6 px 넘침 막음) */

@@ -8,6 +8,8 @@ import { api, type ApiFail } from '../../api';
 import { FactoryImage, MapFrame, MapImage, topOf } from '../../mapframe';
 import { isSiteBoard } from '../../proto/u5';
 import { factoryFrame } from './simcam';
+import { useSiteTop } from '../../proto/site-top';
+import { useRender } from '../u7/renders';
 import { approvedMapPlaces, floorName, placeLabels, floorsOf, isVersion, shape, toPixel, useFit, useTree } from '../mapbase';
 import { fromScreen, inside } from '../mapedit';
 import { Pick } from './pick';
@@ -39,11 +41,16 @@ export function ChargeThumb({ pose, cancel }: { pose: ChargePose; cancel?: Abort
     api.version(pose.map_version_id, cancel).then(shape(isVersion)).then((x) => { if (live) setV(x); }, () => {});
     return () => { live = false; };
   }, [pose.map_version_id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 공장 틀 판(큰 공장 현장 · 공장 틀): 테마 따라 어두운 현장 그림이 아니라 지도 탭 컬러 탑뷰 렌더 · 없으면 밝은 공장 탑뷰
+  //  (팀장 「지도 위 탑뷰는 팀장이 결정한 컬러 3D 탑뷰」 · 임무 지도 카드 sim-add 와 같은 규칙 · 12/07 03:19 K-02 썸네일)
+  const fac = !!v && (isSiteBoard(v) || !!factoryFrame(v));
+  const own = useRender(fac ? v!.id : undefined, 'top'), bright = useSiteTop(true, fac && own === undefined);
   if (!v) return <span className="cthumb" aria-hidden="true" data-charge-thumb="" />;
-  const [x, y] = toPixel(v, pose.x, pose.y), w = 80 / v.resolution, h = w * 92 / 168, top = isSiteBoard(v) || factoryFrame(v) ? null : topOf(v);
+  const [x, y] = toPixel(v, pose.x, pose.y), w = 80 / v.resolution, h = w * 92 / 168, top = fac ? null : topOf(v);
+  const facHref = own ?? bright;
   return <span className="cthumb" aria-hidden="true" data-charge-thumb={v.id}><svg viewBox={`${x - w / 2} ${y - h / 2} ${w} ${h}`} preserveAspectRatio="xMidYMid slice">
     <MapImage id={v.id} width={v.width} height={v.height} />
-    {isSiteBoard(v) || factoryFrame(v) ? <FactoryImage v={v} /> : top && <image href={top.href} x={top.x} y={top.y} width={top.width} height={top.height} preserveAspectRatio="none" />}
+    {fac ? (own !== null && <FactoryImage v={v} href={facHref} />) : top && <image href={top.href} x={top.x} y={top.y} width={top.width} height={top.height} preserveAspectRatio="none" />}
     <circle cx={x} cy={y} r={w / 26} className="cdot" />
   </svg></span>;
 }

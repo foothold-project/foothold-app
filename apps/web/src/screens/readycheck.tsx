@@ -80,6 +80,12 @@ export type SeqLive = { metrics?: { link?: string | null; gait_mode?: string | n
 export const SEQ_NAME: Record<string, string> = { server: '서버', agent: 'foothold-robot', wifi: 'Wi-Fi', policy: '걷기 정책', body: '몸통', sensors: '센서', power: '배터리 · 관절' };
 export const SEQ_ORDER = ['server', 'agent', 'wifi', 'policy', 'body', 'sensors', 'power'] as const;
 export const SEQ_NO_VALUE = '받기 전', SEQ_SIM_WIFI = '시뮬 로봇은 재지 않음';
+/** Wi-Fi 신호(서버 RobotSummary.wifi_signal) 사람 말 */
+export const WIFI_SIGNAL: Record<'GOOD' | 'FAIR' | 'WEAK', string> = { GOOD: '신호 좋음', FAIR: '신호 보통', WEAK: '신호 약함' };
+/** 망 이름을 아직 못 받은 연결된 로봇: 점검 · 로봇 설정이 같은 말(PUBLIC-GAP A3 · 설정 「연결됨 · 망 이름 확인 중」) */
+export const WIFI_CONNECTED = '연결됨', WIFI_NAME_WAIT = '망 이름 확인 중';
+/** 기체번호 보이는 꼴: 에이전트가 Go2 DDS 값 두 개를 그대로 이은 날 숫자(「4294934045-1969288585」 · 0-0)는 읽을 수 없어 null(화면은 「확인 중」) */
+export const serialReadable = (x: string | null | undefined): string | null => (!x || /^\d+-\d+$/.test(x) ? null : x);
 const GAIT_NAME: Record<string, string> = { classic: 'Classic', sport: 'Sports', start: 'START', ame2: 'AME-2' };
 const LINK_NAME: Record<string, string> = { wifi: 'Wi-Fi 연결', lte: 'LTE 연결', wired: '유선 연결', ethernet: '유선 연결' };
 const POSE_NAME: Record<string, string> = { STANDING: '서 있음', SITTING: '앉아 있음', LYING: '엎드림', TRANSITIONING: '자세 바꾸는 중' };
@@ -95,15 +101,19 @@ export function seqLines(r: Robot, server: boolean, s: SeqLive, sim: boolean): S
   out.push(server ? line('server', 'ok', '연결됨', base.server.why)
     : line('server', 'blocked', '끊김', base.server.why, '이 화면이 관제 서버와 끊겼습니다. 이 컴퓨터의 네트워크를 확인한 뒤 점검 하기를 누르세요.'));
   const ag = base.agent, on = ag.state === 'ok';
-  out.push(on ? line('agent', 'ok', [sim ? '시뮬 서버 · 켜짐' : '켜짐', rtt != null && Number.isFinite(rtt) ? `응답 ${Math.round(rtt)} ms` : ''].filter(Boolean).join(' · '), ag.why)
+  // 판 = 로봇 설정 「로봇 프로그램」 줄과 같은 값(RobotSummary.agent_version · 시안 B2 m1 「켜짐 · 판 1.4」)
+  out.push(on ? line('agent', 'ok', [sim ? '시뮬 서버 · 켜짐' : '켜짐', r.agentVersion ? `판 ${r.agentVersion}` : '', rtt != null && Number.isFinite(rtt) ? `응답 ${Math.round(rtt)} ms` : ''].filter(Boolean).join(' · '), ag.why)
     : line('agent', 'blocked', r.unknown === 'wait' ? '상태 기다리는 중' : r.unknown ? '상태 모름' : r.status ? '응답 없음' : '연결 전', ag.why,
       r.unknown === 'wait' ? '서버가 이 로봇의 첫 상태를 기다리는 중입니다. 잠시 뒤 점검 하기를 누르세요.'
       : sim ? '시뮬 로봇이 서버에 붙지 않았습니다. 설정의 시뮬 서버 상태를 확인한 뒤 점검 하기를 누르세요.'
       : '로봇 쪽 프로그램이 서버에 붙지 않았습니다. 로봇 전원과 현장 Wi-Fi 를 확인한 뒤 점검 하기를 누르세요.'));
   const link = m?.link ? LINK_NAME[m.link.toLowerCase()] ?? m.link : null;
+  // 망 이름 = 서버 last_ssid(실기 · 데모 · 시안 B2 m1 「FACTORY-5G · 신호 좋음」). 없으면 연결 방식, 그것도 없으면 로봇 설정과 같은 말
+  const ssid = r.lastSsid ?? null, signal = r.wifiSignal ? WIFI_SIGNAL[r.wifiSignal] : '';
   out.push(sim ? line('wifi', 'skip', SEQ_SIM_WIFI, '시뮬 로봇은 망을 거치지 않고 시뮬 서버에서 붙습니다.')
+    : ssid && live ? line('wifi', 'ok', [ssid, signal].filter(Boolean).join(' · '), `로봇이 붙은 망: ${ssid}`)
     : link ? line('wifi', 'ok', link, `로봇이 알린 연결 방식: ${link}`)
-    : line('wifi', 'none', SEQ_NO_VALUE, base.wifi.why));
+    : line('wifi', 'none', live ? `${WIFI_CONNECTED} · ${WIFI_NAME_WAIT}` : SEQ_NO_VALUE, base.wifi.why));
   const g = live ? m?.gait_mode ?? s?.gait?.gait ?? null : null, hz = m?.policy_hz;
   out.push(g ? line('policy', 'ok', `${GAIT_NAME[g] ?? g} 실행 중${hz != null && Number.isFinite(hz) ? ` · ${Math.round(hz)} Hz` : ''}`, '로봇이 알린 지금 걷기 모드')
     : line('policy', 'none', SEQ_NO_VALUE, base.policy.why));

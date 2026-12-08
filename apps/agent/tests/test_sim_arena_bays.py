@@ -121,3 +121,37 @@ def test_ame2_grid_keeps_slopes_at_the_start_step(tmp_path):
         g = shape_grid(Grid.from_image(rows, 0.1, (0.0, -4.0), inflate_m=0.0), tmp_path)
         assert not g.free(*g.cell(1.0, -2.0)), kind
         assert g.ame2.free(*g.ame2.cell(1.0, -2.0)) is ame2_open, kind
+
+
+def test_ame2_retarget_moves_arena_waypoints_out_of_untrained_bays(tmp_path):
+    """12/07 조사 보고 ame2-why §6-3 · 조정 07:42: 경기장에서만, 학습 밖 판 (family B 아님, 피라미드 계단 등) 안 경유점은
+    가장 가까운 학습 판 (family B) 가장자리에서 1 m 안쪽 점으로 옮기고, 30 m 넘게 옮겨야 하면 건너뜀. 판 밖 · 학습 판 안은 그대로.
+    rect_m 은 북서 모서리 기준 y 남쪽 (세계 y = -남쪽)."""
+    from foothold_agent.mujoco_bridge.__main__ import ame2_retarget
+    arena = tmp_path / 'obstacle-arena'; arena.mkdir()
+    grid(arena, [{'id': 'oa-31', 'family': 'C', 'kind': 'pyramid_stairs', 'rect_m': [0.0, 0.0, 8.0, 8.0]},
+                 {'id': 'oa-14', 'family': 'B', 'kind': 'stair_up', 'rect_m': [10.0, 0.0, 12.0, 12.0]},
+                 {'id': 'oa-01', 'family': 'A', 'kind': 'pyramid_stairs', 'rect_m': [60.0, 60.0, 8.0, 8.0]}])
+    move = ame2_retarget(arena)
+    assert move(4.0, -4.0) == ('moved', 11.0, -4.0, 'oa-31', 'oa-14')    # 판 가운데 → oa-14 서쪽 가장자리 1 m 안
+    assert move(15.0, -5.0) == ('keep', 15.0, -5.0)                       # 학습 판 안
+    assert move(30.0, -30.0) == ('keep', 30.0, -30.0)                     # 판 밖 바닥
+    assert move(64.0, -64.0) == ('skip', 'oa-01')                         # 가장 가까운 학습 판이 30 m 넘게 떨어짐
+    other = tmp_path / 'terrain-course'; other.mkdir()
+    grid(other, [{'id': 'oa-31', 'family': 'C', 'kind': 'pyramid_stairs', 'rect_m': [0.0, 0.0, 8.0, 8.0]}])
+    assert ame2_retarget(other) is None and ame2_retarget(None) is None   # 경기장이 아닌 지도 · 지도 없음
+
+
+def test_shape_grid_hangs_the_retarget_on_the_ame2_grid_of_the_arena_only(tmp_path):
+    from foothold_agent.mujoco_bridge.__main__ import shape_grid
+    from foothold_agent.mujoco_bridge.route import Grid
+    rows = [[255] * 40 for _ in range(40)]
+    arena = tmp_path / 'obstacle-arena'; arena.mkdir()
+    grid(arena, [{'id': 'oa-14', 'family': 'B', 'kind': 'stair_up', 'rect_m': [0.0, 0.0, 2.0, 2.0]}])
+    g = shape_grid(Grid.from_image(rows, 0.1, (0.0, -4.0), inflate_m=0.0), arena, fixed=True)
+    assert callable(g.ame2.retarget) and not hasattr(g, 'retarget')       # 모든 걸음의 grid 에는 없음
+    # 고정 시뮬이 아니면 (FH_SIM_FIXED 없음) 경기장이어도 옮기지 않는다 (Codex VERIFY-AME2-C 막음 1)
+    assert shape_grid(Grid.from_image(rows, 0.1, (0.0, -4.0), inflate_m=0.0), arena).ame2.retarget is None
+    course = tmp_path / 'terrain-course'; course.mkdir()
+    grid(course, [{'id': 'oa-14', 'family': 'B', 'kind': 'stair_up', 'rect_m': [0.0, 0.0, 2.0, 2.0]}])
+    assert shape_grid(Grid.from_image(rows, 0.1, (0.0, -4.0), inflate_m=0.0), course, fixed=True).ame2.retarget is None
