@@ -386,6 +386,11 @@ class Core:
             'server authorization rejected', 'client shutdown', 'invalid lease', 'server STOP'} else 'other_stop'
         self._safety_log.emit('stop', reason, _log_source(2), stop_gen=self.stop_gen)
 
+    def forget_input(self):
+        """받아 둔 조종 입력만 버린다 (잠금 · 손 뗌 요구 · 조종권 그대로). 몸 피드백 공백 전 · 공백 중 입력이 복구 뒤 저절로
+        다시 나가지 않게 (setup.runtime._feedback_step · Codex 12/08 20:17 막음 1). 다음 움직임은 새로 받은 입력부터."""
+        self.intent = Z; self.intent_t = -1e9
+
     def halt(self, who, *, cause=None):
         """사람 STOP 이 아닌 시작 · 연결 바뀜 · 출력 멈춤: 속도 0 을 내고 입력을 버린다 (다음 움직임은 손 뗌 한 번 뒤).
         잠그지 않는다 (latch · stop_gen 그대로). 팀장 12/01 · 12/04: STOP 은 음성 STOP 과 앱 STOP 둘뿐, 서버 · 에이전트가
