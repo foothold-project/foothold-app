@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from statistics import median
 from foothold_agent.go2_direct.remote import REMOTE_SHOW_S
 from foothold_agent.go2_direct.actions import settled
-from foothold_agent.go2_direct.gait import CLASSIC_STATE
+from foothold_agent.go2_direct.gait import CLASSIC_STATE, SPORT_STATE
 
 # GO2_ACTION_RESULT 줄만 크기 제한 큐로 기록 실 (fh-go2-results) 이 쓴다. 가득 차면 그 줄만 버리고 수를 센다.
 # 안전 · 정지 · 잠금 기록은 큐에 넣지 않는다 (475b8bf57 그대로 · Codex VERIFY-SIT-5 막음 2).
@@ -373,6 +373,15 @@ class Go2Sink:
             if self._ramp_velocity != ZERO or self.pending != ZERO:
                 return 'app_motion'
             return None
+
+    def _classic_kept(self, sample):
+        # Caller owns the memory lock. 사람 STOP 이 아닌 정지의 StopMove 를 막을 몸: 지금 Classic (2010) 이거나, Sports (100) 가 아닌
+        # 자세 · 동작 코드 중인데 마지막으로 본 순정 걸음이 Classic. StopMove 는 Classic 을 기본 Sports 로 되돌린다
+        # (12/09 00:5x 실기 · 팀장 01:01). Sports 의 정지 · 동작 출력은 d055cf3f3 그대로 (팀장 01:05 「Sports 는 건드리지 말 것」).
+        state = sample.get('motion_state')
+        if state == CLASSIC_STATE:
+            return True
+        return state != SPORT_STATE and getattr(self.gait, '_last_factory', None) == 'classic'
 
     def _special_busy(self):
         # Caller owns the memory lock. 특수 동작 (actions · posture · chain) 중이면 정지는 StopMove 로 끝낸다.
@@ -1071,6 +1080,11 @@ class Go2Sink:
         stamp = self.now()
         cause = ('output_apply_stalled' if stamp-self._last_apply >= DEADLINE_S else
                  'output_drain_stalled' if stamp-self._last_drain >= DEADLINE_S else 'output_input_stale')
+        if cause == 'output_input_stale':
+            # 출력은 제때 돌고 조종 입력만 늦음 (방향키 공백): 입력 끊김과 같이 속도 0 만. 손 뗌 요구 · stall 순번 (Core 입력 버림) ·
+            # 비상 길 정지 없음 (팀장 12/09 01:04 「방향키 멈칫」 · 멈춤은 앱 STOP · 음성 STOP 만). 누른 채 다음 입력이 오면 곧 이어 간다
+            self._input_gap(emit)
+            return False
         emit('stop', cause)
         self._stall_sequence += 1
         self._stall_halted = True
@@ -1646,7 +1660,7 @@ class Go2Sink:
                 # 보통 넘김 · 링크 끊김 · 그 밖 회수 원인은 지금 규칙 (풀어 주기 StopMove).
                 quiet = (self._quiet_output or self._quiet_stop) and not self._human_stop and self.error is None
                 open_motion = self._app_motion_open()
-                human = self._human_stop
+                human = self._human_stop or not self._classic_kept(sample)
             if zero_only:
                 methods = [] if stop_only else [('Move', ZERO)]
             if quiet:
@@ -1926,13 +1940,18 @@ class Go2Sink:
                     logging.getLogger('foothold_agent.go2_direct.stop_rpc').warning(
                         'GO2_STOP_GAVE_UP sends=%d failures=%d (사람 STOP 아님 · 재발행 멈춤)', sent[1], failed)
         with self._lock:
-            # 팀장 12/09 01:01 「에이전트 정지 절대 금지」: StopMove 는 사람 STOP (앱 · 음성) 세대에서만. 그 밖의 정지
+            # 팀장 12/09 01:01 「에이전트 정지 절대 금지」: Classic 몸에는 StopMove 를 사람 STOP (앱 · 음성) 세대에서만. 그 밖의 정지
             # (입력 끊김 · 출력 멈춤 · 동작 앞 잠금 · 걷기 요청 · 강제 재시도) 는 Move(0) 만. StopMove 는 순정 Classic (2010) 을
             # 기본값 Sports (100) 로 되돌린다 (12/09 00:5x 실기: output_input_stale 뒤 StopMove → 100 · gait-sport 세 번).
-            if not self._human_stop:
-                stop_blocked = True
+            # Sports 몸은 d055cf3f3 그대로 (_classic_kept · 팀장 01:05).
+            self_stop = not self._human_stop and self._classic_kept(sample)
         for method, args in methods:
             if method == 'StopMove':
+                if self_stop:
+                    if send_stop or first is not None:
+                        # 보낸 것처럼 적어 둔다: 정지 확인 (held) · 재시도 간격이 지금처럼 돌아 Move(0) 가 틱마다 되풀이되지 않게
+                        self._stop_attempts[lane] = (generation, self.now())
+                    continue
                 if stop_blocked:
                     continue
                 if not send_stop and first is None:

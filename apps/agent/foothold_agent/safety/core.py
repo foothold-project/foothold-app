@@ -275,7 +275,9 @@ class Core:
     def _gap_only(self, block):
         """시뮬 끊김은 잠금도 입력 버림도 아니다 (팀장 12/01 00:09 · 12/04): 끊긴 동안 0, 돌아오면 하던 입력 그대로.
         stale_resume 은 시뮬 Hub 만 켠다. 실기는 끊기면 지금처럼 입력을 버린다."""
-        return self.stale_resume and block == '시뮬 상태 끊김'
+        # 실기 순정의 「정책 미실행」 (걷지 못하는 자세 표본이 잠깐 섞임) 도 입력을 버리지 않는다: 그 동안 0, 걸을 수 있으면
+        # 누르던 방향키 그대로 (팀장 12/09 01:04 「방향키 멈칫」 · policy_not_running)
+        return (self.stale_resume and block == '시뮬 상태 끊김') or (self.physical and block == '정책 미실행')
 
     def _unlock_block(self):
         """풀기 관문: sim_block 에서 «정책 미실행» 만 뺀다. 엎드림 · 빈 배터리는 움직임만 막고 (applied 가 0 으로 버림)
@@ -518,7 +520,8 @@ class Core:
                 self.ev('warn', '입력 끊김 0.3 s → 명령 0')
                 # 입력 끊김으로 스스로 섰으면 잠금 없이 0, 다시 움직임은 중립 (0) 입력 한 번 뒤 (12/06 Codex NOLATCH4 2 ·
                 # 3102 유무와 상관없이 같은 규칙). 12/05 task_984d 의 「누른 채 다시 오는 입력은 바로 움직임」 을 대신한다.
-                self.need_neutral = True
+                # 12/09: 실기에서는 손 뗌을 요구하지 않는다 (방향키 공백 뒤 누른 채 다음 입력이 곧 움직임 · 팀장 01:04)
+                self.need_neutral = not self.physical
             self.intent = Z; self.intent_t = -1e9; self.reason = ''; return Z
         c, why = self.velocity_projection(*self.intent)
         if self.need_neutral and c != Z:
