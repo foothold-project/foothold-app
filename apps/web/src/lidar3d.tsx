@@ -391,7 +391,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     };
     const level = () => { cloud.quaternion.copy(cloudTilt(cur.current, v.go2)); el.dataset.l3Tilt = cloud.quaternion.angleTo(new THREE.Quaternion()).toFixed(2); };
     const at = new THREE.Vector3();   // 보는 곳
-    const v = { go2: joints.current, raw: joints.current, r: robotOf(cur.current), ver: -1, w: 0, h: 0, mode: 'chase' as Mode, dirty: true, user: ORBIT0 as Orbit3, front: frontR.current, back: false, raf: 0, t: 0, fixed: null as null | { cam: THREE.Vector3; look: THREE.Vector3 } };
+    const v = { go2: joints.current, raw: joints.current, r: robotOf(cur.current), ver: -1, w: 0, h: 0, mode: 'chase' as Mode, dirty: true, user: ORBIT0 as Orbit3, front: frontR.current, back: false, raf: 0, t: 0, fixed: null as null | { cam: THREE.Vector3; look: THREE.Vector3 }, pan: new THREE.Vector3() };
     // 실기 자세 거르기(W71 steady): 자리 · 방향(판 pose) · 기울기 · 관절(go2)을 한 번에 · 판(2 Hz)과 관절(약 10 Hz)이 올 때마다 한 걸음. 실기가 아니면 받은 그대로
     const sp = steadyPose(); let spT = 0;
     // 실기 로봇 자리(팀장 · Codex final5 막음 1): 첫 자세 · 라이다 판이 없어도 Go2 를 숨기지 않는다. 받은 자세 → 마지막으로 알던 자세 → 원점(시점은 그 뒤 2 m 그대로)
@@ -467,19 +467,27 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     /** 카메라 = 기본 시점 + 손댄 몫(orbit3 orbitCam · 자세가 바뀌어도 몫은 그대로) */
     const place = () => {
       const b = baseOf(), o = v.user === ORBIT0 ? b : orbitCam({ cam: toY(b.cam), look: toY(b.look) }, v.user, v.mode === 'top' ? TOP_PHI : ORBIT_PHI);
-      const c1 = v.user === ORBIT0 ? o.cam : fromY(o.cam), a1 = v.user === ORBIT0 ? o.look : fromY(o.look), same = c1.equals(cam.position) && a1.equals(at);
+      const c1 = (v.user === ORBIT0 ? o.cam.clone() : fromY(o.cam)).add(v.pan), a1 = (v.user === ORBIT0 ? o.look.clone() : fromY(o.look)).add(v.pan), same = c1.equals(cam.position) && a1.equals(at);
       cam.position.copy(c1); at.copy(a1); cam.lookAt(at);
       return !same;   // 바뀌었는가(바뀐 때만 그림)
     };
     const glide = (t: number) => {   // 「뒤 2 m」: 틀마다 ORBIT0 로(컷 없음 · 약 1 s)
       v.raf = 0; if (!v.back) return;
       const dt = v.t ? Math.min((t - v.t) / 1000, 0.05) : 1 / 60; v.t = t;
-      v.user = orbitBack(v.user, dt); v.back = v.user !== ORBIT0;
+      v.user = orbitBack(v.user, dt); v.pan.multiplyScalar(Math.exp(-dt * 5)); if (v.pan.lengthSq() < 1e-6) v.pan.set(0, 0, 0);   // 옮긴 몫도 같은 빠르기로 풂
+      v.back = v.user !== ORBIT0 || v.pan.lengthSq() > 0;
       place(); draw();
       if (v.back) v.raf = requestAnimationFrame(glide);
     };
     const turn = (u: Partial<Orbit3>) => { v.back = false; v.user = { ...v.user, ...u }; setMoved(true); place(); draw(); };
-    const hand = small ? null : dragOrbit(canvas, () => v.user, turn);
+    // 옮기기(오른쪽 · Shift 끌기): 오른쪽 클릭 목표가 없는 칸만(스캔 화면 3D 칸 · 팀장 12/08 19:25). 바닥과 나란히 화면 끈 만큼 · 거리에 비례
+    const shift = (dx: number, dy: number) => {
+      const d = cam.position.distanceTo(at) * 2 * Math.tan((cam.fov * Math.PI) / 360) / Math.max(1, v.h), f = new THREE.Vector3().subVectors(at, cam.position);
+      f.z = 0; if (f.lengthSq() < 1e-9) f.set(0, 1, 0); f.normalize();
+      const rt = new THREE.Vector3(f.y, -f.x, 0);
+      v.pan.addScaledVector(rt, -dx * d).addScaledVector(f, dy * d); v.back = false; setMoved(true); place(); draw();
+    };
+    const hand = small ? null : dragOrbit(canvas, () => v.user, turn, goalR.current ? undefined : shift);
     const unpick = small || !goalR.current ? null : bindGoalPress(canvas, (x, y, w, h) => goalR.current?.(w && h ? floorPick(cam, x / w, y / h, pickZ, v.r ?? { x: 0, y: 0, z: 0, yaw: 0 }) : null));   // 끌기 · 휠 = dragOrbit, 우클릭 = 목표(로봇 탭 큰 3D 칸 RearCam 과 같은 두 줄)
     // 앞 / 뒤 바꾸기: 기본 시점이 로봇 둘레로 반 바퀴 돎 → 지금 그림에서 시작해(손댄 몫 + 반 바퀴) 새 기본 시점으로 날아감(컷 없음 · 끌기 · 휠 몫도 풂)
     flip.current = (f) => {
@@ -490,7 +498,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     el.dataset.l3Front = String(v.front);
     home.current = () => {
       hand?.clear(); setMoved(false);
-      if (v.user === ORBIT0) return;
+      if (v.user === ORBIT0 && !v.pan.lengthSq()) return;
       v.back = true; v.t = 0; if (!v.raf) v.raf = requestAnimationFrame(glide);
     };
     // 격자만 자세 몸 높이로 내림(floorDz − FLOOR_DZ). 점 거르기 · 색 · 우클릭 목표(pickZ) · 지도는 FLOOR_DZ 그대로. 자세가 바뀌면 SINK_S 동안 부드럽게
