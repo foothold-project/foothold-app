@@ -1624,7 +1624,7 @@ export const EN: Record<string, string> = {
   '자동 일어나기 조회': 'Get auto recovery', '현재 모드 조회': 'Check current mode', '힘 빼기 · 주저앉음': 'Damp · collapse', '앞 공중제비': 'Front flip', '왼쪽 공중제비': 'Left flip', '뒤 공중제비': 'Back flip', '앞으로 점프': 'Front jump',
   '앞으로 덮치기': 'Front pounce', '물구나무': 'Handstand', '직립 걸음': 'Walk upright', '자유 점프': 'Free jump', '자유 도약': 'Free bound', '응답을 기다리고 있습니다': 'Waiting for a response',
   '동작 결과는 현장에서 확인하세요': 'Check the motion on site', '다른 동작이나 자세 작업 중입니다': 'Another action or posture task is in progress', '이미 접수한 요청입니다': 'Request already accepted',
-  '0.20초 이내의 새 로봇 상태가 필요합니다': 'Robot status newer than 0.20 s is required', '이동 입력을 놓고 완전히 멈춘 뒤 다시 누르세요': 'Release the move input, wait for a full stop, then press again',
+  '0.20초 이내의 새 로봇 상태가 필요합니다': 'Robot status newer than 0.20 s is required', '로봇 정지가 아직 확인되지 않았습니다. 멈춘 뒤 다시 누르세요': 'The robot stop is not confirmed yet. Press again once it has stopped', '이동 입력을 놓고 완전히 멈춘 뒤 다시 누르세요': 'Release the move input, wait for a full stop, then press again',
   '위험 동작 확인이 필요합니다': 'Risky action confirmation required', '서 있음과 정지가 확인되어야 합니다': 'Standing and stopped must be confirmed', '입력 범위를 확인하세요': 'Check the input range', '감시 시간 초과로 취소했습니다': 'Canceled: watchdog timeout',
   '연결을 종료해 취소했습니다': 'Canceled: connection closed', '로봇이 제시간에 응답하지 않았습니다': 'The robot did not respond in time', '로봇이 요청을 거부했습니다. 로봇 상태를 확인하세요': 'The robot rejected the request. Check the robot status',
   '로봇이 요청을 처리하지 못했습니다': 'The robot could not process the request', '로봇에 동작을 요청하지 못했습니다': 'Could not send the action request to the robot', '이 로봇 버전에서는 이 동작을 요청할 수 없습니다': 'This robot version cannot accept this action',

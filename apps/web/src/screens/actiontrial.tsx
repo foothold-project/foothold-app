@@ -15,7 +15,8 @@ const REASONS: Record<string, string> = {
   STARTED: '응답을 기다리고 있습니다', SDK_ACCEPTED: '동작 결과는 현장에서 확인하세요',
   BUSY: '다른 동작이나 자세 작업 중입니다', DUPLICATE: '이미 접수한 요청입니다', NOT_AUTHORIZED: '조종권 또는 현장 승인이 유효하지 않습니다',
   AUTHORITY_LOST: '조종권 또는 현장 승인이 만료되어 취소했습니다', STALE_STATE: '0.20초 이내의 새 로봇 상태가 필요합니다',
-  MOVING: '이동 입력을 놓고 완전히 멈춘 뒤 다시 누르세요', CONFIRM_REQUIRED: '위험 동작 확인이 필요합니다',
+  // 에이전트 MOVING 은 앱 이동 입력만이 아니라 몸 정지 미확인 (정지 잠금 직후 등) 에도 온다 (12/09 실기 엎드리기 거부 · 이동 입력 0 건)
+  MOVING: '로봇 정지가 아직 확인되지 않았습니다. 멈춘 뒤 다시 누르세요', CONFIRM_REQUIRED: '위험 동작 확인이 필요합니다',
   STANDING_REQUIRED: '서 있음과 정지가 확인되어야 합니다', INVALID_ARGUMENTS: '입력 범위를 확인하세요',
   STOPPED: 'STOP으로 취소했습니다', WATCHDOG: '감시 시간 초과로 취소했습니다', DISCONNECTED: '연결이 끊겨 취소했습니다',
   LEASE_CHANGED: '조종권이 바뀌어 취소했습니다', CLOSED: '연결을 종료해 취소했습니다', TIMEOUT: '로봇이 제시간에 응답하지 않았습니다',

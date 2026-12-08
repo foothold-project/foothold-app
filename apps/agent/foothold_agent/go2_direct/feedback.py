@@ -29,6 +29,9 @@ STILL_GYRO_HARD = .25
 BODY_STILL_GYRO_MAX = .10   # 앉음 · 엎드림 정지: 몸통 각속도 (rad/s) 한 표본 문턱 (12/06)
 STILL_DQ_HARD = .50
 STILL_HOLD_S = .3
+# 서 있는 순정 자세 (100 등) 의 균형 흔들림: 관절 평균 속도 문턱만 넓힌 「멈춤」 (자이로 평균 · 한 표본 HARD 문턱은 같음).
+# 12/09 00:33 실기 Go2 X STANDING 100, vx · vy 1e-8 에서 관절 하나 0.10~0.14 rad/s 로 body_moving → body_settling 이 되풀이돼 정지 잠금이 풀리지 않았다.
+STAND_SWAY_DQ_MAX = .20
 # 앉음 · 엎드림 정지 유지는 「최근 STILL_HOLD_S (0.3 s) 창 안의 Sport 표본이 모두 정지」 다 (12/06 08:10 지시 · Codex CTLMATRIX4).
 # 움직이는 표본 하나는 처음부터 다시 세고, 수신 공백은 창 (0.3 s) 을 넘을 때만 다시 센다 (그 사이 못 본 움직임이 있을 수 있음).
 # 199/201 ms 교대 · 201 · 250 ms 고정도 0.3 s 가 지나면 확인된다 (0.2 s 공백 문턱은 그 간격에서 유지를 끝없이 다시 시작했다).
@@ -107,6 +110,7 @@ class Feedback:
         self._body_since = None         # 몸통 각속도가 BODY_STILL_GYRO_MAX 안으로 처음 든 시각 (앉음 · 엎드림 정지)
         self._sport_quiet_since = None  # SportModeState 몸 속도 (vx · vy · vz · yaw) 가 정지 문턱 안으로 처음 든 표본 시각
         self._settling = False          # 움직임을 본 뒤 아직 STILL_HOLD_S 를 채우지 못함
+        self._sway_since = None         # 서 있는 흔들림 기준 (STAND_SWAY_DQ_MAX) 안으로 처음 든 lowstate 시각
 
     def attach_journal(self, evidence):
         with self._lock:
@@ -197,14 +201,15 @@ class Feedback:
                   if isinstance(motors, (tuple, list)) and len(motors) >= 12 else None)
             q = (vector([getattr(m, 'q', None) for m in motors[:12]], 12)
                  if isinstance(motors, (tuple, list)) and len(motors) >= 12 else None)
-            still, held, moving_axis = self._still(received, gyro, dq)
+            still, held, moving_axis, sway, sway_held = self._still(received, gyro, dq)
             body_quiet, body_held = self._body_quiet(received, gyro, dq)
             self._note_gap(self._low, received)
             self._low = dict(tick=tick, received=received, generation=generation, attitude=attitude(message),
                              gyro=gyro, dq=dq, q=q, still=still, still_held=held, moving_axis=moving_axis,
-                             body_quiet=body_quiet, body_held=body_held)
+                             body_quiet=body_quiet, body_held=body_held, sway=sway, sway_held=sway_held)
             confirm = self.stop_confirm or {}
-            if not still and confirm.get('confirmed') and not (confirm.get('rest') and body_quiet):
+            if (not still and confirm.get('confirmed') and not (confirm.get('rest') and body_quiet)
+                    and not (confirm.get('sway') and sway)):
                 # 움직임 표본을 받은 그 순간 확인을 거둔다 (새 SportModeState 를 기다리지 않음 · Codex 21:38 반려).
                 # DriveSession._state 는 이 값으로 stop_ref 를 0 으로 돌린다. 다시 서는 것은 consume 의 새 표본 계산만.
                 self.stop_confirm = dict(self.stop_confirm, confirmed=False, reason='body_moving', still=False,
@@ -234,14 +239,22 @@ class Feedback:
         return bool(posture['state'] in RESTING_STATES and posture['body_still'] and low.get('body_held')
                     and posture.get('body_held', True))
 
+    @staticmethod
+    def _stand_sway(posture, low):
+        """서 있는 순정 자세의 균형 흔들림을 멈춤으로: lowstate 가 STAND_SWAY_DQ_MAX 기준 안으로 STILL_HOLD_S 유지 ·
+        Sport 몸 속도 · 회전 0 이 STILL_HOLD_S 유지 (body_held). 걷기 (몸 속도) · 다리 큰 속도는 여기서 거짓."""
+        return bool(posture['state'] == 'STANDING' and posture.get('body_held') and low.get('sway')
+                    and low.get('sway_held'))
+
     def _still(self, received, gyro, dq):
-        """(정지, 정지 유지, 가장 크게 넘은 축 'name=평균/표본' 또는 None). 잠금 안에서 부른다."""
+        """(정지, 정지 유지, 가장 크게 넘은 축 'name=평균/표본' 또는 None, 서 있는 흔들림 안, 그 유지 STILL_HOLD_S).
+        잠금 안에서 부른다."""
         window = self._still_samples
         if gyro is None or dq is None:
             window.clear()
-            self._still_since = None
+            self._still_since = self._sway_since = None
             self._settling = True
-            return False, False, 'missing'
+            return False, False, 'missing', False, False
         window.append((received, gyro, dq))
         while received - window[0][0] > STILL_WINDOW_S:
             window.popleft()
@@ -252,18 +265,25 @@ class Feedback:
                    for i in range(12)]
         over = [(max(abs(mean)/limit, abs(raw)/hard), name, mean, raw) for name, mean, raw, limit, hard in checks
                 if abs(mean) > limit or abs(raw) > hard]
+        sway = not any(abs(mean) > (STAND_SWAY_DQ_MAX if name.startswith('joint_') else limit) or abs(raw) > hard
+                       for name, mean, raw, limit, hard in checks)
+        if not sway:
+            self._sway_since = None
+        elif self._sway_since is None:
+            self._sway_since = received
+        sway_held = sway and received - self._sway_since >= STILL_HOLD_S
         if over:
             _, name, mean, raw = max(over)
             self._still_since = None
             self._settling = True
-            return False, False, f'{name}={mean:.3f}/{raw:.3f}'
+            return False, False, f'{name}={mean:.3f}/{raw:.3f}', sway, sway_held
         if self._settling:   # 움직임 뒤: STILL_HOLD_S 동안 기준 안이어야 정지 확인
             if self._still_since is None:
                 self._still_since = received
             if received - self._still_since < STILL_HOLD_S:
-                return True, False, None
+                return True, False, None, sway, sway_held
             self._settling = False
-        return True, True, None
+        return True, True, None, sway, sway_held
 
     def sportmodestate(self, message):
         received = self.now()  # preserve receipt through cache-lock contention
@@ -596,13 +616,13 @@ class Feedback:
         return check() if check is not None else None
 
     def _note_stop_confirm(self, latched, confirmed, block, still, same, posture, motion_state, vx, vy, wz,
-                           held=True, moving_axis=None, rest=False):
+                           held=True, moving_axis=None, rest=False, sway=False):
         # body_settling: 움직임 뒤 STILL_HOLD_S 를 아직 못 채움. moving_axis 는 기록용 (lowstate 쪽이 넘었을 때만)
         reason = ('none' if confirmed else block or ('body_moving' if not still else
                   'body_settling' if not held else 'generation' if not same else 'sample_old'))
         self.stop_confirm = dict(confirmed=bool(confirmed), reason=reason, posture=posture,
                                  motion_state=motion_state, still=bool(still), remote=block == 'remote_active',
-                                 vx=vx, vy=vy, wz=wz, moving_axis=moving_axis, rest=bool(rest))
+                                 vx=vx, vy=vy, wz=wz, moving_axis=moving_axis, rest=bool(rest), sway=bool(sway))
 
     def stop_confirmed_now(self):
         """풀기 관문용 지금 정지 확인: 마지막 계산이 확인이고 그 뒤 받은 lowstate 도 정지 · 유지 (0.3 s) 상태.
@@ -622,6 +642,8 @@ class Feedback:
                 return True   # 끝난 동작의 정지 묶음: 서 있는 몸통 정지 유지 (Codex ROBOT3 · 관절 떨림)
         if confirm.get('rest'):   # 앉음 · 엎드림 확인: 그 뒤 표본도 몸통 정지 유지여야 (관절 떨림은 보지 않음)
             return bool((low['still'] and low.get('still_held', True)) or (low.get('body_quiet') and low.get('body_held')))
+        if confirm.get('sway'):   # 서 있는 흔들림 확인: 그 뒤 표본도 흔들림 기준 안 · 유지 (Sport 몸 속도는 다음 consume 이 본다)
+            return bool((low['still'] and low.get('still_held', True)) or (low.get('sway') and low.get('sway_held')))
         return bool(low['still'] and low.get('still_held', True))
 
     def posture_snapshot(self):
@@ -700,8 +722,8 @@ class Feedback:
         # 서 있는 몸의 「멈춤」 (12/06 19:49 실기 Sports): 균형 잡는 관절 떨림 때문에 still 이 늘 거짓이라 앉기 · 엎드리기가
         # MOVING 으로 거절되고 일어서기 확인이 시간 초과로 끝났다. 자세 · 동작 명령의 시작 관문과 자세 확인만 몸통 기준
         # (몸통 속도 · 각속도가 STILL_HOLD_S 유지) 을 함께 본다. 정지 확인 (still) 은 그대로.
-        result['settled'] = bool(result['still'] or (result['state'] == 'STANDING' and result['body_still']
-                                                     and low.get('body_held') and result.get('body_held', True)))
+        result['settled'] = bool(result['still'] or self._stand_sway(result, low) or (
+            result['state'] == 'STANDING' and result['body_still'] and low.get('body_held') and result.get('body_held', True)))
         return result
 
     def consume(self, hub):
@@ -736,20 +758,21 @@ class Feedback:
         # 끝난 순정 동작의 앞 정지 묶음뿐이면 서 있는 몸통 정지 (settled) 로 확인 (sink.finished_action_hold · Codex ROBOT3)
         done = getattr(self.sink, 'finished_action_hold', None)
         settle_ok = bool(posture['state'] == 'STANDING' and posture.get('settled') and done is not None and done())
-        still = joint_still or rest or settle_ok
+        sway = self._stand_sway(posture, low)   # 서 있는 균형 흔들림 (12/09 00:33 실기 · STAND_SWAY_DQ_MAX)
+        still = joint_still or rest or settle_ok or sway
         # 정지 확인은 자세 · 상태값을 보지 않는다 (12/03 20:36 Go2 X 리모컨으로 세운 1002 · 2006 에서 「조종 시작」
         # STOP_CONFIRM_FAILED). 앱 움직임 0 · 몸 정지 · 리모컨 손 안 씀이면 서 있든 엎드려 있든 확인이다.
         block = self._stop_block()
         same = low['generation'] == sport['generation']
         # 앉음 · 엎드림은 Sport 몸 속도가 0.3 s 이어진 정지여야 유지 (관절 갈래도 · Codex CTLMATRIX2: 관절 정지 + Sport 첫 정지 표본으로 확인되던 것)
-        held = (((joint_still and low.get('still_held', True)) or rest or settle_ok)
+        held = (((joint_still and low.get('still_held', True)) or rest or settle_ok or sway)
                 and (posture['state'] not in RESTING_STATES or posture.get('body_held', False)))
         confirmed = (block is None and held and same and self.sink.confirm_stopped(
             generation=sport['generation'], sequence=sport['sequence'],
             received_at=sport['received'], stationary=True))
         self._note_stop_confirm(latched, confirmed, block, still, same, posture['state'], sport['error'],
                                 sport['velocity'][0], sport['velocity'][1], sport['yaw'], held,
-                                low.get('moving_axis'), rest)
+                                low.get('moving_axis'), rest, sway)
         self._last_ready = ready
         checks = [(axis, value, limit, 'm/s') for axis, value, limit in
                   zip(('vx', 'vy', 'vz'), sport['velocity'], (.02, .02, STILL_VZ_MAX_M_S))]
@@ -757,7 +780,8 @@ class Feedback:
         checks += [(axis, value, .05, 'rad/s') for axis, value in
                    zip(('gyro_x', 'gyro_y', 'gyro_z'), low['gyro'] or ())]
         if not rest:
-            checks += [(f'joint_{i}', value, .10, 'rad/s') for i, value in enumerate(low['dq'] or ())]
+            checks += [(f'joint_{i}', value, STAND_SWAY_DQ_MAX if sway else .10, 'rad/s')
+                       for i, value in enumerate(low['dq'] or ())]
         violations = [dict(axis=axis, value=value, limit=limit, unit=unit)
                       for axis, value, limit, unit in checks if abs(value) > limit]
         hub.on_robot_state(dict(schema=SCHEMA, episode=0, sim_t=None,
