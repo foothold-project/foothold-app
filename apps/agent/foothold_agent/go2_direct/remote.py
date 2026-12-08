@@ -23,6 +23,8 @@ REMOTE_SHOW_S = 3.0
 # unitree_sdk2_python wireless_controller 의 키 비트 순서. 이 조합 뒤에만 sink 가 잠금 정지 재발행을 REMOTE_SHOW_S 미룬다.
 POSTURE_SHOULDER = (1 << 0) | (1 << 1) | (1 << 4) | (1 << 5)
 POSTURE_FACE = (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11)
+# 리모컨 아래+Start = AME-2 (runner_cpp/src/runner.cpp start_button · down_button). 누를 때마다 한 번 센다 (gait.py 가 다리를 켬)
+AME2_KEYS = (1 << 2) | (1 << 14)
 
 
 class RemoteActivity:
@@ -33,6 +35,8 @@ class RemoteActivity:
         self._lock = threading.Lock()
         self._last_sample = self._last_activity = self._last_key = float('-inf')
         self._pressed = False   # 마지막 표본에 막대 · 키 입력이 있다
+        self._ame2_down = False  # 아래+Start 를 누르고 있음
+        self.ame2_presses = 0    # 아래+Start 누름 횟수 (놓았다 다시 누를 때마다 +1)
 
     @classmethod
     def configured(cls, now):
@@ -63,6 +67,10 @@ class RemoteActivity:
         self._pressed = bool(mask) or any(abs(axis) > self.deadband for axis in axes)
         if self._pressed:
             self._last_activity = received
+        down = mask & AME2_KEYS == AME2_KEYS
+        if down and not self._ame2_down:
+            self.ame2_presses += 1
+        self._ame2_down = down
         if mask & POSTURE_SHOULDER and mask & POSTURE_FACE:
             self._last_key = received   # 순정 자세 조합 (L2+A · L2+B · R1+B · R2+A 등)
 

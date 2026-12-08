@@ -17,6 +17,9 @@
       map_stale · depth_stale) 으로 거절하면 BRIDGE_WAIT_S 안에서 RETRY_S 마다 다시 보낸다 (다리 첫 격자 기다림, 12/07 21:01
       「START 에서 AME-2 안 바뀜」). 다리 켜기 실패 · 마감은 REJECTED · GAIT_NOT_READY (몸은 그대로, 키는 안 나갔거나 거절됨).
       다리는 실행기가 순정으로 돌려주거나 start 정책을 말한 채 3 초가 지나면 끈다.
+      리모컨 아래+Start (팀장 12/01 「어떤 모드든 리모컨 · 앱 · 음성 모두」): 다리가 꺼져 있으면 실행기는 그 누름을 안전하게
+      거절한다 (몸 그대로). 에이전트가 누름을 보면 같은 길로 다리를 켜고, 준비되면 자기가 START+DOWN 키를 보낸다
+      (요청 번호 remote-ame2-<n>, 조종권 관문 없음 · 리모컨을 쥔 사람의 요청. 실행기 'remote' 거절도 마감 안에서 다시).
   START / AME-2 (LOWLEVEL, 실행기가 쥠)
     classic -> 실행기 키 START+RIGHT (ClassicWalk), sport -> START+LEFT (FreeWalk). 실행기가 멈춘 뒤 1 초를 다시
       확인하고 앉아 순정으로 넘긴다. 보냄 RUNNING · RUNNER_SENT -> 실행기 STARTED 면 RUNNING · RUNNER_STARTED ->
@@ -166,6 +169,7 @@ class Gait:
         self.result = None
         self.pending = None   # dict(request_id, gait, route='factory' | 'runner', deadline)
         self._unknown_code = None   # 마지막으로 기록한 모르는 error_code (바뀔 때만 다시 기록)
+        self._ame2_presses = 0      # 본 리모컨 아래+Start 누름 수 (remote.RemoteActivity.ame2_presses)
         # 마지막으로 본 순정 모드 (2010 · 100). 자세 · 동작 코드 동안 칩이 지킨다. 재시작 · 재부팅에도 이어 쓰게 파일에 (팀장 12/03 18:06)
         self._memory_path = memory_path()
         self._last_factory = read_memory(self._memory_path)
@@ -317,11 +321,31 @@ class Gait:
         p['deadline'] = s.now() + DEADLINE_S
         self._own(p, 'RUNNING', 'RUNNER_SENT')
 
+    def _remote_ame2(self):
+        """리모컨 아래+Start 를 새로 봤고 다리가 아직 안 켜졌으면 앱 요청과 같은 길 (_bridge_request) 로 넘긴다.
+        다른 요청 · 앱 STOP · 이미 AME-2 이면 아무것도 안 한다 (다리가 켜져 있으면 실행기가 리모컨 키를 바로 받는다)."""
+        from .sink import start_active
+        s = self.sink
+        remote = getattr(s, 'remote', None)
+        presses = getattr(remote, 'ame2_presses', 0)
+        if presses == self._ame2_presses:
+            return
+        self._ame2_presses = presses
+        if (self.bridge.state == 'active' or self.pending is not None or s.runner is None or s._operator_stop
+                or (start_active() and self.policy == 'ame2')):
+            return
+        self._bridge_request(f'remote-ame2-{presses}')
+        if self.pending is not None:
+            self.pending['remote'] = True
+
     def _bridge_tick(self):
         """다리 켜 둠 · 끔 (refresh 마다). AME-2 로 가는 중 · AME-2 중이면 켜 둠, 순정 · start 정책이면 끔 (OFF_GRACE_S 뒤).
         정책 밖 (앉기 · 서기 · 넘김 중) · 실행기 응답 없음은 모름이라 그대로 둔다."""
         from .sink import start_active
         b, p = self.bridge, self.pending
+        if b is not None:
+            self._remote_ame2()
+            p = self.pending
         if b is None or (p is not None and p['gait'] == 'ame2' and p['route'] == 'start_key'):
             return
         if not start_active():
@@ -365,8 +389,8 @@ class Gait:
             return
         if ack['result'] == 'STARTED':
             self._own(p, 'RUNNING', 'RUNNER_STARTED')
-        elif (p.get('bridge_deadline') is not None and ack.get('reason') in BRIDGE_WARMING
-              and self.sink.now() < p['bridge_deadline']):
+        elif (p.get('bridge_deadline') is not None and self.sink.now() < p['bridge_deadline']
+              and (ack.get('reason') in BRIDGE_WARMING or p.get('remote') and ack.get('reason') == 'remote')):
             # 다리가 막 켜져 실행기가 아직 자세 · 격자를 못 받음: 거절로 끝내지 않고 다시 보낸다 (_bridge_try)
             p['next_try'] = self.sink.now() + RETRY_S
             self._own(p, 'RUNNING', 'BRIDGE_STARTING')

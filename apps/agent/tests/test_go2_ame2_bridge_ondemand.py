@@ -250,3 +250,95 @@ def test_bridge_failure_says_gait_failed_on_speaker(tmp_path, monkeypatch, runne
     run(3)
     assert sink.gait.result['code'] == 'GAIT_NOT_READY' and not runner.keys
     assert said(played) == ['gait-failed']
+
+
+# ---- 리모컨 아래+Start (팀장 12/01 「어떤 모드든 리모컨 · 앱 · 음성 모두」 · 12/08 20:4x) ----
+
+def press(sink, mask=(1 << 2) | (1 << 14)):
+    """손 리모컨 패킷 하나 (LowState.wireless_remote 40 바이트, 키 비트 2..3)."""
+    from foothold_agent.go2_direct.remote import RemoteActivity
+    if sink.remote is None:
+        sink.remote = RemoteActivity(sink.now, deadband=.15, hold_s=.5)
+    sink.remote.observe(bytes(2) + bytes([mask & 0xff, mask >> 8]) + bytes(36), sink.now())
+
+
+def test_remote_press_counts_once_per_press(tmp_path, monkeypatch, runner):
+    (_, sink, *_), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    press(sink); press(sink); press(sink, 0); press(sink, 1 << 2); press(sink)
+    assert sink.remote.ame2_presses == 2   # 누르고 있는 동안 한 번 · Start 만은 아님
+
+
+def test_remote_ame2_from_start_starts_bridge_then_agent_sends_the_key(tmp_path, monkeypatch, runner):
+    from foothold_agent.go2_direct import gait as gait_mod
+    monkeypatch.setattr(gait_mod, 'RETRY_S', 0.)
+    _, (_, sink, _, _, session, _, _, _) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    b, ctl = wire(sink, Clock())
+    sink.drain(); runner.serve(policy='start'); sink.drain()
+    press(sink); press(sink, 0)
+    sink.gait_result
+    assert sink.gait.pending['request_id'] == 'remote-ame2-1' and sink.gait.pending['remote']
+    assert result(sink) == ('RUNNING', 'BRIDGE_STARTING') and not runner.keys
+    b.pool.flush()
+    assert ctl.calls[-2:] == ['start', 'is-active']
+    sink.gait_result
+    # 손이 아직 리모컨에 있음 ('remote') 도 지도 낡음도 끝내지 않고 다시
+    runner.serve(policy='start', key_result='IGNORED', reason='remote'); sink.drain(); sink.gait_result
+    runner.serve(policy='start', key_result='IGNORED', reason='map_stale'); sink.drain(); sink.gait_result
+    runner.serve(policy='start', key_result='STARTED'); sink.drain(); sink.gait_result
+    assert [k['key'] for k in runner.keys] == ['START+DOWN'] * 3
+    runner.serve(policy='ame2'); sink.drain()
+    assert result(sink) == ('SUCCEEDED', 'OK') and session._state()['gait']['gait'] == 'ame2'
+    # 다리가 켜져 있으면 다음 누름은 실행기가 바로 받는다: 에이전트는 키를 안 보냄
+    press(sink); press(sink, 0); runner.serve(policy='ame2'); sink.drain(); sink.gait_result
+    assert len(runner.keys) == 3 and sink.gait.pending is None
+
+
+def test_remote_press_ignored_when_app_stop_or_already_ame2(tmp_path, monkeypatch, runner):
+    _, (_, sink, _, _, session, _, _, _) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    b, ctl = wire(sink, Clock())
+    sink.drain(); runner.serve(policy='ame2'); sink.drain()
+    press(sink); press(sink, 0); sink.gait_result
+    assert sink.gait.pending is None
+    sink._operator_stop = True
+    sink.drain(); runner.serve(policy='start'); sink.drain()
+    press(sink); press(sink, 0); sink.gait_result
+    assert sink.gait.pending is None and not runner.keys
+
+
+def test_remote_ame2_bridge_slow_rejects_and_says_failed(tmp_path, monkeypatch, runner):
+    """리모컨 AME-2 · 다리 늦음: 마감에 거절 (키 0 · 몸 그대로) 하고 스피커는 gait-failed 하나."""
+    from foothold_agent.go2_direct import gait as gait_mod
+    from test_voice_gait_cues import frame as vframe, quiet, rig, said
+    from foothold_agent.voice.actor import gait_cues
+    monkeypatch.setattr(gait_mod, 'BRIDGE_WAIT_S', 1.)
+    _, (clock, sink, _, _, session, _, _, _) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    b, ctl = wire(sink, Clock())   # 작업자를 돌리지 않음: systemctl 이 끝나지 않는 늦음
+    folder = tmp_path / 'voice'
+    folder.mkdir()
+    r, played, _ = rig(folder)
+    act = r.actor
+
+    def run(seconds, step_s=.1):
+        for _ in range(round(seconds / step_s)):
+            runner.serve(policy='start'); sink.drain(); session._state(); sink.gait_result
+            r.now.t = round(r.now.t + step_s, 6)
+            act.now_frame = vframe(**gait_cues(session))
+            r.feed(quiet(.1))
+
+    run(3)
+    press(sink); press(sink, 0)
+    run(.3)
+    assert sink.gait.result['code'] == 'BRIDGE_STARTING'
+    tick(clock, sink, 1.1)
+    run(3)
+    assert sink.gait.result['request_id'] == 'remote-ame2-1' and sink.gait.result['code'] == 'GAIT_NOT_READY'
+    assert not runner.keys and said(played) == ['gait-failed']
+
+
+def test_remote_ame2_bridge_failure_rejects_without_key(tmp_path, monkeypatch, runner):
+    (_, sink, _, _, session, _, _, _), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    b, ctl = wire(sink)
+    ctl.start_code = 1
+    press(sink); press(sink, 0); sink.gait_result
+    b.pool.flush(); sink.gait_result
+    assert result(sink) == ('REJECTED', 'GAIT_NOT_READY') and not runner.keys
