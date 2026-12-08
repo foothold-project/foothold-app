@@ -254,7 +254,7 @@ class DriveSession(Session):
         r['sent'], r['next_at'] = f"scan-restore:{r['sid']}:{r['tries']}"[:128], now + RESTORE_RETRY_S
         moving = self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.)
         if gait.request(r['sent'], r['gait'], SCAN_START, moving=moving, latched=self.core.latch and self.operator_stop,
-                        scan=True):   # 스캔 시작 바꾸기와 같은 관문: 사람 STOP 만 막는다
+                        scan=True, rise=False):   # 스캔 시작 바꾸기와 같은 관문: 사람 STOP 만 막는다. 일어서기는 붙이지 않음
             self.core.halt('gait requested')   # 잠금 · 정지 세대 · StopMove 없이 (아래 스캔 시작과 같음)
         return True
 
@@ -271,8 +271,18 @@ class DriveSession(Session):
             return bool(getattr(self, 'scan_restore_kept', False))
         if self.posture_sink is None:
             return False
-        return bool((r['sent'] is None and self._scan_body_resting()) or (self.core.latch and self.operator_stop)
-                    or self.remote_held is True)
+        if (self.core.latch and self.operator_stop) or self.remote_held is True:
+            return True
+        if r['sent'] is None:
+            return self._scan_body_resting()
+        # 보낸 뒤: 몸이 받은 요청 (진행 중 · 성공) 만 되돌림으로 본다. 거절 뒤 다시 보낼 때까지는 되돌림이 아니다
+        # (Codex 12/08 20:19: 첫 GAIT_MOVING 거절 직후 읽은 음성이 복귀를 예고)
+        gait = self.posture_sink.gait
+        pending, result = gait.pending, gait.result
+        if pending is not None and pending.get('request_id') == r['sent']:
+            return False
+        return not (result is not None and result.get('request_id') == r['sent']
+                    and result.get('status') in ('RUNNING', 'SUCCEEDED'))
 
     def _refuse_scan_start(self, refuse):
         """기다리던 start 를 녹화 · Point-LIO 없이 닫게 넘긴다. 뒤에 쌓인 pause · resume · save 는 버린다 (세션이 FAILED).

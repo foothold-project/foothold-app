@@ -275,3 +275,46 @@ def test_scan_restore_voice_only_when_restoring():
     edges = lambda keep: [n for n, on in Runner._scan_edges(
         voice, {'scan': 'saving', 'scan_back': False, 'scan_keep': keep}, {'scan': 'on', 'scan_back': True}, True) if on]
     assert edges(False) == ['scan-done-restore'] and edges(True) == ['scan-done']
+
+
+@pytest.mark.parametrize('mode,code,height,banned', [(0, 1002, .07, 'StandUp'), (10, 2010, .33, 'RiseSit')])
+def test_scan_restore_rechecks_posture_inside_the_gait_request(mode, code, height, banned):
+    # Codex 12/08 20:19: 되돌리기 전 자세 확인 (서 있음) 과 걷기 요청 사이에 엎드림 · 앉음 표본이 들어오면 일어서기가 붙었다.
+    # 스캔 끝 되돌리기는 요청 잠금 안에서 다시 보고, 일어서기를 붙이지 않고 거절한다
+    from foothold_agent.voice.actor import scan_keep
+    (clock, sink, normal, _, session, _, measured, frame), calls = scan_rig()
+    body = []
+    normal.StandUp = lambda: body.append('StandUp') or 0
+    normal.RiseSit = lambda: body.append('RiseSit') or 0
+    measured(0, error_code=100)
+    slam(frame, 'start', gait='classic')
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
+    act, sent = sink.gait.request, []
+
+    def interleave(*args, **kwargs):
+        if not sent:   # 첫 되돌리기: 확인을 통과한 뒤 요청 직전에 새 표본
+            measured(mode, error_code=code, body_height=height)
+        sent.append(args[0])
+        return act(*args, **kwargs)
+    sink.gait.request = interleave
+    slam(frame, 'save')
+    for _ in range(30):
+        clock.value += .05
+        frame('ping'); sink.drain()
+    assert len(sent) == 1 and body == [] and calls == [True]
+    assert sink.gait_result['code'] == 'GAIT_NOT_STANDING' and session.scan_restore is None and scan_keep(session)
+
+
+def test_scan_restore_voice_waits_for_an_accepted_request():
+    # Codex 12/08 20:19: 첫 GAIT_MOVING 거절 직후 읽은 음성이 실제로 하지 않는 복귀를 예고했다
+    from foothold_agent.voice.actor import scan_keep
+    (clock, sink, normal, _, session, _, measured, frame), calls = scan_rig()
+    measured(0, error_code=100)
+    slam(frame, 'start', gait='classic')
+    sink.drain(); sink.drain(); measured(0, error_code=2010); frame('ping')
+    act = sink.gait.request
+    sink.gait.request = lambda *a, **k: act(*a, **{**k, 'moving': True})
+    slam(frame, 'save')
+    frame('ping')
+    assert sink.gait_result['code'] == 'GAIT_MOVING' and session.scan_restore is not None
+    assert scan_keep(session) is True                  # 거절 뒤 다시 보낼 때까지는 복귀 예고 없음

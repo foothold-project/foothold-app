@@ -162,12 +162,14 @@ class Gait:
             from ..policy.ame2 import NOT_READY_TEXT
             self.result['message'] = NOT_READY_TEXT
 
-    def request(self, request_id, gait, lease, *, moving, latched, scan=False):
+    def request(self, request_id, gait, lease, *, moving, latched, scan=False, rise=True):
         """한 요청. 참이면 순정 동작 일감이 잡혔다 (부르는 쪽이 Core 를 정지로 묶는다, 동작 요청과 같음).
         정지 잠김이면 어느 길이든 아무것도 시작하지 않는다 (SF-02: 넘김 키는 몸을 다시 세운다).
         scan: 스캔 시작이 내는 순정 Classic 바꾸기 (팀장 12/04 17:54 「스캔 시작 누르면 바로 모드 전환」). 순정 길에서는
         연결 · 자세 · 동작이 건 출력 잠금 (s.latched) 으로 막지 않고, 엎드림 · 앉음이면 먼저 일어선다 (chain.py).
-        앱 STOP (사람 STOP · 실행기 잠김, s._operator_stop) 과 부르는 쪽이 넘긴 latched 는 그대로 막는다."""
+        앱 STOP (사람 STOP · 실행기 잠김, s._operator_stop) 과 부르는 쪽이 넘긴 latched 는 그대로 막는다.
+        rise=False (스캔 끝 되돌리기): 엎드림 · 앉음이면 일어서지 않고 GAIT_NOT_STANDING 으로 거절한다. 자세는 이 잠금 안,
+        순정 일감을 잡기 바로 전에 본다 (팀장 원칙: 사람이 시키지 않으면 일으키지 않음 · Codex 12/08 20:19 표본 끼어듦)."""
         from .sink import start_active
         s = self.sink
         with s._lock:
@@ -202,6 +204,9 @@ class Gait:
                     # 이어 하기 · 팀장 12/01 · 12/06 19:33 「모드 때문에 안 됨 금지 · 에이전트가 알아서」). 12/08 13:45 실기: 엎드린 채
                     # Classic 이 GAIT_NOT_STANDING 으로만 끝나 앱은 계속 Sports (demo-fix-1405).
                     steps = self._scan_prepare()
+                    if steps is not None and not rise:
+                        self._report(request_id, gait, 'REJECTED', 'GAIT_NOT_STANDING')
+                        return False
                     if steps is not None:
                         # 엎드림 · 앉음: 일어서기 (RiseSit) 뒤 ClassicWalk. 마지막 단계가 이 요청 번호라 결과는 같은 칸
                         queued = s._chain_request('action', request_id, 'ClassicWalk', lease, steps,
