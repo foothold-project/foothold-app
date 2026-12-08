@@ -98,15 +98,17 @@ def _feedback_step(feedback, session, sink, client, healthy, gap_since):
     건강하지 않으면 지금처럼 feedback_lost (Go2 X 12/08 19:37:02 · Codex 20:17 막음 1 · 2 · 4)."""
     sample = feedback.sample()   # 한 표본으로 판정 (두 번 읽는 사이 새 표본이 오면 건강한데도 잠갔다 · 막음 2)
     if sample is not None and feedback.healthy(sample):
+        if gap_since is not None:
+            session.core.forget_input()   # 공백 전 · 공백 중 입력은 복구 뒤 다시 내지 않음 (새 입력부터 · 막음 1)
         return True, None
     stale_only = sample is None and not feedback.fault
     gap_hold = getattr(sink, 'feedback_gap', None)
     if healthy and stale_only and gap_hold is not None:
         gap_hold()
-        session.core.halt('feedback gap', cause='output_input_stale')   # 공백 전 W 를 복구 뒤 다시 내지 않음 (막음 1)
+        session.core.forget_input()   # 공백 전 W 를 복구 뒤 다시 내지 않음 (막음 1 · 잠금 · 손 뗌 요구 없음)
         gap_since = feedback.last_receipt()
         return False, (feedback.now() if gap_since is None else gap_since)
-    if healthy or (gap_since is not None and (not stale_only or feedback.now() - gap_since >= BODY_GRACE_S)):
+    if healthy or (gap_since is not None and (not stale_only or feedback.now() - gap_since >= BODY_GRACE_S - 1e-6)):
         client._emit(session.feedback_lost())
         return False, None
     return False, gap_since
@@ -853,7 +855,7 @@ class Gate:
         except (ValueError, PermissionError) as error:
             branch = getattr(error, 'lock_branch', None)
             if (branch in TRANSIENT_BODY_BRANCHES and self._body_grace()
-                    and (branch != 'serial_stale' or self.inputs.serial_age() < BODY_GRACE_S)):   # 공백 시작부터 1.0 s (막음 4)
+                    and (branch != 'serial_stale' or self.inputs.serial_age() < BODY_GRACE_S - 1e-6)):   # 공백 시작부터 1.0 s (막음 4)
                 return self.inputs.mac_identity.serial   # 같은 기체를 1 s 안에 확인했고 다른 기체 증거 없음
             raise
 

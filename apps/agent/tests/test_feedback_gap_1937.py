@@ -86,7 +86,7 @@ def test_input_before_the_gap_is_not_replayed_after_recovery():
     session.core.need_neutral = False
     _stale(feedback, .25)
     _feedback_step(feedback, session, sink, client, True, None)
-    assert session.core.intent == (0., 0., 0.) and session.core.need_neutral and not session.core.latch
+    assert session.core.intent == (0., 0., 0.) and not session.core.latch
 
 
 def test_recovery_uses_one_sample_so_a_sample_arriving_mid_check_does_not_lock():
@@ -136,3 +136,16 @@ def test_gap_then_signal_back_but_unhealthy_locks():
     feedback.healthy = lambda sample=None: False
     healthy, gap = _feedback_step(feedback, session, sink, client, healthy, gap)
     assert gap is None and len(client.out) == 1 and session.core.latch
+
+
+def test_input_sent_during_the_gap_is_dropped_at_recovery_and_new_input_moves():
+    """막음 1: 공백 중 들어온 W 도 복구 뒤 다시 나가지 않는다. 복구 뒤 새 입력은 손 뗌 요구 없이 받는다."""
+    from foothold_agent.setup.runtime import _feedback_step
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    feedback, sink, client = inputs.feedback, gate.active.sink, _Client()
+    _stale(feedback, .25)
+    healthy, gap = _feedback_step(feedback, session, sink, client, True, None)
+    session.core.intent, session.core.intent_t = (.5, 0., 0.), session.core.now()   # 공백 중 W
+    _stale(feedback, 0.)
+    healthy, gap = _feedback_step(feedback, session, sink, client, healthy, gap)
+    assert healthy and session.core.intent == (0., 0., 0.) and not session.core.latch
