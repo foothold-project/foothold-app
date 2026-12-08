@@ -559,3 +559,24 @@ def test_tail_stop_never_waits_for_whisper_after_sensevoice_fails():
     finally:
         full.go.set()
         loop.__exit__(None, None, None)
+
+
+def test_wake_candidate_text_is_logged_short_and_only_near_the_name(caplog):
+    # 12/08 15:38: 소리 비슷함 표를 실기에서 채우려고 깨움 후보 (점수 0.3 이상) 의 SenseVoice 글을 run.log 에 (40 자 상한)
+    import logging
+    cases = [('에이프플.', True), ('헤이 톨게이트', True), ('해구.', False),          # 0.25: 후보 아님
+             ('오늘 오후에 사람들이 많이 지나가는데', False),                        # 0.39 지만 긴 일상 말: 글을 남기지 않음
+             ('이 포토 ' + '가' * 60, False)]
+    for text, logged in cases:
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger='foothold.voice'):
+            Flow(R.Dual(Stt(text), Stt(text)), R.sense_names(NAMES), now=Clock()).step(b'x')
+        lines = [r.getMessage() for r in caplog.records if 'wake candidate' in r.getMessage()]
+        assert bool(lines) == logged, (text, lines)
+        for line in lines:
+            shown = line.split('text=', 1)[1].rsplit(' score=', 1)[0]
+            assert len(shown) <= 40 and line.endswith(tuple('0123456789'))
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger='foothold.voice'):
+        Flow(R.Dual(Stt('에이프플.'), Stt('x')), R.sense_names(NAMES), now=Clock()).step(b'x')
+    assert any('text=에이프플. score=' in r.getMessage() for r in caplog.records)

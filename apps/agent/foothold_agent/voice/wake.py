@@ -4,10 +4,13 @@
 깨운 뒤 한 마디만 서버 음성 길로 보낸다 (runner.py).
 """
 from difflib import SequenceMatcher
+import logging
 import math
 import os
 import re
 from array import array
+
+log = logging.getLogger('foothold.voice')
 
 RATE = 16000
 FRAME = 480  # 30 ms
@@ -169,6 +172,9 @@ WHISPER_WAKE_NEAR = 0.5
 # 근거: 「헤이 풋홀드」 녹음을 SenseVoice 가 받아쓴 글 (demo-fix-1405 REPORT 「9」 시험 묶음, 깨움 비슷함 0.56 ~ 0.61).
 # 12/08 실기 깨움 (0.53 · 0.57 · 0.44) 의 실제 글은 기록이 글자 수만 남겨 (#3 · #4) 표에 넣지 못했다 (미확인).
 # 헛깨움 말 (이 포토 · 에이 플러스 · 테이프 좀 줘 · 헤이 톨게이트 · 엎드려) 은 이 글로 시작하지 않는다 (시험).
+WAKE_CANDIDATE = 0.3      # 이 깨움 점수 이상인 빠른 글은 글 자체를 기록 (_note_candidate)
+CANDIDATE_TEXT_MAX = 40   # 그 글의 상한 (자)
+CANDIDATE_FLAT_MAX = 12   # 짧은 말만 (띄어쓰기 · 문장부호 뺀 글자 수). 「헤이 풋홀드」 꼴 · 일상 문장은 남기지 않는다
 SOUND_ALIKE = ('에이프플', '이포톨트', '데이프톨린', '데이포톨트')
 
 
@@ -512,6 +518,7 @@ class Flow:
             if kind != 'ignore':
                 break
         again = None
+        self._note_candidate(fast)
         if kind == 'ignore' and any('풋홀드' in flat(n) for n in self.names):   # 표는 이름 「풋홀드」 의 것
             kind = self._alike(fast)   # 소리 비슷함 표: Whisper 없이 바로
         if kind == 'ignore':
@@ -531,6 +538,16 @@ class Flow:
             return 'ignore', None
         self.until = self.now() + self.listen_s
         return 'wake', None
+
+    def _note_candidate(self, texts):
+        """깨움 후보 (빠른 글 깨움 점수 WAKE_CANDIDATE 이상) 면 SenseVoice 가 쓴 글 자체를 한 줄 남긴다 (소리 비슷함 표를 실기에서
+        채우려고 · 12/08 15:38 지시). 깨움 비슷한 짧은 말 (CANDIDATE_FLAT_MAX) 만 · 가장 비슷한 글 하나 · CANDIDATE_TEXT_MAX 자까지."""
+        if not self.names:
+            return
+        best = max(((near_wake(t, self.names[0]), t) for t in texts if t and len(flat(t)) <= CANDIDATE_FLAT_MAX), default=None)
+        if best is not None and best[0] >= WAKE_CANDIDATE:
+            text = ' '.join(best[1].split())[:CANDIDATE_TEXT_MAX]
+            log.warning('voice wake candidate text=%s score=%.2f', text, best[0])
 
     def _alike(self, texts):
         """빠른 글이 소리 비슷함 표 (SOUND_ALIKE) 의 글로 시작하고 뒤가 한 글자 아래면 깨움. 아니면 'ignore' (Whisper 로)."""
