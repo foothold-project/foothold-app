@@ -381,6 +381,24 @@ def test_trace_stops_at_disk_cap_without_deleting(tmp_path):
     assert len(list(tmp_path.glob('start-*.jsonl'))) >= 2                # 파일 나눔
 
 
+def test_trace_resumes_after_backup_moves_files(tmp_path):
+    from foothold_agent.policy.trace import TraceWriter
+    old = tmp_path / 'old.jsonl'
+    old.write_bytes(b'x' * 995)
+    now, full = [0.], []
+    tw = TraceWriter(tmp_path, 'start', max_total_bytes=1000, on_full=lambda: full.append(1), recheck_s=60, clock=lambda: now[0])
+    assert tw.write({'i': 0}) is False and full == [1]                 # 켤 때부터 참
+    (tmp_path / 'archive').mkdir()
+    old.rename(tmp_path / 'archive' / 'old.jsonl')                      # PC 백업이 옮김
+    now[0] = 30.
+    assert tw.write({'i': 1}) is False                                  # 다시 재기 전
+    now[0] = 61.
+    assert tw.write({'i': 2}) is True and tw.write({'i': 3}) is True   # 다시 잰 뒤 이어 씀
+    tw.close()
+    rows = [l for p in tmp_path.glob('start-*.jsonl') for l in p.read_text().splitlines()]
+    assert rows == ['{"i":2}', '{"i":3}'] and tw.total < 1000
+
+
 def test_shutdown_sits_down_before_factory(rig):
     clock, sdk = rig
     run = LowLevelRunner(sdk, FakePolicy(), live=True, clock=clock)

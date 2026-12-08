@@ -2,6 +2,8 @@
 
 한 줄 JSON 하나가 한 틱. 파일은 켤 때마다 새로 (`<이름>-<시각>-NNN.jsonl`), 한 파일 MAX_FILE_BYTES 넘으면 다음 번호.
 폴더 전체가 max_total_bytes 를 넘으면 더 쓰지 않고 한 번 알린다 (지우지 않음 · 디스크 지킴).
+recheck_s 마다 폴더 합을 다시 잰다: PC 백업 (trace_backup.py) 이 파일을 archive 로 옮겨 한도 아래로 내려가면
+다시 쓴다 (12/08 팀장 20:29 「켜지면 자동 기록 늘 켬」 · 한 번 차면 프로세스 끝까지 안 쓰던 문제).
 """
 from __future__ import annotations
 
@@ -14,6 +16,7 @@ from pathlib import Path
 
 MAX_FILE_BYTES = 50_000_000
 MAX_TOTAL_BYTES = 2_000_000_000
+RECHECK_S = 60.
 
 
 def r4(v):
@@ -26,19 +29,36 @@ START_FLAG = Path('/tmp/foothold-start-active')
 
 
 class TraceWriter:
-    def __init__(self, folder: Path, name: str, *, max_total_bytes=MAX_TOTAL_BYTES, max_file_bytes=MAX_FILE_BYTES, on_full=lambda: None):
+    def __init__(self, folder: Path, name: str, *, max_total_bytes=MAX_TOTAL_BYTES, max_file_bytes=MAX_FILE_BYTES, on_full=lambda: None,
+                 recheck_s=RECHECK_S, clock=time.monotonic):
         self.folder, self.name = Path(folder), name
+        self.recheck_s, self.clock = recheck_s, clock
         self.folder.mkdir(parents=True, exist_ok=True)
         self.max_total, self.max_file, self.on_full = max_total_bytes, max_file_bytes, on_full
         self.stem = f'{name}-{time.strftime("%Y%m%d-%H%M%S")}'
         self.index, self.fh, self.size, self.full, self.rows = 0, None, 0, False, 0
-        self.total = sum(p.stat().st_size for p in self.folder.glob('*.jsonl'))
+        self.total = self._measure()
+        self.checked = clock()
+
+    def _measure(self):
+        total = 0
+        for p in self.folder.glob('*.jsonl'):
+            try:
+                total += p.stat().st_size
+            except FileNotFoundError:   # 백업이 막 옮긴 파일
+                pass
+        return total
 
     @property
     def path(self):
         return self.folder / f'{self.stem}-{self.index:03d}.jsonl'
 
     def write(self, row: dict):
+        if self.clock() - self.checked >= self.recheck_s:   # 백업이 옮긴 만큼 합을 줄이고, 찼으면 다시 쓸 수 있는지 봄
+            self.flush()
+            self.total, self.checked = self._measure(), self.clock()
+            if self.full and self.total < self.max_total:
+                self.full, self.index = False, self.index + 1   # 다음 번호 새 파일로 이어 씀
         if self.full:
             return False
         line = (json.dumps(row, separators=(',', ':'), ensure_ascii=False) + '\n').encode()
