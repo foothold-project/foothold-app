@@ -130,20 +130,26 @@ describe('W170 PC 스캔 · 상태는 한 자리(단계) · 칩은 이름만 · 
     expect($('[data-scan-notes] [role="alert"]')).toBeNull();
   });
 
-  it('STARTING 동안 「스캔 시작」 자리(오른쪽 끝) = 「시작하는 중」 진행 표시 · 거듭 눌러도 취소 · 취소 확인 없음(Codex 12/08 19:25 막음 3)', async () => {
+  it('STARTING · RUNNING 동안 「스캔 시작」 자리(오른쪽 끝) = 진행 표시 · 거듭 눌러도 취소 · 취소 확인 · 끝내기 없음(Codex 12/08 19:25 막음 3 · 20:03 2 차)', async () => {
     let now = prog('STARTING', { times: {}, elapsed_s: 3 } as Partial<MappingProgress>);
     serve(() => now);
     await open(false); await flush();
     const acts = () => [...$('[data-scan-acts]')!.querySelectorAll<HTMLElement>('[data-scan-act]')];
-    expect(acts().map((x) => x.dataset.scanAct)).toEqual(['pause', 'finish', 'cancel', 'starting']);
+    expect(acts().map((x) => x.dataset.scanAct)).toEqual(['pause', 'finish', 'cancel', 'progress']);
     const spot = acts()[acts().length - 1];
     expect(spot.textContent).toBe('시작하는 중'); expect(spot.getAttribute('aria-disabled')).toBe('true'); expect(spot.querySelector('[data-spin]')).toBeTruthy();
     for (let i = 0; i < 4; i++) { act(() => acts()[acts().length - 1].click()); await flush(); }
     expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
     expect($('[data-scan-act="cancel-yes"]')).toBeNull();
-    now = prog('RUNNING', { elapsed_s: 40 } as Partial<MappingProgress>);   // 위치 맞추기도 끝 = 진행 표시 없음
+    now = prog('RUNNING', { elapsed_s: 9 } as Partial<MappingProgress>);   // 녹화 시작: 그 자리는 여전히 진행 표시(취소가 오지 않음)
     await wait(400); await flush();
-    expect($('[data-scan-act="starting"]')).toBeNull();
+    expect(acts().map((x) => x.dataset.scanAct)).toEqual(['pause', 'finish', 'cancel', 'progress']);
+    expect(acts()[acts().length - 1].textContent).toBe('스캔 중');
+    for (let i = 0; i < 4; i++) { act(() => acts()[acts().length - 1].click()); await flush(); }
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+    expect($('[data-scan-act="cancel-yes"]')).toBeNull();
+    await click($('[data-scan-act="cancel"]'));   // 일부러 누른 취소는 그대로: 확인 단추는 취소 자리(진행 표시 왼쪽)
+    expect(acts().map((x) => x.dataset.scanAct)).toEqual(['pause', 'finish', 'cancel-yes', 'progress']);
   });
 
   it('시작 직후 위치 기다림(UNKNOWN · MAPPING_INPUT_WAITING) · 까닭 없는 UNKNOWN = 「스캔이 시작되지 않음」 · 「확인하지 못했습니다」 · 빨간 줄 대신 위치 맞추는 중 · 30 초 뒤에는 그대로 알림', async () => {
