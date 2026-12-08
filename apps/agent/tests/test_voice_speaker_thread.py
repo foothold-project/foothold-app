@@ -350,6 +350,15 @@ def test_scan_start_failure_says_reason_then_restore(tmp_path):
     r.close()
 
 
+def test_scan_cancelled_before_start_says_no_restore_line(tmp_path):
+    """Codex 12/08 19:25 막음 1: 시작 전 (wait · prep) 취소는 되돌리지 않는다. 되돌림 말 「기존 보행 정책으로 변경」 없음."""
+    r, io, actor, step = real_rig(tmp_path, ['scan-start', 'gait-restore'])
+    for phase in ('wait', 'prep'):
+        assert step(scan=phase, scan_back=True, scan_fail=None) == []
+        assert step(scan=None, scan_back=False, scan_fail=None) == []
+    r.close()
+
+
 def test_map_registered_says_once_per_server_notice(tmp_path):
     """팀장 12/05 22:04: 서버가 후처리 끝 (저장 성공) 을 알리면 「지도 보정을 마치고 앱에 등록했습니다.」 한 번."""
     r, io, actor, step = real_rig(tmp_path, ['map-registered'])

@@ -454,6 +454,64 @@ def test_start_handover_longer_than_pending_limit_starts_scan_on_one_press(tmp_p
             assert len(runner.keys) == sent
 
 
+def test_cancel_during_start_handover_leaves_no_restore_to_start(tmp_path, monkeypatch, runner):
+    """Codex 12/08 19:25 막음 1: START 넘김 4 초에 취소, 8.5 초에 넘김 끝. 지도 길은 취소 하나만, START 로 되돌리는 키 · 되돌림
+    표시 (scan_back → 「기존 보행 정책으로 변경」) 없음. 시작하지 못한 스캔은 거절과 같이 되돌리지 않는다."""
+    from foothold_agent.go2_direct.gait import DEADLINE_S
+    from test_go2_actions import ACTIONS
+    flag, (clock, sink, normal, _, session, _, measured, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    session.mapping = Mapping([])
+    sink.drain(); runner.serve(phase='policy'); sink.drain()
+    t0 = clock.value
+    slam(frame, 'start', gait='classic')
+    assert session.scan_restore['gait'] == 'start'
+    runner.serve(key_result='STARTED'); sink.drain()
+    sent = len(runner.keys)
+    cancelled = False
+    while clock.value - t0 < DEADLINE_S + 5:
+        clock.value += .25; sink._last_drain = clock.value
+        if not cancelled and clock.value - t0 >= 4.:
+            slam(frame, 'cancel'); cancelled = True
+            assert session.scan_restore is None   # 되돌림 말 (scan_back) 은 이 순간부터 거짓
+        if flag.exists() and clock.value - t0 >= 8.5:
+            flag.unlink()                         # 실행기가 순정으로 넘김 (뒤늦게)
+            for name in ACTIONS:
+                setattr(normal, name, lambda *a: 0)
+        if not flag.exists():
+            measured(0, error_code=2010)
+        frame('ping'); sink.drain(); runner.serve(wait=False)
+    assert session.mapping.frames == [('cancel', 0)]
+    assert session.scan_restore is None and len(runner.keys) == sent   # START 복귀 키 없음
+
+
+def test_pending_cleared_by_output_thread_between_reads_does_not_raise():
+    """Codex 12/08 19:25 막음 2: 출력 스레드가 실행기 응답으로 pending 을 지우는 사이 서버 프레임 처리가 pending 을 다시 읽으면
+    None 을 인덱싱했다 (TypeError). 한 번만 읽고, 지워진 결과는 다음 틱에 본다."""
+    (_, sink, _, _, session, _, measured, frame), calls = scan_rig()
+    slam(frame, 'start', gait='classic')
+    held = session.scan_start
+    assert held is not None
+    real = sink.gait
+
+    class Racy:   # 첫 읽기는 기다리는 요청, 그 뒤 읽기는 지워진 값 (다른 스레드가 사이에 끼어듦)
+        reads = 0
+
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+        @property
+        def pending(self):
+            Racy.reads += 1
+            return dict(request_id=held['request_id'], route='runner', deadline=1e18) if Racy.reads == 1 else None
+
+    sink.gait = Racy()
+    try:
+        session._settle_scan_start()   # 예전: 두 번째 읽기에서 TypeError
+    finally:
+        sink.gait = real
+    assert session.scan_start is held and session.mapping.frames == []
+
+
 def test_map_registered_frame_only_counts_for_the_voice_cue():
     """팀장 12/05 22:04: 서버 후처리가 끝나 지도가 앱에 등록되면 map.registered 한 장. 몸 명령 없이 받은 수만 늘린다 (음성 알림 칸)."""
     (_, sink, _, _, session, _, _, frame), calls = scan_rig()
