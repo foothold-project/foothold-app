@@ -35,9 +35,12 @@ const TRAIL_MS = 2500, TRAIL_SCANS = 5, TRAIL_POINTS = 800;
  *  frame lidar_link(pose 없음)면 점을 몸 좌표로 바꾼 뒤라 몸(base_link) 원점 0. agent 지도 만들기의 floor_z(첫 pose z − 0.3, SLAM-MAPPING.md)와 같은 값. 엎드리면 몸통이 내려가 바닥 색이 위로 밀린다.
  *  ponytail: 상수 하나 — 실기에서 바닥 색이 바닥 띠(heightcolor BANDS 첫 줄)에 안 들어오면 이 값을 고친다 */
 export const FLOOR_DZ = -0.3;
-/** 바닥 = 로봇 z − 지금 몸 높이(go2model bodyLift · 받은 관절각 · 기울기). 엎드림(약 0.07~0.11 m) · 앉음에서 격자 · 바닥 색이 점 바닥에 붙게(팀장 12/08 「라이다가 떠 있음」).
+/** 바닥 = 로봇 z − 지금 몸 높이(go2model bodyLift · 받은 관절각 · 기울기). 엎드림(약 0.07~0.11 m) · 앉음에서 격자가 점 바닥에 붙게(팀장 12/08 「라이다가 떠 있음」).
+ *  그린 격자에만 쓴다: 점 거르기 · 색 · 우클릭 목표 · 지도는 FLOOR_DZ 그대로(Codex 19:12 막음 · 점 수 · 목표 좌표 fbd487034 와 같게).
  *  실기(real)만: 시뮬 · 데모 판은 자리 z 를 바닥 + 0.3 으로 만들어 보냄(simsense useSimLidar) → 옛 값. 선 자세(몸 FLOOR_HI m 이상)와 자세 없음도 옛 FLOOR_DZ 그대로(선 그림 회귀 0) · FLOOR_LO ~ FLOOR_HI 사이는 이어서 바뀜(일어서는 동안 격자가 튀지 않게) */
 export const FLOOR_LO = 0.22, FLOOR_HI = 0.28;
+/** 자세가 바뀔 때 격자가 새 바닥으로 옮겨 가는 시간(s · 한 번에 뛰지 않게) */
+export const SINK_S = 0.3;
 export function floorDz(go2: Go2Pose, real: boolean): number {
   const h = real ? bodyLift(go2) : null;
   if (h == null || h >= FLOOR_HI) return FLOOR_DZ;
@@ -273,7 +276,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
           const { geometry, material } = layer.o;
           const pos = geometry.getAttribute('position'), col = geometry.getAttribute('color');
           const [count] = fillRange(pos.array as Float32Array, col.array as Float32Array,
-            lastScan.xyz, lastScan.n, TRAIL_POINTS, (lastScan.pose?.z ?? 0) + floorDz(joints.current, realR.current), 0, TRAIL_POINTS, false);
+            lastScan.xyz, lastScan.n, TRAIL_POINTS, (lastScan.pose?.z ?? 0) + FLOOR_DZ, 0, TRAIL_POINTS, false);
           pos.needsUpdate = col.needsUpdate = true;
           geometry.setDrawRange(0, count);
           layer.at = lastScan.at;
@@ -323,7 +326,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       const c = cur.current, e = c.edge, r = robotOf(c);
       if (e && !rim) { rim = make(true); rim.o.renderOrder = -1; }
       if (!rim) return;
-      rim.set(e ? fillEdges(rim.pos, rim.col, c.xyz, c.n, e, (r?.z ?? 0) + floorDz(joints.current, realR.current), kind === 'boxes', kind === 'boxes' ? undefined : ringOf(el).toArray()) : 0);
+      rim.set(e ? fillEdges(rim.pos, rim.col, c.xyz, c.n, e, (r?.z ?? 0) + FLOOR_DZ, kind === 'boxes', kind === 'boxes' ? undefined : ringOf(el).toArray()) : 0);
       if (rim.k) cloud.add(rim.o); else cloud.remove(rim.o);
       el.dataset.l3Edges = String(rim.k);
     };
@@ -422,7 +425,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     const pump = () => {
       p.raf = 0;
       if (p.b < 0 || off() || !ready) return;   // 안 보이면 멈춤 — tick 이 다시 부른다
-      const c = cur.current, r = robotOf(c), floor = (r?.z ?? 0) + floorDz(joints.current, realR.current), t0 = performance.now(), need = Math.ceil(Math.min(c.n, p.cap) / BLOCK), zs = wide ? heightSpan(c.xyz, c.n, floor) : 1;
+      const c = cur.current, r = robotOf(c), floor = (r?.z ?? 0) + FLOOR_DZ, t0 = performance.now(), need = Math.ceil(Math.min(c.n, p.cap) / BLOCK), zs = wide ? heightSpan(c.xyz, c.n, floor) : 1;
       let up = 0;
       while (p.b < need && up < BLOCK_UP && performance.now() - t0 < SLICE_MS) {
         const b = blocks[p.b] ?? block(), [k, diff] = fillRange(b.pos, b.col, c.xyz, c.n, p.cap, floor, p.b * BLOCK, (p.b + 1) * BLOCK, kind === 'boxes', zs, wide ? WIDE_FLOOR : 1);
@@ -473,7 +476,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     };
     const turn = (u: Partial<Orbit3>) => { v.back = false; v.user = { ...v.user, ...u }; setMoved(true); place(); draw(); };
     const hand = small ? null : dragOrbit(canvas, () => v.user, turn);
-    const unpick = small || !goalR.current ? null : bindGoalPress(canvas, (x, y, w, h) => goalR.current?.(w && h ? floorPick(cam, x / w, y / h, grid.position.z, v.r ?? { x: 0, y: 0, z: 0, yaw: 0 }) : null));   // 끌기 · 휠 = dragOrbit, 우클릭 = 목표(로봇 탭 큰 3D 칸 RearCam 과 같은 두 줄)
+    const unpick = small || !goalR.current ? null : bindGoalPress(canvas, (x, y, w, h) => goalR.current?.(w && h ? floorPick(cam, x / w, y / h, pickZ, v.r ?? { x: 0, y: 0, z: 0, yaw: 0 }) : null));   // 끌기 · 휠 = dragOrbit, 우클릭 = 목표(로봇 탭 큰 3D 칸 RearCam 과 같은 두 줄)
     // 앞 / 뒤 바꾸기: 기본 시점이 로봇 둘레로 반 바퀴 돎 → 지금 그림에서 시작해(손댄 몫 + 반 바퀴) 새 기본 시점으로 날아감(컷 없음 · 끌기 · 휠 몫도 풂)
     flip.current = (f) => {
       if (v.front === f) return;
@@ -486,6 +489,23 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       if (v.user === ORBIT0) return;
       v.back = true; v.t = 0; if (!v.raf) v.raf = requestAnimationFrame(glide);
     };
+    // 격자만 자세 몸 높이로 내림(floorDz − FLOOR_DZ). 점 거르기 · 색 · 우클릭 목표(pickZ) · 지도는 FLOOR_DZ 그대로. 자세가 바뀌면 SINK_S 동안 부드럽게
+    let pickZ = 0;
+    const lift = { at: NaN, from: 0, to: 0, t0: 0, raf: 0 };
+    const sinkStep = (t: number) => {
+      lift.raf = 0;
+      const k = Math.min(1, (t - lift.t0) / (SINK_S * 1000)), e = k * k * (3 - 2 * k);
+      lift.at = lift.from + (lift.to - lift.from) * e; grid.position.z = pickZ + lift.at;
+      if (k < 1 && !off()) lift.raf = requestAnimationFrame(sinkStep); else { lift.at = lift.to; grid.position.z = pickZ + lift.at; }
+      if (p.b >= 0) v.dirty = true; else draw();
+    };
+    const sink = () => {
+      const to = floorDz(joints.current, realR.current) - FLOOR_DZ;
+      if (Number.isNaN(lift.at) || off()) { if (lift.raf) cancelAnimationFrame(lift.raf); lift.raf = 0; lift.at = lift.to = to; grid.position.z = pickZ + to; return; }   // 처음 · 안 보일 때는 바로
+      if (to === lift.to) return;
+      lift.from = lift.at; lift.to = to; lift.t0 = performance.now();
+      if (!lift.raf) lift.raf = requestAnimationFrame(sinkStep);
+    };
     const load = () => {
       const c = cur.current, r = robotAt(), z0 = r?.z ?? 0;
       v.ver = c.ver;
@@ -496,7 +516,9 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       const q = v.r;
       if (q) { bot.position.set(q.x, q.y, q.z); bot.rotation.z = q.yaw; }
       if (place()) { if (p.b < 0) draw(); else v.dirty = true; }   // 따라감(chase · top) · 손댄 몫은 그대로
-      grid.position.set(Math.round(q?.x ?? 0), Math.round(q?.y ?? 0), z0 + floorDz(joints.current, realR.current));
+      pickZ = z0 + FLOOR_DZ;
+      grid.position.set(Math.round(q?.x ?? 0), Math.round(q?.y ?? 0), pickZ + lift.at);
+      sink();
     };
     /** 시점 고르기(따라 · 위 · 3D): 그 기본 시점으로 · 손댄 몫이 있으면 컷 없이 풂 */
     const pick = (m: Mode) => { go(m); v.fixed = null; place(); draw(); home.current(); };
@@ -506,7 +528,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       const size = el.clientWidth !== v.w || el.clientHeight !== v.h;
       if (size) fit();
       if (document.hidden || !onScreen || !el.clientWidth || !el.clientHeight) { v.dirty = true; return; }   // 안 보이면 버퍼도 그대로
-      if (!samePose(joints.current, v.raw)) { calm(); lean(v.go2); level(); place(); v.dirty = true; }   // 안 보이던 동안 온 자세
+      if (!samePose(joints.current, v.raw)) { calm(); lean(v.go2); level(); place(); sink(); v.dirty = true; }   // 안 보이던 동안 온 자세
       if (cur.current.ver !== v.ver) return load();
       if (updateTrail(cur.current, kind === 'points')) v.dirty = true;
       if (p.b >= 0 && !p.raf) return pump();
@@ -527,7 +549,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     };
     stance.current = () => {   // 새 관절·기울기 표본(약 10 Hz)마다 다리만 옮겨 한 번 그림 — 점·상자 버퍼는 그대로(나눠 채우는 중이면 그 프레임이 그림)
       if (samePose(joints.current, v.raw)) return;
-      calm(); lean(v.go2); level(); place();
+      calm(); lean(v.go2); level(); place(); sink();
       if (p.b >= 0) v.dirty = true; else draw();
     };
     relook.current = (k) => {   // 점↔상자: 묶음만 새 모양으로 바꿔 처음부터 나눠 채운다(WebGL 그대로)
@@ -543,7 +565,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     const next = () => { st = 0; if (!live) return; steps[si++](); if (si < steps.length) st = window.setTimeout(next, 0); };
     st = window.setTimeout(next, 0);
     return () => {
-      live = false; clearTimeout(st); if (p.raf) cancelAnimationFrame(p.raf); clearInterval(t); ro?.disconnect(); io?.disconnect(); document.removeEventListener('visibilitychange', vis); hand?.dispose(); unpick?.(); if (v.raf) cancelAnimationFrame(v.raf);
+      live = false; clearTimeout(st); if (p.raf) cancelAnimationFrame(p.raf); clearInterval(t); ro?.disconnect(); io?.disconnect(); document.removeEventListener('visibilitychange', vis); hand?.dispose(); unpick?.(); if (v.raf) cancelAnimationFrame(v.raf); if (lift.raf) cancelAnimationFrame(lift.raf);
       for (const { o } of layers) { o.geometry.dispose(); o.material.dispose(); }
       cube.dispose(); bigCube.dispose(); blocks.forEach((b) => b.free()); unrim(); mat.map?.dispose(); mat.dispose(); dot.dispose(); bigDot.dispose(); skin.dispose(); bot.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       gs.gen++; unsplat(); if (gs.spark) { scene.remove(gs.spark); gs.spark.dispose(); }
