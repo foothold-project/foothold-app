@@ -11,7 +11,8 @@ job, then exits. External tools are configured, never guessed:
                          (template: apps/server/slam/run_pointlio.sh). The map maker when set: Jetson
                          run-v8-level settings, HESAI XT16 when the recording has it (scan-cmp-1204, 12/05)
     FH_SLAM_POINTLIO_CONFIG  Point-LIO config folder (default apps/server/slam/pointlio)
-    FH_SLAM_POINTLIO_TIMEOUT_S  default 3600 (1x replay of the recording + placing every scan)
+    FH_SLAM_POINTLIO_TIMEOUT_S  default max(3600, 600 + 3 x recording seconds): 1x replay + placing every scan twice
+                         (leg tilt on · off) took 1.97x the recording on 12/08 3d587080 (360 s → 711 s)
     FH_SLAM_REFINE_CMD   argv prefix; called as  <cmd> <pointlio_out> <refine_out>  (template:
                          apps/server/slam/run_refine.sh). After Point-LIO: loop closing · floor per submap · walls
                          on the axes · mesh. Its map replaces Point-LIO's only when refine.json says accepted;
@@ -778,15 +779,32 @@ def odom_path(rows):
 
 
 # GLIM 이 발산하면 (83ad986e: odom 64.3 m · GLIM 3,625 m, 12/04) 그 판을 올리지 않고 실시간(Point-LIO) 지도를 층 지도로 둔다.
-DIVERGE_RATIO = 3.0     # GLIM 경로가 odom 경로의 이 배 + 여유보다 길면 발산
+DIVERGE_RATIO = 3.0     # 지도 경로가 odom 경로의 이 배 + 여유보다 길면 발산
 DIVERGE_SLACK_M = 10.0
+# 경로는 마지막으로 센 자리에서 이만큼 벗어날 때만 더한다. 0.2 초마다 자세 떨림을 다 더하면 제자리 6 분이 13.8 m 가 되어
+# 발산으로 잘못 판정됐다 (12/08 3d587080: 실제 움직임 0.07 x 0.12 m). 이 거리로 재면 그 녹화 0.0 m · 83ad986e 3,563 m ·
+# 걸은 060c1d47 37.9 m (odom 19.0 m).
+DIVERGE_STEP_M = 0.5
+
+
+def moved_path(xyz, step=DIVERGE_STEP_M):
+    """Path length (m) counted only when the pose leaves the last counted spot by step or more: jitter in place adds 0."""
+    total, last = 0.0, None
+    for p in np.asarray(xyz, dtype=float):
+        if last is None:
+            last = p
+            continue
+        d = float(np.linalg.norm(p - last))
+        if d >= step:
+            total, last = total + d, p
+    return total
 
 
 def check_diverged(job, traj):
     odom = (job.get('glim_input') or {}).get('odom_path_m')
     if not odom or len(traj) < 2:
         return  # odom 이 없으면 판정하지 않는다 (glim_dump 입력 · odom 없는 bag)
-    glim = float(np.linalg.norm(np.diff(traj[:, 1:4], axis=0), axis=1).sum())
+    glim = moved_path(traj[:, 1:4])
     ratio = float(os.environ.get('FH_SLAM_GLIM_DIVERGE_RATIO', DIVERGE_RATIO))
     if glim > ratio * odom + DIVERGE_SLACK_M:
         job['glim_diverged'] = dict(glim_path_m=round(glim, 1), odom_path_m=round(odom, 1))
@@ -798,6 +816,31 @@ def lidar_kind(db):
     with sqlite3.connect(f'file:{db}?mode=ro', uri=True) as con:
         names = {name for (name,) in con.execute('SELECT name FROM topics')}
     return 'hesai' if HESAI_TOPIC in names else 'l1l2'
+
+
+def recording_seconds(raw):
+    """Span (s) of the uploaded recording, all split parts; 0.0 when unreadable. Read only."""
+    first = last = None
+    try:
+        for db in _bag_dbs(Path(raw)):
+            with sqlite3.connect(f'file:{db}?mode=ro', uri=True) as con:
+                lo, hi = con.execute('SELECT MIN(timestamp), MAX(timestamp) FROM messages').fetchone()
+            if lo is not None:
+                first, last = min(first or lo, lo), max(last or hi, hi)
+    except (OSError, sqlite3.DatabaseError, StageError):
+        return 0.0
+    return (last - first) / 1e9 if first is not None else 0.0
+
+
+POINTLIO_TIMEOUT_BASE_S = 600     # setup · reading · writing
+POINTLIO_TIMEOUT_PER_S = 3.0      # 12/08 3d587080: 360 s recording took 711 s (1x replay + two placings), 1.5x margin
+
+
+def pointlio_timeout(raw):
+    """FH_SLAM_POINTLIO_TIMEOUT_S when set, else max(3600, 600 + 3 x recording seconds): a 40 min scan gets 7,800 s."""
+    if os.environ.get('FH_SLAM_POINTLIO_TIMEOUT_S'):
+        return int(os.environ['FH_SLAM_POINTLIO_TIMEOUT_S'])
+    return int(max(3600, POINTLIO_TIMEOUT_BASE_S + POINTLIO_TIMEOUT_PER_S * recording_seconds(raw)))
 
 
 def stage_pointlio(folder, job, cmd):
@@ -816,8 +859,7 @@ def stage_pointlio(folder, job, cmd):
     config = os.environ.get('FH_SLAM_POINTLIO_CONFIG') or str(DEFAULT_POINTLIO_CONFIG)
     with open(folder / 'worker.log', 'a') as log:
         log.write(f"POINTLIO input {bag} sensor={sensor}\n")
-    _run(cmd + [str(bag), config, str(out), sensor], folder / 'worker.log',
-         int(os.environ.get('FH_SLAM_POINTLIO_TIMEOUT_S', 3600)), 'POINTLIO')
+    _run(cmd + [str(bag), config, str(out), sensor], folder / 'worker.log', pointlio_timeout(folder / 'raw'), 'POINTLIO')
     if not (out / 'points.bin').is_file():
         raise StageError('POINTLIO_OUTPUT_INVALID', 'Point-LIO 가 지도를 만들지 않았습니다.')
     return out, 'DONE'
@@ -1369,9 +1411,12 @@ def _job_child(folder, supervisor_pid):
     return 0
 
 
-def job_timeout():
-    """Per job: the tool limits (with the refine step when set) plus 30 min for reading, levelling and map building."""
+def job_timeout(folder=None):
+    """Per job: the tool limits (with the refine step when set) plus 30 min for reading, levelling and map building.
+    The map-making part is the longer of GLIM's and this recording's Point-LIO limit."""
     glim = float(os.environ.get('FH_SLAM_GLIM_TIMEOUT_S', 3600))
+    if folder is not None:
+        glim = max(glim, float(pointlio_timeout(Path(folder) / 'raw')))
     splat = float(os.environ.get('FH_SLAM_SPLAT_TIMEOUT_S', 5400))
     # twice: the leg tilt fix on and off both go through it (choose_legtilt)
     refine = 2 * float(os.environ.get('FH_SLAM_REFINE_TIMEOUT_S', 3600)) if refine_command() else 0.0
@@ -1405,7 +1450,7 @@ def run_all(files_root):
                 queued = pending(root)
                 if not queued:
                     break
-                if not run_job(queued[0], job_timeout(), lock.fileno()):
+                if not run_job(queued[0], job_timeout(queued[0]), lock.fileno()):
                     return handled  # a tool would not die: the stuck marker holds the queue
                 handled += 1
         if not pending(root):
