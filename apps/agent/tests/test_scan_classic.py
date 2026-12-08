@@ -416,6 +416,44 @@ def test_scan_end_restores_previous_start_gait(tmp_path, monkeypatch, runner):
     assert sink.gait_result['request_id'].startswith('scan-restore:') and sink.gait_result['gait'] == 'start'
 
 
+def test_start_handover_longer_than_pending_limit_starts_scan_on_one_press(tmp_path, monkeypatch, runner):
+    """팀장 12/08 19:06 「스캔 한 번에」 (SCAN-LATENCY-1906): START 실행기 넘김이 SCAN_PENDING_S (8 초) 를 넘어도 넘김 마감
+    (gait.DEADLINE_S) 까지 기다려 한 번 누름으로 시작한다. 넘김이 마감을 넘으면 사실대로 거절하고 START 로 되돌리는 키는 내지 않는다."""
+    from foothold_agent.go2_direct.gait import DEADLINE_S
+    from foothold_agent.go2_direct.server import SCAN_PENDING_S
+    from test_go2_actions import ACTIONS
+    for handover_s, started in ((SCAN_PENDING_S + 4., True), (DEADLINE_S + 1., False)):
+        (tmp_path / str(handover_s)).mkdir()
+        flag, (clock, sink, normal, _, session, _, measured, frame) = start_rig(tmp_path / str(handover_s), monkeypatch,
+                                                                               runner.port, runner)
+        session.mapping = Mapping([])
+        sink.drain(); runner.serve(phase='policy'); sink.drain()
+        t0 = clock.value
+        slam(frame, 'start', gait='classic')
+        runner.serve(key_result='STARTED'); sink.drain()
+        sent = len(runner.keys)
+        assert runner.keys[-1]['key'] == 'START+RIGHT'
+        while not session.mapping.frames and clock.value - t0 < DEADLINE_S + 5:
+            clock.value += .25; sink._last_drain = clock.value
+            if flag.exists() and clock.value - t0 >= handover_s:
+                flag.unlink()                     # 실행기가 순정으로 넘김
+                for name in ACTIONS:
+                    setattr(normal, name, lambda *a: 0)
+            if not flag.exists():
+                measured(0, error_code=2010)
+            frame('ping'); sink.drain(); runner.serve(wait=False)
+        if started:
+            assert session.mapping.frames == [('start', 0)] and clock.value - t0 < handover_s + 1
+            assert session.scan_restore['gait'] == 'start'   # 스캔이 끝나면 START 로 되돌린다 (그대로)
+        else:
+            assert session.mapping.frames == [('refuse', SID, 'SCAN_GAIT_FAILED', '다시 누르기')]
+            assert result(sink) == ('FAILED', 'GAIT_TIMEOUT') and session.scan_restore is None
+            for _ in range(8):   # 시작하지 못한 스캔은 START 로 되돌리지 않는다 (두 번째 누름을 GAIT_BUSY 로 막던 키)
+                clock.value += .25; sink._last_drain = clock.value
+                measured(0, error_code=2010); frame('ping'); sink.drain(); runner.serve(wait=False)
+            assert len(runner.keys) == sent
+
+
 def test_map_registered_frame_only_counts_for_the_voice_cue():
     """팀장 12/05 22:04: 서버 후처리가 끝나 지도가 앱에 등록되면 map.registered 한 장. 몸 명령 없이 받은 수만 늘린다 (음성 알림 칸)."""
     (_, sink, _, _, session, _, _, frame), calls = scan_rig()
