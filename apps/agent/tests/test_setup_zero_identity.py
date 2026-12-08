@@ -140,7 +140,11 @@ def test_identity_change_revokes_motion_stops_and_locks(change):
         elif change in ('serial', 'conflict'):
             inputs.lowstate(low(3, sn=(1234, 5678)))
             if change == 'conflict': inputs.lowstate(low(4, sn=(0, 0)))
-        else: identity.checked -= .21
+        else:
+            # 확인이 .21 s 늦음: 다른 기체 증거가 없고 1.0 s 안이면 거두지 않는다 (BODY_GRACE_S · 조정 12/08 16:39)
+            identity.checked -= .21; identity.ok_at -= .21
+            assert gate.allowed() and gate.active is not None
+            identity.checked -= 1.; identity.ok_at -= 1.   # 1.0 s 넘게 확인 없음: 거둠
         assert not gate.allowed() and gate.active is None and session.core.latch
         assert session.lease_id is None
         assert made[0][1].calls[-1:] == [('Move', (0, 0, 0))]   # 신원 닫힘 정지는 영점 (LIVE9 규칙 · StopMove 없음)

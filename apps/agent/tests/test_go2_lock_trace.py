@@ -57,14 +57,19 @@ def test_identity_revoke_records_failed_branch_and_clocks(monkeypatch, caplog, z
     clock, inputs, gate, session = rig(monkeypatch, zero=zero)
     clock.value += .25
     if zero:
+        # 기체 확인 .25 s 늦음은 다른 기체 증거 없이 1.0 s 유예 안 (BODY_GRACE_S · 조정 12/08 16:39): 거두지 않는다
         inputs.lowstate(low(2, sn=(0, 0)))
+        assert gate.allowed()
+        clock.value += .8
+        inputs.lowstate(low(3, sn=(0, 0)))
+    age = 1050 if zero else 250
     inputs.sportmodestate(sport())  # replay or stale low, never adopted
     assert not gate.allowed() and session.core.latch
     row = fields(caplog, 'identity_unavailable')
     assert row['identity_branch'] == branch
     assert float(row['serial_refresh_ms']) == (0 if zero else 250)
-    assert float(row['body_refresh_ms']) == (250 if zero else -1)
-    assert float(row['sport_rx_ms']) == 0 and float(row['sport_accepted_ms']) == 250
+    assert float(row['body_refresh_ms']) == (age if zero else -1)
+    assert float(row['sport_rx_ms']) == 0 and float(row['sport_accepted_ms']) == age
     assert {'cpu_pct', 'cpu_window_ms', 'load1'} <= set(row['detail_missing'].split(','))
     assert float(row['host_sample_age_ms']) == -1
     assert SERIAL not in caplog.text and NIC_VALUE.mac not in caplog.text

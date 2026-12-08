@@ -208,6 +208,12 @@ def test_recovery_between_gate_ticks_cannot_keep_old_approval():
     fail[0] = False
     identity.check()
     assert identity.valid()  # failure and recovery both occurred before gate.allowed()
+    # 다른 기체 증거 없는 한 번 실패는 1.0 s 유예 안에서 견딘다 (BODY_GRACE_S · 조정 12/08 16:39: 한 번 놓침으로 조종권을 거두지 않음)
+    assert gate.allowed() and gate.active is not None and gate.active.sink is sink
+    fail[0] = True
+    with pytest.raises(TimeoutError):
+        identity.verify_resume(None, '0-0')
+    identity.ok_at -= 1.1   # 성공한 확인이 1.0 s 넘게 없음
     assert not gate.allowed() and gate.active is None
     assert session.connected and session.core.latch and session.lease_id is None
     assert sink.latched and sink.emergency_client.calls[-1] == ('Move', (0., 0., 0.))   # StopMove 없음 (Codex 12/06 4 차 막음 2)

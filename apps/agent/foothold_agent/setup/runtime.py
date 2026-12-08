@@ -58,6 +58,8 @@ def _identity_error(error, branch):
     return error
 
 
+BODY_GRACE_S = 1.0   # 기체 확인이 연속으로 이만큼 실패 · 늦을 때만 출력 · 조종권을 거둔다 (다른 기체 증거는 바로 · 조정 12/08 16:39)
+TRANSIENT_BODY_BRANCHES = frozenset({'body_check_stale', 'body_check_failed'})
 IDENTITY_PERIOD_S = .05   # 기체 확인 (MacIdentity.check) 주기. 신선도 한도 .20 s (MacIdentity.valid) 는 그대로
 
 
@@ -702,10 +704,11 @@ class Gate:
                     and self._check(self.nic_matches(), self.nic_cause)
                     and self._check(self.now() < self.deadline, 'approval_expired')
                     and self._check((getattr(self.inputs, 'mac_identity', None) is None
-                         or self.identity_epoch == self.inputs.mac_identity.failure_epoch),
+                         or self.identity_epoch == self.inputs.mac_identity.failure_epoch
+                         or self._body_grace()),
                         lambda: getattr(self.inputs.mac_identity, 'failure_cause', 'identity_check_failed'))
                     and self._check(self.wall() < self.last_expiry, 'approval_expired')
-                    and self._check(self.inputs.identity() == self.serial, 'identity_changed')
+                    and self._check(self._current_identity() == self.serial, 'identity_changed')
                     and self._check(not self.inputs.feedback.fault, 'feedback_identity_conflict')
                     # LINK-CHAIN L2: 같은 조종권자 재연결 대기 (link_hold) 동안은 끊김 · 침묵으로 거두지 않는다
                     and (self.session.link_hold()
@@ -716,6 +719,20 @@ class Gate:
             self.lock_evidence['identity_branch'] = getattr(error, 'lock_branch', 'unavailable')
             self.invalid_cause = 'identity_unavailable'
             return False
+
+    def _body_grace(self):
+        """켜진 출력 동안의 기체 확인 유예: 다른 기체 증거 없이 마지막 성공이 BODY_GRACE_S 안이면 잠깐의 실패 · 늦음은 견딘다."""
+        identity = getattr(self.inputs, 'mac_identity', None)
+        recent = getattr(identity, 'recent', None)
+        return self.active is not None and recent is not None and recent(BODY_GRACE_S)
+
+    def _current_identity(self):
+        try:
+            return self.inputs.identity()
+        except (ValueError, PermissionError) as error:
+            if getattr(error, 'lock_branch', None) in TRANSIENT_BODY_BRANCHES and self._body_grace():
+                return self.inputs.mac_identity.serial   # 같은 기체를 1 s 안에 확인했고 다른 기체 증거 없음
+            raise
 
     def allowed(self):
         if self.active is not None and not self.valid():

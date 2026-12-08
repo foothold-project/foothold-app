@@ -39,6 +39,7 @@ class MacIdentity:
         self.query, self.now = query, now
         self.serial = mac_serial(mac)
         self.checked = float('-inf')
+        self.ok_at = float('-inf')   # 마지막으로 성공한 확인의 시작 (실패해도 지우지 않음 · BODY_GRACE_S 유예용)
         self.fault = False
         self.binding = None
         self.failure_epoch = 0
@@ -75,7 +76,7 @@ class MacIdentity:
             with self._lock:
                 if self.fault or epoch != self.failure_epoch:
                     raise PermissionError('identity check superseded by failure')
-                self.checked = started
+                self.checked = self.ok_at = started
                 if self.unavailable:
                     logging.getLogger(__name__).warning('기체 확인 다시 확인됨')
                 self.unavailable = False
@@ -102,6 +103,11 @@ class MacIdentity:
 
     def valid(self):
         return not self.fault and 0 <= self.now()-self.checked < .20
+
+    def recent(self, grace):
+        """다른 기체 증거 (fault) 없이 마지막 성공한 확인이 grace 초 안인가. 확인이 잠깐 늦거나 실패해도 (부하) 출력 ·
+        조종권을 바로 거두지 않는 유예에만 쓴다 (Go2 X 12/08 16:26 body_check_stale 214 ms 로 조종권이 끊김)."""
+        return not self.fault and 0 <= self.now()-self.ok_at < grace
 
 
 async def confirm_zero_identity(inputs, nic, status, stop, credentials, *,
