@@ -256,23 +256,22 @@ import pytest
     ('moving', 'GAIT_MOVING', '멈춘 뒤 다시 누르기'),
     ('sdk', 'GAIT_SDK_ERROR', '다시 누르기'),
     ('timeout', 'GAIT_TIMEOUT', '다시 누르기'),
-    ('no_neutral', 'GAIT_LEASE_LOST', '리모컨에서 손 떼고 다시 누르기'),
 ])
 def test_other_classic_failures_also_do_not_start_scan(cause, gait_code, reason):
     # mai 12/01 03:26: 잠금이 아닌 거절도 스캔을 시작하지 않는다. reason 은 할 일 한 줄
-    (_, sink, normal, _, session, _, measured, frame), calls = scan_rig()
+    (clock, sink, normal, _, session, _, measured, frame), calls = scan_rig()
     if cause == 'moving':
         session.core.intent = session.core.out = sink.pending = (.1, 0, 0)
     if cause in ('sdk', 'timeout'):   # 순정 SDK 3102 보냄 실패 · 3104 시간 초과 (actions.SDK_REASONS)
         normal.ClassicWalk = lambda value: calls.append(value) or (3102 if cause == 'sdk' else 3104)
-    if cause == 'no_neutral':   # 정지 · 풀기 뒤 손 뗌 전 (순정 일감이 조종 관문에서 멈춤)
-        frame('stop'); sink.check_watchdog(); measured()
-        frame('unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen)
-        measured(); sink.drain(); measured()
-        assert not session.core.latch and sink.movement_reason()
     slam(frame, 'start', gait='classic')
     for _ in range(3):
         sink.drain(); frame('ping')
+    if cause == 'timeout':   # 12/08: 3104 는 CONFIRM_S 동안 몸 (2010) 을 기다린 뒤 실패 (Codex 막음 1 · 6)
+        from foothold_agent.go2_direct.actions import CONFIRM_S
+        for _ in range(int(CONFIRM_S * 10) + 2):
+            clock.value += .1
+            measured(); frame('ping'); sink.drain()
     assert sink.gait_result['code'] == gait_code
     assert session.mapping.frames == [('refuse', SID, 'SCAN_GAIT_FAILED', reason)]
     assert not session.scanning()
@@ -423,3 +422,16 @@ def test_map_registered_frame_only_counts_for_the_voice_cue():
     assert session.map_registered == 0
     frame('map.registered', session_id=SID, map_version_id=FID)
     assert session.map_registered == 1 and calls == [] and sink.gait_result is None
+
+
+def test_unlock_without_the_remote_leaves_no_hands_off_wait_before_scan():
+    # 12/08 결함 4: 조종 시작 (풀기) 은 리모컨을 안 쓰면 손 뗌으로 친다. 예전 「no_neutral」 (GAIT_LEASE_LOST · 손 떼고 다시) 은 안 생긴다
+    (_, sink, normal, _, session, _, measured, frame), calls = scan_rig()
+    frame('stop'); sink.check_watchdog(); measured()
+    frame('unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen)
+    measured(); sink.drain(); measured()
+    assert not session.core.latch and not sink.movement_reason()
+    slam(frame, 'start', gait='classic')
+    for _ in range(3):
+        sink.drain(); frame('ping')
+    assert sink.gait_result['code'] != 'GAIT_LEASE_LOST' and calls == [True]

@@ -503,12 +503,13 @@ def test_backlog_counts_the_audio_in_the_queue_not_chunks():
     assert dds.backlog_s() == 0
 
 
-def test_mic_queue_keeps_at_most_four_seconds_and_drops_the_oldest():
-    # 12/08 Go2 X 앉은 채: 받아쓰기가 밀려 줄 10 s 가 가득 (stt 42 s). 상한 4 s 로 다음 말이 4 s 넘게 늦지 않게, 넘친 소리는 앞에서 버림.
+def test_mic_queue_keeps_ten_seconds_so_a_slow_transcription_loses_no_speech():
+    # Codex 12/08 막음 3: 4 s 상한은 5 s 받아쓰기 동안 줄 앞의 말 (0.8 s 표식) 을 전부 버렸다. 10 s 는 그대로 둔다.
     from foothold_agent.voice.go2_dds import MIC_QUEUE_S
     dds, _, _ = make()
-    assert MIC_QUEUE_S == 4.0 and dds.q.maxsize == 200
-    for i in range(500):   # 받아쓰기가 10 s 동안 줄을 안 읽음
-        dds._put(i.to_bytes(2, 'little') * 320)
-    assert dds.backlog_s() == pytest.approx(4.0) and dds.dropped
-    assert dds.q.get_nowait()[:2] == (300).to_bytes(2, 'little')   # 남은 것은 가장 새 4 s
+    assert MIC_QUEUE_S == 10.0 and dds.q.maxsize == 500
+    for i in range(250):   # 받아쓰기가 5 s 동안 줄을 안 읽음 · 앞 0.8 s (40 조각) 가 말
+        dds._put((b'\x01' if i < 40 else b'\x00') * 640)
+    assert not dds.dropped and dds.backlog_s() == pytest.approx(5.0)
+    kept = [dds.q.get_nowait()[:1] for _ in range(250)]
+    assert kept.count(b'\x01') == 40

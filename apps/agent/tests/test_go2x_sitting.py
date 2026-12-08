@@ -113,12 +113,27 @@ def seated_rig(make=rig):
     return r
 
 
-def test_seated_blocks_gait():
+def test_seated_gait_rises_first_never_classic_walk_while_seated():
+    # 12/08 결함 5: 앉음에서 걸음 바꾸기는 거절하지 않고 RiseSit 를 먼저. 앉은 채 ClassicWalk 는 부르지 않는다
     _, sink, normal, _, _, _, _, frame = seated_rig(gait_rig)
-    normal.ClassicWalk = lambda value: pytest.fail('must not invoke')
+    normal.RiseSit = lambda: normal.calls.append(('RiseSit', ())) or 0
+    normal.ClassicWalk = lambda value: pytest.fail('must not invoke while seated')
     gait(frame, 'classic')
     sink.drain(); sink.drain()
-    assert (sink.gait_result['status'], sink.gait_result['code']) == ('REJECTED', 'GAIT_NOT_STANDING')
+    assert [name for name, _ in normal.calls if name not in ('Move', 'StopMove')] == ['RiseSit']
+    assert sink.gait_result['status'] != 'REJECTED'
+
+
+def test_seated_stand_down_action_rises_first_like_the_posture_request():
+    # Codex 12/08 막음 2: 앱 동작 「StandDown」 이 앉음에서 RiseSit 없이 바로 StandDown SDK 를 불렀다 (posture stand_down 은 PREPARING)
+    _, sink, normal, _, _, _, _, frame = seated_rig()
+    normal.RiseSit = lambda: normal.calls.append(('RiseSit', ())) or 0
+    normal.StandDown = lambda: pytest.fail('must not invoke while seated')
+    send(frame, 'StandDown')
+    sink.drain(); sink.drain()
+    assert [name for name, _ in normal.calls if name not in ('Move', 'StopMove')] == ['RiseSit']
+    r = sink.actions.result
+    assert not (r['request_id'] == 'request' and r['status'] == 'SUCCEEDED')   # 사용자 StandDown 은 일어선 뒤 차례
 
 
 # Hello 등 앱 보여 주는 동작은 RiseSit 뒤에 한다 (팀장 12/01 00:09 · test_go2_chain). 위험 동작 · 앉기는 그대로 막는다.

@@ -43,6 +43,8 @@ class Chain:
             if not sitting:
                 return None
             return [('action', 'RiseSit')] if name == 'stand_up' else [('action', 'RiseSit'), ('posture', name)]
+        if name == 'StandDown':   # 앱 동작 단추 「엎드리기」: 앉음이면 자세 엎드리기와 같이 먼저 일어선다 (Codex 12/08 막음 2)
+            return [('action', 'RiseSit'), ('action', 'StandDown')] if sitting else None
         if name not in SHOW:   # Greet 는 순정에서 SDK Scrape 로 (actions.FACTORY_SDK · 12/07)
             return None
         if state == 'LYING':

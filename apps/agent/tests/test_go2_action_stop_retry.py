@@ -274,3 +274,52 @@ def test_late_sdk_reply_with_body_motion_is_success(result):
     assert sink.actions.executing is not None and not sink.actions.executing.get('unconfirmed')
     assert not stops(normal) and not stops(emergency)
     assert sink.latched and session.core.latch   # 동작 앞 정지 잠금은 그대로 (풀기는 예전 길)
+
+
+@pytest.mark.parametrize('action, params, body, ok', [
+    # Codex 12/08 막음 1: 다른 상태 변화 (걸음 2010 · 자세 동작 1006) 는 성공이 아니다. 목표에 닿을 때만 BODY_CONFIRMED.
+    ('Sit', None, dict(mode=0, error_code=2010), False),
+    ('ClassicWalk', {'enabled': True}, dict(mode=0, error_code=1006), False),
+    ('ClassicWalk', {'enabled': False}, dict(mode=0, error_code=2010), False),
+    ('ClassicWalk', {'enabled': True}, dict(mode=0, error_code=2010), True),
+    ('StandDown', None, dict(mode=5, body_height=.1), True),
+    ('Hello', None, dict(mode=0, error_code=2010), False),
+    ('Hello', None, dict(mode=0, error_code=1006), True),
+])
+def test_late_sdk_reply_needs_the_target_body_state(action, params, body, ok):
+    from foothold_agent.go2_direct.actions import CONFIRM_S
+    setup = rig(0)
+    clock, sink, normal, emergency, session, _, measured, frame = setup
+    setattr(normal, action, lambda *a: 3104)
+    if params is None:
+        send(frame, action)
+    else:
+        send(frame, action, params=params)
+    sink.drain()
+    assert sink.actions.result['status'] == 'RUNNING', sink.actions.result
+    mode = body.pop('mode')
+    for _ in range(int(CONFIRM_S * 10) + 2):
+        clock.value += .1
+        measured(mode, **body)
+        frame('ping')
+        sink.drain()
+        sink.check_watchdog()
+        if sink.actions.result['status'] != 'RUNNING':
+            break
+    assert (sink.actions.result['status'], sink.actions.result['code']) == (
+        ('SUCCEEDED', 'BODY_CONFIRMED') if ok else ('FAILED', 'TIMEOUT'))
+
+
+def test_late_check_past_the_deadline_is_a_timeout_even_if_the_body_reached():
+    # Codex 12/08: 시한을 넘긴 첫 확인이 성공 분기로 가지 않는다
+    from foothold_agent.go2_direct.actions import CONFIRM_S
+    setup = rig(0)
+    clock, sink, normal, emergency, session, _, measured, frame = setup
+    normal.Hello = lambda: 3104
+    send(frame, 'Hello')
+    sink.drain()
+    sink.actions.executing['deadline'] = sink.now() - .01
+    measured(0, error_code=1006)
+    with sink._lock:
+        sink.actions.poll()
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'TIMEOUT')

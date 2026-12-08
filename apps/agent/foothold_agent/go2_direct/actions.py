@@ -51,6 +51,25 @@ CONFIRM_S = 3.
 # existing posture/STOP behavior; configuration/read-only RPCs never defer STOP.
 EXECUTION_MAX_S = {action: 60. for action in ACTIONS - NO_FACTORY - frozenset(
     'StandUp StandDown StopMove SpeedLevel SwitchJoystick AutoRecoverySet AutoRecoveryGet SwitchAvoidMode CheckMode SelectMode'.split())}
+# 늦은 회신 몸 확인의 목표 (Codex 12/08 막음 1). 자세 · 일어서기는 표본 state, 걸음 설정은 그 모드의 motion_state,
+# 인사 · 하트 같은 몸짓은 순정 동작 상태값 (1006 동작 시작 · 끝 · 1008 동작 하나 · 1013 동작 뒤 다시 서는 중, gait.py 표).
+TARGET_STATE = {'Sit': 'SITTING', 'StandDown': 'LYING', 'StandUp': 'STANDING', 'RiseSit': 'STANDING',
+                'BalanceStand': 'STANDING', 'RecoveryStand': 'STANDING'}
+GESTURE_STATES = frozenset({1006, 1008, 1013})
+GESTURES = frozenset('Hello Stretch Content Dance1 Dance2 Scrape Heart Greet'.split())
+
+
+def reached(action, args, sample):
+    """늦은 회신 동작이 몸에서 목표에 닿았나. 표에 없는 동작은 몸으로 확인하지 않는다 (시한 뒤 TIMEOUT)."""
+    if action in TARGET_STATE:
+        return sample.get('state') == TARGET_STATE[action]
+    if action == 'ClassicWalk':
+        return bool(args) and sample.get('motion_state') == (2010 if args[0] else 100)
+    if action in GESTURES:
+        return sample.get('motion_state') in GESTURE_STATES
+    return False
+
+
 # Unitree SDK pinned rpc/internal.py; unknown firmware codes stay SDK_REJECTED.
 SDK_REASONS = {
     3102: 'SDK_SEND_FAILED', 3103: 'UNSUPPORTED', 3104: 'TIMEOUT',
@@ -252,7 +271,7 @@ class Actions:
                           'MOVING' if moving else self.reason(lease, action, confirmed))
             except (ValueError, TypeError):
                 reason, args = 'INVALID_ARGUMENTS', ()
-            if reason == 'STANDING_REQUIRED' and plan:
+            if (reason == 'STANDING_REQUIRED' or not reason and action == 'StandDown') and plan:
                 steps = s.chain.plan_factory('action', action)
                 if steps is not None:
                     return s._chain_request('action', request_id, action, lease, steps, params=params, confirmed=confirmed)
@@ -352,23 +371,22 @@ class Actions:
                     self.cancel('AUTHORITY_LOST')
 
     def _confirm(self, active):
-        """Caller owns the lock. SDK 회신이 늦은 동작: 보낸 뒤 새 표본의 자세 · motion_state 가 보낸 때와 다르면 한 것으로 본다.
-        시한 안에 그대로면 그때 예전처럼 실패 (TIMEOUT) 와 정지."""
+        """Caller owns the lock. SDK 회신이 늦은 동작: 시한 (CONFIRM_S) 안에 새 표본이 이 동작의 목표 (_reached) 에 닿았을 때만 한 것으로 본다.
+        시한을 먼저 본다 (늦은 첫 확인이 성공으로 가지 않게 · Codex 12/08). 다른 상태 변화 (걸음 2010 · 자세 동작 1006 등) 는 성공이 아니다."""
         s = self.sink
         sample = s._posture_sample()
-        state, motion_state, sequence = active['before']
-        if sample.get('sequence', -1) > sequence and (sample.get('state'), sample.get('motion_state')) != (state, motion_state):
+        if s.now() >= active['deadline']:
+            self.executing = None
+            s._urgent = True
+            s._stop_requested.set()
+            self.report(active['request_id'], active['action'], 'FAILED', 'TIMEOUT', active.get('sdk_code'))
+        elif sample.get('sequence', -1) > active['before'][2] and reached(active['action'], active.get('args', ()), sample):
             self.report(active['request_id'], active['action'], 'SUCCEEDED', 'BODY_CONFIRMED', active.get('sdk_code'))
             if active['action'] in EXECUTION_MAX_S and active.get('hold', True):
                 self.executing = dict(active, unconfirmed=False, accepted_at=s.now(),
                                       deadline=s.now()+EXECUTION_MAX_S[active['action']], sequence=sample['sequence'])
             else:
                 self.executing = None
-        elif s.now() >= active['deadline']:
-            self.executing = None
-            s._urgent = True
-            s._stop_requested.set()
-            self.report(active['request_id'], active['action'], 'FAILED', 'TIMEOUT', active.get('sdk_code'))
 
     def _wait_still(self, job, reason):
         """받은 일감의 다시 확인이 몸 흔들림 (MOVING) 만이면 거절하지 않고 다음 틱에 다시 본다 (시한 TIMEOUT_S 안).
