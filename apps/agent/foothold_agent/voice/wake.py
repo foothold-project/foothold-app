@@ -164,6 +164,11 @@ def match(text, names, threshold=0.75, greeting=False):
 # (false-ack-1-dds: SenseVoice 「내 투표」 → Whisper 「헤이 풋홀드.」 위상 40 가지 모두 헛깨움). 12/07 재현: 깨움 말 없는
 # 녹음 10 개 × 위상 40 의 빠른 글은 최대 0.42, SenseVoice 가 틀리게 적은 진짜 깨움 (에이프플 · 이 포톨트) 은 0.56 이상.
 WHISPER_WAKE_NEAR = 0.5
+# 회색 구간 (팀장 12/08 「1 초 안 대답 · 다음 명령 무조건 행동」): 빠른 글이 판정을 못 세웠지만 「헤이 <이름>」 에 WAKE_GRAY 이상 가까우면
+# Whisper 를 기다리지 않고 「네, 말씀하세요」 를 먼저 내고 (step → 'wake'), Whisper 확인 (confirm) 은 그 뒤. 아니면 창만 조용히 닫는다.
+# 아래 점수는 예전 그대로 (Whisper 가 이름을 들어도 WHISPER_WAKE_NEAR 아래라 안 깸). 0.5: 12/08 실기 진짜 깨움 빠른 글 0.53 · 0.57 은 위,
+# 명령 말 「엎드려」 0.47 · 「인사해」 0.42 · 깨움 말 없는 녹음 최대 0.42 (12/07) · 0.38 (12/08) 은 아래. 근거 표: demo-fix-1405 REPORT 「9」.
+WAKE_GRAY = WHISPER_WAKE_NEAR
 
 
 def near_wake(text, name):
@@ -317,6 +322,7 @@ class Flow:
         # 깨움 판정에 쓴 글 (빠른 글들, Whisper 글 또는 None). Runner._trace 가 한 줄로 남기고 비운다
         # (12/07 16:49 실기: 깨움 다섯 번이 모두 Whisper 로 3 초, 빠른 글이 없어 별칭을 못 더함 · REPORT voice-1654)
         self.heard_log = None
+        self.gray = None  # 회색 구간 깨움 (말, 빠른 글들): 대답을 먼저 낸 뒤 confirm 이 Whisper 로 확인한다
         # 받아쓴 글 자체는 기본으로 기록하지 않는다 (Codex f3a3 막음: 일상 말 앞부분 · 빠른 깨움의 첫 글이 남음).
         # 깨움 오인식을 모을 때만 FOOTHOLD_VOICE_LOG_WAKE_TEXT=1, 그때도 깨움 비슷한 부분만 (_log_text)
         self.log_wake_text = os.environ.get('FOOTHOLD_VOICE_LOG_WAKE_TEXT') == '1'
@@ -490,6 +496,14 @@ class Flow:
             if kind != 'ignore':
                 break
         again = None
+        near = max(near_wake(t, self.names[0]) for t in fast) if self.names else 0.0
+        if kind == 'ignore' and near >= WAKE_GRAY and getattr(self.local, 'full', None) is not None:
+            # 회색 구간: Whisper 를 기다리지 않고 깨움 대답부터 (확인은 Runner 가 대답을 넣은 뒤 confirm)
+            self.gray = (utterance, fast)
+            self.heard_log = ([self._log_text(t) for t in fast], None)
+            self.last = {'heard': fast[0], 'score': None, 'gray': round(near, 2)}
+            self.until = self.now() + self.listen_s
+            return 'wake', None
         if kind == 'ignore':
             again = self._full(utterance)  # 그래도 판정이 안 섬: 정확한 받아쓰기 (예전 길) 로 한 번 더
             if again is not None:
@@ -507,6 +521,22 @@ class Flow:
             return 'ignore', None
         self.until = self.now() + self.listen_s
         return 'wake', None
+
+    def confirm(self):
+        """회색 구간 깨움 (step 이 대답부터 낸 것) 을 Whisper 로 확인. 'wake' · 'command' · 'stop' 이면 그대로 (command · stop 은
+        self.last 에 들은 글), 'ignore' 면 깨운 창을 닫는다 (대답은 이미 나갔고 명령은 받지 않음). 확인할 것이 없으면 None."""
+        pending, self.gray = self.gray, None
+        if pending is None:
+            return None
+        utterance, fast = pending
+        again = self._full(utterance)
+        kind = 'ignore' if again is None else self._decide(again)
+        if kind in ('wake', 'command') and max(near_wake(t, self.names[0]) for t in fast) < WHISPER_WAKE_NEAR:
+            kind = 'ignore'
+        self.heard_log = ([self._log_text(t) for t in fast], None if again is None else self._log_text(again))
+        if kind == 'ignore':
+            self.until, self.last = None, None
+        return kind
 
 
 # 깨움 대답 「네, 말씀하세요.」 (voice-replies/wake.wav). 대답 동안 · 직후에 끝난 말에서 이 메아리를 떼어 낸다.

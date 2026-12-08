@@ -84,9 +84,42 @@ def test_dual_uses_the_fast_text_when_it_decides():
 
 
 def test_dual_falls_back_to_whisper_when_the_fast_text_decides_nothing():
+    # 12/08 회색 구간: 빠른 글 「에이프플」 (0.56) 은 Whisper 를 기다리지 않고 대답부터, 확인은 confirm 에서 Whisper 로
     fast, full = Stt('에이프플.'), Stt('헤이 풋홀드.')
     flow = Flow(R.Dual(fast, full), R.sense_names(NAMES), now=Clock())
-    assert flow.step(b'x') == ('wake', None) and fast.calls == 1 and full.calls == 1
+    assert flow.step(b'x') == ('wake', None) and fast.calls == 1 and full.calls == 0 and flow.until is not None
+    assert flow.confirm() == 'wake' and full.calls == 1 and flow.until is not None
+    assert flow.confirm() is None
+
+
+@pytest.mark.parametrize('fast_text, whisper, kind', [
+    ('에이프플.', '헤이 풋홀드.', 'wake'),              # 12/08 실기 빠른 글 0.53 · 0.57 꼴
+    ('에이프플 앞으로', '헤이 풋홀드 앞으로', 'command'),  # 한 호흡 명령: 대답 뒤 그 명령 그대로
+    ('에이프플.', '헤이 포톨트 멈춰', 'stop'),
+    ('헤이 톨게이트', '헤이 톨게이트', 'ignore'),         # 회색 (0.63) 이지만 Whisper 가 아님: 대답 뒤 창만 닫음
+    ('테이프 좀 줘', '테이프 좀 줘', 'ignore'),
+])
+def test_gray_wake_answers_first_and_whisper_confirms(fast_text, whisper, kind):
+    fast, full = Stt(fast_text), Stt(whisper)
+    flow = Flow(R.Dual(fast, full), R.sense_names(NAMES), now=Clock())
+    assert flow.step(b'x') == ('wake', None) and full.calls == 0
+    assert flow.confirm() == kind and full.calls == 1
+    assert (flow.until is None) == (kind == 'ignore')
+
+
+@pytest.mark.parametrize('fast_text', ['일구.', '오늘 오후에 사람들이 많이 지나가는데', '앞으로', '해구.', '안녕 하 세요.', '네, 말씀하세요.',
+                                       '엎드려.', '인사해', '일어서', '데이트 할래'])
+def test_below_gray_never_wakes_even_if_whisper_says_the_name(fast_text):
+    # 회색 구간 아래 (깨움 말 없는 녹음의 빠른 글 최대 0.42 · 실기 0.38 · 명령 말 「엎드려」 0.47): 대답 없음 · Whisper 가 「헤이 풋홀드」 라 해도 안 깸
+    from foothold_agent.voice.wake import WAKE_GRAY, near_wake
+    assert near_wake(fast_text, '풋홀드') < WAKE_GRAY
+    flow = Flow(R.Dual(Stt(fast_text), Stt('헤이 풋홀드.')), R.sense_names(NAMES), now=Clock())
+    assert flow.step(b'x') == ('ignore', None) and flow.until is None and flow.gray is None
+
+
+def test_without_whisper_there_is_no_gray_answer():
+    flow = Flow(lambda pcm: '헤이 톨게이트', R.sense_names(NAMES), now=Clock())
+    assert flow.step(b'x') == ('ignore', None) and flow.gray is None
 
 
 @pytest.mark.parametrize('fast_text', ['내 투표.', '해구.', '일구.', '오늘 오후에 사람들이 많이 지나가는데'])
@@ -404,3 +437,45 @@ def test_a_cue_without_a_stop_word_is_dropped_only_when_exactly_the_same():
     flow = Flow(lambda pcm: 'x', NAMES, now=clock)
     flow.robot_said('조종을 종료하겠습니다.', 1.5)
     assert flow.own_echo('조종을 종료하겠습니다') and not flow.own_echo('조종을 종료 하겠슴니다 앞으로')
+
+
+@pytest.mark.parametrize('whisper, window_open, handled', [
+    ('헤이 풋홀드.', True, False), ('헤이 톨게이트', False, False), ('헤이 풋홀드 앞으로', False, True)])
+def test_runner_gray_wake_plays_the_ack_before_whisper(whisper, window_open, handled):
+    # 팀장 12/08: 회색 구간 깨움은 Whisper (실기 약 2.5 s) 를 기다리지 않고 「네」 부터. 아님이면 창만 닫고, 한 호흡 명령이면 그 명령.
+    clock = [100.]
+    order = []
+
+    class Full(Stt):
+        def __call__(self, pcm):
+            order.append('whisper')
+            return super().__call__(pcm)
+    full = Full(whisper)
+    with LoopThread() as loop:
+        io, flow, played = runner_with(R.Dual(Stt('에이프플.'), full), None, clock)
+        r = Runner(io, flow, lambda _: None, SimpleNamespace(execute=None), loop, now=lambda: clock[0])
+        r._mark_now = lambda: (1,)
+        r._watch = lambda **kwargs: None
+        r.replies = SimpleNamespace(pcm=lambda *names, **kwargs: tone(0.2))
+        r._play = lambda pcm, **kwargs: order.append('ack') or True
+        handled_by = []
+        r.handle = lambda *args, **kwargs: handled_by.append(args)
+        pcm = quiet(1.2) + tone(0.8) + quiet(1.0)
+        for i in range(0, len(pcm), 3200):
+            clock[0] += 0.1
+            r.feed(pcm[i:i + 3200])
+            if full.calls:
+                break
+        if r.worker is not None:
+            r.worker.join(2)
+    assert order == ['ack', 'whisper']
+    assert (flow.until is not None) == window_open
+    assert bool(handled_by) == handled
+
+
+@pytest.mark.parametrize('value, cpus', [
+    (None, '0,1'), ('5,6', '0,1'), ('4', '0,1'), ('2', '0,1'), ('x', '0,1'),   # 12/08 Go2 X 덧붙임 5,6: 실시간 코어라 기본으로
+    ('0', '0'), ('1', '1'), ('', '')])                                         # 실시간 밖 · 빈 값 (안 묶음) 은 그대로
+def test_stt_thread_stays_off_real_time_cores(value, cpus):
+    env = {} if value is None else {'FOOTHOLD_VOICE_STT_CPUS': value}
+    assert R.stt_cpus(env) == cpus

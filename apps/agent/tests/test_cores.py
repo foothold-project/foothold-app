@@ -22,8 +22,10 @@ def test_speech_to_text_shares_no_core_with_real_time_control_or_sensing():
 
 def test_speech_to_text_thread_default_comes_from_the_table():
     source = (AGENT / 'foothold_agent/voice/runner.py').read_text()
-    assert "env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT))" in source
+    assert source.count('SttThread(stt_cpus(env)') == 2 and "default = cores.cpu_list(cores.STT)" in source
     assert cores.cpu_list(cores.STT) == '0,1'
+    from foothold_agent.voice.runner import stt_cpus
+    assert stt_cpus({}) == '0,1' and stt_cpus({'FOOTHOLD_VOICE_STT_CPUS': '5,6'}) == '0,1'   # 12/08: 실시간 코어 값은 받지 않음
 
 
 def test_cpp_executor_service_cores_match_the_table():

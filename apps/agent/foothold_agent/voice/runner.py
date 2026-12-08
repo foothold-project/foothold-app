@@ -564,6 +564,26 @@ def pin(cpus=None, nice=None):
         log.warning('voice pin failed: %s', type(error).__name__)
 
 
+def stt_cpus(env):
+    """받아쓰기 실 코어. 기본은 cores.STT (에이전트 I/O 0-1). FOOTHOLD_VOICE_STT_CPUS 가 실시간 코어 (cores.REALTIME: C++ 제어 4 ·
+    감지 5-7 · 깊이 5 · 6 · Point-LIO 2-3) 와 겹치면 쓰지 않고 기본으로 (12/08 Go2 X: Jetson 덧붙임 설정 5,6 에서 받아쓰기가
+    실시간 일과 코어를 다퉈 깨움 대답 3 초 · stt 42 s). 빈 값은 예전처럼 묶지 않음."""
+    value = env.get('FOOTHOLD_VOICE_STT_CPUS')
+    default = cores.cpu_list(cores.STT)
+    if value is None:
+        return default
+    try:
+        wanted = {int(c) for c in str(value).split(',') if c.strip()}
+    except ValueError:
+        log.warning('voice stt cpus %r unreadable: using %s', value, default)
+        return default
+    clash = sorted(name for name, cpus in cores.REALTIME.items() if wanted & cpus)
+    if clash:
+        log.warning('voice stt cpus %s overlap real-time %s: using %s', value, ','.join(clash), default)
+        return default
+    return value
+
+
 class Speaker:
     """본체 스피커 전용 실 (팀장 12/03 12:45 「음성 때문에 동작이 늦어질 이유가 없다」 · Codex 12:39 반려 1).
     put 은 줄에 넣고 곧 돌아온다: 마이크 · 정지 · 명령 실은 소리가 끝나기를 기다리지 않는다 (Hub.play 는 소리 길이 + 0.8 s 막음).
@@ -1590,6 +1610,8 @@ class Runner:
                 continue
             if kind == 'wake':
                 self._wake(t0)
+                if self.flow.gray is not None:   # 회색 구간: 대답은 이미 줄에 · 이제 Whisper 로 확인
+                    self._confirm_gray(t0, key, mark, utterance)
                 return  # 같은 조각에서 끝난 나머지는 버림
             if kind == 'command':  # 서버 · 움직임은 다른 스레드에서: 그동안에도 마이크는 정지 말을 듣는다
                 heard = (self.flow.last or {}).get('heard')
@@ -1604,6 +1626,28 @@ class Runner:
                     continue
                 self._stop_now(heard)
                 return
+
+    def _confirm_gray(self, t0, key, mark, utterance):
+        """회색 구간 깨움 (Flow.step 이 Whisper 전에 낸 대답) 을 확인한다. 대답은 스피커 실에서 나가는 중이라 사람은 1 초 안에 듣고,
+        여기서는 Whisper 가 끝날 때까지 (약 2.5 s) 마이크 줄만 기다린다. 아님이면 창만 조용히 닫고 (대답 뒤 명령 안 받음),
+        「헤이 <이름> 앉아」 한 호흡이면 그 말을 명령으로, 정지면 바로 정지 (팀장 12/08 「다음 명령 무조건 행동」)."""
+        kind = self._unlocked(lambda _: self.flow.confirm(), None)
+        self._trace(f'wake_gray_{kind}', t0, ())
+        if kind == 'stop':
+            heard = (self.flow.last or {}).get('heard', '')
+            if not self._echo_stop(heard, len(utterance) / 2 / WAKE_RATE):
+                self._stop_now(heard)
+            return
+        if kind == 'ignore':
+            log.warning('voice wake gray rejected: window closed after the ack')
+            return
+        if kind == 'command' and self.flow.until is not None and not self._wake_moved(key):
+            self.flow.until = None
+            heard = (self.flow.last or {}).get('heard')
+            self.cmd_ack_s = 0.0
+            self.cmd_wake_key = key
+            self.worker = threading.Thread(target=self.handle, args=(utterance, mark, heard), name='fh-voice-cmd', daemon=True)
+            self.worker.start()
 
     def _roll_stop(self):
         """말 도중 ROLL_S 마다 끝 ROLL_WINDOW_S 를 빠른 받아쓰기로 보고 정지 낱말이면 말 끝을 기다리지 않고 바로 정지
@@ -1929,7 +1973,7 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None, app_reply=None):
         try:
             fast = SenseVoice(env.get('FOOTHOLD_VOICE_SENSE_MODEL', SENSE_VOICE_MODEL),
                               threads=int(env.get('FOOTHOLD_VOICE_THREADS', '1')))
-            stt_thread = fast.thread = SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT)),
+            stt_thread = fast.thread = SttThread(stt_cpus(env),
                                                  env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE))
             names = sense_names(names)
             relay = commands = Relay(origin, token, names=names)  # 서버도 같은 별칭으로 이름을 빼고 명령을 고른다
@@ -1945,7 +1989,7 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None, app_reply=None):
             # · 코어는 foothold_agent/cores.py 표의 STT (에이전트 I/O 0-1). 4-7 은 실시간
             # 제어 · 감지 (C++ 감지 5-7 · 깊이 다리 6 · D435i 5), 2-3 은 Point-LIO 자리라 피한다 (Codex 12/03 22:07 반려).
             # 빈 값이면 묶지 않음. 마이크 실 (FOOTHOLD_VOICE_CPUS) 은 그대로. SenseVoice 와 같은 실 (차례로).
-            full.thread = stt_thread or SttThread(env.get('FOOTHOLD_VOICE_STT_CPUS', cores.cpu_list(cores.STT)),
+            full.thread = stt_thread or SttThread(stt_cpus(env),
                                                   env.get('FOOTHOLD_VOICE_STT_NICE', STT_NICE))
         except (ImportError, FileNotFoundError) as error:
             # local 을 명시해도 (Go2 X zz-voice-a25.conf) 모델이 없으면 예외로 음성 전체를 끄지 않고 알림 말만 남긴다 (12/05:
