@@ -415,7 +415,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     press($('.views .vstop')!); tick(3000);
     act(() => { push('r7', { latched: true, ...PAUSED }); });
     click($('[data-u4-drive-unlock]')!); tick(200);
-    expect($('[data-sd-stop-phase]')).not.toBeNull();
+    expect($('[data-sd-stop-phase]')).toBeNull();   // 풀기 접수 = 앞 STOP 요청 줄 끝 (028243e85 · 팀장 12/06 19:50)
     click(resume()!); tick(50);
     act(() => { w.recv({ t: 'reply', id: held, ok: false, error: { code: 'ROBOT_LATCHED', message: '', detail: {} } }); });
     expect($('[data-u4-resume-why]')).not.toBeNull();
@@ -448,7 +448,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     press($('.views .vstop')!); tick(3000);
     act(() => { push('r7', { latched: true, ...PAUSED }); });
     click($('[data-u4-drive-unlock]')!); tick(200);
-    const n0 = rt0.get('r7').stop!.n;
+    const n0 = rt0.get('r7').stop?.n ?? null;   // 풀기 접수로 앞 STOP 줄은 지워짐 (028243e85 · 팀장 12/06 19:50)
     click(resume()!); tick(50);
     expect(rt0.get('r7').runReq?.stopN).toBe(n0);
     act(() => { w.recv({ t: 'reply', id: held, ok: false, error: { code: 'ROBOT_LATCHED', message: '', detail: {} } }); });
