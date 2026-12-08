@@ -580,3 +580,50 @@ def test_wake_candidate_text_is_logged_short_and_only_near_the_name(caplog):
     with caplog.at_level(logging.WARNING, logger='foothold.voice'):
         Flow(R.Dual(Stt('에이프플.'), Stt('x')), R.sense_names(NAMES), now=Clock()).step(b'x')
     assert any('text=에이프플. score=' in r.getMessage() for r in caplog.records)
+
+
+def test_stop_during_a_whisper_check_runs_now_and_drops_the_late_command():
+    # Codex 12/08 15:40 막음 1: 표 밖 「헤이 풋홀드 앞으로」 를 Whisper 로 판정하는 동안 뒤 STOP (빠른 글 「멈춰」) 이 0 회였고,
+    # 풀리자 전진 → STOP 순이었다. Whisper 는 따로 실, 정지는 바로, 그 뒤 돌아온 이동 명령은 버린다 (정지 세대)
+    full = Held('헤이 풋홀드 앞으로')
+    r, flow, loop = gray_runner(['이 포토 앞으로', '멈춰'], full)
+    r._stop_now = lambda heard: (setattr(r, 'stop_gen', r.stop_gen + 1), r.stopped.append(heard))
+    try:
+        def first():
+            with r.lock:
+                r._utterances([tone(0.5)], False, (1,), False)
+        assert _returns_within(first, 0.5), '마이크 실이 Whisper 판정을 기다림'
+        with r.lock:
+            r._utterances([tone(0.5)], False, (1,), False)
+        assert r.stopped == ['멈춰'] and r.handled == []
+        full.go.set()
+        settle(r)
+        import time as _t
+        for _ in range(100):
+            if r.full_job is None:
+                break
+            _t.sleep(.01)
+        settle(r)
+        assert r.stopped == ['멈춰'] and r.handled == [] and flow.until is None
+    finally:
+        full.go.set()
+        loop.__exit__(None, None, None)
+
+
+def test_whisper_check_without_a_stop_still_runs_the_command():
+    full = Held('헤이 풋홀드 앞으로')
+    r, flow, loop = gray_runner(['이 포토 앞으로'], full)
+    try:
+        with r.lock:
+            r._utterances([tone(0.5)], False, (1,), False)
+        full.go.set()
+        import time as _t
+        for _ in range(200):
+            if r.full_job is None and r.handled:
+                break
+            _t.sleep(.01)
+        settle(r)
+        assert len(r.handled) == 1 and r.stopped == []
+    finally:
+        full.go.set()
+        loop.__exit__(None, None, None)

@@ -415,3 +415,18 @@ def test_body_moved_is_closed_as_stopped_after_a_stop(event):
         sink.actions.stop()
     sink.drain()
     assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'STOPPED')
+
+
+def test_body_moved_deadline_while_still_moving_is_not_success():
+    # Codex 12/08 15:40: 실행 시한이 지나면 몸통 0.30 m/s · still=False · 1006 인 신선한 표본에서도 SUCCEEDED MOVED_DONE 이었다.
+    # 시한에서는 결과를 닫되 (조종 반환) 성공이 아닌 MOVED_UNFINISHED, 음성은 성공 · 실패 어느 말도 없음
+    from foothold_agent.voice import runner as R
+    clock, sink, normal, emergency, session, _, measured, frame = _moved_rig()
+    sink.actions.executing['deadline'] = sink.now() - .01
+    clock.value += .1
+    measured(0, error_code=1006, vx=.3)
+    with sink._lock:
+        sink.actions.poll()
+    assert not sink.actions.busy
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'MOVED_UNFINISHED')
+    assert 'MOVED_UNFINISHED' in R.ACT_QUIET

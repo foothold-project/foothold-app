@@ -126,8 +126,8 @@ def race(case, answer=FORWARD):
     flow = Flow(R.Dual(lambda pcm: text[0], Stt(None)), R.sense_names(NAMES), now=lambda: clock[0])
     step = flow.step
 
-    def held(pcm, peek=False):  # 받아쓰기가 깨움으로 판정한 뒤 돌려주기 직전에 멈춤 (미리 보기 · 말 끝 둘 다)
-        value = step(pcm, peek)
+    def held(pcm, peek=False, **kwargs):  # 받아쓰기가 깨움으로 판정한 뒤 돌려주기 직전에 멈춤 (미리 보기 · 말 끝 둘 다)
+        value = step(pcm, peek, **kwargs)
         if case == 'stt' and value[0] == 'wake':
             wait()
         return value

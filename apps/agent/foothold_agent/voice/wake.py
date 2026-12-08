@@ -470,7 +470,7 @@ class Flow:
                 return f[:best]
         return f'#{len(f)}:{near:.2f}'
 
-    def step(self, utterance, peek=False):
+    def step(self, utterance, peek=False, defer=False):
         """peek=True: 말 도중 미리 본 조각 (Segmenter.take_peek). 깨움 (「헤이 <이름>」 뒤 아무것도 없음) 일 때만 'wake',
         아니면 ('pending', None) 이고 상태를 바꾸지 않는다 (말이 끝나면 보통 판정)."""
         self.utterance, self.heard_log = utterance, None
@@ -521,6 +521,10 @@ class Flow:
         self._note_candidate(fast)
         if kind == 'ignore' and any('풋홀드' in flat(n) for n in self.names):   # 표는 이름 「풋홀드」 의 것
             kind = self._alike(fast)   # 소리 비슷함 표: Whisper 없이 바로
+        if kind == 'ignore' and defer and getattr(self.local, 'full', None) is not None:
+            # Whisper 판정은 Runner 가 따로 실에서 (finish · apply). 그동안 마이크 실은 빠른 글 정지를 바로 듣는다 (Codex 15:40 막음 1)
+            self.heard_log = ([self._log_text(t) for t in fast], None)
+            return 'defer', (utterance, fast)
         if kind == 'ignore':
             again = self._full(utterance)  # 그래도 판정이 안 섬: 정확한 받아쓰기 (예전 길) 로 한 번 더
             if again is not None:
@@ -534,6 +538,28 @@ class Flow:
             return 'stop', utterance
         if kind == 'command':
             return 'command', utterance
+        if kind == 'ignore':
+            return 'ignore', None
+        self.until = self.now() + self.listen_s
+        return 'wake', None
+
+    def finish(self, pending):
+        """step 이 미룬 (defer) 말을 Whisper 로 판정: (판정, last, Whisper 글). 상태를 바꾸지 않는다 (Runner 의 Whisper 실에서 부름)."""
+        utterance, fast = pending
+        again = self._full(utterance)
+        kind, last = ('ignore', None) if again is None else self._classify(again, utterance)
+        # 이름으로 깨움 · 명령은 빠른 글도 그 소리에 가까울 때만 (Whisper 헛들음 · 팀장 12/07). 정지는 그대로.
+        if kind in ('wake', 'command') and max(near_wake(t, self.names[0]) for t in fast) < WHISPER_WAKE_NEAR:
+            kind, last = 'ignore', None
+        return kind, last, again
+
+    def apply(self, pending, kind, last, again):
+        """finish 결과를 Flow 에 쓴다 (Runner 잠금 안): step 의 Whisper 길 끝과 같다. ('stop' | 'command' | 'ignore' | 'wake', 말)."""
+        utterance, fast = pending
+        self.utterance, self.last = utterance, last
+        self.heard_log = ([self._log_text(t) for t in fast], None if again is None else self._log_text(again))
+        if kind in ('stop', 'command'):
+            return kind, utterance
         if kind == 'ignore':
             return 'ignore', None
         self.until = self.now() + self.listen_s

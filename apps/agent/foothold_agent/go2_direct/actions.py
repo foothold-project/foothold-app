@@ -364,7 +364,9 @@ class Actions:
                     self._confirm(active)
                 elif s.now() >= active['deadline']:
                     self.executing = None
-                    self._close_moved(active)
+                    # 시한: 몸이 아직 움직이면 끝남 (MOVED_DONE) 이 아니다 (Codex 15:40). 결과는 닫고 조종은 돌려주되 성공 · 실패
+                    # 어느 말도 없는 MOVED_UNFINISHED (voice ACT_QUIET) 로
+                    self._close_moved(active, done=finished(s._posture_sample(), active['sequence']))
                     # Wake even a lane that had no pre-action STOP attempt.
                     s._stop_requested.set()
                 elif (s._measured_stop(active['generation']) and
@@ -416,11 +418,13 @@ class Actions:
             self.executing = None
             self._close_moved(dict(active, moved=moved))
 
-    def _close_moved(self, active):
+    def _close_moved(self, active, done=True):
         """BODY_MOVED (RUNNING) 로 연 결과를 동작이 끝나 busy 가 풀릴 때 끝남으로 닫는다 (SUCCEEDED MOVED_DONE: 동작이 끝남 ·
         그 몸짓을 했다는 확인은 아님, 음성 없음). RUNNING 으로 남으면 서버 음성 조종 반환이 12 s 늦고 웹이 조작을 막았다 (Codex 15:25)."""
-        if active.get('moved'):
+        if active.get('moved') and done:
             self.report(active['request_id'], active['action'], 'SUCCEEDED', 'MOVED_DONE', active.get('sdk_code'))
+        elif active.get('moved'):
+            self.report(active['request_id'], active['action'], 'FAILED', 'MOVED_UNFINISHED', active.get('sdk_code'))
 
     def _wait_still(self, job, reason):
         """받은 일감의 다시 확인이 몸 흔들림 (MOVING) 만이면 거절하지 않고 다음 틱에 다시 본다 (시한 TIMEOUT_S 안).
