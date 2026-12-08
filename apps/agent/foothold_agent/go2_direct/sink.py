@@ -1106,6 +1106,13 @@ class Go2Sink:
         self._source_received = None
         self.lock_evidence['watchdog_input'] = None
 
+    def feedback_gap(self):
+        """몸 피드백이 잠깐 낡음 (setup.runtime._feedback_step): 입력 끊김과 같이 앱 속도만 0 으로 그 자리에 선다 (Move(0) ·
+        StopMove · 잠금 없음). 신호가 돌아오고 새 사람 입력이 오면 풀기 없이 이어 간다. 이미 잠겼으면 잠금 정지 그대로."""
+        with self.lock_log.after_unlock() as emit, self._lock:
+            if not self.latched:
+                self._input_gap(emit)
+
     def _watchdog_trip(self, emit, stamp):
         # Caller owns the memory lock. 입력만 낡으면 잠그지 않는 정지, 그 밖 (SDK 쪽 멈춤) 은 지금처럼 잠금.
         if self._input_gap_only(stamp):

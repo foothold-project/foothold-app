@@ -65,7 +65,9 @@ from .identity import BODY_GRACE_S   # 기체 확인이 연속으로 이만큼 �
 BODY_CHECK_CAUSES = frozenset({'identity_unavailable', 'identity_check_failed', 'identity_check_delayed'})
 BODY_REVOKED_CAUSE = 'body_link_revoked'   # 상태 보고 전용: 기체 확인으로 실제로 거둠 (서버 BODY_LINK · lease 풀기)
 FRESH_REJECT_CAUSE = 'identity_check_delayed'   # 풀기 · 조종 시작 때 새 기체 확인이 없어 거절한 까닭 (조정 12/08 16:56 A: 기다림 없이 실제 까닭만)
-TRANSIENT_BODY_BRANCHES = frozenset({'body_check_stale', 'body_check_failed'})
+# serial_stale = LowState 수신 공백이 .20 s 를 넘음 (Go2 X 12/08 19:37:02 앉기 뒤 low_rx_ms 205 · sport 2 ms 로 살아 있음 ·
+# 부하로 수신 40~155 Hz). 같은 기체 MAC 확인이 BODY_GRACE_S 안이고 다른 기체 증거가 없을 때만 견디고, 1 s 넘게 끊기면 지금처럼 거둔다.
+TRANSIENT_BODY_BRANCHES = frozenset({'body_check_stale', 'body_check_failed', 'serial_stale'})
 IDENTITY_PERIOD_S = .05   # 기체 확인 (MacIdentity.check) 주기. 신선도 한도 .20 s (MacIdentity.valid) 는 그대로
 
 
@@ -86,6 +88,25 @@ def _identity_refresher(identity, halt):
             except Exception:
                 pass  # MacIdentity distinguishes transient loss from conflict
         halt.wait(.01)
+
+
+def _feedback_step(feedback, session, sink, client, healthy, gap_since, stamp):
+    """몸 피드백 (LowState · SportModeState) 감시 한 틱. 돌려줌: (지금 건강, 공백 시작 시각 또는 None).
+    신호가 잠깐 낡기만 하면 (.20 s 초과 · 다른 기체 증거 없음) 잠그지도 조종권을 놓지도 않고 sink 가 앱 속도를 0 으로 붙잡는다
+    (Move(0) · 새 입력이 오면 풀기 없이 이어 감). 공백이 BODY_GRACE_S 를 넘거나, 신호가 돌아왔는데 자세 · 기울기가 건강하지
+    않으면 지금처럼 feedback_lost (Go2 X 12/08 19:37:02 · 조정 19:5x 지시)."""
+    now_ok = feedback.healthy()
+    if now_ok:
+        return True, None
+    gap_hold = getattr(sink, 'feedback_gap', None)
+    stale_only = feedback.sample() is None and not feedback.fault
+    if healthy and stale_only and gap_hold is not None:
+        gap_hold()
+        return False, stamp
+    if healthy or (gap_since is not None and (not stale_only or stamp - gap_since >= BODY_GRACE_S)):
+        client._emit(session.feedback_lost())
+        return False, None
+    return False, gap_since
 
 
 @cache
@@ -983,6 +1004,7 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
     activation_epoch = None
     next_nic = 0.
     healthy = False
+    feedback_gap = None
     failure = None
     observed_serial = identity.serial if identity is not None else credentials.robot_serial
 
@@ -1149,11 +1171,10 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                 if gate.active.sink.error is not None:
                     raise RuntimeError('motion output failed') from gate.active.sink.error
                 fresh = inputs.feedback.consume(client)
-                if healthy and not inputs.feedback.healthy():
-                    client._emit(session.feedback_lost())
-                healthy = inputs.feedback.healthy()
+                healthy, feedback_gap = _feedback_step(inputs.feedback, session, gate.active.sink, client,
+                                                       healthy, feedback_gap, stamp)
             else:
-                healthy = False
+                healthy, feedback_gap = False, None
             if session.mission is not None:
                 client._emit(session.mission.tick())
             try:
