@@ -416,9 +416,17 @@ class Feedback:
         return (error == 0 or error in REMOTE_MOTION_STATES or error in FACTORY_GAIT_STATES or
                 (error in self.accept_error_codes and getattr(self.sink, 'source', None) == 'server'))
 
-    def healthy(self):
-        """Fresh remote operations are healthy feedback, not walking readiness."""
-        sample = self.sample()
+    def last_receipt(self):
+        """두 피드백 표본 중 오래된 쪽의 수신 시각 (self.now 시계) · 하나라도 받은 적 없으면 None. 공백 시작 시각 (runtime)."""
+        with self._lock:
+            if self._low is None or self._sport is None:
+                return None
+            return min(self._low['received'], self._sport['received'])
+
+    def healthy(self, sample=None):
+        """Fresh remote operations are healthy feedback, not walking readiness.
+        sample 을 주면 그 표본으로만 판정한다 (한 틱 안에서 공백 판정과 같은 표본을 쓰려고)."""
+        sample = self.sample() if sample is None else sample
         if sample is None:
             return False
         low, sport = sample

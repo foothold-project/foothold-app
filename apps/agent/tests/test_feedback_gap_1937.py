@@ -58,26 +58,71 @@ def test_short_feedback_gap_holds_zero_without_lock_then_long_gap_locks():
     feedback, sink, client = inputs.feedback, gate.active.sink, _Client()
     assert feedback.healthy()
     _stale(feedback, .25)                       # LowState 공백 .20 s 넘음 · 다른 기체 증거 없음
-    healthy, gap = _feedback_step(feedback, session, sink, client, True, None, 10.)
-    assert (healthy, gap) == (False, 10.) and client.out == []
+    healthy, gap = _feedback_step(feedback, session, sink, client, True, None)
+    assert healthy is False and gap == feedback.last_receipt() and client.out == []
     assert not session.core.latch and not sink.latched and sink.pending == (0., 0., 0.)
-    healthy, gap = _feedback_step(feedback, session, sink, client, healthy, gap, 10.9)
-    assert gap == 10. and client.out == [] and not session.core.latch
-    _stale(feedback, 0.)                        # 신호 돌아옴: 잠금 없이 이어 감
-    healthy, gap = _feedback_step(feedback, session, sink, client, healthy, gap, 11.)
+    _stale(feedback, .95)
+    healthy, gap = _feedback_step(feedback, session, sink, client, healthy, gap)
+    assert gap is not None and client.out == [] and not session.core.latch
+    _stale(feedback, 0.)                        # 신호 돌아옴: 잠금 없이 이어 감 (조종 시작 다시 누름 없음)
+    healthy, gap = _feedback_step(feedback, session, sink, client, healthy, gap)
     assert (healthy, gap) == (True, None) and not session.core.latch
     _stale(feedback, .25)
-    healthy, gap = _feedback_step(feedback, session, sink, client, healthy, gap, 20.)
-    healthy, gap = _feedback_step(feedback, session, sink, client, healthy, gap, 21.)   # 1 s 넘음
+    healthy, gap = _feedback_step(feedback, session, sink, client, healthy, gap)
+    _stale(feedback, .99)
+    healthy, gap = _feedback_step(feedback, session, sink, client, healthy, gap)
+    assert client.out == []
+    _stale(feedback, 1.0)                       # 공백 시작 (마지막 수신) 부터 1.0 s: 거둠 (막음 4)
+    healthy, gap = _feedback_step(feedback, session, sink, client, healthy, gap)
     assert gap is None and len(client.out) == 1 and session.core.latch
+
+
+def test_input_before_the_gap_is_not_replayed_after_recovery():
+    """막음 1: 공백 전에 누르던 W 가 복구 뒤 저절로 나가면 안 된다 (손 뗌 뒤 새 입력만)."""
+    from foothold_agent.setup.runtime import _feedback_step
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    feedback, sink, client = inputs.feedback, gate.active.sink, _Client()
+    session.core.intent = (.5, 0., 0.)
+    session.core.need_neutral = False
+    _stale(feedback, .25)
+    _feedback_step(feedback, session, sink, client, True, None)
+    assert session.core.intent == (0., 0., 0.) and session.core.need_neutral and not session.core.latch
+
+
+def test_recovery_uses_one_sample_so_a_sample_arriving_mid_check_does_not_lock():
+    """막음 2: healthy() 와 sample() 사이 새 표본이 오면 건강한데도 feedback_lost 였다. 한 표본으로 판정."""
+    from foothold_agent.setup.runtime import _feedback_step
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    feedback, sink, client = inputs.feedback, gate.active.sink, _Client()
+    _stale(feedback, .25)
+    healthy, gap = _feedback_step(feedback, session, sink, client, True, None)
+    real = feedback.sample
+    calls = []
+    def sample(**kw):
+        calls.append(1)
+        if len(calls) == 1:
+            _stale(feedback, 0.)                # 첫 읽기 직후 DDS 표본 도착
+        return real(**kw)
+    feedback.sample = sample
+    healthy, gap = _feedback_step(feedback, session, sink, client, healthy, gap)
+    assert client.out == [] and not session.core.latch
+
+
+def test_serial_grace_ends_one_second_after_the_last_lowstate_even_with_a_later_mac_check():
+    """막음 4: MAC 확인이 LowState 뒤에 성공해도 LowState 마지막 수신부터 1.0 s 에 거둔다."""
+    clock, inputs, identity, fail, gate, session = _grace_rig()
+    inputs.serial_received = time.monotonic() - .95
+    assert gate.allowed() and gate.active is not None
+    inputs.serial_received = time.monotonic() - 1.0
+    assert not gate.allowed() and gate.active is None
 
 
 def test_unhealthy_posture_or_identity_fault_still_locks_at_once():
     from foothold_agent.setup.runtime import _feedback_step
     clock, inputs, identity, fail, gate, session = _grace_rig()
     feedback, sink, client = inputs.feedback, gate.active.sink, _Client()
-    feedback.healthy = lambda: False            # 신호는 신선하지만 자세 · 기울기가 건강하지 않음
-    healthy, gap = _feedback_step(feedback, session, sink, client, True, None, 10.)
+    feedback.healthy = lambda sample=None: False   # 신호는 신선하지만 자세 · 기울기가 건강하지 않음
+    healthy, gap = _feedback_step(feedback, session, sink, client, True, None)
     assert gap is None and len(client.out) == 1 and session.core.latch
 
 
@@ -86,8 +131,8 @@ def test_gap_then_signal_back_but_unhealthy_locks():
     clock, inputs, identity, fail, gate, session = _grace_rig()
     feedback, sink, client = inputs.feedback, gate.active.sink, _Client()
     _stale(feedback, .25)
-    healthy, gap = _feedback_step(feedback, session, sink, client, True, None, 10.)
+    healthy, gap = _feedback_step(feedback, session, sink, client, True, None)
     _stale(feedback, 0.)
-    feedback.healthy = lambda: False
-    healthy, gap = _feedback_step(feedback, session, sink, client, healthy, gap, 10.1)
+    feedback.healthy = lambda sample=None: False
+    healthy, gap = _feedback_step(feedback, session, sink, client, healthy, gap)
     assert gap is None and len(client.out) == 1 and session.core.latch

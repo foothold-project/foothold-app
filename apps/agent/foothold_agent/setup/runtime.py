@@ -90,20 +90,23 @@ def _identity_refresher(identity, halt):
         halt.wait(.01)
 
 
-def _feedback_step(feedback, session, sink, client, healthy, gap_since, stamp):
+def _feedback_step(feedback, session, sink, client, healthy, gap_since):
     """몸 피드백 (LowState · SportModeState) 감시 한 틱. 돌려줌: (지금 건강, 공백 시작 시각 또는 None).
-    신호가 잠깐 낡기만 하면 (.20 s 초과 · 다른 기체 증거 없음) 잠그지도 조종권을 놓지도 않고 sink 가 앱 속도를 0 으로 붙잡는다
-    (Move(0) · 새 입력이 오면 풀기 없이 이어 감). 공백이 BODY_GRACE_S 를 넘거나, 신호가 돌아왔는데 자세 · 기울기가 건강하지
-    않으면 지금처럼 feedback_lost (Go2 X 12/08 19:37:02 · 조정 19:5x 지시)."""
-    now_ok = feedback.healthy()
-    if now_ok:
+    신호가 잠깐 낡기만 하면 (.20 s 초과 · 다른 기체 증거 없음) 잠그지도 조종권을 놓지도 않는다: sink 는 앱 속도를 0 으로
+    붙잡고 (Move(0)), Core 는 공백 전 입력을 버린다 (다시 움직이려면 손 뗌 뒤 새 입력 · 잠금 · 조종 시작 다시 누름 없음).
+    공백 시작 = 낡은 표본의 마지막 수신 시각. 그때부터 BODY_GRACE_S 이 되면, 또는 신호가 돌아왔는데 자세 · 기울기가
+    건강하지 않으면 지금처럼 feedback_lost (Go2 X 12/08 19:37:02 · Codex 20:17 막음 1 · 2 · 4)."""
+    sample = feedback.sample()   # 한 표본으로 판정 (두 번 읽는 사이 새 표본이 오면 건강한데도 잠갔다 · 막음 2)
+    if sample is not None and feedback.healthy(sample):
         return True, None
+    stale_only = sample is None and not feedback.fault
     gap_hold = getattr(sink, 'feedback_gap', None)
-    stale_only = feedback.sample() is None and not feedback.fault
     if healthy and stale_only and gap_hold is not None:
         gap_hold()
-        return False, stamp
-    if healthy or (gap_since is not None and (not stale_only or stamp - gap_since >= BODY_GRACE_S)):
+        session.core.halt('feedback gap', cause='output_input_stale')   # 공백 전 W 를 복구 뒤 다시 내지 않음 (막음 1)
+        gap_since = feedback.last_receipt()
+        return False, (feedback.now() if gap_since is None else gap_since)
+    if healthy or (gap_since is not None and (not stale_only or feedback.now() - gap_since >= BODY_GRACE_S)):
         client._emit(session.feedback_lost())
         return False, None
     return False, gap_since
@@ -228,6 +231,12 @@ class Inputs(Measurements):
                           else 'serial_stale')
                 raise _identity_error(PermissionError('fresh unambiguous nonzero DDS serial required'), branch)
             return self.serial
+
+    def serial_age(self):
+        """마지막 LowState (기체번호) 수신 뒤 지난 초 · 받은 적 없으면 inf."""
+        with self.identity_lock:
+            received = getattr(self, 'serial_received', None)
+            return float('inf') if received is None else time.monotonic() - received
 
     def zero_identity_changed(self):
         with self.identity_lock:
@@ -842,7 +851,9 @@ class Gate:
         try:
             return self.inputs.identity()
         except (ValueError, PermissionError) as error:
-            if getattr(error, 'lock_branch', None) in TRANSIENT_BODY_BRANCHES and self._body_grace():
+            branch = getattr(error, 'lock_branch', None)
+            if (branch in TRANSIENT_BODY_BRANCHES and self._body_grace()
+                    and (branch != 'serial_stale' or self.inputs.serial_age() < BODY_GRACE_S)):   # 공백 시작부터 1.0 s (막음 4)
                 return self.inputs.mac_identity.serial   # 같은 기체를 1 s 안에 확인했고 다른 기체 증거 없음
             raise
 
@@ -1171,8 +1182,12 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                 if gate.active.sink.error is not None:
                     raise RuntimeError('motion output failed') from gate.active.sink.error
                 fresh = inputs.feedback.consume(client)
-                healthy, feedback_gap = _feedback_step(inputs.feedback, session, gate.active.sink, client,
-                                                       healthy, feedback_gap, stamp)
+                active = gate.active   # consume() 안에서 다른 기체 확인으로 거둬졌을 수 있다 (막음 3: 런타임이 끝났다)
+                if active is not None:
+                    healthy, feedback_gap = _feedback_step(inputs.feedback, session, active.sink, client,
+                                                           healthy, feedback_gap)
+                else:
+                    healthy, feedback_gap = False, None
             else:
                 healthy, feedback_gap = False, None
             if session.mission is not None:
