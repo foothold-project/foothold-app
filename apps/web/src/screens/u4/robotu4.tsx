@@ -1298,10 +1298,16 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
       {/* 속도 한도(시안 m5 꼴 = 굵은 값 + 회색 설명 한 줄). 못 바꾸면(실기 · 권한) 값 글만 · 바꿀 수 있으면(시뮬 담당 · 총괄) 같은 자리 입력칸 */}
       {row('속도 한도', r.maxSpeed === undefined ? <b className="sval mu2" data-u4-limit data-a23="speedcap">기본값</b>
         : speedWhy ? <b className="sval" title={speedWhy} data-u4-limit data-a23="speedcap">{r.maxSpeed != null ? `${r.maxSpeed} m/s` : !r.sim && realCap != null ? `${realCap.toFixed(1)} m/s` : '기본'}<small data-u4-limit-why>{speedWhy}</small></b>
-        : <div className="sspd"><input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '180px', height: '40px', boxSizing: 'border-box' }} type="number" inputMode="decimal"
+        : simLook ? <div className="sspd" data-u4-limit-look="sim">{/* 시뮬 = 승인 시안 m6: 칸 안 「값 m/s」 + 오른쪽 끝 범위 */}
+          <label className="fld" style={{ width: '180px', height: '40px', boxSizing: 'border-box', gap: '4px' }}><input style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', border: 0, background: 'transparent', outline: 'none', padding: 0, width: '100%', minWidth: 0 }} type="number" inputMode="decimal"
           min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder="기본" aria-label="속도 한도 m/s(비우면 기본)" value={speed} disabled={busy}
           onChange={(e) => setSpeed(e.target.value)} onBlur={(e) => saveSpeed(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') saveSpeed(e.currentTarget); }} data-u4-limit data-a23="speedcap" />
-          <span className="mu2" style={{ fontSize: '13px', fontWeight: 600, marginLeft: 'auto' }} data-u4-limit-range>{SPEED_MIN} ~ {SPEED_MAX}</span></div>)}   {/* 시안 m6: 입력칸 + 오른쪽 끝 범위 */}
+          {speed.trim() !== '' && <span style={{ fontWeight: 800, fontSize: '15px', flex: 'none' }} data-u4-limit-unit>m/s</span>}</label>
+          <span className="mu2" style={{ fontSize: '13px', fontWeight: 600, marginLeft: 'auto' }} data-u4-limit-range>{SPEED_MIN} ~ {SPEED_MAX}</span></div>
+        : <div className="sspd" data-u4-limit-look="demo"><input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '120px', height: '40px', boxSizing: 'border-box' }} type="number" inputMode="decimal"
+          min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder="기본" aria-label="속도 한도 m/s(비우면 기본)" value={speed} disabled={busy}
+          onChange={(e) => setSpeed(e.target.value)} onBlur={(e) => saveSpeed(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') saveSpeed(e.currentTarget); }} data-u4-limit data-a23="speedcap" />
+          <span className="mu2" style={{ fontSize: '13px', fontWeight: 600 }}>{SPEED_MIN} ~ {SPEED_MAX} m/s</span></div>)}   {/* 데모 = ecb182b07 꼴 그대로(Codex 14:38) */}
       {row('충전 자리', <ChargePoseField pose={r.chargePose} may={may} why={not} busy={busy} cancel={c.cancel}
         save={(p) => run(() => api.saveRobot(r.id, { charge_pose: p }, c.cancel), p ? '충전 자리를 저장했습니다.' : '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.')} />)}
     </div>

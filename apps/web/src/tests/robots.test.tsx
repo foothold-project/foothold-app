@@ -871,6 +871,18 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       expect(s0.querySelector('[data-u4-reset]')).toBeNull();
       expect(s0.textContent).not.toContain('기본값으로 되돌리기');
     });
+    it('데모 속도 줄은 ecb182b07 꼴 그대로(120 px 입력 + 「0.2 ~ 1.5 m/s」) · 시뮬만 m6 꼴(칸 안 m/s + 오른쪽 끝 범위 · Codex 14:38)', async () => {
+      serve(signedIn(LEE, [robot('d-9', 'K-02', LEE, { simulation: true, demo: true, max_speed_mps: 0.6 } as Partial<RobotSummary>)]));
+      await open('#/fleet'); let s = await settings();
+      const demo = s.querySelector<HTMLElement>('[data-u4-limit-look="demo"]')!;
+      expect([lim().tagName, (lim() as HTMLInputElement).value, lim().style.width, demo.lastElementChild!.textContent]).toEqual(['INPUT', '0.6', '120px', '0.2 ~ 1.5 m/s']);
+      expect(s.querySelector('[data-u4-limit-range]')).toBeNull();
+      act(() => root?.unmount()); root = null; box.remove();
+      serve(signedIn(LEE, [SIMC(0.8)]));
+      await open('#/fleet'); s = await settings();
+      expect(s.querySelector('[data-u4-limit-look="sim"]')).not.toBeNull();
+      expect([(lim() as HTMLInputElement).value, $('[data-u4-limit-unit]')!.textContent, $('[data-u4-limit-range]')!.textContent]).toEqual(['0.8', 'm/s', '0.2 ~ 1.5']);
+    });
     it('시뮬 담당 운영자도 바꿈(A9 서버 087e97bc · 200) · 남 담당 운영자는 잠금 + 까닭', async () => {
       serve(signedIn(LEE, [SIMC(null)], { 'PATCH /robots/s-1': { status: 200, body: SIMC(0.6) } }));
       await open('#/fleet');
