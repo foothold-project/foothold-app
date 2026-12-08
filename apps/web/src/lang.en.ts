@@ -2858,6 +2858,9 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^실효 상한: 앞 ([\d.]+) · (?:뒤 ([\d.]+)|후진 없음) · 옆 ([\d.]+) m\/s · 회전 (-?[\d.]+)~(-?[\d.]+) rad\/s(\(앞으로 밀면서만\))?$/, (m) => `Effective limits: forward ${m[1]} · ${m[2] ? 'back ' + m[2] : 'no reverse'} · side ${m[3]} m/s · turn ${m[4]}~${m[5]} rad/s${m[6] ? ' (only while pushing forward)' : ''}`],
   [/^· 배터리 (\d+)%$/, (m) => `· Battery ${m[1]}%`],
   [/^일어서는 중 · 이어서 (.+)$/, (m) => `Standing up · then ${part(m[1])}`],   // W116 동작 결과 code PREPARING(app-lx 01:12)
+  [/^(.+) 동작을 마쳤습니다$/, (m) => `${part(m[1])} motion finished`],   // demo-1405 MOVED_DONE
+  [/^([^:]+): 끝까지 하지 못했습니다$/, (m) => `${part(m[1])}: did not finish`],   // demo-1405 MOVED_UNFINISHED
+  [/^([^:]+): 준비 자세에서 시간이 초과됐습니다$/, (m) => `${part(m[1])}: timed out getting into position`],   // demo-1405 PREP_TIMEOUT
   [/^([^:]+): (대기|접수|성공|거부|실패)(?: · ((?!(?:현재 모드|자동 일어나기): ).+?))?( · 현재 모드: .+?)?( · 자동 일어나기: (?:켜짐|꺼짐))?$/, (m) => `${part(m[1])}: ${({ 대기: 'Waiting', 접수: 'Accepted', 성공: 'Succeeded', 거부: 'Rejected', 실패: 'Failed' })[m[2]]}${m[3] ? ' · ' + part(m[3]) : ''}${m[4] ? ' · Current mode: ' + m[4].replace(' · 현재 모드: ', '') : ''}${m[5] ? ' · Auto recovery: ' + (m[5].endsWith('켜짐') ? 'on' : 'off') : ''}`],
   [/^(.+) · (로봇에서 결과를 받지 못했습니다\. 현장에서 로봇을 확인하세요\.)$/, (m) => `${part(m[1])} · ${part(m[2])}`],
   [/^(\d+)번 지점: 옛 판 임무 · 할 일을 다시 고른 뒤 저장하세요\.$/, (m) => `Point ${m[1]}: old mission version · pick the tasks again and save.`],
