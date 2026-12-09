@@ -276,6 +276,41 @@ def test_real_go2_action_reaches_the_speaker(tmp_path):
     assert sink.actions.result['code'] == 'MOVING' and said(played) == ['act-shake', 'act-no']
 
 
+@pytest.mark.parametrize('action, cue', [('Hello', 'act-shake'), ('Heart', 'act-heart')])
+def test_late_sdk_reply_gesture_still_says_its_start_line(tmp_path, action, cue):
+    """12/09 18:10 실기 Sports (voice-act-1815): 악수 · 하트 회신이 3104 (0.1 s 시한) 로 늦고 몸은 100 → 1006 → 1013 → 100.
+    결과가 RUNNING BODY_MOVED 로만 나와 시작 말이 없었다. 몸이 몸짓 상태값에 들어간 때 시작 말 하나, 끝 (MOVED_DONE) 에는 말 없음."""
+    from test_go2_actions import send
+    from test_go2_posture import rig as go2_rig
+    (tmp_path / 'act-heart.wav').write_bytes(sound.to_wav(tone(0.9)))
+    clock, sink, normal, _, session, _, measured, frame_ = go2_rig(0)
+    setattr(normal, action, lambda *a: 3104)
+    r, played, _ = rig(tmp_path)
+    names = {len(tone(0.3 + i * 0.01)): n for i, n in enumerate(GAIT_NAMES)}
+    r.io.play = lambda p: played.append('act-heart' if len(p) == len(tone(0.9)) else names.get(len(p), len(p)))
+    heard = lambda xs: [n for n in xs if n != 'ready']
+
+    def run(n, code):
+        for _ in range(n):
+            clock.value += .1
+            measured(0, error_code=code)
+            frame_('ping'); sink.drain(); sink.check_watchdog(); session._state()
+            r.now.t = round(r.now.t + 0.1, 6)
+            r.actor.now_frame = frame(**gait_cues(session))
+            r.feed(quiet(0.1))
+    run(10, 100)
+    send(frame_, action, request_id='g1')
+    run(3, 100)
+    assert sink.actions.result['status'] == 'RUNNING' and heard(played) == []   # 회신 3104: 아직 말 없음
+    run(1, 1006)
+    assert sink.actions.result['code'] == 'BODY_MOVED'
+    run(9, 1006)
+    assert heard(played) == [cue]
+    run(20, 1013)
+    run(40, 100)
+    assert heard(played) == [cue]    # 끝 (MOVED_DONE) · 다음 표본에서 다시 말하지 않고 못 함 말도 없음
+
+
 def test_slow_local_stt_does_not_hold_back_gait_cues(tmp_path):
     """Go2 X 12/03 14:45: 로봇 안 받아쓰기가 한 말에 13.4 s (14:06 「voice wake heard (13396 ms)」 · 코어 하나) 걸리는 동안
     마이크 실이 막혀 알림 말 (_watch) 도 멈췄다. Sport 로 바꾼 말이 나오지 않다가 다음 Classic 때 밀려 나왔다.

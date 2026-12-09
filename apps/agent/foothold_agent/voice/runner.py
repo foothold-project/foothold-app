@@ -144,7 +144,9 @@ ACT_OF = {'Sit': 'sit', 'StandUp': 'stand', 'RiseSit': 'stand', 'stand_up': 'sta
           'Stretch': 'stretch', 'Hello': 'shake', 'Heart': 'heart', 'Greet': 'greet'}
 # 받아 시작함 (동작 끝 확인은 펌웨어가 알려 주지 않음): 동작은 순정 SDK 접수 · 실행기가 그 키로 상태를 바꿈 (일감을 줄에 넣은
 # RUNNING STARTED 는 아직 아님). 자세는 자세 일감 시작 (SDK 접수를 따로 적지 않음) · 실행기 키 · 앉음에서 RiseSit 접수.
-ACT_STARTED = {'action_result': {'SDK_ACCEPTED', 'RUNNER_STARTED'},
+# BODY_MOVED: 순정 SDK 회신이 늦은 (3104 · 0.1 s 시한) 몸짓이 요청 뒤 몸짓 상태값 (1006 · 1008 · 1013) 으로 들어감. 12/09 18:10 실기
+# Sports: 악수 · 하트를 몸은 했는데 회신이 모두 3104 라 결과가 늘 BODY_MOVED 였고 시작 말이 한 번도 나오지 않았다 (voice-act-1815).
+ACT_STARTED = {'action_result': {'SDK_ACCEPTED', 'RUNNER_STARTED', 'BODY_MOVED'},
                'posture_result': {'STARTED', 'SDK_ACCEPTED', 'RUNNER_STARTED'}}
 # 까닭 한 마디 (why-<이름>.wav). 동작 · 자세 · 걷기 거절 코드 → 이름. 표에 없는 것은 'robot'.
 WHY = {'held': '현재 조종권이 없습니다. 조종권 요청을 진행하세요.', 'moving': '현재 움직이는 중입니다.',
