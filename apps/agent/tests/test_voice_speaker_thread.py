@@ -134,15 +134,9 @@ def test_greeting_refused_by_speaker_is_retried(tmp_path):
     io.fail = 1
     io.gate.set()
     r.feed(sound.CUE_TICK)
-    wait_for(lambda: not r._speaking() and not r.ready_inflight)
-    assert not r.ready_said and io.played == []
-    t[0] = 1.0
-    r.feed(sound.CUE_TICK)                          # READY_RETRY_S 안: 아직
-    assert r.cue_log == ['ready']
-    t[0] = 4.0
-    r.feed(sound.CUE_TICK)
+    # 12/09 23:49 (팀장): 「준비됐습니다」 는 버리지 않는 안내 길. 거절 (3104) 되면 줄 뒤로 돌려 스피커가 빌 때 다시 낸다
     wait_for(lambda: r.ready_said)
-    assert io.played == ['ready']
+    assert io.played == ['ready'] and r.cue_log == ['ready']
     r.close()
 
 
