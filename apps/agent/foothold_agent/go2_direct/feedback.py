@@ -85,6 +85,7 @@ RECEIPT_GAP_S = .15
 class Feedback:
     def __init__(self, serial, *, now=time.monotonic, wall=time.time, accept_error_codes=()):
         self.serial, self.now = serial, now
+        self._gesture_held = False   # 앱 몸짓을 순정 동작 상태값에서 본 뒤 걸음 상태로 돌아오기 전 (_gesture_upright)
         self.accept_error_codes = frozenset(accept_error_codes)
         if any(type(x) is not int or not 0<=x<=0xFFFFFFFF for x in self.accept_error_codes):
             raise ValueError('explicit uint32 state list required')
@@ -471,6 +472,7 @@ class Feedback:
         if sample is None:
             return False
         low, sport = sample
+        self._note_gesture(sport)
         angles = low['attitude'].values()
         tilt = None if None in angles else max(abs(x) for x in angles)
         # DDS can advance between consume() and this check. Inspect that fresh
@@ -487,8 +489,20 @@ class Feedback:
         """앱이 보낸 순정 몸짓 (하트 · 인사) 이 도는 중이고 순정 동작 상태값 (FACTORY_POSE_STATES) 이면 몸을 세운 기울기를 넘어짐으로
         보지 않는다. 12/09 00:3x 실기 Go2 X: 하트 · 인사 직후 기울기 60° 이상으로 healthy 가 거짓 → GO2_LOCK feedback_lost STOP
         (low_rx_ms 2.5, 수신 지연 아님) 으로 동작이 취소되고 앱은 fallen=true · 1006. 표본 없음 · 낡음 (진짜 끊김) 은 그대로 잠근다."""
+        return bool(sport['error'] in FACTORY_POSE_STATES and (self._gesture_held or self._gesture_now()))
+
+    def _gesture_now(self):
         running = getattr(self.sink, 'gesture_running', None)
-        return bool(sport['error'] in FACTORY_POSE_STATES and running is not None and running())
+        return running is not None and running()
+
+    def _note_gesture(self, sport):
+        """앱 몸짓이 도는 중 순정 동작 상태값을 보면 걸음 상태 (100 등 FACTORY_POSE_STATES 밖) 로 돌아올 때까지 몸짓으로 본다.
+        12/09 22:49 실기 하트: 1006 · 1013 동안 동작 일감이 먼저 닫혀 (몸통 멈춤 측정 정지 등) gesture_running 이 거짓이 되자
+        기울기로 feedback_lost 정지 · 몸짓 중 정지 (22:1x 악수는 넘어짐). 순정 순서 1006 → 1013 → 100."""
+        if sport['error'] not in FACTORY_POSE_STATES:
+            self._gesture_held = False
+        elif not self._gesture_held and self._gesture_now():
+            self._gesture_held = True
 
     def _start_sample(self, *, with_gap=False):
         """START + 실행기 길: (LowState, 실행기 상태) 둘 다 신선할 때만. 순정 SportModeState 는 START 중 쓰지 않는다.
