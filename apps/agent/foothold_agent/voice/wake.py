@@ -167,6 +167,7 @@ def match(text, names, threshold=0.75, greeting=False):
 # (false-ack-1-dds: SenseVoice 「내 투표」 → Whisper 「헤이 풋홀드.」 위상 40 가지 모두 헛깨움). 12/07 재현: 깨움 말 없는
 # 녹음 10 개 × 위상 40 의 빠른 글은 최대 0.42, SenseVoice 가 틀리게 적은 진짜 깨움 (에이프플 · 이 포톨트) 은 0.56 이상.
 WHISPER_WAKE_NEAR = 0.5
+FAST_ONLY_WAKE = 0.50   # Whisper 가 없을 때 빠른 글 깨움 점수 이 이상이면 깨움 (mai 12/09 23:49 지시 값 · 헛깨움 시험 test_voice_fast_only_2349)
 # SenseVoice 가 「헤이 풋홀드」 를 잘못 쓰는 글 (소리 비슷함 표 · 팀장 12/06 16:32 「1 초 안」 · Codex 12/08 15:25 회색 길 걷어냄).
 # 이 글로 시작하면 Whisper 없이 바로 깨운다 (뒤에 두 글자 넘게 이어지면 한 호흡 명령). 표에 없는 못 알아들은 말만 예전처럼 Whisper.
 # 근거: 「헤이 풋홀드」 녹음을 SenseVoice 가 받아쓴 글 (demo-fix-1405 REPORT 「9」 시험 묶음, 깨움 비슷함 0.56 ~ 0.61).
@@ -551,6 +552,11 @@ class Flow:
         self._note_candidate(fast)
         if kind == 'ignore' and any('풋홀드' in flat(n) for n in self.names):   # 표는 이름 「풋홀드」 의 것
             kind = self._alike(fast)   # 소리 비슷함 표: Whisper 없이 바로
+        if (kind == 'ignore' and getattr(self.local, 'fast_only', False) and self.names
+                and max(near_wake(t, self.names[0]) for t in fast) >= FAST_ONLY_WAKE):
+            # Whisper 없이 SenseVoice 만 (팀장 12/09 23:49): 회색 구간을 Whisper 로 넘기면 버려지므로 빠른 글 점수로 깨운다 (깨움만)
+            best = max(fast, key=lambda t: near_wake(t, self.names[0]))
+            self.last, kind = {'heard': best, 'score': near_wake(best, self.names[0])}, 'wake'
         if kind == 'ignore' and defer and getattr(self.local, 'full', None) is not None:
             # Whisper 판정은 Runner 가 따로 실에서 (finish · apply). 그동안 마이크 실은 빠른 글 정지를 바로 듣는다 (Codex 15:40 막음 1)
             self.heard_log = ([self._log_text(t) for t in fast], None)
