@@ -311,31 +311,70 @@ def test_late_sdk_reply_gesture_still_says_its_start_line(tmp_path, action, cue)
     assert heard(played) == [cue]    # 끝 (MOVED_DONE) · 다음 표본에서 다시 말하지 않고 못 함 말도 없음
 
 
-@pytest.mark.parametrize('before, after', [(1006, 1013), (1013, 1013), (1006, 1006)])
-def test_body_moved_without_a_new_gesture_start_is_silent(tmp_path, before, after):
-    """Codex 18:20 막음 1: 가짜 SDK 가 3104 만 주고 몸이 이미 동작 코드 안에서 바뀌기만 하면 (1006 → 1013 등) 이 요청의 몸짓이
-    시작된 것이 아니다. BODY_MOVED 가 와도 시작 말 없음."""
-    r, played, run = rig(tmp_path)
-    run(1, 'classic', motion=before)
-    run(0.3, 'classic', motion=before, action=('h1', 'Hello', 'RUNNING', 'STARTED'))
-    run(0.3, 'classic', motion=after, action=('h1', 'Hello', 'RUNNING', 'BODY_MOVED'))
-    run(2, 'classic', motion=after, action=('h1', 'Hello', 'RUNNING', 'BODY_MOVED'))
-    assert said(played) == []
-
-
-def test_body_moved_start_is_said_once_and_a_later_failure_of_that_request_is_silent(tmp_path):
-    """BODY_MOVED 시작 말은 몸이 이 요청 뒤 동작 코드 밖 → 안으로 들어갈 때 한 번. Codex 18:20 막음 2: 같은 요청이 뒤에 조종권 회수
-    (AUTHORITY_LOST) 로 끝나도 「못 함」 말을 덧붙이지 않는다. 다음 요청의 거절은 그대로 말한다."""
+def test_double_press_busy_then_first_body_moved_still_says_once(tmp_path):
+    """Codex 18:26 재현 1: 3104 악수를 연달아 눌러 둘째가 BUSY, 첫 요청의 몸 100 → 1006 을 BODY_MOVED 보다 먼저 읽어도 첫 악수 시작
+    말은 나온다 (몸 코드를 읽는 순서와 무관 · 요청 번호마다 한 번). 둘째 (BUSY) 에는 시작 말 없음."""
     r, played, run = rig(tmp_path)
     run(1, 'classic', motion=100)
     run(0.3, 'classic', motion=100, action=('h1', 'Hello', 'RUNNING', 'STARTED'))
-    run(0.3, 'classic', motion=1006, action=('h1', 'Hello', 'RUNNING', 'BODY_MOVED'))
-    run(1, 'classic', motion=1013, action=('h1', 'Hello', 'RUNNING', 'BODY_MOVED'))
+    run(0.3, 'classic', motion=100, action=('h2', 'Hello', 'REJECTED', 'BUSY'))
+    run(0.3, 'classic', motion=1006, action=('h2', 'Hello', 'REJECTED', 'BUSY'))     # 몸이 먼저
+    run(0.5, 'classic', motion=1006, action=('h1', 'Hello', 'RUNNING', 'BODY_MOVED'))
+    run(1, 'classic', motion=1013, action=('h1', 'Hello', 'SUCCEEDED', 'MOVED_DONE'))
+    run(1, 'classic', motion=100, action=('h1', 'Hello', 'RUNNING', 'BODY_MOVED'))   # 같은 요청 다시 보여도 한 번
+    assert said(played).count('act-shake') == 1
+
+
+@pytest.mark.parametrize('result', [None, ('h1', 'Hello', 'REJECTED', 'BUSY'), ('h1', 'Hello', 'RUNNING', 'STARTED'),
+                                    ('h1', 'Hello', 'FAILED', 'STOPPED')])
+def test_unrelated_body_gesture_without_body_moved_is_silent(tmp_path, result):
+    """Codex 18:26 재현 2 · 18:20 막음 1: 요청과 겹친 무관한 몸 100 → 1006 (리모컨 등) 만으로는 시작 말 없음. 몸 코드는 시작 말을 정하지
+    않고, 결과가 그 요청의 시작 코드 (SDK_ACCEPTED · RUNNER_STARTED · BODY_MOVED) 일 때만 말한다."""
+    r, played, run = rig(tmp_path)
+    run(1, 'classic', motion=100, action=result)
+    run(1, 'classic', motion=1006, action=result)
+    run(1, 'classic', motion=1013, action=result)
+    assert 'act-shake' not in said(played)
+
+
+def test_failure_after_the_start_line_of_the_same_request_is_silent(tmp_path):
+    """Codex 18:20 막음 2: 시작 말을 낸 요청이 뒤에 조종권 회수 (AUTHORITY_LOST) 로 끝나도 「못 함」 말을 덧붙이지 않는다.
+    다음 요청의 거절은 그대로 말한다."""
+    r, played, run = rig(tmp_path)
+    run(1, 'classic')
+    run(0.3, 'classic', action=('h1', 'Hello', 'RUNNING', 'STARTED'))
+    run(1, 'classic', action=('h1', 'Hello', 'RUNNING', 'BODY_MOVED'))
+    run(2, 'classic', action=('h1', 'Hello', 'FAILED', 'AUTHORITY_LOST'))
     assert said(played) == ['act-shake']
-    run(2, 'classic', motion=100, action=('h1', 'Hello', 'FAILED', 'AUTHORITY_LOST'))
-    assert said(played) == ['act-shake']
-    run(1, 'classic', motion=100, action=('s1', 'Sit', 'REJECTED', 'MOVING'))
+    run(1, 'classic', action=('s1', 'Sit', 'REJECTED', 'MOVING'))
     assert said(played) == ['act-shake', 'act-no']
+
+
+@pytest.mark.parametrize('before, after', [(1013, 1013), (1006, 1006)])
+def test_late_gesture_whose_body_did_not_change_has_no_start_line(tmp_path, before, after):
+    """18:20 막음 1 (실기 출력 길): 회신 3104 이고 몸이 보내기 전과 같은 몸짓 값에 머물면 actions.py 가 BODY_MOVED 를 내지 않아
+    (moved: 값이 바뀌어야 함) 시작 말이 없다."""
+    from test_go2_actions import send
+    from test_go2_posture import rig as go2_rig
+    clock, sink, normal, _, session, _, measured, frame_ = go2_rig(0)
+    normal.Hello = lambda *a: 3104
+    r, played, _ = rig(tmp_path)
+    names = {len(tone(0.3 + i * 0.01)): n for i, n in enumerate(GAIT_NAMES)}
+    r.io.play = lambda p: played.append(names.get(len(p), len(p)))
+
+    def run(n, code):
+        for _ in range(n):
+            clock.value += .1
+            measured(0, error_code=code)
+            frame_('ping'); sink.drain(); sink.check_watchdog(); session._state()
+            r.now.t = round(r.now.t + 0.1, 6)
+            r.actor.now_frame = frame(**gait_cues(session))
+            r.feed(quiet(0.1))
+    run(10, before)
+    send(frame_, 'Hello', request_id='g1')
+    run(40, after)
+    assert sink.actions.result['code'] != 'BODY_MOVED'
+    assert 'act-shake' not in played
 
 
 def test_slow_local_stt_does_not_hold_back_gait_cues(tmp_path):
