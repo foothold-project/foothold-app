@@ -690,7 +690,7 @@ def test_stop_line_is_kept_against_a_following_stand(tmp_path):
     puts = []
 
     class Box:
-        def put(self, pcm, worker, done, urgent=False, keep=False, start=None):
+        def put(self, pcm, worker, done, urgent=False, keep=False, start=None, once=False, notice=None):   # Speaker.put 과 같은 꼴
             puts.append((urgent, keep))
             if done is not None:
                 done(True)
