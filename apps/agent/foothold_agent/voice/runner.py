@@ -631,6 +631,7 @@ class Speaker:
         self.started = None  # 지금 내는 소리의 시작 (쉬면 None)
         self.pending = 0  # 줄에 있거나 내는 중인 소리 수 (꺼내고 내기 시작하기 전 틈에도 바쁨으로 보이게)
         self.playing = None  # 지금 내는 소리: None (쉼) · True (사람 STOP, urgent 말이 끊지 않음) · False (그 밖)
+        self.playing_worker = False  # 지금 내는 소리가 명령 대답 (worker) 인가
         threading.Thread(target=self._run, name='fh-voice-say', daemon=True).start()
 
     def played_spans(self):
@@ -666,13 +667,15 @@ class Speaker:
         끊기는 줄에 넣는 것과 같은 잠금 안에서, 그때 내던 (이 말보다 앞선) 소리에만 건다. 실이 이 말을 꺼내 내기 시작하려면 같은 잠금을
         거쳐야 하므로 끊기가 새 말 자신 (특히 STOP) 에 닿지 않는다 (Codex 19:06 P1: 쉬던 실이 새 STOP 을 집은 뒤 그 STOP 이 끊김)."""
         if urgent:
-            self.clear(notices=keep)   # 몸짓 말 (urgent) 은 줄 선 안내를 지우지 않는다 · 사람 STOP 은 지금처럼 다 지움
+            # 몸짓 말 · 일어섬 (urgent) 은 줄 선 안내 · 명령 대답을 지우지 않는다 · 사람 STOP 은 지금처럼 다 지움
+            self.clear(notices=keep, workers=keep)
         if notice is not None:
             self._drop_notices(notice)
         with self.lock:
             self.pending += 1
             self.q.put((pcm, worker, done, keep, start, once, notice, tries))
-            if urgent and self.playing is False and self.interrupt is not None:
+            # 지금 나오는 명령 대답 (「네, 알겠습니다」) 은 사람 STOP 만 끊는다 (12/09 23:49 실기: 일어섬 안내가 「네 알겠」 에서 자름)
+            if urgent and self.playing is False and (keep or not self.playing_worker) and self.interrupt is not None:
                 try:
                     self.interrupt()
                 except Exception as error:
@@ -681,7 +684,7 @@ class Speaker:
     def busy(self):
         return self.pending > 0
 
-    def clear(self, notices=True):
+    def clear(self, notices=True, workers=True):
         """아직 내지 않은 소리를 버린다 (정지: 그 전에 줄 선 말이 정지 뒤에 나오지 않게). 버린 것은 done(False).
         keep 표시 (사람 STOP) 는 버리지 않고 차례 그대로 되돌려 놓는다."""
         kept, closed = [], False
@@ -693,7 +696,7 @@ class Speaker:
             if item is None:  # 닫기 표시는 되돌려 놓는다
                 closed = True
                 break
-            if item[3] or (not notices and item[6] is not None):
+            if item[3] or (not notices and item[6] is not None) or (not workers and item[1]):
                 kept.append(item)
                 continue
             with self.lock:
@@ -734,6 +737,7 @@ class Speaker:
             pcm, worker, done, keep, start, once, notice, tries = item
             with self.lock:
                 self.playing = keep
+                self.playing_worker = worker
             ok = True
             try:
                 if start is not None:  # 꺼내 내기 시작하는 순간 (메아리 창은 여기서 잰다)
@@ -786,8 +790,9 @@ SAY_RETRY_S = 3.0
 AHEAD_QUIET_S = 10.0
 # 모드 · 상태 안내 (done 없는 보통 알림): 3104 · 실패면 줄 뒤로 돌려 이 횟수까지 낸다 (버리지 않음 · 팀장 12/09 23:16)
 NOTICE_TRIES = 3
+POSE_CUES = frozenset({'act-sit', 'act-lie', 'act-stand'})   # 자세 시작 말: 몸짓 말과 달리 버리지 않는다
 # 서로 뒤집는 안내 묶음: 줄에 앞 것이 남아 있으면 지우고 최신 것만 (같은 이름도 하나로)
-NOTICE_GROUP = {'control-start': 'control', 'control-end': 'control', 'server-lost': 'server', 'server-ok': 'server',
+NOTICE_GROUP = {'ready': 'ready', 'stand': 'ready', 'idle': 'ready', 'control-start': 'control', 'control-end': 'control', 'server-lost': 'server', 'server-ok': 'server',
                 'gait-classic': 'gait', 'gait-sport': 'gait', 'gait-start': 'gait', 'gait-ame2': 'gait', 'gait-failed': 'gait'}
 
 
@@ -1129,8 +1134,10 @@ class Runner:
         # 같은 · 뒤집는 안내는 최신 하나로, 3104 는 줄 뒤로 (Speaker.put notice). 사람 STOP · 급한 말 · done 이 있는 말 (켜짐 인사 ·
         # 주기 · 등록 · 리모컨) 은 그대로 (12/09 23:01 실기 · 팀장 23:16).
         # 「풋홀드 준비됐습니다」 (READY_SOUND) 도 그 자리 재시도 없이: 3104 로 답하고도 소리는 나 재시도가 두 번 냄 (23:31 실기)
-        once = once or name.startswith('act-') or name in READY_SOUND
-        notice = None if (urgent or once or done is not None) else name
+        # 자세 안내 (준비됐습니다 · 앉음 · 엎드림 · 일어섬) 는 버리지 않는 안내 길 (중복만 합침 · 3104 면 줄 뒤로 · 팀장 23:49).
+        pose = name in READY_SOUND or name in POSE_CUES
+        once = once or (name.startswith('act-') and not pose)
+        notice = name if pose else None if (urgent or once or done is not None) else name
         if not self._play(pcm, done=done, urgent=urgent, keep=name == 'stop', start=start, once=once, notice=notice):
             if name not in self.missing:  # 주기 알림이 같은 줄을 되풀이하지 않게 이름마다 한 번
                 self.missing.add(name)

@@ -67,12 +67,13 @@ def test_gesture_waiting_for_speech_does_not_resend_stop_while_body_moves():
     assert len(stops) <= 2   # 동작 앞 정지 한 번 (길마다) · 「움직임 — 다시 보냄」 없음
 
 
-def test_ready_sound_has_no_in_place_retry():
+def test_ready_sound_is_a_kept_notice():
+    """23:49 실기: 「풋홀드 준비됐습니다」 가 3104 로 버려짐. 버리지 않는 안내 길 (합침 · 줄 뒤로) 로 낸다."""
     puts = []
 
     class Sp:
         def put(self, pcm, worker, done, urgent=False, keep=False, start=None, once=False, notice=None):
-            puts.append(once)
+            puts.append((once, notice))
 
     class Replies:
         folder = None
@@ -83,7 +84,36 @@ def test_ready_sound_has_no_in_place_retry():
     r.speaker, r.replies, r.now = Sp(), Replies(), (lambda: 0.)
     r.cue_at, r.cue_log, r.missing, r.flow = {}, [], set(), None
     r._cue('stand', urgent=True)
-    assert puts == [True]
+    r._cue('act-sit', ('act-sit',), '앉아', urgent=True)
+    r._cue('act-shake', ('act-shake',), '악수', urgent=True)
+    assert puts == [(False, 'stand'), (False, 'act-sit'), (True, None)]
+
+
+def test_command_reply_is_not_cut_by_a_following_stand_notice():
+    """23:49 실기: 「네, 알겠습니다」 가 일어섬 안내에 「네 알겠」 에서 잘림. 대답을 끝까지 낸 뒤 다음 안내."""
+    gate, cuts, played = threading.Event(), [], []
+
+    def play(pcm):
+        played.append(pcm)
+        if pcm == b'reply':
+            gate.wait(2)
+    sp = runner.Speaker(play, lambda w, ok: None, interrupt=lambda: cuts.append(1),
+                        play_once=lambda pcm, retry=False: played.append(pcm))
+    sp.put(b'reply', True, None)
+    for _ in range(200):
+        if played:
+            break
+        time.sleep(.01)
+    sp.put(b'stand', False, None, urgent=True, notice='stand')
+    assert cuts == []
+    gate.set()
+    for _ in range(200):
+        if not sp.busy():
+            break
+        time.sleep(.01)
+    assert played == [b'reply', b'stand']
+    sp.put(b'long', True, None)   # 사람 STOP 은 지금처럼 끊는다
+    sp.put(b'stop', False, None, urgent=True, keep=True)
 
 
 def test_body_speaker_rpc_hanging_5s_does_not_stall_the_server_link():
