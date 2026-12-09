@@ -144,9 +144,9 @@ ACT_OF = {'Sit': 'sit', 'StandUp': 'stand', 'RiseSit': 'stand', 'stand_up': 'sta
           'Stretch': 'stretch', 'Hello': 'shake', 'Heart': 'heart', 'Greet': 'greet'}
 # 받아 시작함 (동작 끝 확인은 펌웨어가 알려 주지 않음): 동작은 순정 SDK 접수 · 실행기가 그 키로 상태를 바꿈 (일감을 줄에 넣은
 # RUNNING STARTED 는 아직 아님). 자세는 자세 일감 시작 (SDK 접수를 따로 적지 않음) · 실행기 키 · 앉음에서 RiseSit 접수.
-# BODY_MOVED: 순정 SDK 회신이 늦은 (3104 · 0.1 s 시한) 몸짓이 요청 뒤 몸짓 상태값 (1006 · 1008 · 1013) 으로 들어감. 12/09 18:10 실기
-# Sports: 악수 · 하트를 몸은 했는데 회신이 모두 3104 라 결과가 늘 BODY_MOVED 였고 시작 말이 한 번도 나오지 않았다 (voice-act-1815).
-ACT_STARTED = {'action_result': {'SDK_ACCEPTED', 'RUNNER_STARTED', 'BODY_MOVED'},
+# BODY_MOVED (순정 SDK 회신이 3104 로 늦은 몸짓의 몸 반응) 는 여기 넣지 않고 _act_track 이 따로 본다: 몸짓 단추 (GESTURE) 이고 이
+# 요청을 받은 뒤 몸이 동작 코드 밖에서 안으로 들어갔을 때 (acting_req) 만 시작 말 (12/09 18:10 실기 voice-act-1815 · Codex 18:20 막음 1).
+ACT_STARTED = {'action_result': {'SDK_ACCEPTED', 'RUNNER_STARTED'},
                'posture_result': {'STARTED', 'SDK_ACCEPTED', 'RUNNER_STARTED'}}
 # 까닭 한 마디 (why-<이름>.wav). 동작 · 자세 · 걷기 거절 코드 → 이름. 표에 없는 것은 'robot'.
 WHY = {'held': '현재 조종권이 없습니다. 조종권 요청을 진행하세요.', 'moving': '현재 움직이는 중입니다.',
@@ -796,6 +796,8 @@ class Runner:
         self.acting_req = None  # 마지막 동작 시작 (순정 동작 코드 밖 -> 안) 때 마지막으로 본 사용자 동작 요청 (번호, 동작)
         self.motion_last = None  # 마지막으로 본 순정 motion_state (바뀜만 셈)
         self.act_last = None     # 마지막으로 본 사용자 동작 결과의 (요청 번호, 동작)
+        self.act_moved = None    # 시작 말을 기다리는 BODY_MOVED 요청 (요청 번호, 동작, 이름): 같은 조각의 몸 시작까지 본 뒤 정한다
+        self.act_spoken = None   # 시작 말을 낸 마지막 요청 (슬롯, 요청 번호): 한 요청에 한 번 · 그 뒤 같은 요청의 못 함 말 없음
         self.act_timeout_req = None  # 시간 초과로 끝난 몸 동작 요청의 (요청 번호, 동작)
         self.ready_inflight = self.registered_inflight = self.periodic_inflight = False  # 줄에 넣고 아직 끝나지 않음
         self.stop_retry_at = None  # 사람 STOP 말을 스피커가 거절함: 이때부터 잠긴 동안 다시 (Codex 15:28 반려 1)
@@ -1279,6 +1281,8 @@ class Runner:
             if slot == 'action_result':
                 self.act_last = (request_id, action)
             same = seen is not None and seen[0] == request_id
+            if status in ('REJECTED', 'FAILED') and self.act_spoken == (slot, request_id):
+                continue  # 시작 말을 낸 요청의 뒤 실패 (조종권 회수 등) 는 조용히 (Codex 18:20 막음 2)
             if status in ('REJECTED', 'FAILED') and code not in ACT_QUIET:
                 self.act_no_at = self.now()
                 self.act_timeout = act in GESTURE and code == 'TIMEOUT'
@@ -1300,12 +1304,21 @@ class Runner:
             elif code in ACT_STARTED[slot] and status in ('RUNNING', 'SUCCEEDED') and not (
                     same and seen[3] in ACT_STARTED[slot]):  # 한 요청에 한 번 (STARTED → SDK_ACCEPTED 를 두 번 말하지 않음)
                 self.act_start = (f'act-{act}', ACT[act], ACT_PARTS.get(act, (f'act-{act}',)))
+                self.act_spoken = (slot, request_id)
+            elif slot == 'action_result' and code == 'BODY_MOVED' and status == 'RUNNING' and act in GESTURE:
+                self.act_moved = (request_id, action, act)
         # 결과 다음에 몸: 같은 조각에 온 새 요청 결과와 동작 시작은 그 새 요청의 것
         motion = now.get('motion')
         if motion in ACTING_CODES and self.motion_last not in ACTING_CODES:
             # 동작 시작만 센다 (동작 코드 밖 -> 안). 앞 동작이 이어 가는 1006 -> 1013 은 새 동작이 아니다 (Codex VERIFY-2101-R2 막음 2)
             self.acting_req = self.act_last
         self.motion_last = motion
+        if self.act_moved is not None:
+            request_id, action, act = self.act_moved
+            self.act_moved = None
+            if self.acting_req == (request_id, action) and self.act_spoken != ('action_result', request_id):
+                self.act_start = (f'act-{act}', ACT[act], ACT_PARTS.get(act, (f'act-{act}',)))
+                self.act_spoken = ('action_result', request_id)
 
     def _stand_track(self, now):
         """리모컨 일어섬: 자세 쪽이 'down' (엎드림 · 앉음 · 저수준 감쇠) 에서 'up' 으로 바뀐 조각. 처음 본 값은 기준만.

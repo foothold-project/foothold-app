@@ -311,6 +311,33 @@ def test_late_sdk_reply_gesture_still_says_its_start_line(tmp_path, action, cue)
     assert heard(played) == [cue]    # 끝 (MOVED_DONE) · 다음 표본에서 다시 말하지 않고 못 함 말도 없음
 
 
+@pytest.mark.parametrize('before, after', [(1006, 1013), (1013, 1013), (1006, 1006)])
+def test_body_moved_without_a_new_gesture_start_is_silent(tmp_path, before, after):
+    """Codex 18:20 막음 1: 가짜 SDK 가 3104 만 주고 몸이 이미 동작 코드 안에서 바뀌기만 하면 (1006 → 1013 등) 이 요청의 몸짓이
+    시작된 것이 아니다. BODY_MOVED 가 와도 시작 말 없음."""
+    r, played, run = rig(tmp_path)
+    run(1, 'classic', motion=before)
+    run(0.3, 'classic', motion=before, action=('h1', 'Hello', 'RUNNING', 'STARTED'))
+    run(0.3, 'classic', motion=after, action=('h1', 'Hello', 'RUNNING', 'BODY_MOVED'))
+    run(2, 'classic', motion=after, action=('h1', 'Hello', 'RUNNING', 'BODY_MOVED'))
+    assert said(played) == []
+
+
+def test_body_moved_start_is_said_once_and_a_later_failure_of_that_request_is_silent(tmp_path):
+    """BODY_MOVED 시작 말은 몸이 이 요청 뒤 동작 코드 밖 → 안으로 들어갈 때 한 번. Codex 18:20 막음 2: 같은 요청이 뒤에 조종권 회수
+    (AUTHORITY_LOST) 로 끝나도 「못 함」 말을 덧붙이지 않는다. 다음 요청의 거절은 그대로 말한다."""
+    r, played, run = rig(tmp_path)
+    run(1, 'classic', motion=100)
+    run(0.3, 'classic', motion=100, action=('h1', 'Hello', 'RUNNING', 'STARTED'))
+    run(0.3, 'classic', motion=1006, action=('h1', 'Hello', 'RUNNING', 'BODY_MOVED'))
+    run(1, 'classic', motion=1013, action=('h1', 'Hello', 'RUNNING', 'BODY_MOVED'))
+    assert said(played) == ['act-shake']
+    run(2, 'classic', motion=100, action=('h1', 'Hello', 'FAILED', 'AUTHORITY_LOST'))
+    assert said(played) == ['act-shake']
+    run(1, 'classic', motion=100, action=('s1', 'Sit', 'REJECTED', 'MOVING'))
+    assert said(played) == ['act-shake', 'act-no']
+
+
 def test_slow_local_stt_does_not_hold_back_gait_cues(tmp_path):
     """Go2 X 12/03 14:45: 로봇 안 받아쓰기가 한 말에 13.4 s (14:06 「voice wake heard (13396 ms)」 · 코어 하나) 걸리는 동안
     마이크 실이 막혀 알림 말 (_watch) 도 멈췄다. Sport 로 바꾼 말이 나오지 않다가 다음 Classic 때 밀려 나왔다.

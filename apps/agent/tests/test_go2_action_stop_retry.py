@@ -368,12 +368,10 @@ def test_gesture_with_a_known_unique_state_succeeds_only_on_that_state(monkeypat
     assert _late_gesture('Heart', 1006, 1099, {'Heart': 1099}, monkeypatch)[-1] == ('SUCCEEDED', 'BODY_CONFIRMED')
 
 
-def test_body_moved_says_the_start_line_but_never_a_refusal():
-    # 12/09 18:10 실기 (voice-act-1815): 회신 3104 · 몸은 몸짓 상태값으로 들어감 = 몸이 동작을 시작함. 시작 말은 내고 (팀장
-    # 「악수 · 하트 말이 안 나옴」), 못 함 말은 여전히 없다 (BODY_MOVED 는 RUNNING 이라 거절 분기에 들지 않음)
+def test_body_moved_has_no_voice_line():
+    # 중립 결과에는 「합니다」 · 「못 합니다」 어느 말도 없다 (거짓 음성 없음)
     from foothold_agent.voice import runner as R
-    assert 'BODY_MOVED' in R.ACT_STARTED['action_result']
-    assert 'BODY_MOVED' not in R.ACT_STARTED['posture_result']
+    assert 'BODY_MOVED' not in R.ACT_STARTED['action_result']
 
 
 def _moved_rig():
