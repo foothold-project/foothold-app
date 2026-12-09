@@ -116,7 +116,9 @@ class Hub:
                 if code != BUSY_CODE or pause is None or self.cut.is_set():
                     log.warning('voice play failed code=%s tries=%d', code, tries)
                     raise ConnectionError(f'audiohub {code}')
-                if not retry or time.monotonic() < self.no_retry_until:   # 몸짓 말 · 몸짓 동안: 늦게 다시 내지 않고 버림
+                # retry 가 함수 (몸짓 말 · 동작 시작 전 · 23:31 실기: 앞 안내가 아직 나와 3104) 면 그 값이 참인 동안만 다시
+                again = retry() if callable(retry) else (retry and time.monotonic() >= self.no_retry_until)
+                if not again:   # 몸짓 말 · 몸짓 동안: 늦게 다시 내지 않고 버림
                     log.warning('voice play dropped code=%s tries=%d (gesture)', code, tries)
                     raise ConnectionError(f'audiohub {code}')
                 log.warning('voice play busy code=%s tries=%d, again in %.1fs', code, tries, pause)
@@ -289,9 +291,9 @@ class Go2Dds:
         return (self.hub is not None and since is not None and at is not None and t - at <= MIC_GAP_S
                 and t - since >= settle_s)
 
-    def play_once(self, pcm):
-        """몸짓 말 (act-*): 한 번만, 3104 · 실패여도 다시 하지 않는다 (voice.runner.Speaker)."""
-        return self.play(pcm, retry=False)
+    def play_once(self, pcm, retry=False):
+        """몸짓 말 · 안내: 그 자리 재시도 없음. retry 함수를 주면 그 값이 참인 동안만 3104 를 다시 (voice.runner.Speaker)."""
+        return self.play(pcm, retry=retry)
 
     def play(self, pcm, retry=True):
         """대답 소리. 마이크 소리는 비우지 않는다 (Runner 가 마이크 스레드 대답일 때만 flush · Codex 6 차 P2).
@@ -299,7 +301,7 @@ class Go2Dds:
         if self.hub is None:
             return
         try:
-            self.hub.play(pcm) if retry else self.hub.play(pcm, retry=False)
+            self.hub.play(pcm) if retry is True else self.hub.play(pcm, retry=retry)
         except Exception:
             self.speaker_ok = False
             self._set('app', 'speaker_error')

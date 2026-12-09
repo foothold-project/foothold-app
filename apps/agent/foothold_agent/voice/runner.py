@@ -624,6 +624,7 @@ class Speaker:
     def __init__(self, play, end, interrupt=None, now=time.monotonic, play_once=None):
         self.play, self.end, self.interrupt, self.now = play, end, interrupt, now
         self.play_once = play_once or play   # 몸짓 말 (once): 스피커가 3104 · 실패여도 다시 하지 않는 길 (없으면 보통 길)
+        self.once_retry = play_once is not None   # once 가 함수면 play_once(pcm, once) 로 그 값이 참인 동안만 다시
         self.q = queue.Queue()
         self.lock = threading.Lock()
         self.spans = []  # 끝난 재생 구간 (시작, 끝) · 이 실이 직접 적는다 (메아리 STOP 거르기 · Codex VERIFY-2101)
@@ -739,7 +740,10 @@ class Speaker:
                     start()
                 with self.lock:
                     self.started = self.now()
-                (self.play_once if once or notice is not None else self.play)(pcm)
+                if callable(once) and self.once_retry:
+                    self.play_once(pcm, once)
+                else:
+                    (self.play_once if once or notice is not None else self.play)(pcm)
             except Exception as error:  # 스피커가 안 돼도 명령 흐름은 이어 간다
                 ok = False
                 log.warning('voice reply failed: %s %s', type(error).__name__, str(error)[:80])
@@ -775,6 +779,8 @@ class Speaker:
 # 말 먼저 → 동작 (악수 · 하트 · 팀장 12/09 21:52 · go2_direct.actions SAY_FIRST): 말이 시작된 뒤 이만큼 더 지나면 끝난 것으로 본다
 # (소리 길이 + 본체 늦음 · go2_dds.Hub.MARGIN_S 실측 최대 435 ms). 스피커 실의 끝 알림 (done) 이 먼저 오면 그것으로.
 AHEAD_PAD_S = 0.45
+# 몸짓 말이 3104 (앞 안내가 아직 나옴) 면 동작을 보내기 전 · 맡긴 뒤 이 시간 안에서만 다시 (go2_direct.actions SAY_START_S 와 같음)
+SAY_RETRY_S = 3.0
 # 먼저 말을 맡긴 뒤 이만큼 동안 본체 스피커는 3104 (바쁨) 를 다시 하지 않고 그 소리를 버린다 (몸짓 동안 audiohub 가 바쁨 ·
 # 12/09 23:0x 실기: 재시도로 「하아암 · 다시 시작…」 이 한참 뒤에 나옴). 몸짓 1006 → 1013 → 100 을 덮는 길이 (실측 아님).
 AHEAD_QUIET_S = 10.0
@@ -790,6 +796,11 @@ class Ahead:
 
     def __init__(self, now):
         self.now, self.began, self.length, self.finished = now, None, 0.0, False
+        self.at, self.sent = now(), False   # 맡긴 때 · 동작을 보냈음 (go2_direct.actions 가 기다림을 끝낼 때 참)
+
+    def may_retry(self):
+        """동작을 보내기 전 · 맡긴 뒤 SAY_RETRY_S 안이면 3104 말을 다시 해도 된다 (동작 뒤 다시 내면 두 번 나옴)."""
+        return not self.sent and not self.finished and self.now() - self.at < SAY_RETRY_S
 
     def started(self):
         return self.began is not None
@@ -1088,14 +1099,14 @@ class Runner:
         def done(ok):
             self.ahead_playing = None
             ahead.finished = True
-        self._cue(f'act-{act}', parts, ACT[act], done=done, urgent=True, began=began)
+        self._cue(f'act-{act}', parts, ACT[act], done=done, urgent=True, began=began, once=ahead.may_retry)
 
     def _ahead_sound(self):
         ahead = self.ahead_playing
         if ahead is not None and ahead.began is None:
             ahead.began = self.now()
 
-    def _cue(self, name, parts=None, text=None, done=None, urgent=False, began=None):
+    def _cue(self, name, parts=None, text=None, done=None, urgent=False, began=None, once=None):
         """알림 말 하나. parts: 이어 붙일 소리 이름 차례 (있는 것만 잇는다, 하나도 없으면 말하지 않음).
         done(ok): 끝난 뒤 (스피커가 거절하면 False). 파일이 없으면 곧 done(True) (낸 것으로 친다)."""
         if parts is None and name in JOINED:
@@ -1117,7 +1128,8 @@ class Runner:
         # 몸짓 말 (act-*) 은 한 번만 (3104 · 실패여도 다시 내지 않음). done 없는 보통 안내 (모드 · 상태) 는 버리지 않고 한 번은 내되
         # 같은 · 뒤집는 안내는 최신 하나로, 3104 는 줄 뒤로 (Speaker.put notice). 사람 STOP · 급한 말 · done 이 있는 말 (켜짐 인사 ·
         # 주기 · 등록 · 리모컨) 은 그대로 (12/09 23:01 실기 · 팀장 23:16).
-        once = name.startswith('act-')
+        # 「풋홀드 준비됐습니다」 (READY_SOUND) 도 그 자리 재시도 없이: 3104 로 답하고도 소리는 나 재시도가 두 번 냄 (23:31 실기)
+        once = once or name.startswith('act-') or name in READY_SOUND
         notice = None if (urgent or once or done is not None) else name
         if not self._play(pcm, done=done, urgent=urgent, keep=name == 'stop', start=start, once=once, notice=notice):
             if name not in self.missing:  # 주기 알림이 같은 줄을 되풀이하지 않게 이름마다 한 번

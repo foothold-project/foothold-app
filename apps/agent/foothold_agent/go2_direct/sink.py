@@ -548,6 +548,20 @@ class Go2Sink:
         self._gesture_mark = None   # 걸음 상태로 돌아옴 (1006 → 1013 → 100)
         return False
 
+    def _gesture_queued(self, client):
+        """Caller owns the memory lock. 몸짓 요청 일감이 SDK 로 나가기 전 (말 먼저 기다림 등) 이고 이 길이 이 정지 세대의 동작 앞
+        정지를 이미 냈다: 사람 STOP 이 아니면 다시 내지 않는다 (23:31 실기: 1006 앞 GO2_STOP_RESUMED 「움직임 — 정지 명령 다시
+        보냄」 두 번). 앞 정지 한 번은 지금 규칙 그대로."""
+        from .actions import GESTURES, FACTORY_SDK
+        job = self.actions.job
+        if self._human_stop or job is None:
+            return False
+        name = job.get('action')
+        if not (name in GESTURES or FACTORY_SDK.get(name) in GESTURES):
+            return False
+        sent = self._stop_attempts.get('normal' if client is self.client else 'emergency')
+        return sent is not None and sent[0] == self.generation
+
     def _gesture_pose(self):
         from .remote import FACTORY_POSE_STATES
         return self._posture_sample().get('motion_state') in FACTORY_POSE_STATES
@@ -1829,7 +1843,7 @@ class Go2Sink:
             return self._quiet_zero(client)
         with self._lock:
             self.actions.poll()   # 시한 · 몸 멈춤으로 닫힐 일감을 먼저 닫고 몸짓 유지를 본다 (아래 정지 길과 같은 순서)
-            if self._gesture_hold():
+            if self._gesture_hold() or self._gesture_queued(client):
                 self._held_stop_generation = None
                 return   # 앱 몸짓 중 (걸음 상태로 돌아오기 전): 사람 STOP 이 아니면 StopMove · Move(0) 를 내지 않는다
         if self._start_route():

@@ -475,6 +475,7 @@ class Actions:
         lead = ahead.lead()
         if (ahead.done() or waited >= SAY_MAX_S or (lead is None and waited >= SAY_START_S)
                 or (lead is not None and lead >= SAY_LEAD_S)):
+            ahead.sent = True   # 이제 동작을 보낸다: 몸짓 말은 더 다시 내지 않는다 (두 번 나옴 막기)
             job['ahead'] = None
             job['deadline'] = s.now()+TIMEOUT_S
             return False
