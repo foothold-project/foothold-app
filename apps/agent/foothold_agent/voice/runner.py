@@ -621,8 +621,9 @@ class Speaker:
     put 은 줄에 넣고 곧 돌아온다: 마이크 · 정지 · 명령 실은 소리가 끝나기를 기다리지 않는다 (Hub.play 는 소리 길이 + 0.8 s 막음).
     한 번에 한 소리, 넣은 차례대로. 끝나면 end(worker) 와 done(ok) 를 부른다 (이 실에서)."""
 
-    def __init__(self, play, end, interrupt=None, now=time.monotonic):
+    def __init__(self, play, end, interrupt=None, now=time.monotonic, play_once=None):
         self.play, self.end, self.interrupt, self.now = play, end, interrupt, now
+        self.play_once = play_once or play   # 몸짓 말 (once): 스피커가 3104 · 실패여도 다시 하지 않는 길 (없으면 보통 길)
         self.q = queue.Queue()
         self.lock = threading.Lock()
         self.spans = []  # 끝난 재생 구간 (시작, 끝) · 이 실이 직접 적는다 (메아리 STOP 거르기 · Codex VERIFY-2101)
@@ -636,7 +637,11 @@ class Speaker:
         with self.lock:
             return list(self.spans) + ([(self.started, float('inf'))] if self.started is not None else [])
 
-    def put(self, pcm, worker, done, urgent=False, keep=False, start=None):
+    def put(self, pcm, worker, done, urgent=False, keep=False, start=None, once=False, expire=None):
+        """once: 한 번만 (재시도 없음). expire: 이 시각 (now) 이 지나도록 줄에서 못 꺼냈으면 내지 않고 버린다 (done(False))."""
+        self._put(pcm, worker, done, urgent, keep, start, once, expire)
+
+    def _put(self, pcm, worker, done, urgent, keep, start, once, expire):
         """urgent (동작 시작 말 · 앱 STOP): 줄에 선 말을 버리고, 지금 내는 소리의 끝 기다림을 끊어 곧바로 낸다.
         keep (사람 STOP 말): 뒤에 온 urgent 말이 버리거나 끊지 못한다. STOP 은 그 앞에 그대로 남는다 (Codex 18:27 반려 STOP 우선순위).
         끊기는 줄에 넣는 것과 같은 잠금 안에서, 그때 내던 (이 말보다 앞선) 소리에만 건다. 실이 이 말을 꺼내 내기 시작하려면 같은 잠금을
@@ -645,7 +650,7 @@ class Speaker:
             self.clear()
         with self.lock:
             self.pending += 1
-            self.q.put((pcm, worker, done, keep, start))
+            self.q.put((pcm, worker, done, keep, start, once, expire))
             if urgent and self.playing is False and self.interrupt is not None:
                 try:
                     self.interrupt()
@@ -705,7 +710,19 @@ class Speaker:
             item = self.q.get()
             if item is None:
                 return
-            pcm, worker, done, keep, start = item
+            pcm, worker, done, keep, start, once, expire = item
+            if expire is not None and self.now() > expire:
+                # 모드 · 상태 안내가 줄에서 CUE_STALE_S 넘게 밀림 (12/09 23:01 실기: 몸짓 말 뒤 한참 늦게 나옴): 늦은 안내는 버린다
+                log.warning('voice cue dropped (stale %.1fs)', self.now() - expire + CUE_STALE_S)
+                self.end(worker, False)
+                if done is not None:
+                    try:
+                        done(False)
+                    except Exception:
+                        log.exception('voice reply callback failed')
+                with self.lock:
+                    self.pending -= 1
+                continue
             with self.lock:
                 self.playing = keep
             ok = True
@@ -714,7 +731,7 @@ class Speaker:
                     start()
                 with self.lock:
                     self.started = self.now()
-                self.play(pcm)
+                (self.play_once if once else self.play)(pcm)
             except Exception as error:  # 스피커가 안 돼도 명령 흐름은 이어 간다
                 ok = False
                 log.warning('voice reply failed: %s %s', type(error).__name__, str(error)[:80])
@@ -740,6 +757,8 @@ AHEAD_PAD_S = 0.45
 # 먼저 말을 맡긴 뒤 이만큼 동안 본체 스피커는 3104 (바쁨) 를 다시 하지 않고 그 소리를 버린다 (몸짓 동안 audiohub 가 바쁨 ·
 # 12/09 23:0x 실기: 재시도로 「하아암 · 다시 시작…」 이 한참 뒤에 나옴). 몸짓 1006 → 1013 → 100 을 덮는 길이 (실측 아님).
 AHEAD_QUIET_S = 10.0
+# 모드 · 상태 안내 (control-start · 걸음 바뀜 등, done 없는 보통 알림) 가 스피커 줄에서 이만큼 넘게 밀리면 버린다 (12/09 23:01 실기)
+CUE_STALE_S = 3.0
 
 
 class Ahead:
@@ -837,7 +856,8 @@ class Runner:
         self.scan_started_at = None  # 마지막 스캔 시작 말 때 (그 Classic 걸음 말은 내지 않음)
         self.scan_prep_at = None  # 스캔 준비 (wait · prep) 가 시작된 때 · 시작 말을 내면 지움
         # 실기 (attach): 소리는 따로 실. 시험의 기본은 같은 실 (소리 차례를 바로 본다).
-        self.speaker = Speaker(io.play, self._played, getattr(io, 'interrupt', None), now=lambda: self.now()) if speaker_thread else None
+        self.speaker = Speaker(io.play, self._played, getattr(io, 'interrupt', None), now=lambda: self.now(),
+                                                play_once=getattr(io, 'play_once', None)) if speaker_thread else None
         # 알림 말은 받아쓰기를 기다리지 않는다 (Go2 X 12/03 14:45: 로봇 안 받아쓰기 13.4 s 동안 마이크 실이 막혀 Sport 말이
         # 나오지 않다가 다음 Classic 때 밀려 나옴). feed 와 tick 은 이 잠금으로 번갈아 돌고, 받아쓰기 동안만 잠금을 푼다.
         self.lock = threading.RLock()  # _wake_done 이 정지 (잠금 쥔 마이크 실) 의 줄 비움에서 다시 잠근다
@@ -906,12 +926,15 @@ class Runner:
                 after(ok)
         return (lambda: self.flow.robot_playing(entry)), finished
 
-    def _play(self, pcm, worker=False, done=None, urgent=False, keep=False, start=None):
+    def _play(self, pcm, worker=False, done=None, urgent=False, keep=False, start=None, once=False, expire=None):
         """소리 하나. 없으면 False. 따로 실이면 줄에 넣고 곧 True (끝 처리 _played · done 은 그 실에서)."""
         if pcm is None:
             return False
         if self.speaker is not None:
-            self.speaker.put(pcm, worker, done, urgent, keep, start)
+            if once or expire is not None:
+                self.speaker.put(pcm, worker, done, urgent, keep, start, once=once, expire=expire)
+            else:
+                self.speaker.put(pcm, worker, done, urgent, keep, start)
             return True
         ok = True
         began = self.now()
@@ -1067,7 +1090,11 @@ class Runner:
         if began is not None:
             start = (lambda echo=start: (echo is not None and echo(), began())) if start is not None else began
         log.warning('voice cue %s queued', name)  # 낸 말도 한 줄 (결과는 go2_dds 「voice play ok · failed · busy」 줄, 조정 12/03 18:28)
-        if not self._play(pcm, done=done, urgent=urgent, keep=name == 'stop', start=start):
+        # 몸짓 말 (act-*) 은 한 번만 (3104 · 실패여도 다시 내지 않음). done 없는 보통 안내 (모드 · 상태) 는 줄에서 CUE_STALE_S 넘게
+        # 밀리면 버린다. 사람 STOP · 급한 말 · done 이 있는 말 (켜짐 인사 · 주기 · 등록 · 리모컨) 은 그대로 (12/09 23:01 실기).
+        once = name.startswith('act-')
+        expire = None if (urgent or once or done is not None) else self.now() + CUE_STALE_S
+        if not self._play(pcm, done=done, urgent=urgent, keep=name == 'stop', start=start, once=once, expire=expire):
             if name not in self.missing:  # 주기 알림이 같은 줄을 되풀이하지 않게 이름마다 한 번
                 self.missing.add(name)
                 log.info('voice cue %s (%s): no sound file %s.wav', name, text, files[0])

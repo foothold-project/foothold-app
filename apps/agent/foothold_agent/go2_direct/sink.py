@@ -36,6 +36,7 @@ def default_action_log_path():
 
 ZERO = (0., 0., 0.)
 DEADLINE_S = .30
+GESTURE_POSE_WAIT_S = 3.0   # 몸짓 일감이 닫힌 뒤에도 순정 동작 상태값 (1006 등) 이 늦게 보이면 몸짓으로 잡는 시간
 FEEDBACK_MAX_AGE_S = .20
 STOP_RETRY_S = .20
 CLOSE_ZERO_RETRIES = 2   # 관문 닫힘 Move(0) 실패의 그 자리 재시도 (StopMove 없음 · 팀장 12/06 22:42)
@@ -258,6 +259,8 @@ class Go2Sink:
         self._yield_at = None   # 정지를 리모컨에 마지막으로 양보한 때: 그 뒤 앱 움직임이 없으면 리모컨이 끝낸 몸에 정지하지 않음
         self._wait_operator_neutral = False
         self._operator_stop = False
+        # 앱 몸짓 (악수 · 하트 등) 을 보낸 뒤 걸음 상태로 돌아오기 전: (마지막으로 일감이 돈 때, 순정 동작 상태값을 봤나)
+        self._gesture_mark = None
         self._ordinary_hold = True
         self._app_control = None  # None preserves standalone adapter behavior
         self._release_until = None
@@ -518,6 +521,36 @@ class Go2Sink:
             job = a.executing or (a.job if a.inflight else None)
             name = None if job is None else job.get('action')
             return name in GESTURES or FACTORY_SDK.get(name) in GESTURES
+
+    def _gesture_hold(self):
+        """Caller owns the memory lock. 앱 몸짓을 보낸 뒤 순정이 걸음 상태 (100 등 FACTORY_POSE_STATES 밖) 로 돌아오기 전.
+        이 동안 사람 STOP 이 아닌 정지 (입력 끊김 · policy_not_running · core_wants_stop · 동작 앞 잠금 되풀이) 는 몸짓을 끊지도,
+        StopMove · Move(0) 를 다시 내지도 않는다. 12/09 23:01 실기 악수: 몸짓 중 「움직임 — 정지 명령 다시 보냄」 되풀이 → 1006 에서
+        뒤집힘 (팀장 12/09 00:50 「로봇을 멈추는 것은 사람 STOP 뿐」). 사람 STOP · 닫힘 · 출력 고장은 그대로 먹는다."""
+        if self._human_stop or self._closed.is_set() or self.error is not None:
+            self._gesture_mark = None
+            return False
+        if self.gesture_running():
+            seen = self._gesture_mark is not None and self._gesture_mark[1]
+            self._gesture_mark = (self.now(), seen or self._gesture_pose())
+            return True
+        if self._gesture_mark is None:
+            return False
+        at, seen = self._gesture_mark
+        pose = self._gesture_pose()
+        if pose:
+            self._gesture_mark = (at, True)
+            return True
+        if not seen and self.now()-at < GESTURE_POSE_WAIT_S:
+            # 일감은 닫혔는데 순정 동작 상태값을 아직 못 봄: 표시는 잠깐 남기되 걸음 상태 몸에는 지금 규칙 (Sports 출력
+            # d055cf3f3 동일 · test_sports_parity_1209). 이 사이 1006 등이 보이면 위에서 몸짓으로 잡는다.
+            return False
+        self._gesture_mark = None   # 걸음 상태로 돌아옴 (1006 → 1013 → 100)
+        return False
+
+    def _gesture_pose(self):
+        from .remote import FACTORY_POSE_STATES
+        return self._posture_sample().get('motion_state') in FACTORY_POSE_STATES
 
     def finished_action_hold(self):
         """지금 정지 세대가 몸 멈춤으로 끝난 순정 동작의 앞 정지 묶음뿐인가 (사람 STOP · 걸린 일감 없음).
@@ -1221,6 +1254,8 @@ class Go2Sink:
                     self._gait_hold = False   # 사람 STOP 은 StopMove
                 if self._app_control is False and not self._operator_stop:
                     return  # a release window is created only by a lease falling edge
+                if not operator_stop and self._gesture_hold():
+                    return   # 몸짓 중 사람 STOP 아닌 정지: 몸짓을 끊지 않고 정지 출력도 내지 않는다 (_gesture_hold)
                 # Unclassified adapter calls retain their conservative STOP output.
                 self._ordinary_hold = operator_stop is False
                 action_hold = self.actions.stop(getattr(command, 'stop_generation', None), source=source)
@@ -1792,6 +1827,10 @@ class Go2Sink:
                 return
             # 순정 (START 실행기가 돌지 않음): 관문 닫힘은 SDK Move(0) 하나만, 실행기 송신 0 (Codex ROBOT3I 막음 2).
             return self._quiet_zero(client)
+        with self._lock:
+            if self._gesture_hold():
+                self._held_stop_generation = None
+                return   # 앱 몸짓 중 (걸음 상태로 돌아오기 전): 사람 STOP 이 아니면 StopMove · Move(0) 를 내지 않는다
         if self._start_route():
             # START 중 정지 = 실행기 속도 0 (실행기가 감속해 제자리에 선다 · 엎드리지 않음).
             # 조종권 없는 자동 정지는 리모컨과 다투지 않게 실행기에도 보내지 않는다 (#511 조용히와 같은 뜻).

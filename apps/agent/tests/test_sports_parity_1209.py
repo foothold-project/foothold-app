@@ -1,6 +1,8 @@
 """팀장 12/09 01:05: Sports 의 행동 명령 · 방향키 이동 출력은 d055cf3f3 와 같아야 한다. 같은 입력 (Sports 100 · 몸 멈춤 표본)
 에서 순정 SDK 호출 (정상 · 비상 길) 차례와 Move 속도를 d055cf3f3 에서 뽑은 기대값 (SPORTS_GOLDEN) 과 맞춘다.
-기대값 sports_parity_d055cf3f3.json 은 d055cf3f3 사본에서 이 파일의 scenario() 를 돌려 뽑았다 (StopMove 포함 그대로 같아야 함)."""
+기대값 sports_parity_d055cf3f3.json 은 d055cf3f3 사본에서 이 파일의 scenario() 를 돌려 뽑았다 (StopMove 포함 그대로 같아야 함).
+12/09 23:0x (악수 뒤집힘 · 팀장 12/09 00:50 「로봇을 멈추는 것은 사람 STOP 뿐」): Hello · Heart · Stretch 뒤 1006 중 비상 길 StopMove
+하나 (d055cf3f3 에 있던 몸짓 중 에이전트 정지) 만 기대값에서 뺐다. 방향키 Move · 동작 앞 StopMove · Sit 은 그대로."""
 import json, os
 
 from test_stock_classic_final9c import Replay

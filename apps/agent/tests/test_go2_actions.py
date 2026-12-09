@@ -219,7 +219,9 @@ def test_routine_held_stop_is_published_without_cancelling_own_action():
         assert sink.actions.result['status'] == 'RUNNING'
         assert sink.latched
         sink.check_watchdog()
-        assert ('StopMove', ()) in emergency.calls
+        # 팀장 12/09 00:50 「로봇을 멈추는 것은 사람 STOP 뿐」 · 23:01 실기 악수 뒤집힘: 몸짓 (Hello) 중에는 같은 정지 세대의
+        # 되풀이에도 StopMove 를 내지 않는다 (예전 판은 비상 길 StopMove 를 기대했다).
+        assert ('StopMove', ()) not in emergency.calls
         assert sink.actions.result['status'] == 'RUNNING'
     finally:
         release.set(); worker.join(2)

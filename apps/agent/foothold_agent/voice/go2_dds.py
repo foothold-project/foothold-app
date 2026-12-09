@@ -95,8 +95,9 @@ class Hub:
         self.calls.append((api, code))
         return code
 
-    def play(self, pcm):
-        """소리 하나. audiohub 가 RPC 시간 초과 (3104) 로 거절하면 RETRY_WAITS 만큼 쉬었다 다시 (조정 12/03 18:28: 18:06 · 18:11
+    def play(self, pcm, retry=True):
+        """retry=False (몸짓 말 act-* · 12/09 23:01 실기: 3104 로 답했는데 소리는 났고 재시도가 21 초 뒤 또 나옴): 3104 도 다시 하지 않는다.
+        소리 하나. audiohub 가 RPC 시간 초과 (3104) 로 거절하면 RETRY_WAITS 만큼 쉬었다 다시 (조정 12/03 18:28: 18:06 · 18:11
         기록에 upload 3104 세 번 · 말이 사라짐). 그 사이 interrupt() (urgent 말 · 앱 STOP) 가 오면 다시 하지 않고 곧 실패로 돌려 다음 소리
         차례를 깨지 않는다. 다른 코드는 다시 하지 않음. 결과는 한 줄씩 기록 (성공 · 실패 · 다시 한 수)."""
         wav = to_wav(pcm)
@@ -115,7 +116,7 @@ class Hub:
                 if code != BUSY_CODE or pause is None or self.cut.is_set():
                     log.warning('voice play failed code=%s tries=%d', code, tries)
                     raise ConnectionError(f'audiohub {code}')
-                if time.monotonic() < self.no_retry_until:   # 몸짓 동안: 늦게 다시 내지 않고 버림
+                if not retry or time.monotonic() < self.no_retry_until:   # 몸짓 말 · 몸짓 동안: 늦게 다시 내지 않고 버림
                     log.warning('voice play dropped code=%s tries=%d (gesture)', code, tries)
                     raise ConnectionError(f'audiohub {code}')
                 log.warning('voice play busy code=%s tries=%d, again in %.1fs', code, tries, pause)
@@ -288,13 +289,17 @@ class Go2Dds:
         return (self.hub is not None and since is not None and at is not None and t - at <= MIC_GAP_S
                 and t - since >= settle_s)
 
-    def play(self, pcm):
+    def play_once(self, pcm):
+        """몸짓 말 (act-*): 한 번만, 3104 · 실패여도 다시 하지 않는다 (voice.runner.Speaker)."""
+        return self.play(pcm, retry=False)
+
+    def play(self, pcm, retry=True):
         """대답 소리. 마이크 소리는 비우지 않는다 (Runner 가 마이크 스레드 대답일 때만 flush · Codex 6 차 P2).
         스피커가 받지 않으면 앱 소리 길로 알리고, 다음에 낼 수 있을 때까지 「본체」 로 되돌리지 않는다."""
         if self.hub is None:
             return
         try:
-            self.hub.play(pcm)
+            self.hub.play(pcm) if retry else self.hub.play(pcm, retry=False)
         except Exception:
             self.speaker_ok = False
             self._set('app', 'speaker_error')
