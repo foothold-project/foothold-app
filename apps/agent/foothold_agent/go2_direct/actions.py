@@ -580,6 +580,10 @@ class Actions:
                 if motion:
                     s._motion_returned()
                 self.inflight = False
+                if job['action'] in GESTURES or FACTORY_SDK.get(job['action']) in GESTURES:
+                    with s._lock:
+                        # 몸짓 RPC 가 돌아옴: 일감이 곧 닫혀도 순정 동작 상태값 (1006 등) 이 보이는 동안은 몸짓 (sink._gesture_hold)
+                        s._gesture_mark = (s.now(), False)
                 self.poll()
                 if self.job is job and not deferred:
                     self.job = None

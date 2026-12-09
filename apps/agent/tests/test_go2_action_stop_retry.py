@@ -76,6 +76,11 @@ def test_safety_interrupt_ends_deferral_and_stops_immediately_then_retries(event
     sink.check_watchdog()
     # 조종권 하강 · 링크 끊김은 사람 STOP 이 아니다: 접수된 동작 중이어도 StopMove 없음 (Codex 12/06 4 차 막음 2)
     expected = [] if event in ('lease', 'disconnect', 'transport') else [('StopMove', ())]
+    if event == 'other_source':
+        # 팀장 12/09 00:50 「로봇을 멈추는 것은 사람 STOP 뿐」 · 23:01 실기 악수 뒤집힘: 몸짓 (Dance1) 중 사람 STOP 이 아닌 정지
+        # (다른 출처의 operator_stop 없는 정지) 는 몸짓을 끊지도 StopMove 를 내지도 않는다 (sink._gesture_hold)
+        assert stops(emergency) == [] and sink.actions.executing is not None
+        return
     assert stops(emergency) == expected
     assert sink.generation > generation and sink.actions.executing is None
     sink.drain()

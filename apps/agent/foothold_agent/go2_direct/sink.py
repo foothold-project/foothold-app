@@ -1828,6 +1828,7 @@ class Go2Sink:
             # 순정 (START 실행기가 돌지 않음): 관문 닫힘은 SDK Move(0) 하나만, 실행기 송신 0 (Codex ROBOT3I 막음 2).
             return self._quiet_zero(client)
         with self._lock:
+            self.actions.poll()   # 시한 · 몸 멈춤으로 닫힐 일감을 먼저 닫고 몸짓 유지를 본다 (아래 정지 길과 같은 순서)
             if self._gesture_hold():
                 self._held_stop_generation = None
                 return   # 앱 몸짓 중 (걸음 상태로 돌아오기 전): 사람 STOP 이 아니면 StopMove · Move(0) 를 내지 않는다
