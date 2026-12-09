@@ -52,6 +52,9 @@ CONFIRM_S = 3.
 SAY_FIRST = {'Hello': 'shake', 'Heart': 'heart'}
 SAY_START_S = 1.
 SAY_MAX_S = 5.
+# 음성 Runner 의 say_first (voice.runner.attach 가 단다). 모듈 값인 까닭: setup 길은 attach(None, ...) 로 hub 없이 음성을 띄우고
+# 연결 · 승인마다 Go2Sink (Actions) 를 새로 만든다 (12/09 22:10 실기: 인스턴스에 단 값이 붙지 않아 동작이 먼저 나감).
+SAY_HOOK = None
 # Firmware does not report action completion. Bound the accepted-motion wait
 # generously, then resume ordinary STOP retries. StandUp/StandDown retain their
 # existing posture/STOP behavior; configuration/read-only RPCs never defer STOP.
@@ -454,7 +457,8 @@ class Actions:
         ahead = job.get('ahead')
         if ahead is None:
             try:
-                ahead = self.say_first(SAY_FIRST[job['action']], job['request_id']) if self.say_first is not None else None
+                say = self.say_first or SAY_HOOK
+                ahead = say(SAY_FIRST[job['action']], job['request_id']) if say is not None else None
             except Exception:   # noqa: BLE001 - 말 때문에 동작을 잃지 않는다
                 ahead = None
             job['ahead'] = ahead

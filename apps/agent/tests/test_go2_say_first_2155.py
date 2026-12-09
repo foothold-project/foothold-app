@@ -3,7 +3,10 @@
 가짜 스피커 (Ahead 를 손으로 시작 · 끝) · 가짜 몸 (rig): 말 끝 → 동작, 1 초 안 시작 없음 → 바로 동작,
 기다리는 중 STOP → 동작 안 보냄, 다른 동작은 기다리지 않음, 다시 말하지 않음 (voice.runner say_first).
 """
+import asyncio
+
 import pytest
+from foothold_agent.go2_direct import actions as go2_actions
 from foothold_agent.go2_direct.actions import SAY_MAX_S
 from foothold_agent.voice.runner import Ahead
 from test_go2_posture import rig
@@ -11,6 +14,13 @@ from test_go2_actions import send
 
 
 ALIVE = []
+
+
+@pytest.fixture(autouse=True)
+def no_hook():
+    go2_actions.SAY_HOOK = None
+    yield
+    go2_actions.SAY_HOOK = None
 
 
 def tick(clock, measured, sink, seconds):
@@ -139,3 +149,87 @@ def test_hub_on_sound_only_after_upload_accepted():
     flaky.on_sound = lambda: heard.append(len(flaky.calls))
     flaky.play(pcm_of(0.5))
     assert heard == [5]   # 바쁨 둘 뒤 세 번째에 시작
+
+
+# ---- setup 길 (12/09 22:10 실기): attach(None, ...) · 연결마다 새 Go2Sink. 인스턴스에 달지 않고 모듈 값 SAY_HOOK 으로
+
+def hooked(action):
+    """새 Go2Sink (rig) 의 Actions 에는 say_first 를 달지 않는다. 모듈 값 SAY_HOOK 만."""
+    clock, sink, normal, emergency, session, _, measured, frame = rig(0)
+    measured(0, error_code=100)
+    ALIVE[:] = [frame]
+    tick(clock, measured, sink, .3)
+    calls, asked = [], []
+    setattr(normal, action, lambda *a: calls.append(action) or 0)
+    ahead = Ahead(lambda: clock.value)
+
+    def say_first(act, request_id):
+        asked.append((act, request_id))
+        return ahead
+    go2_actions.SAY_HOOK = say_first
+    assert sink.actions.say_first is None
+    return clock, sink, measured, frame, calls, asked, ahead
+
+
+def test_attach_without_hub_sets_module_hook(monkeypatch):
+    from foothold_agent.voice import runner as voice_runner, sound
+    from test_voice_wire import REPLIES, StubActor, env
+    monkeypatch.setattr(voice_runner, 'Local', lambda *a, **k: (lambda pcm: ''))
+    monkeypatch.setattr(voice_runner, 'make_io', lambda env, report: sound.Recorded([]))
+    loop = asyncio.new_event_loop()
+    try:
+        runner = voice_runner.attach(None, env(FOOTHOLD_VOICE_REPLIES=str(REPLIES), FOOTHOLD_VOICE_STT='local'),
+                                     token='t', ws_url='ws://127.0.0.1/x', loop=loop, actor=StubActor())
+        try:
+            assert go2_actions.SAY_HOOK == runner.say_first
+            # 그 뒤 새로 만든 Go2Sink 의 Actions 도 이 값으로 말을 맡긴다
+            clock, sink, normal, emergency, session, _, measured, frame = rig(0)
+            measured(0, error_code=100)
+            ALIVE[:] = [frame]
+            tick(clock, measured, sink, .3)
+            calls = []
+            normal.Hello = lambda *a: calls.append('Hello') or 0
+            send(frame, 'Hello', request_id='setup-1')
+            tick(clock, measured, sink, .1)
+            assert calls == [] and ('action_result', 'setup-1') in runner.act_spoken
+            assert isinstance(sink.actions.job.get('ahead'), Ahead)
+        finally:
+            runner.close()
+    finally:
+        loop.close()
+
+
+def test_setup_path_speech_end_then_action():
+    clock, sink, measured, frame, calls, asked, ahead = hooked('Hello')
+    send(frame, 'Hello')
+    tick(clock, measured, sink, .3)
+    assert asked == [('shake', 'request')] and calls == []
+    ahead.began, ahead.length = clock.value, 3.44
+    tick(clock, measured, sink, 2.5)
+    assert calls == []
+    ahead.finished = True
+    tick(clock, measured, sink, .3)
+    assert calls == ['Hello'] and len(asked) == 1
+
+
+def test_setup_path_no_start_within_one_second_sends_now():
+    clock, sink, measured, frame, calls, asked, ahead = hooked('Hello')
+    send(frame, 'Hello')
+    tick(clock, measured, sink, .9)
+    assert calls == []
+    tick(clock, measured, sink, .3)
+    assert calls == ['Hello']
+
+
+def test_setup_path_stop_while_waiting_never_sends():
+    clock, sink, measured, frame, calls, asked, ahead = hooked('Hello')
+    send(frame, 'Hello')
+    tick(clock, measured, sink, .2)
+    ahead.began, ahead.length = clock.value, 3.44
+    tick(clock, measured, sink, .5)
+    frame('stop', stop_ref=25)
+    sink.check_watchdog()
+    ahead.finished = True
+    tick(clock, measured, sink, 6.)
+    assert calls == []
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'STOPPED')

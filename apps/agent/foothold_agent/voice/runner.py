@@ -2352,9 +2352,9 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None, app_reply=None):
         pin(cpus, nice)  # 받아쓰기 · 말 자르기 스레드만 (명령 스레드는 여기서 생겨 같은 묶음을 물려받음)
         runner.run()
     threading.Thread(target=run, name='fh-voice', daemon=True).start()
-    # 악수 · 하트는 말 먼저 → 동작 (go2_direct.actions SAY_FIRST). Go2Hub → PhoneSink → Go2Sink.actions
-    actions = getattr(getattr(getattr(hub, 'sink', None), 'sink', None), 'actions', None)
-    if actions is not None and hasattr(actions, 'say_first'):
-        actions.say_first = runner.say_first
+    # 악수 · 하트는 말 먼저 → 동작 (go2_direct.actions SAY_FIRST). hub 와 상관없이 모듈 값으로: setup 길은 hub 가 None 이고
+    # 연결마다 Go2Sink 를 새로 만든다 (12/09 22:10 실기)
+    from foothold_agent.go2_direct import actions as go2_actions
+    go2_actions.SAY_HOOK = runner.say_first
     log.warning('voice listening for %d name(s) via %s', len(names), env.get('FOOTHOLD_VOICE_IO', 'go2'))  # 켜짐 기록에 남게
     return runner
