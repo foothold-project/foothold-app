@@ -458,7 +458,6 @@ class SenseVoice:
     같은 코어에서 Whisper small 의 30 배 넘게 빠르고 (3 초 말 0.12 ~ 0.24 s, 이 PC 한 코어) 숫자를 아라비아 숫자로 적는다.
     빠르므로 이 글을 서버에 함께 보내 서버가 다시 받아쓰지 않게 한다 (trusted)."""
     trusted = True
-    fast_only = True   # Whisper 없이 이것 하나로 들을 때 (wake.Flow 의 FAST_ONLY_WAKE 규칙)
 
     def __init__(self, model_dir, threads=1, thread=None):
         import importlib.util
