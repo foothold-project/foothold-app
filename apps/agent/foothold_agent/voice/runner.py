@@ -737,6 +737,9 @@ class Speaker:
 # 말 먼저 → 동작 (악수 · 하트 · 팀장 12/09 21:52 · go2_direct.actions SAY_FIRST): 말이 시작된 뒤 이만큼 더 지나면 끝난 것으로 본다
 # (소리 길이 + 본체 늦음 · go2_dds.Hub.MARGIN_S 실측 최대 435 ms). 스피커 실의 끝 알림 (done) 이 먼저 오면 그것으로.
 AHEAD_PAD_S = 0.45
+# 먼저 말을 맡긴 뒤 이만큼 동안 본체 스피커는 3104 (바쁨) 를 다시 하지 않고 그 소리를 버린다 (몸짓 동안 audiohub 가 바쁨 ·
+# 12/09 23:0x 실기: 재시도로 「하아암 · 다시 시작…」 이 한참 뒤에 나옴). 몸짓 1006 → 1013 → 100 을 덮는 길이 (실측 아님).
+AHEAD_QUIET_S = 10.0
 
 
 class Ahead:
@@ -750,6 +753,10 @@ class Ahead:
 
     def done(self):
         return self.finished or self.began is not None and self.now() - self.began >= self.length + AHEAD_PAD_S
+
+    def lead(self):
+        """말이 실제로 나기 시작한 뒤 지난 초 · 아직이면 None."""
+        return None if self.began is None else self.now() - self.began
 
 
 class Runner:
@@ -1016,6 +1023,9 @@ class Runner:
         return ahead
 
     def _ahead(self, act, ahead):
+        hub = getattr(self.io, 'hub', None)
+        if hub is not None and hasattr(hub, 'no_retry_until'):
+            hub.no_retry_until = time.monotonic() + AHEAD_QUIET_S
         parts = ACT_PARTS.get(act, (f'act-{act}',))
         pcm = b''.join(p for p in (self.replies.pcm(f, chime=False) for f in parts) if p is not None)
         ahead.length = len(pcm) / (2 * WAKE_RATE)

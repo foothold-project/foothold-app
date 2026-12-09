@@ -87,6 +87,7 @@ class Hub:
         self.cut = threading.Event()  # interrupt(): 지금 소리의 끝 기다림을 끊고 다음 소리를 곧바로 올린다
         self.calls = []  # (api, code) 기록 (시험 · 진단)
         self.on_sound = None  # 올리기를 다 받음 (소리가 나기 시작함) 알림 · voice.runner 먼저 말 (악수 · 하트)
+        self.no_retry_until = float('-inf')  # 이 시각 (time.monotonic) 전에는 3104 를 다시 하지 않고 버림 (voice.runner 먼저 말)
 
     def _call(self, api, param):
         assert api in ALLOWED, api
@@ -113,6 +114,9 @@ class Hub:
                     raise ConnectionError('audiohub cut')
                 if code != BUSY_CODE or pause is None or self.cut.is_set():
                     log.warning('voice play failed code=%s tries=%d', code, tries)
+                    raise ConnectionError(f'audiohub {code}')
+                if time.monotonic() < self.no_retry_until:   # 몸짓 동안: 늦게 다시 내지 않고 버림
+                    log.warning('voice play dropped code=%s tries=%d (gesture)', code, tries)
                     raise ConnectionError(f'audiohub {code}')
                 log.warning('voice play busy code=%s tries=%d, again in %.1fs', code, tries, pause)
                 if self.sleep is None:

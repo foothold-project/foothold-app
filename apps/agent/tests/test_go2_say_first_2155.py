@@ -7,7 +7,6 @@ import asyncio
 
 import pytest
 from foothold_agent.go2_direct import actions as go2_actions
-from foothold_agent.go2_direct.actions import SAY_MAX_S
 from foothold_agent.voice.runner import Ahead
 from test_go2_posture import rig
 from test_go2_actions import send
@@ -50,61 +49,45 @@ def setup(action):
 
 
 @pytest.mark.parametrize('action,act', [('Hello', 'shake'), ('Heart', 'heart')])
-def test_speech_end_then_action(action, act):
+def test_speech_start_then_action_after_lead(action, act):
+    """말이 실제로 나기 시작한 뒤 SAY_LEAD_S (0.3 s) 에 동작 (끝까지 기다리지 않음 · 22:47 같이 나옴 좋음)."""
     clock, sink, measured, frame, calls, asked, ahead = setup(action)
     send(frame, action)
-    tick(clock, measured, sink, .3)
-    assert asked == [(act, 'request')] and calls == []
-    ahead.began = clock.value   # 말 시작
-    ahead.length = 3.44
-    tick(clock, measured, sink, 2.5)
-    assert calls == [] and sink.actions.result['status'] == 'RUNNING'   # 말 하는 동안 동작 없음
-    ahead.finished = True       # 말 끝 (스피커 실 done)
-    tick(clock, measured, sink, .3)
+    tick(clock, measured, sink, 2.)
+    assert asked == [(act, 'request')] and calls == []   # 시작 전: 2 초도 기다림 (1 초 → 3 초)
+    ahead.began, ahead.length = clock.value, 3.44           # 말 시작 (on_sound)
+    tick(clock, measured, sink, .2)
+    assert calls == [] and sink.actions.result['status'] == 'RUNNING'
+    tick(clock, measured, sink, .15)
     assert calls == [action] and asked == [(act, 'request')]
     assert (sink.actions.result['status'], sink.actions.result['code']) == ('SUCCEEDED', 'SDK_ACCEPTED')
 
 
-def test_no_start_within_one_second_sends_now():
+def test_no_start_within_three_seconds_sends_action_only():
     clock, sink, measured, frame, calls, asked, ahead = setup('Hello')
     send(frame, 'Hello')
-    tick(clock, measured, sink, .9)
-    assert calls == []
-    tick(clock, measured, sink, .3)   # 1 초 넘김 · 스피커 바쁨 (3104) 으로 시작 없음
-    assert calls == ['Hello']
-
-
-def test_speech_end_time_passes_without_done():
-    clock, sink, measured, frame, calls, asked, ahead = setup('Heart')
-    send(frame, 'Heart')
-    tick(clock, measured, sink, .2)
-    ahead.began, ahead.length = clock.value, 2.70
     tick(clock, measured, sink, 2.9)
     assert calls == []
-    tick(clock, measured, sink, .4)   # 끝날 시각 (길이 + 0.45) 지남
-    assert calls == ['Heart']
-
-
-def test_cap_five_seconds():
-    clock, sink, measured, frame, calls, asked, ahead = setup('Hello')
-    send(frame, 'Hello')
-    tick(clock, measured, sink, .2)
-    ahead.began, ahead.length = clock.value, 30.
-    tick(clock, measured, sink, SAY_MAX_S - .5)
-    assert calls == []
-    tick(clock, measured, sink, .6)
+    tick(clock, measured, sink, .2)   # 3 초 넘김 · 스피커 바쁨 (3104) 으로 시작 없음
     assert calls == ['Hello']
+
+
+def test_speech_failed_before_start_sends_now():
+    clock, sink, measured, frame, calls, asked, ahead = setup('Heart')
+    send(frame, 'Heart')
+    tick(clock, measured, sink, .5)
+    ahead.finished = True             # 스피커가 거절 (3104 버림 · done False)
+    tick(clock, measured, sink, .1)
+    assert calls == ['Heart']
 
 
 def test_stop_while_waiting_never_sends():
     clock, sink, measured, frame, calls, asked, ahead = setup('Hello')
     send(frame, 'Hello')
-    tick(clock, measured, sink, .2)
-    ahead.began, ahead.length = clock.value, 3.44
-    tick(clock, measured, sink, .5)
+    tick(clock, measured, sink, 1.)
     frame('stop', stop_ref=25)
     sink.check_watchdog()
-    ahead.finished = True
+    ahead.began, ahead.finished = clock.value, True
     tick(clock, measured, sink, 6.)
     assert calls == []
     assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'STOPPED')
@@ -199,37 +182,71 @@ def test_attach_without_hub_sets_module_hook(monkeypatch):
         loop.close()
 
 
-def test_setup_path_speech_end_then_action():
+def test_setup_path_speech_start_then_action():
     clock, sink, measured, frame, calls, asked, ahead = hooked('Hello')
     send(frame, 'Hello')
-    tick(clock, measured, sink, .3)
+    tick(clock, measured, sink, 1.5)
     assert asked == [('shake', 'request')] and calls == []
     ahead.began, ahead.length = clock.value, 3.44
-    tick(clock, measured, sink, 2.5)
+    tick(clock, measured, sink, .2)
     assert calls == []
-    ahead.finished = True
-    tick(clock, measured, sink, .3)
+    tick(clock, measured, sink, .15)
     assert calls == ['Hello'] and len(asked) == 1
 
 
-def test_setup_path_no_start_within_one_second_sends_now():
+def test_setup_path_no_start_within_three_seconds_sends_now():
     clock, sink, measured, frame, calls, asked, ahead = hooked('Hello')
     send(frame, 'Hello')
-    tick(clock, measured, sink, .9)
+    tick(clock, measured, sink, 2.9)
     assert calls == []
-    tick(clock, measured, sink, .3)
+    tick(clock, measured, sink, .2)
     assert calls == ['Hello']
 
 
 def test_setup_path_stop_while_waiting_never_sends():
     clock, sink, measured, frame, calls, asked, ahead = hooked('Hello')
     send(frame, 'Hello')
-    tick(clock, measured, sink, .2)
-    ahead.began, ahead.length = clock.value, 3.44
-    tick(clock, measured, sink, .5)
+    tick(clock, measured, sink, 1.)
     frame('stop', stop_ref=25)
     sink.check_watchdog()
-    ahead.finished = True
+    ahead.began, ahead.finished = clock.value, True
     tick(clock, measured, sink, 6.)
     assert calls == []
     assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'STOPPED')
+
+
+def test_hub_drops_busy_sound_during_gesture_window(monkeypatch):
+    """먼저 말을 맡긴 뒤 (no_retry_until) 3104 는 다시 하지 않고 버린다 (늦은 「하아암」 막음). 창 밖은 예전 재시도."""
+    import time as _time
+    from test_voice_go2_dds import FakeClient, pcm_of
+    from foothold_agent.voice.go2_dds import Hub
+    slept = []
+    hub = Hub(FakeClient({4001: 3104}), sleep=slept.append)
+    hub.no_retry_until = _time.monotonic() + 10
+    with pytest.raises(ConnectionError):
+        hub.play(pcm_of(0.5))
+    assert [a for a, _ in hub.calls] == [4001] and slept == []
+    hub.no_retry_until = float('-inf')
+    with pytest.raises(ConnectionError):
+        hub.play(pcm_of(0.5))
+    assert slept == [0.5, 1.0, 2.0, 3.0]
+
+
+def test_ahead_sets_no_retry_window_and_goes_urgent():
+    """_ahead: 본체 스피커에 재시도 창을 걸고, 말은 urgent (줄 비움 · 지금 소리 끊기) 로 맨 앞."""
+    from collections import deque
+    from foothold_agent.voice import runner as voice_runner
+    from foothold_agent.voice.go2_dds import Hub
+
+    class Io:
+        hub = Hub(object())
+    r = voice_runner.Runner.__new__(voice_runner.Runner)
+    r.io, r.now = Io(), lambda: 0.
+    r.replies = type('R', (), {'pcm': lambda self, *a, **k: b'\0\0' * 1600})()
+    cued = []
+    r._cue = lambda name, parts, text, **kw: cued.append((name, kw.get('urgent')))
+    ahead = Ahead(lambda: 0.)
+    r._ahead('heart', ahead)
+    import time as _time
+    assert Io.hub.no_retry_until > _time.monotonic() + 5
+    assert cued == [('act-heart', True)] and ahead.length == pytest.approx(0.1)

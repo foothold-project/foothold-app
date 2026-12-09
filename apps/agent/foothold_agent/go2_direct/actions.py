@@ -50,8 +50,11 @@ CONFIRM_S = 3.
 # 동작 중 audiohub 가 3104 (바쁨) 로 말을 버리거나 끊었다. 말이 SAY_START_S 안에 시작하지 않으면 (바쁨 · 실패) 곧 보내고, 기다림은
 # 다 해서 SAY_MAX_S 까지. 기다리는 동안 STOP (cancel) 이 오면 일감이 없어져 보내지 않는다. say_first 는 voice.runner.attach 가 단다.
 SAY_FIRST = {'Hello': 'shake', 'Heart': 'heart'}
-SAY_START_S = 1.
+SAY_START_S = 3.
 SAY_MAX_S = 5.
+# 말이 실제로 나기 시작한 (audiohub 올리기 받음 · on_sound) 뒤 이만큼 지나 동작을 보낸다. 끝까지 기다리지 않는다
+# (12/09 22:47 실기 악수: 말과 동작이 같이 나와도 좋음 · 팀장. 23:0x 실기: 1 초 안 시작을 못 봐 동작이 먼저 나가고 말은 3104)
+SAY_LEAD_S = .3
 # 음성 Runner 의 say_first (voice.runner.attach 가 단다). 모듈 값인 까닭: setup 길은 attach(None, ...) 로 hub 없이 음성을 띄우고
 # 연결 · 승인마다 Go2Sink (Actions) 를 새로 만든다 (12/09 22:10 실기: 인스턴스에 단 값이 붙지 않아 동작이 먼저 나감).
 SAY_HOOK = None
@@ -449,7 +452,8 @@ class Actions:
         return True
 
     def _say_wait(self, job):
-        """Caller owns the lock. 악수 · 하트: 말이 끝날 때까지 (시작이 SAY_START_S 안에 없으면 그때까지, 다 해서 SAY_MAX_S) 참.
+        """Caller owns the lock. 악수 · 하트: 말이 시작되고 SAY_LEAD_S 지날 때까지 (시작이 SAY_START_S 안에 없거나 말이 실패 ·
+        끝나면 그때까지, 다 해서 SAY_MAX_S) 참.
         처음 부를 때 말을 맡긴다. 기다린 시간은 일감 시한 (TIMEOUT_S) 에 넣지 않는다."""
         if job['action'] not in SAY_FIRST or job.get('quiet') or 'ahead' in job and job['ahead'] is None:
             return False
@@ -468,7 +472,9 @@ class Actions:
             job['deadline'] = max(job['deadline'], s.now()+SAY_MAX_S+TIMEOUT_S)
             return True
         waited = s.now() - job['say_at']
-        if ahead.done() or waited >= SAY_MAX_S or (waited >= SAY_START_S and not ahead.started()):
+        lead = ahead.lead()
+        if (ahead.done() or waited >= SAY_MAX_S or (lead is None and waited >= SAY_START_S)
+                or (lead is not None and lead >= SAY_LEAD_S)):
             job['ahead'] = None
             job['deadline'] = s.now()+TIMEOUT_S
             return False
