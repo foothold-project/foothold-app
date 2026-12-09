@@ -86,6 +86,7 @@ class Hub:
         self.lock = threading.Lock()
         self.cut = threading.Event()  # interrupt(): 지금 소리의 끝 기다림을 끊고 다음 소리를 곧바로 올린다
         self.calls = []  # (api, code) 기록 (시험 · 진단)
+        self.on_sound = None  # 올리기를 다 받음 (소리가 나기 시작함) 알림 · voice.runner 먼저 말 (악수 · 하트)
 
     def _call(self, api, param):
         assert api in ALLOWED, api
@@ -137,6 +138,11 @@ class Hub:
                                            'current_block_index': i, 'total_block_number': len(blocks)})
                 if code != 0:
                     return code
+            if self.on_sound is not None:
+                try:
+                    self.on_sound()
+                except Exception:   # noqa: BLE001 - 알림 때문에 소리를 끊지 않는다
+                    pass
             wait = len(pcm) / (2 * RATE) + self.margin_s
             if self.sleep is None:
                 if self.cut.wait(wait):

@@ -46,6 +46,12 @@ TIMEOUT_S = 2.
 # 몸 상태값 (자세 · motion_state) 이 바뀌면 한 것으로 본다 (BODY_CONFIRMED). 12/08 13:45~13:53 실기: 일어서기 · 앉기 · 엎드리기를
 # 몸이 다 했는데 회신 3104 로 「실패 · 제시간에 응답하지 않음」, 곧바로 낸 StopMove 가 인사 · 하트를 끊었다 (demo-fix-1405).
 CONFIRM_S = 3.
+# 말 먼저 → 동작 (팀장 12/09 21:52): 악수 · 하트는 그 말 (act-shake · act-heart) 을 먼저 내고 끝난 뒤에 SDK 로 보낸다. 12/09 21:3x 실기:
+# 동작 중 audiohub 가 3104 (바쁨) 로 말을 버리거나 끊었다. 말이 SAY_START_S 안에 시작하지 않으면 (바쁨 · 실패) 곧 보내고, 기다림은
+# 다 해서 SAY_MAX_S 까지. 기다리는 동안 STOP (cancel) 이 오면 일감이 없어져 보내지 않는다. say_first 는 voice.runner.attach 가 단다.
+SAY_FIRST = {'Hello': 'shake', 'Heart': 'heart'}
+SAY_START_S = 1.
+SAY_MAX_S = 5.
 # Firmware does not report action completion. Bound the accepted-motion wait
 # generously, then resume ordinary STOP retries. StandUp/StandDown retain their
 # existing posture/STOP behavior; configuration/read-only RPCs never defer STOP.
@@ -132,6 +138,7 @@ class Actions:
         self.done_generation = None
         self._result = None
         self.seen = deque(maxlen=256)
+        self.say_first = None   # (행동 이름, 요청 번호) -> 말 기다림 (voice.runner.Ahead) 또는 None
 
     @property
     def result(self):
@@ -438,6 +445,31 @@ class Actions:
         job['waiting'] = 'MOVING'
         return True
 
+    def _say_wait(self, job):
+        """Caller owns the lock. 악수 · 하트: 말이 끝날 때까지 (시작이 SAY_START_S 안에 없으면 그때까지, 다 해서 SAY_MAX_S) 참.
+        처음 부를 때 말을 맡긴다. 기다린 시간은 일감 시한 (TIMEOUT_S) 에 넣지 않는다."""
+        if job['action'] not in SAY_FIRST or job.get('quiet') or 'ahead' in job and job['ahead'] is None:
+            return False
+        s = self.sink
+        ahead = job.get('ahead')
+        if ahead is None:
+            try:
+                ahead = self.say_first(SAY_FIRST[job['action']], job['request_id']) if self.say_first is not None else None
+            except Exception:   # noqa: BLE001 - 말 때문에 동작을 잃지 않는다
+                ahead = None
+            job['ahead'] = ahead
+            if ahead is None:
+                return False
+            job['say_at'] = s.now()
+            job['deadline'] = max(job['deadline'], s.now()+SAY_MAX_S+TIMEOUT_S)
+            return True
+        waited = s.now() - job['say_at']
+        if ahead.done() or waited >= SAY_MAX_S or (waited >= SAY_START_S and not ahead.started()):
+            job['ahead'] = None
+            job['deadline'] = s.now()+TIMEOUT_S
+            return False
+        return True
+
     def human_input(self):
         """사람 이동 입력 (앱 · 조이스틱 · 음성 이동 · 폰) 이 왔다. 아직 SDK 로 나가지 않은 몸 움직이는 동작 일감보다 사람 입력이
         이긴다: MOVING 으로 끝낸다 (Codex VERIFY-SIT 1 · 2 차). 첫 다시 확인 전이든 기다리는 중이든 같다. SDK 메서드를 찾는
@@ -459,6 +491,8 @@ class Actions:
             self.poll()
             job = self.job
             if job is None or self.inflight:
+                return
+            if self._say_wait(job):
                 return
             reason = self.reason(job['lease'], job['action'], job['confirmed'])
             if self._wait_still(job, reason):

@@ -734,6 +734,24 @@ class Speaker:
                 self.pending -= 1
 
 
+# 말 먼저 → 동작 (악수 · 하트 · 팀장 12/09 21:52 · go2_direct.actions SAY_FIRST): 말이 시작된 뒤 이만큼 더 지나면 끝난 것으로 본다
+# (소리 길이 + 본체 늦음 · go2_dds.Hub.MARGIN_S 실측 최대 435 ms). 스피커 실의 끝 알림 (done) 이 먼저 오면 그것으로.
+AHEAD_PAD_S = 0.45
+
+
+class Ahead:
+    """말 하나의 시작 · 끝 (알림 실 · 스피커 실이 적고 go2_direct.actions 가 sink 실에서 읽는다)."""
+
+    def __init__(self, now):
+        self.now, self.began, self.length, self.finished = now, None, 0.0, False
+
+    def started(self):
+        return self.began is not None
+
+    def done(self):
+        return self.finished or self.began is not None and self.now() - self.began >= self.length + AHEAD_PAD_S
+
+
 class Runner:
     def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic, timeout_s=20.0,
                  local_minute=local_minute, ready_delay_s=0.0, speaker_thread=False, app_reply=None, wake_default=True):
@@ -799,6 +817,8 @@ class Runner:
         self.acting_req = None  # 마지막 동작 시작 (순정 동작 코드 밖 -> 안) 때 마지막으로 본 사용자 동작 요청 (번호, 동작)
         self.motion_last = None  # 마지막으로 본 순정 motion_state (바뀜만 셈)
         self.act_last = None     # 마지막으로 본 사용자 동작 결과의 (요청 번호, 동작)
+        self.ahead_q = deque()  # say_first 가 맡긴 말 (행동, Ahead) · 알림 실 (tick) 이 낸다
+        self.ahead_playing = None  # 스피커 실이 지금 내는 먼저 말 (본체 소리 손님의 시작 알림을 받을 것)
         self.act_spoken = deque(maxlen=16)  # 시작 말을 정한 (슬롯, 요청 번호): 한 요청에 한 번 · 그 뒤 같은 요청의 실패는 조용히
         self.act_timeout_req = None  # 시간 초과로 끝난 몸 동작 요청의 (요청 번호, 동작)
         self.ready_inflight = self.registered_inflight = self.periodic_inflight = False  # 줄에 넣고 아직 끝나지 않음
@@ -985,7 +1005,40 @@ class Runner:
         # 버리지는 않는다: 대답 동안 한 「멈춰」 는 그대로 정지 (Codex 8 차 P2).
         self.echo_until = self.now() + 0.6
 
-    def _cue(self, name, parts=None, text=None, done=None, urgent=False):
+    def say_first(self, act, request_id):
+        """go2_direct.actions 가 악수 · 하트를 보내기 전에 부른다 (sink 실 · sink 잠금 안): 곧 돌아오고 말은 알림 실이 낸다.
+        이 요청의 시작 말은 이것으로 낸 것으로 친다 (동작 뒤 _act_track 이 다시 내지 않음)."""
+        if self.speaker is None or self.closed or act not in ACT:
+            return None
+        ahead = Ahead(self.now)
+        self.act_spoken.append(('action_result', request_id.split('~')[0]))
+        self.ahead_q.append((act, ahead))
+        return ahead
+
+    def _ahead(self, act, ahead):
+        parts = ACT_PARTS.get(act, (f'act-{act}',))
+        pcm = b''.join(p for p in (self.replies.pcm(f, chime=False) for f in parts) if p is not None)
+        ahead.length = len(pcm) / (2 * WAKE_RATE)
+
+        def began():  # 스피커 실이 꺼내 내기 시작함. 본체 소리 손님이 올리기 성공을 알리면 그때를 시작으로
+            hub = getattr(self.io, 'hub', None)
+            self.ahead_playing = ahead
+            if hub is not None and hasattr(hub, 'on_sound'):
+                hub.on_sound = self._ahead_sound
+            else:
+                ahead.began = self.now()
+
+        def done(ok):
+            self.ahead_playing = None
+            ahead.finished = True
+        self._cue(f'act-{act}', parts, ACT[act], done=done, urgent=True, began=began)
+
+    def _ahead_sound(self):
+        ahead = self.ahead_playing
+        if ahead is not None and ahead.began is None:
+            ahead.began = self.now()
+
+    def _cue(self, name, parts=None, text=None, done=None, urgent=False, began=None):
         """알림 말 하나. parts: 이어 붙일 소리 이름 차례 (있는 것만 잇는다, 하나도 없으면 말하지 않음).
         done(ok): 끝난 뒤 (스피커가 거절하면 False). 파일이 없으면 곧 done(True) (낸 것으로 친다)."""
         if parts is None and name in JOINED:
@@ -1001,6 +1054,8 @@ class Runner:
         # 이 말의 메아리는 글이 똑같을 때만 버린다 (Flow.own_echo · Codex 12/07 10:06). 창은 스피커가 실제로 꺼내 낼 때부터
         # (줄에서 기다리는 동안은 닫지 않음 · Codex 12/07 b02e). 로봇 말에는 정지 낱말이 없다 (SAID · 12/07 대안 판)
         start, done = self._echo(text, pcm, done)
+        if began is not None:
+            start = (lambda echo=start: (echo is not None and echo(), began())) if start is not None else began
         log.warning('voice cue %s queued', name)  # 낸 말도 한 줄 (결과는 go2_dds 「voice play ok · failed · busy」 줄, 조정 12/03 18:28)
         if not self._play(pcm, done=done, urgent=urgent, keep=name == 'stop', start=start):
             if name not in self.missing:  # 주기 알림이 같은 줄을 되풀이하지 않게 이름마다 한 번
@@ -1536,6 +1591,8 @@ class Runner:
         """알림 말만 한 번 본다 (알림 실 · 0.2 s 마다). 마이크 실이 받아쓰기 중이어도 돈다."""
         with self.lock:
             if not self.closed:
+                while self.ahead_q:
+                    self._ahead(*self.ahead_q.popleft())
                 self._watch()
 
     def _tick_loop(self):
@@ -2295,5 +2352,9 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None, app_reply=None):
         pin(cpus, nice)  # 받아쓰기 · 말 자르기 스레드만 (명령 스레드는 여기서 생겨 같은 묶음을 물려받음)
         runner.run()
     threading.Thread(target=run, name='fh-voice', daemon=True).start()
+    # 악수 · 하트는 말 먼저 → 동작 (go2_direct.actions SAY_FIRST). Go2Hub → PhoneSink → Go2Sink.actions
+    actions = getattr(getattr(getattr(hub, 'sink', None), 'sink', None), 'actions', None)
+    if actions is not None and hasattr(actions, 'say_first'):
+        actions.say_first = runner.say_first
     log.warning('voice listening for %d name(s) via %s', len(names), env.get('FOOTHOLD_VOICE_IO', 'go2'))  # 켜짐 기록에 남게
     return runner
