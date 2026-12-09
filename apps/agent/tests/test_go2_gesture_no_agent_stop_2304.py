@@ -63,7 +63,8 @@ def test_gesture_gets_no_agent_stop_until_walk_state(action):
     tick(clock, measured, sink, frame, 1., 1013)   # 다시 서는 중
     agent_stops(sink, session, 3)
     tick(clock, measured, sink, frame, .5, 1013)
-    assert stops(normal, emergency) == []           # 몸짓 동안 StopMove · Move(0) 없음
+    # 몸짓 동안 StopMove · Move(0) 없음. 1013 에서 멈춰 몸짓이 끝나면 걸음 상태로 돌리는 StopMove 한 번만 (12/10 00:2x 실기)
+    assert stops(normal, emergency) == [('StopMove', ())]
     assert sink.actions.result['status'] not in ('FAILED',)
     tick(clock, measured, sink, frame, .3, 100)     # 걸음 상태로 돌아옴: 몸짓 유지 끝
     with sink._lock:

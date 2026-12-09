@@ -36,6 +36,7 @@ def default_action_log_path():
 
 ZERO = (0., 0., 0.)
 DEADLINE_S = .30
+GESTURE_END_STATE = 1013   # 순정 몸짓 뒤 다시 서는 상태: 여기서 멈추면 몸짓 끝 (걸음 상태 100 으로 돌려야 Move 가 먹음)
 GESTURE_POSE_WAIT_S = 3.0   # 몸짓 일감이 닫힌 뒤에도 순정 동작 상태값 (1006 등) 이 늦게 보이면 몸짓으로 잡는 시간
 FEEDBACK_MAX_AGE_S = .20
 STOP_RETRY_S = .20
@@ -261,6 +262,8 @@ class Go2Sink:
         self._operator_stop = False
         # 앱 몸짓 (악수 · 하트 등) 을 보낸 뒤 걸음 상태로 돌아오기 전: (마지막으로 일감이 돈 때, 순정 동작 상태값을 봤나)
         self._gesture_mark = None
+        self._gesture_ended = False   # 이번 몸짓의 끝 (1013 멈춤) 을 이미 봤다
+        self._gesture_recover = False   # 몸짓이 1013 에서 멈춰 끝남: 걸음 상태로 돌리는 StopMove 를 한 번 낸다 (drain)
         self._ordinary_hold = True
         self._app_control = None  # None preserves standalone adapter behavior
         self._release_until = None
@@ -538,6 +541,13 @@ class Go2Sink:
             return False
         at, seen = self._gesture_mark
         pose = self._gesture_pose()
+        sample = self._posture_sample()
+        if pose and sample.get('motion_state') == GESTURE_END_STATE and sample.get('still'):
+            # 몸짓 일감은 닫혔고 순정이 1013 에서 몸을 멈춤: 몸짓은 끝. 순정은 스스로 100 으로 돌아오지 않을 수 있어 (12/10 00:2x 실기
+            # 기지개 뒤 1013 에 머물러 방향키 · 조이스틱 무반응) 걸음 상태로 돌리는 StopMove 를 한 번 낸다 (drain).
+            if not self._gesture_ended:
+                self._gesture_ended = self._gesture_recover = True
+            return True   # 걸음 상태로 돌아올 때까지는 다른 정지 출력 없이 (돌리는 StopMove 한 번만)
         if pose:
             self._gesture_mark = (at, True)
             return True
@@ -545,7 +555,7 @@ class Go2Sink:
             # 일감은 닫혔는데 순정 동작 상태값을 아직 못 봄: 표시는 잠깐 남기되 걸음 상태 몸에는 지금 규칙 (Sports 출력
             # d055cf3f3 동일 · test_sports_parity_1209). 이 사이 1006 등이 보이면 위에서 몸짓으로 잡는다.
             return False
-        self._gesture_mark = None   # 걸음 상태로 돌아옴 (1006 → 1013 → 100)
+        self._gesture_mark, self._gesture_ended = None, False   # 걸음 상태로 돌아옴 (1006 → 1013 → 100)
         return False
 
     def _gesture_queued(self, client):
@@ -1370,6 +1380,9 @@ class Go2Sink:
                     self.lock_evidence['watchdog_input'] = input_received_at
             # Expiry cannot be undone by continuing input; only explicit unlock.
             posture_held = not self._walkable()
+            if (posture_held and velocity != ZERO and not self._human_stop and not self.gesture_running()
+                    and self._posture_sample().get('motion_state') == GESTURE_END_STATE):
+                self._gesture_recover = True   # 1013 에 머문 몸에 이동 입력: 먼저 걸음 상태로 돌린다 (drain 의 StopMove 한 번)
             if posture_held and velocity != ZERO:
                 emit("stop", "output_posture_hold")
             if velocity != ZERO:
@@ -2103,6 +2116,12 @@ class Go2Sink:
                 gap_end = sample.get('gap_end')
                 if velocity != ZERO and received is not None and gap_end is not None and received <= gap_end:
                     velocity = ZERO
+                with self._lock:
+                    self._gesture_hold()   # 몸짓 끝 (1013 멈춤) 을 본다
+                    recover, self._gesture_recover = self._gesture_recover and not self._human_stop, False
+                if recover and not self._start_route() and not self._remote_active():
+                    logging.getLogger(__name__).warning('GO2_GESTURE_END StopMove 한 번 (1013 → 걸음 상태)')
+                    self._call(self.client, 'StopMove')
                 if self._start_route():
                     # START: 순정 SDK 이동 · 정지 대신 실행기에 속도 (0 포함). 같은 관문을 지난 값만 나간다.
                     moving = (not urgent and self._posture is None and not self.actions.busy
