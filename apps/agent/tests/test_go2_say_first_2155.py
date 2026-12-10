@@ -94,10 +94,18 @@ def test_stop_while_waiting_never_sends():
 
 
 def test_other_actions_do_not_wait():
+    clock, sink, measured, frame, calls, asked, ahead = setup('Sit')
+    send(frame, 'Sit')
+    tick(clock, measured, sink, .2)
+    assert calls == ['Sit'] and asked == []
+
+
+def test_stretch_says_first_1023():
+    """12/10 10:1x 실기: 기지개 말이 동작 중 3104 로 버려짐. 기지개도 말 먼저 (팀장 10:23)."""
     clock, sink, measured, frame, calls, asked, ahead = setup('Stretch')
     send(frame, 'Stretch')
     tick(clock, measured, sink, .2)
-    assert calls == ['Stretch'] and asked == []
+    assert calls == [] and asked
 
 
 def test_runner_say_first_marks_start_spoken():

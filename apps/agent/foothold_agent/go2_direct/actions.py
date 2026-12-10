@@ -49,7 +49,7 @@ CONFIRM_S = 3.
 # 말 먼저 → 동작 (팀장 12/09 21:52): 악수 · 하트는 그 말 (act-shake · act-heart) 을 먼저 내고 끝난 뒤에 SDK 로 보낸다. 12/09 21:3x 실기:
 # 동작 중 audiohub 가 3104 (바쁨) 로 말을 버리거나 끊었다. 말이 SAY_START_S 안에 시작하지 않으면 (바쁨 · 실패) 곧 보내고, 기다림은
 # 다 해서 SAY_MAX_S 까지. 기다리는 동안 STOP (cancel) 이 오면 일감이 없어져 보내지 않는다. say_first 는 voice.runner.attach 가 단다.
-SAY_FIRST = {'Hello': 'shake', 'Heart': 'heart'}
+SAY_FIRST = {'Hello': 'shake', 'Heart': 'heart', 'Stretch': 'stretch'}   # 기지개: 12/10 10:1x 실기 동작 중 3104 로 말 버림 (팀장 승인 10:23)
 SAY_START_S = 3.
 SAY_MAX_S = 5.
 # 말이 실제로 나기 시작한 (audiohub 올리기 받음 · on_sound) 뒤 이만큼 지나 동작을 보낸다. 끝까지 기다리지 않는다
