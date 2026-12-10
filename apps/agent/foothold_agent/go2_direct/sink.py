@@ -37,6 +37,7 @@ def default_action_log_path():
 ZERO = (0., 0., 0.)
 DEADLINE_S = .30
 GESTURE_END_STATE = 1013   # 순정 몸짓 뒤 다시 서는 상태: 여기서 멈추면 몸짓 끝 (걸음 상태 100 으로 돌려야 Move 가 먹음)
+STAND_LOCK_STATE = 1002   # 순정 서서 잠금 (앱 일어서기 뒤 남음): 걸을 수 있다고 보지만 Move 가 안 먹음 (StopMove 로 100)
 GESTURE_POSE_WAIT_S = 3.0   # 몸짓 일감이 닫힌 뒤에도 순정 동작 상태값 (1006 등) 이 늦게 보이면 몸짓으로 잡는 시간
 FEEDBACK_MAX_AGE_S = .20
 STOP_RETRY_S = .20
@@ -264,6 +265,7 @@ class Go2Sink:
         self._gesture_mark = None
         self._gesture_ended = False   # 이번 몸짓의 끝 (1013 멈춤) 을 이미 봤다
         self._gesture_recover = False   # 몸짓이 1013 에서 멈춰 끝남: 걸음 상태로 돌리는 StopMove 를 한 번 낸다 (drain)
+        self._stand_lock_kicked = False   # 이번 1002 머묾에 이동 입력으로 StopMove 를 이미 냈다 (1002 를 벗어나면 drain 이 지움)
         self._ordinary_hold = True
         self._app_control = None  # None preserves standalone adapter behavior
         self._release_until = None
@@ -1383,6 +1385,11 @@ class Go2Sink:
             if (posture_held and velocity != ZERO and not self._human_stop and not self.gesture_running()
                     and self._posture_sample().get('motion_state') == GESTURE_END_STATE):
                 self._gesture_recover = True   # 1013 에 머문 몸에 이동 입력: 먼저 걸음 상태로 돌린다 (drain 의 StopMove 한 번)
+            if (not posture_held and velocity != ZERO and not self._human_stop and not self.gesture_running()
+                    and not self._stand_lock_kicked and self._posture_sample().get('motion_state') == STAND_LOCK_STATE):
+                # 12/10 09:27 실기: 앱 일어서기 뒤 1002 에 188 s 머물러 방향키 · 조이스틱 무반응 (09:31 StopMove 로 100). 1002 에 머문 몸에
+                # 이동 입력: 1013 과 같은 StopMove 한 번 (drain) 뒤 입력은 그대로 Move. 이번 1002 머묾에 한 번만.
+                self._stand_lock_kicked = self._gesture_recover = True
             if posture_held and velocity != ZERO:
                 emit("stop", "output_posture_hold")
             if velocity != ZERO:
@@ -2118,9 +2125,12 @@ class Go2Sink:
                     velocity = ZERO
                 with self._lock:
                     self._gesture_hold()   # 몸짓 끝 (1013 멈춤) 을 본다
+                    if sample.get('motion_state') != STAND_LOCK_STATE:
+                        self._stand_lock_kicked = False
                     recover, self._gesture_recover = self._gesture_recover and not self._human_stop, False
                 if recover and not self._start_route() and not self._remote_active():
-                    logging.getLogger(__name__).warning('GO2_GESTURE_END StopMove 한 번 (1013 → 걸음 상태)')
+                    logging.getLogger(__name__).warning('GO2_GESTURE_END StopMove 한 번 (%s → 걸음 상태)',
+                                                        sample.get('motion_state'))
                     self._call(self.client, 'StopMove')
                 if self._start_route():
                     # START: 순정 SDK 이동 · 정지 대신 실행기에 속도 (0 포함). 같은 관문을 지난 값만 나간다.
