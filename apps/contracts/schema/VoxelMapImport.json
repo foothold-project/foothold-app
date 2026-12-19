@@ -126,6 +126,22 @@
           "title": "Edits",
           "type": "array"
         },
+        "objects": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/MapSimObject"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Objects"
+        },
         "waypoints": {
           "items": {
             "$ref": "#/$defs/MapWaypoint"
@@ -152,9 +168,83 @@
       "title": "MapFeatures",
       "type": "object"
     },
+    "MapSimObject": {
+      "additionalProperties": false,
+      "description": "23 3D 편집 (시안 u7_5 「새 펌프 · 가로 · 세로 · 높이 · 돌림」 · 조정 12/05 00:27): 시뮬에만 있는 상자 물체.\n실기 지도 · 길찾기 · 구역에는 쓰지 않고, 이 판과 짝인 시뮬 월드를 띄울 때 바닥 위에 놓인다 (화면은 점선).",
+      "properties": {
+        "h": {
+          "exclusiveMinimum": 0,
+          "maximum": 5,
+          "title": "H",
+          "type": "number"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 40,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Name",
+          "type": "string"
+        },
+        "sx": {
+          "exclusiveMinimum": 0,
+          "maximum": 20,
+          "title": "Sx",
+          "type": "number"
+        },
+        "sy": {
+          "exclusiveMinimum": 0,
+          "maximum": 20,
+          "title": "Sy",
+          "type": "number"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "title": "Yaw",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "x",
+        "y",
+        "yaw",
+        "sx",
+        "sy",
+        "h"
+      ],
+      "title": "MapSimObject",
+      "type": "object"
+    },
     "MapVersion": {
       "additionalProperties": false,
       "properties": {
+        "area_m2": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Area M2"
+        },
         "base_version_id": {
           "anyOf": [
             {
@@ -166,6 +256,19 @@
             }
           ],
           "title": "Base Version Id"
+        },
+        "captured_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Captured On"
         },
         "copied_from_id": {
           "anyOf": [
@@ -210,6 +313,18 @@
         "image_sha256": {
           "title": "Image Sha256",
           "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
         },
         "model_floor_z": {
           "anyOf": [
@@ -257,6 +372,35 @@
           "title": "Origin",
           "type": "array"
         },
+        "origin_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "FIELD_SCAN",
+                "IMPORTED",
+                "TEST_TERRAIN"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Origin Kind"
+        },
+        "point_count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Point Count"
+        },
         "provenance": {
           "default": "HUMAN",
           "enum": [
@@ -294,6 +438,32 @@
           ],
           "title": "Source",
           "type": "string"
+        },
+        "splat_frames": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Splat Frames"
+        },
+        "splat_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Splat Sha256"
         },
         "status": {
           "enum": [
@@ -402,13 +572,40 @@
     },
     "MapZone": {
       "additionalProperties": false,
-      "if": {
-        "properties": {
-          "type": {
-            "const": "NO_GO"
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "NO_GO"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "max_speed_mps"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "AREA"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "max_speed_mps"
+              ]
+            }
           }
         }
-      },
+      ],
       "properties": {
         "id": {
           "maxLength": 128,
@@ -460,7 +657,8 @@
         "type": {
           "enum": [
             "NO_GO",
-            "SLOW"
+            "SLOW",
+            "AREA"
           ],
           "title": "Type",
           "type": "string"
@@ -472,13 +670,6 @@
         "name",
         "polygon"
       ],
-      "then": {
-        "not": {
-          "required": [
-            "max_speed_mps"
-          ]
-        }
-      },
       "title": "MapZone",
       "type": "object"
     },

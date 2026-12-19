@@ -29,6 +29,7 @@ def test_legacy_and_new_readouts():
 @pytest.mark.parametrize('field,change', [
     ('joints', {'positions': [0.] * 11}), ('joints', {'positions': [True] * 12}),
     ('joints', {'positions': [float('nan')] * 12}), ('joints', {'names': ['FR_hip_joint'] * 12}),
+    ('joints', {'positions': [0.] * 11 + [45.]}), ('joints', {'positions': [-6.3] + [0.] * 11}),
     ('quaternion', {'wxyz': [0.] * 4}), ('quaternion', {'received_at': 'bad'}),
     ('position', {'xyz': [float('inf')] * 3}), ('position', {'origin': 'MAP'}),
 ])
@@ -57,3 +58,10 @@ def test_invalid_or_empty_temperature_preserves_legacy_state(change):
     data = replay_info()
     info = Go2RobotInfo(**data, temperature={**temperature_sample(), **change})
     assert info.model_dump(mode='json') == data
+
+
+def test_joint_positions_within_one_turn_are_kept():
+    """Go2 joint ranges (rear thigh up to about 4.54 rad, calf down to about -2.72) pass unchanged."""
+    data = deepcopy(replay_info())
+    data['joints']['positions'] = [0.1, 0.8, -1.5, -0.1, 4.54, -2.72, 0., 1., -0.84, 6.28, -6.28, 0.]
+    assert Go2RobotInfo(**data).model_dump(mode='json')['joints']['positions'] == data['joints']['positions']

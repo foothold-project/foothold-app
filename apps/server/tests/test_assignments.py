@@ -9,7 +9,8 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from apps.server.fh_server import api
-from apps.server.fh_server.models import Approval, Assignment, Event, Notification, Robot, Scenario, ScenarioVersion
+from apps.server.fh_server.models import Approval, Assignment, Event, MapVersion, Notification, Robot, Scenario, ScenarioVersion
+from apps.server.fh_server.ui1_factory import APPROVED_SHA, SIMULATOR_SHA
 from .test_maps import P, auth, maps, tree, upload, save
 from .legacy_approvals import pending_assignment
 
@@ -36,6 +37,66 @@ def listing(http, headers, **params):
     response = http.get(P + '/assignments', headers=headers, params=params)
     assert response.status_code == 200, response.text
     return response.json()['items']
+
+
+@pytest.fixture
+def factory_demo_revision(maps, seeded):
+    http, admin, _ = maps
+    demo, _, _, old_map = scenario(http, admin)
+    ordinary, approved_floor, _, approved_map = scenario(http, admin)
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        with Session(engine) as db, db.begin():
+            old = db.get(MapVersion, UUID(old_map['id']))
+            old.provenance, old.image_sha256 = 'SIMULATION', SIMULATOR_SHA
+    finally:
+        engine.dispose()
+    path = P + '/scenarios/' + demo['id']
+    current = http.get(path, headers=admin)
+    points = [dict(point, floor_id=approved_floor, map_version_id=approved_map['id']) for point in demo['waypoints']]
+    revised = http.put(path, headers={**admin, 'If-Match': current.headers['etag']},
+        json={'name': demo['name'], 'waypoints': points, 'finish': demo['finish'], 'notes': demo['notes']})
+    assert revised.status_code == 200, revised.text
+    return revised.json(), ordinary, UUID(approved_map['id'])
+
+
+def mark_ui1_yard(seeded, version_id):
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        with Session(engine) as db, db.begin():
+            db.get(MapVersion, version_id).image_sha256 = APPROVED_SHA
+    finally:
+        engine.dispose()
+
+
+def test_factory_demo_map_revision_stays_simulation_only(maps, seeded, factory_demo_revision):
+    http, admin, _ = maps
+    revised, ordinary, map_id = factory_demo_revision
+    mark_ui1_yard(seeded, map_id)
+    real = seeded['robots']['mine']
+    refused = assignment(http, admin, revised, real)
+    assert refused.status_code == 409 and refused.json()['error']['code'] == 'SIM_SCENARIO_NO_ASSIGN'
+    assert assignment(http, admin, ordinary, real).status_code == 201
+
+
+def test_pending_real_assignment_to_relocated_factory_demo_becomes_stale(maps, seeded, factory_demo_revision):
+    http, admin, _ = maps
+    revised, ordinary, map_id = factory_demo_revision
+    operator = auth(http, 'one')
+    real = seeded['robots']['mine']
+    # Restore requests from before the yard pairing rule took effect.
+    restricted = pending_assignment(http, operator, revised, real)
+    allowed = pending_assignment(http, operator, ordinary, real)
+    mark_ui1_yard(seeded, map_id)
+
+    path = P + '/approvals/' + restricted['approval_id']
+    refused = http.post(path + '/approve', headers=admin)
+    assert refused.status_code == 409 and refused.json()['error']['code'] == 'APPROVAL_STALE', refused.text
+    assert http.get(path, headers=operator).json()['status'] == 'STALE'
+    approved = http.post(P + '/approvals/' + allowed['approval_id'] + '/approve', headers=admin)
+    assert approved.status_code == 200 and approved.json()['status'] == 'APPROVED', approved.text
+    states = {row['id']: row['status'] for row in listing(http, operator, archived=True)}
+    assert states == {restricted['id']: 'REJECTED', allowed['id']: 'ACTIVE'}
 
 
 def test_direct_pending_preview_decisions_notifications_and_history(maps, seeded):
@@ -152,8 +213,8 @@ def test_stale_four_causes_commits_terminal_decision(maps, seeded, change):
             conn.execute(text('UPDATE scenarios SET archived_at=now() WHERE id=:id'), {'id': value['id']})
         engine.dispose()
     elif change == 'owner':
-        http.patch(P + '/robots/' + str(seeded['robots']['mine']), headers=one,
-            json={'owner_user_id': str(seeded['users']['two'])})
+        assert http.patch(P + '/robots/' + str(seeded['robots']['mine']), headers=admin,  # 담당 바꾸기는 총괄만 (A9)
+            json={'owner_user_id': str(seeded['users']['two'])}).status_code == 200
     elif change == 'map':
         # A different Upload remains incompatible; annotation-only changes have
         # their own pending-preservation acceptance test in test_zones.py.

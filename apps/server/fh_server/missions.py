@@ -11,12 +11,14 @@ from .maps import bounded_features, within_map
 from .models import Floor, FloorConnector, MapVersion, Mission, MissionVersion, Robot, RobotDevice, Scenario, ScenarioVersion, now
 from .resource_archive import require_unused, visible_version
 from .robots import reported_devices
-from .runs import execution_capabilities
+from .runs import execution_capabilities, rehearsal_maps
 from .scenario_targets import site_purposes
 from .zones import inside_polygon
 
 DEVICE_KINDS = {'rgb': 'CAMERA_RGB', 'depth': 'CAMERA_DEPTH', 'lidar': 'LIDAR', 'battery': 'BATTERY'}
-LABELS = {'PHOTO': '사진 찍기', 'WAIT': '대기', 'OPERATOR_CONFIRM': '운영자 확인', 'SENSOR_LOG': '센서 값 기록'}
+LABELS = {'PHOTO': '사진 찍기', 'WAIT': '대기', 'OPERATOR_CONFIRM': '운영자 확인', 'SENSOR_LOG': '센서 값 기록',
+          'GAIT_SWITCH': '걷기 모드 바꾸기', 'GAS_MEASURE': '가스 측정 (상위)'}
+PHYSICAL_UNSUPPORTED = ('OPERATOR_CONFIRM', 'SENSOR_LOG', 'GAIT_SWITCH', 'GAS_MEASURE')
 
 
 def requirements(step):
@@ -57,7 +59,7 @@ def preview(db, user, body, fail):
     for i, point in enumerate(body.waypoints):
         mission = missions.get(point.mission_id)
         version = mission_versions.get((point.mission_id, point.mission_version))
-        if mission is None or mission.archived_at is not None or version is None:
+        if mission is None or mission.archived_at is not None or mission.sim_history or version is None:
             fail(422, 'PRECHECK_FAILED', '사용할 수 있는 임무 판을 선택하세요.', {'elements': [f'waypoints.{i}.mission_version']})
         if point.wait_s is not None and not any(step['action'] == 'WAIT' for step in version.steps):
             fail(422, 'PRECHECK_FAILED', '이 할 일에는 대기 단계가 없습니다.', {'elements': [f'waypoints.{i}.wait_s']})
@@ -213,28 +215,45 @@ def install(app, DB, Identity, fail, authorize, event, page):
         db.flush()
         return serialize(db, row, snapshot)
 
-    def archive(db, user, model, identifier):
+    def archive(db, user, model, identifier, release=False):
         authorize(user, 'O')
+        # 배정 풀고 삭제(img14): 배정 해제와 휴지통 이동을 한 거래로 · 잠금 차례상 배정을 먼저(시나리오는 그 뒤)
+        released = []
+        if release and model is Scenario:
+            current = db.scalar(select(Scenario.archived_at).where(Scenario.org_id == user.org_id, Scenario.id == identifier))
+            if current is None:
+                from .assignments import release_for_scenario
+                released = release_for_scenario(db, user, identifier, fail)
         row = own(db, user, model, identifier, lock=True)
         if row.archived_at is None:
             if model is Scenario:
                 require_unused(db, user.org_id, fail, scenario=row)
             row.archived_at, row.version = now(), row.version + 1
             event(db, user.org_id, 'MISSION_ARCHIVED' if model is Mission else 'SCENARIO_ARCHIVED', user.id,
-                {'id': str(row.id), 'name': row.name, 'number': row.latest_version})
+                {'id': str(row.id), 'name': row.name, 'number': row.latest_version, **({'released_assignments': released} if released else {})})
 
     def tagged(response, value):
         response.headers['ETag'] = f'"{value.version}"'
         return value
 
     @app.get('/api/v1/actions', response_model=list[C.Action])
-    def actions(auth: Identity, db: DB, robot_id: UUID | None = None):
-        devices = None
+    def actions(auth: Identity, db: DB, robot_id: UUID | None = None, map_version_id: UUID | None = None):
+        if map_version_id is not None and robot_id is None:
+            fail(422, 'PRECHECK_FAILED', '지도 판과 함께 로봇을 선택하세요.')
+        devices, simulation, map_reason = None, False, None
         if robot_id is not None:
             robot = db.scalar(select(Robot).where(Robot.id == robot_id, Robot.org_id == auth[0].org_id, Robot.archived_at.is_(None)))
             if robot is None:
                 fail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
             authorize(auth[0], 'ROBOT_READ', robot)
+            simulation = robot.simulation is True
+            if map_version_id is not None:
+                version = db.scalar(select(MapVersion).where(MapVersion.org_id == auth[0].org_id,
+                                                             MapVersion.id == map_version_id))
+                if version is None:
+                    fail(404, 'NOT_FOUND', '지도 판을 찾을 수 없습니다.')
+                if simulation and not rehearsal_maps(db, robot, [(version.floor_id, version.id)], lambda *_: None):
+                    map_reason = '선택한 시뮬 로봇과 연결된 승인 지도가 없습니다'
             devices = reported_devices(app.state.realtime, str(robot.id))
             if devices is None:
                 devices = [dict(kind=d.kind, state=d.state) for d in db.scalars(select(RobotDevice).where(
@@ -242,7 +261,11 @@ def install(app, DB, Identity, fail, authorize, event, page):
                 if not devices and robot.last_seen_at is None:
                     devices = None
         caps = execution_capabilities(app.state.realtime, robot_id) if robot_id else None
+        physical_robot = robot_id is not None and not simulation
+
         def unavailable(required, capability=None):
+            if map_reason:
+                return map_reason
             reason = None
             if capability is not None:
                 if capability == 'photo.depth':
@@ -260,22 +283,28 @@ def install(app, DB, Identity, fail, authorize, event, page):
             return reason
         items = []
         for key, label in LABELS.items():
+            physical_reason = (f'실기 임무에서 {label}을 지원하지 않습니다'
+                               if physical_robot and key in PHYSICAL_UNSUPPORTED else None)
             step = C.MissionStep(action=key)
             options = []
-            parameter = {'PHOTO': 'camera', 'SENSOR_LOG': 'device'}.get(key)
+            parameter = {'PHOTO': 'camera', 'SENSOR_LOG': 'device', 'GAIT_SWITCH': 'gait', 'GAS_MEASURE': 'spot'}.get(key)
             if parameter is not None:
                 for value in get_args(C.ACTION_PARAMS[key].model_fields[parameter].annotation):
-                    required = requirements(C.MissionStep(action=key, params={parameter: value}))
-                    reason = unavailable(required, 'photo.' + value if key == 'PHOTO' else None)
+                    choice = C.MissionStep(action=key, params={parameter: value})
+                    required = requirements(choice)
+                    capability = C.mission_capabilities([choice])[0] if simulation or key == 'PHOTO' else None
+                    reason = physical_reason or unavailable(required, capability)
                     options.append(C.ActionOption(param=parameter, value=value, requires=required,
                         available=reason is None, why_unavailable=reason))
                 # Only unconditional requirements belong on the action itself.
                 required = sorted(set.intersection(*(set(o.requires) for o in options)))
-                reason = None if any(o.available for o in options) else '; '.join(
-                    f'{option.value}: {option.why_unavailable}' for option in options)
+                reason = physical_reason
+                if reason is None and not any(o.available for o in options):
+                    reason = '; '.join(f'{option.value}: {option.why_unavailable}' for option in options)
             else:
                 required = requirements(step)
-                reason = unavailable(required, 'wait' if key == 'WAIT' else None)
+                capability = C.mission_capabilities([step])[0] if simulation or key == 'WAIT' else None
+                reason = physical_reason or unavailable(required, capability)
             items.append(C.Action(key=key, label=label, params=step.params, requires=required,
                 available=reason is None, why_unavailable=reason, options=options))
         return items
@@ -283,7 +312,7 @@ def install(app, DB, Identity, fail, authorize, event, page):
     @app.get('/api/v1/missions', response_model=C.MissionList)
     def missions(auth: Identity, db: DB, archived: bool = False,
                  limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None):
-        query = select(Mission).where(Mission.org_id == auth[0].org_id)
+        query = select(Mission).where(Mission.org_id == auth[0].org_id, Mission.sim_history.is_(False))
         if not archived:
             query = query.where(Mission.archived_at.is_(None))
         return page(db, query, Mission, limit, cursor, None, serialize_many=batch)
@@ -311,13 +340,29 @@ def install(app, DB, Identity, fail, authorize, event, page):
         archive(db, auth[0], Mission, identifier)
 
     @app.post('/api/v1/scenarios/preview', response_model=C.ScenarioPreview)
-    def scenario_preview(body: C.ScenarioWrite, auth: Identity, db: DB):
-        return preview(db, auth[0], body, fail)
+    def scenario_preview(body: C.ScenarioWrite, auth: Identity, db: DB, simulation_robot_id: UUID | None = None):
+        result = preview(db, auth[0], body, fail)
+        if simulation_robot_id is None:
+            return result
+        user = auth[0]
+        robot = db.scalar(select(Robot).where(Robot.org_id == user.org_id, Robot.id == simulation_robot_id,
+                                              Robot.archived_at.is_(None), Robot.simulation.is_(True)))
+        if robot is None or (user.role != 'ORG_ADMIN' and robot.owner_user_id != user.id):
+            fail(404, 'NOT_FOUND', '예행에 사용할 시뮬 로봇을 찾을 수 없습니다.')
+        points = [*body.waypoints]
+        if body.finish.target is not None:
+            points.append(body.finish.target)
+        blockers = {}
+        def add_blocker(code, floor, _message):
+            blockers[code, floor] = C.RehearsalBlocker(code=code, floor_id=floor)
+
+        rehearsal_maps(db, robot, dict.fromkeys((p.floor_id, p.map_version_id) for p in points), add_blocker)
+        return result.model_copy(update={'rehearsal_blockers': list(blockers.values())})
 
     @app.get('/api/v1/scenarios', response_model=C.ScenarioList)
     def scenarios(auth: Identity, db: DB, mine: bool = False, floor_id: UUID | None = None, archived: bool = False,
                   limit: Annotated[int, Query(ge=1, le=100)] = 50, cursor: str | None = None):
-        query = select(Scenario).where(Scenario.org_id == auth[0].org_id)
+        query = select(Scenario).where(Scenario.org_id == auth[0].org_id, Scenario.sim_history.is_(False))
         if not archived:
             query = query.where(Scenario.archived_at.is_(None), Scenario.id.in_(
                 select(ScenarioVersion.scenario_id).where(ScenarioVersion.org_id == auth[0].org_id,
@@ -358,5 +403,5 @@ def install(app, DB, Identity, fail, authorize, event, page):
         return tagged(response, save(db, auth[0], body, Scenario, row))
 
     @app.delete('/api/v1/scenarios/{identifier}', status_code=204)
-    def delete_scenario(identifier: UUID, auth: Identity, db: DB):
-        archive(db, auth[0], Scenario, identifier)
+    def delete_scenario(identifier: UUID, auth: Identity, db: DB, release_assignments: bool = False):
+        archive(db, auth[0], Scenario, identifier, release_assignments)

@@ -17,7 +17,7 @@ def test_simulation_projection_boundaries(vx, vy, wz):
     requested = (vx, vy, wz)
     axes, clipped = project_velocity(*requested, simulation=True)
     result, reason = simulation_velocity(*axes)
-    expected = requested if requested == Z or (-.3 <= vx <= 1.5 and -.3 <= vy <= .3 and -.5 <= wz <= .5) else Z
+    expected = requested if requested == Z or (-1.5 <= vx <= 1.5 and -.5 <= vy <= .5 and -1.2 <= wz <= 1.2) else Z
     assert result == expected
     assert axes == requested  # no hidden clipping or quantization before Core
     assert clipped is (expected != requested)
@@ -94,7 +94,7 @@ def test_simulation_release_stop_and_deadman_preserve_existing_gates(h):
     h.clock.t = .30001
     h.hub.tick()
     assert h.outputs[-1].velocity == Z and h.hub.session.core.need_neutral
-    assert h.cmd(owner, 1)['applied'] == list(Z)
+    assert h.cmd(owner, 1)['applied'] == list(Z)  # 12/06 NOLATCH4: 입력 공백으로 섰으면 중립 한 번 뒤에만
     h.cmd(owner, 0)
     assert h.cmd(owner, 1)['applied'] == [1, 0, 0]
     h.send(owner, 'stop')

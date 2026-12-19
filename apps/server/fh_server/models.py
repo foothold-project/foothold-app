@@ -1,9 +1,9 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import re
 from uuid import UUID, uuid4
 
 from sqlalchemy import event as sa_event
-from sqlalchemy import BigInteger, Boolean, Computed, Float, Integer, CheckConstraint, DateTime, ForeignKeyConstraint, Index, LargeBinary, Text, UniqueConstraint, func, text
+from sqlalchemy import BigInteger, Boolean, Computed, Date, Float, Integer, CheckConstraint, DateTime, ForeignKeyConstraint, Index, LargeBinary, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID as PGUUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -34,11 +34,13 @@ class User(Tenant, Base):
         ForeignKeyConstraint(['org_id'], ['organizations.id']),
         UniqueConstraint('org_id', 'id'),
         CheckConstraint("role IN ('ORG_ADMIN','OPERATOR')", name='user_role'),
+        CheckConstraint("lease_site IN ('factory','tunnel','overseas')", name='users_lease_site'),
     )
     id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True, default=uuid4, server_default=text("gen_random_uuid()"))
     username: Mapped[str] = mapped_column(Text)
     display_name: Mapped[str] = mapped_column(Text)
     role: Mapped[str] = mapped_column(Text)
+    lease_site: Mapped[str | None] = mapped_column(Text)
     password_hash: Mapped[str] = mapped_column(Text)
     locked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     notify_prefs: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
@@ -73,10 +75,23 @@ class Session(Tenant, Base):
 
 class Robot(Tenant, Base):
     simulation: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    history_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    # Demo robots run the day cycle in simulation; real robots stay false (0039).
+    demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    equipment_tier: Mapped[str | None] = mapped_column(Text)  # 'STANDARD' | 'UPPER' | null, admin-set display attribute
+    shift_group: Mapped[str] = mapped_column(Text, default='ON_DUTY', server_default=text("'ON_DUTY'"))  # 'ON_DUTY' | 'STANDBY', 운용 조 (12/02)
+    shift_crew: Mapped[str | None] = mapped_column(Text)  # 'DAY' | 'NIGHT' | null, 교대에 드는 조 (12/03, shift.py)
+    default_gait: Mapped[str | None] = mapped_column(Text)  # GaitName | null, robot settings default (0043)
+    disconnected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # sim 「연결 끊기」 (0044)
+    sim_rehearsal_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 임시 예행 로봇의 마지막 화면 신호 · null = 보통 로봇 (sim_rehearsal_1203)
+    max_speed_mps: Mapped[float | None] = mapped_column(Float)  # per-robot planar speed cap, simulation only (0047)
+    charge_pose: Mapped[dict | None] = mapped_column(JSONB)  # ChargePose {floor_id, x, y, yaw} | null, 복귀 끝 자리 (0048)
+    map_alignment: Mapped[dict | None] = mapped_column(JSONB)  # operator placement on an approved map version
     sim_generation: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text('0'))
     sim_state: Mapped[str] = mapped_column(Text, default='IDLE', server_default=text("'IDLE'"))
     # Keep simulation bookkeeping out of existing full Robot reads.
     sim_world_id: Mapped[str | None] = mapped_column(Text, deferred=True)
+    lease_site: Mapped[str | None] = mapped_column(Text)
     sim_manager_instance_id: Mapped[UUID | None] = mapped_column(PGUUID)
     __tablename__ = 'robots'
     __table_args__ = (
@@ -90,6 +105,17 @@ class Robot(Tenant, Base):
         UniqueConstraint('org_id', 'id'),
         ForeignKeyConstraint(['org_id', 'last_floor_id'], ['floors.org_id', 'floors.id'], name='robots_last_floor_fk'),
         CheckConstraint("last_floor_source IN ('HUMAN','AUTO')", name='floor_source'),
+        CheckConstraint('simulation OR NOT demo', name='robot_demo_simulation'),
+        CheckConstraint("lease_site IN ('factory','tunnel','overseas')", name='robots_lease_site'),
+        CheckConstraint("NOT history_only OR (simulation AND NOT demo AND archived_at IS NOT NULL "
+                        "AND serial IS NULL AND sim_state = 'IDLE')", name='robot_history_only'),
+        Index('robots_history_org_name', 'org_id', 'name', unique=True, postgresql_where=text('history_only')),
+        CheckConstraint("equipment_tier IS NULL OR equipment_tier IN ('STANDARD','UPPER')", name='robot_equipment_tier'),
+        CheckConstraint("shift_group IN ('ON_DUTY','STANDBY')", name='robot_shift_group'),
+        CheckConstraint("shift_crew IS NULL OR shift_crew IN ('DAY','NIGHT')", name='robot_shift_crew'),
+        CheckConstraint('sim_rehearsal_at IS NULL OR simulation', name='robot_rehearsal_sim'),
+        CheckConstraint("default_gait IS NULL OR default_gait IN ('classic','sport','start','ame2')", name='robot_default_gait'),
+        CheckConstraint('max_speed_mps IS NULL OR (simulation AND max_speed_mps > 0 AND max_speed_mps <= 1.5)', name='robot_max_speed'),
     )
     id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True, default=uuid4, server_default=text("gen_random_uuid()"))
     name: Mapped[str] = mapped_column(Text)
@@ -126,6 +152,30 @@ class Pairing(Tenant, Base):
     consumed: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class PairingOffer(Tenant, Base):
+    """Phone-shown QR offer (u08). Holds no robot credential; the key stays on pairings."""
+    __tablename__ = 'pairing_offers'
+    __table_args__ = (
+        ForeignKeyConstraint(['org_id'], ['organizations.id']),
+        ForeignKeyConstraint(['org_id', 'created_by'], ['users.org_id', 'users.id']),
+        ForeignKeyConstraint(['pairing_id'], ['pairings.id'], ondelete='SET NULL'),
+        UniqueConstraint('code_hash'),
+        CheckConstraint("state IN ('WAITING','READ','PAIRED','EXPIRED','FAILED')", name='pairing_offer_state'),
+        Index('pairing_offers_creator', 'org_id', 'created_by'),
+    )
+    id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True, default=uuid4)
+    created_by: Mapped[UUID] = mapped_column(PGUUID)
+    code_hash: Mapped[bytes] = mapped_column(LargeBinary)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    state: Mapped[str] = mapped_column(Text, default='WAITING')
+    robot_serial: Mapped[str | None] = mapped_column(Text)
+    pairing_id: Mapped[UUID | None] = mapped_column(PGUUID)
+    robot_id: Mapped[UUID | None] = mapped_column(PGUUID)
+    wifi_stage: Mapped[str | None] = mapped_column(Text, nullable=True)
+    wifi_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    wifi_only: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
 class PairingRate(Tenant, Base):
     __tablename__ = 'pairing_rates'
     __table_args__ = (ForeignKeyConstraint(['org_id'], ['organizations.id']),)
@@ -159,6 +209,11 @@ class Event(Tenant, Base):
     run_id: Mapped[UUID | None] = mapped_column(PGUUID)
     approval_id: Mapped[UUID | None] = mapped_column(PGUUID)
     data: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
+    # S8 (0046): stable code + flat params that rebuild `message`; null on rows written before.
+    # evaluates_none keeps an unset code out of the INSERT (as JSONB already is): migrations
+    # 0027/0028 add events with this model before 0046 creates the column.
+    message_code: Mapped[str | None] = mapped_column(Text().evaluates_none())
+    message_params: Mapped[dict | None] = mapped_column(JSONB)
 
 
 # #552 records tab: a failure code is never stored below WARN, whoever wrote it.
@@ -223,12 +278,49 @@ class Notification(Tenant, Base):
     title: Mapped[str] = mapped_column(Text)
     body: Mapped[str] = mapped_column(Text)
     link: Mapped[str] = mapped_column(Text)
+    # S8 (0046): title code and the event's message code/params beside the Korean title/body.
+    # evaluates_none (as Event.message_code): an unset code stays out of the INSERT, so code
+    # that runs before 0046 never names these columns. Writers pass them only when they have a value.
+    title_code: Mapped[str | None] = mapped_column(Text().evaluates_none())
+    message_code: Mapped[str | None] = mapped_column(Text().evaluates_none())
+    message_params: Mapped[dict | None] = mapped_column(JSONB)
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
 
 
 Index('notifications_user_created_id', Notification.user_id, Notification.created_at.desc(), Notification.id.desc())
 Index('notifications_user_unread', Notification.user_id, postgresql_where=text('read_at IS NULL'))
+
+
+class PushSubscription(Tenant, Base):
+    __tablename__ = 'push_subscriptions'
+    __table_args__ = (
+        ForeignKeyConstraint(['org_id', 'user_id'], ['users.org_id', 'users.id'], ondelete='CASCADE'),
+        ForeignKeyConstraint(['session_id'], ['sessions.id'], ondelete='CASCADE'),
+    )
+    id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(PGUUID)
+    session_id: Mapped[UUID] = mapped_column(PGUUID)
+    endpoint: Mapped[str] = mapped_column(Text, unique=True)
+    keys: Mapped[dict] = mapped_column(JSONB)
+
+
+Index('push_subscriptions_owner', PushSubscription.org_id, PushSubscription.user_id)
+
+
+class PushDelivery(Tenant, Base):
+    __tablename__ = 'push_deliveries'
+    __table_args__ = (
+        ForeignKeyConstraint(['subscription_id'], ['push_subscriptions.id'], ondelete='CASCADE'),
+        ForeignKeyConstraint(['notification_id'], ['notifications.id'], ondelete='CASCADE'),
+    )
+    subscription_id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True)
+    notification_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+Index('push_deliveries_due', PushDelivery.org_id, PushDelivery.next_attempt_at)
 
 
 class LeaseLog(Tenant, Base):
@@ -239,6 +331,7 @@ class LeaseLog(Tenant, Base):
         ForeignKeyConstraint(['org_id', 'user_id'], ['users.org_id', 'users.id']),
         ForeignKeyConstraint(['org_id', 'other_user_id'], ['users.org_id', 'users.id']),
         CheckConstraint("op IN ('TAKE','RELEASE','REQUEST','ACCEPT','DECLINE','TIMEOUT','EXPIRE','RUN_TAKE','RUN_PAUSE_TAKEOVER')", name='lease_log_op'),
+        CheckConstraint("duration IS NULL OR duration IN ('URGENT','H1','TODAY','PERMANENT')", name='lease_log_duration'),
     )
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     robot_id: Mapped[UUID] = mapped_column(PGUUID)
@@ -247,6 +340,8 @@ class LeaseLog(Tenant, Base):
     other_user_id: Mapped[UUID | None] = mapped_column(PGUUID)
     session_id: Mapped[UUID | None] = mapped_column(PGUUID)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
+    duration: Mapped[str | None] = mapped_column(Text)  # 조종권 기간 (A4, 0050)
+    end_reason: Mapped[str | None] = mapped_column(Text)  # RELEASE · EXPIRE 의 까닭 (0050)
 
 
 Index('lease_log_org_robot_at', LeaseLog.org_id, LeaseLog.robot_id, LeaseLog.at.desc())
@@ -272,10 +367,17 @@ class Site(Tenant, Base):
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __tablename__ = 'sites'
     __table_args__ = (ForeignKeyConstraint(['org_id'], ['organizations.id']), UniqueConstraint('org_id', 'id'),
-        CheckConstraint("purpose IN ('SIM','REAL')", name='site_purpose'))
+        CheckConstraint("purpose IN ('SIM','REAL')", name='site_purpose'),
+        CheckConstraint("region IS NULL OR region IN ('DOMESTIC','OVERSEAS','TEST')", name='site_region'),
+        CheckConstraint('scan_plan IS NULL OR char_length(scan_plan) BETWEEN 1 AND 64', name='site_scan_plan'),
+        CheckConstraint('sort_order IS NULL OR sort_order BETWEEN 0 AND 100000', name='site_sort_order'))
     id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True, default=uuid4, server_default=text("gen_random_uuid()"))
     name: Mapped[str] = mapped_column(Text)
     purpose: Mapped[str] = mapped_column(Text, default='REAL', server_default=text("'REAL'"))
+    # Map tab display (0042): null = not shown.
+    region: Mapped[str | None] = mapped_column(Text)
+    scan_plan: Mapped[str | None] = mapped_column(Text)
+    sort_order: Mapped[int | None] = mapped_column(Integer)
 
 
 class Building(Tenant, Base):
@@ -360,6 +462,10 @@ class MapVersion(Tenant, Base):
         CheckConstraint("source IN ('SLAM','EDIT','ROLLBACK','IMPORT')", name='map_version_source'),
         CheckConstraint('(model_path IS NULL) = (model_sha256 IS NULL) AND (model_sha256 IS NULL OR length(model_sha256) = 32)',
                         name='map_version_model'),
+        CheckConstraint('point_count IS NULL OR point_count BETWEEN 0 AND 1000000000000', name='map_version_point_count'),
+        CheckConstraint("area_m2 IS NULL OR (area_m2 > 0 AND area_m2 <= 100000000)", name='map_version_area'),
+        CheckConstraint("origin_kind IS NULL OR origin_kind IN ('FIELD_SCAN','IMPORTED','TEST_TERRAIN')", name='map_version_origin_kind'),
+        CheckConstraint('label IS NULL OR char_length(label) BETWEEN 1 AND 32', name='map_version_label'),
     )
     id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True, default=uuid4, server_default=text("gen_random_uuid()"))
     floor_id: Mapped[UUID] = mapped_column(PGUUID)
@@ -382,6 +488,12 @@ class MapVersion(Tenant, Base):
     # Optional indoor 3D model (GLB); display only, attachable after insert.
     model_path: Mapped[str | None] = mapped_column(Text)
     model_sha256: Mapped[bytes | None] = mapped_column(LargeBinary)
+    # Display facts (0042); updatable like the model columns, never the snapshot.
+    point_count: Mapped[int | None] = mapped_column(BigInteger)
+    area_m2: Mapped[float | None] = mapped_column(Float)
+    origin_kind: Mapped[str | None] = mapped_column(Text)
+    label: Mapped[str | None] = mapped_column(Text)
+    captured_on: Mapped[date | None] = mapped_column(Date)
     created_by: Mapped[UUID] = mapped_column(PGUUID)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
 
@@ -415,12 +527,13 @@ class Approval(Tenant, Base):
         ForeignKeyConstraint(['org_id', 'map_target_id'], ['map_versions.org_id', 'map_versions.id'], name='approval_map_target_fk'),
         ForeignKeyConstraint(['org_id', 'assignment_target_id'], ['assignments.org_id', 'assignments.id'], name='approval_assignment_target_fk', use_alter=True),
         ForeignKeyConstraint(['org_id', 'base_ref_id'], ['map_versions.org_id', 'map_versions.id']),
+        ForeignKeyConstraint(['org_id', 'assignee_id'], ['users.org_id', 'users.id'], name='approval_assignee_fk'),
         UniqueConstraint('org_id', 'id'),
-        CheckConstraint("kind IN ('MAP_REVISION','MAP_ROLLBACK','SCENARIO_ASSIGNMENT')", name='approval_kind'),
+        CheckConstraint("kind IN ('MAP_REVISION','MAP_ROLLBACK','SCENARIO_ASSIGNMENT','LEASE_REQUEST')", name='approval_kind'),
         CheckConstraint("status IN ('PENDING','APPROVED','REJECTED','CANCELED','STALE')", name='approval_status'),
-        CheckConstraint("(kind IN ('MAP_REVISION','MAP_ROLLBACK') AND target_type = 'map_version') OR (kind = 'SCENARIO_ASSIGNMENT' AND target_type = 'assignment' AND base_ref_id IS NULL)", name='approval_target_type'),
+        CheckConstraint("(kind IN ('MAP_REVISION','MAP_ROLLBACK') AND target_type = 'map_version') OR (kind = 'SCENARIO_ASSIGNMENT' AND target_type = 'assignment' AND base_ref_id IS NULL) OR (kind = 'LEASE_REQUEST' AND target_type = 'robot' AND base_ref_id IS NULL)", name='approval_target_type'),
         CheckConstraint("(base_ref_id IS NULL AND base_ref_type IS NULL) OR (base_ref_id IS NOT NULL AND base_ref_type IS NOT NULL AND base_ref_type = 'map_version')", name='approval_base_ref'),
-        CheckConstraint("status != 'REJECTED' OR (decision_comment IS NOT NULL AND decision_comment ~ '[^[:space:]]')", name='approval_reject_reason'),
+        CheckConstraint("status != 'REJECTED' OR kind = 'LEASE_REQUEST' OR (decision_comment IS NOT NULL AND decision_comment ~ '[^[:space:]]')", name='approval_reject_reason'),
         CheckConstraint("(status = 'PENDING' AND decided_at IS NULL AND decider_id IS NULL) OR (status != 'PENDING' AND decided_at IS NOT NULL AND decider_id IS NOT NULL)", name='approval_decision'),
         Index('approvals_org_status_created', 'org_id', 'status', 'created_at'),
         Index('approvals_requester_status', 'requester_id', 'status'),
@@ -443,6 +556,9 @@ class Approval(Tenant, Base):
     emergency: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # LEASE_REQUEST (0048): the robot's assignee when asked; duration is the request-length slot (unused, null).
+    assignee_id: Mapped[UUID | None] = mapped_column(PGUUID)
+    duration: Mapped[str | None] = mapped_column(Text)
 
 
 class VersionedResource(Tenant):
@@ -453,6 +569,7 @@ class VersionedResource(Tenant):
     version: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sim_history: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
 
 
 class Mission(VersionedResource, Base):
@@ -541,6 +658,72 @@ class Assignment(Tenant, Base):
     created_by: Mapped[UUID] = mapped_column(PGUUID)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MissionReport(Tenant, Base):
+    """예행 · 실제 임무 보고서 (웹 fh.mission-report/1 본문 그대로). 날 · 층 · 실행으로 찾는다."""
+    __tablename__ = 'mission_reports'
+    __table_args__ = (
+        ForeignKeyConstraint(['org_id'], ['organizations.id']),
+        ForeignKeyConstraint(['org_id', 'made_by'], ['users.org_id', 'users.id']),
+        CheckConstraint("kind IN ('REHEARSAL','ACTUAL')", name='mission_report_kind'),
+        Index('mission_reports_day', 'org_id', 'day'),
+        Index('mission_reports_run', 'org_id', 'run_id'),
+    )
+    org_id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True)
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    kind: Mapped[str] = mapped_column(Text)
+    day: Mapped[date] = mapped_column(Date)
+    floor_id: Mapped[UUID | None] = mapped_column(PGUUID)
+    run_id: Mapped[UUID | None] = mapped_column(PGUUID)
+    made_by: Mapped[UUID] = mapped_column(PGUUID)
+    made_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
+    body: Mapped[dict] = mapped_column(JSONB)
+
+
+class ScheduleSlot(Tenant, Base):
+    # 시나리오는 판 번호로만 적는다 (외래 키 없음): 휴지통 영구 삭제를 막지 않기 위해서다.
+    __tablename__ = 'schedule_slots'
+    __table_args__ = (
+        UniqueConstraint('org_id', 'id'),
+        ForeignKeyConstraint(['org_id', 'robot_id'], ['robots.org_id', 'robots.id']),
+        ForeignKeyConstraint(['org_id', 'assignment_id'], ['assignments.org_id', 'assignments.id']),
+        ForeignKeyConstraint(['org_id', 'created_by'], ['users.org_id', 'users.id']),
+        CheckConstraint('end_at > start_at', name='schedule_slot_order'),
+        CheckConstraint("kind IN ('CONFIRMED','DRAFT','BATTERY_SWAP','MAINTENANCE')", name='schedule_slot_kind'),
+        CheckConstraint("gait IS NULL OR gait IN ('classic','sport','start','ame2')", name='schedule_slot_gait'),
+        CheckConstraint('(scenario_id IS NULL) = (scenario_version IS NULL)', name='schedule_slot_scenario_pair'),
+        CheckConstraint("scenario_id IS NOT NULL OR kind IN ('BATTERY_SWAP','MAINTENANCE')", name='schedule_slot_scenario_required'),
+        CheckConstraint('busy_label IS NULL OR char_length(busy_label) BETWEEN 1 AND 64', name='schedule_slot_busy_label'),
+        Index('schedule_slots_robot_time', 'org_id', 'robot_id', 'start_at'),
+        CheckConstraint("run_state IS NULL OR run_state IN ('STARTING','STARTED','DONE','FAILED','SKIPPED','MISSED')",
+                        name='schedule_slot_run_state'),
+        CheckConstraint('(run_state IS NULL) = (run_at IS NULL)', name='schedule_slot_run_pair'),
+        UniqueConstraint('run_id', name='schedule_slot_run_id'),
+        Index('schedule_slots_due', 'org_id', 'start_at', postgresql_where=text('run_state IS NULL')),
+    )
+    id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True, default=uuid4, server_default=text('gen_random_uuid()'))
+    robot_id: Mapped[UUID] = mapped_column(PGUUID)
+    scenario_id: Mapped[UUID | None] = mapped_column(PGUUID)
+    scenario_version: Mapped[int | None] = mapped_column(Integer)
+    gait: Mapped[str | None] = mapped_column(Text)
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    kind: Mapped[str] = mapped_column(Text)
+    assignment_id: Mapped[UUID | None] = mapped_column(PGUUID)
+    memo: Mapped[str] = mapped_column(Text)
+    sim_history: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    # 근무조 순찰 칸: 서버의 근무조 편성 길 (POST /schedule/duty-slots · 대신 맡기) 만 참으로 둔다 (12/03 재검토 1)
+    duty: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    created_by: Mapped[UUID] = mapped_column(PGUUID)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
+    # 예약 실행 (11/28): 시각 -> STARTING -> STARTED -> DONE | FAILED, 또는 SKIPPED | MISSED. 비어 있을 때만 잡는다.
+    run_state: Mapped[str | None] = mapped_column(Text)
+    run_id: Mapped[UUID | None] = mapped_column(PGUUID)
+    run_code: Mapped[str | None] = mapped_column(Text)
+    run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_by: Mapped[UUID | None] = mapped_column(PGUUID)  # who made it CONFIRMED (pre-unlock authority)
+    busy_label: Mapped[str | None] = mapped_column(Text)  # availability display name; null = default label
 
 
 class IdempotencyReceipt(Tenant, Base):

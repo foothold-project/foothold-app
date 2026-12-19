@@ -1,0 +1,23 @@
+{
+  "$id": "fh-app/1/RobotWake",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "GET · PUT /robots/{id}/voice/robot-wake (팀장 12/07 13:07): 로봇 마이크 「헤이 <이름>」 깨움 듣기 켜고 끄기.\n서버가 로봇별로 메모리에 든다 (기본 꺼짐 · 서버를 다시 켜면 꺼짐). 꺼져도 로봇 마이크 「정지」 · 「멈춰」 와 앱 STOP 은 늘 먹는다.\navailable: 실기 에이전트가 지금 붙어 있음 (시뮬 · 끊김이면 false, 화면은 단추를 회색으로).",
+  "properties": {
+    "available": {
+      "default": false,
+      "title": "Available",
+      "type": "boolean"
+    },
+    "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "enabled",
+    "available"
+  ],
+  "title": "RobotWake",
+  "type": "object"
+}

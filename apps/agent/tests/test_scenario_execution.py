@@ -178,7 +178,7 @@ def test_every_step_interrupts_without_waiting_for_io(r, action, interruption):
         r.hub.disconnect(r.peer)
     assert time.monotonic() - before < .05
     assert r.runs.current['status'] == ('CANCELED' if interruption == 'abort' else 'PAUSED')
-    assert r.outputs[-1].velocity == Z and r.hub.session.core.latch
+    assert r.outputs[-1].velocity == Z and r.hub.session.core.latch == (interruption == 'stop')  # simulation: only a STOP latches (owner 11/28 23:08)
     if r.uploads.jobs:
         r.uploads.jobs[0].set_result(r.uploads.receipt())
     r.hub.tick()
@@ -393,3 +393,78 @@ def test_zero_unconfirmed_blocks_step_and_records_failed(r, monkeypatch):
     assert 'zero output unconfirmed' in result['failure_reason']
     assert r.runs.current['status'] == 'FAILED' and len(r.actions.goals) == 1
     assert r.outputs[-1].velocity == Z
+
+
+def test_sim_self_stop_while_performing_a_step_pauses_as_sim_self_stop(r):
+    """#640 review G1: the execution tick (scenario_run _execution_tick) names a sim self STOP that
+    lands inside the tick, after the top-of-tick latch check, as SIM_SELF_STOP."""
+    configure(r, [wait(30), wait(1)])
+    arrive(r)
+    ack(r)
+    r.hub.tick()
+    assert r.runs.current['status'] == 'PERFORMING'
+    s = r.hub.session
+    command = s.executor_command
+    fired = []
+
+    def relock_then_command(*a, **k):
+        if not fired:
+            fired.append(1)
+            r.state(True)  # core.on_state robot_stop relock inside the tick, no person STOP
+        return command(*a, **k)
+    s.executor_command = relock_then_command
+    r.hub.tick()
+    assert fired
+    snap = r.runs.snapshot()
+    assert (snap['status'], snap['wait_reason']) == ('PAUSED', 'SIM_SELF_STOP')
+
+
+def test_person_stop_while_performing_a_step_stays_stopped_by_user(r):
+    configure(r, [wait(30), wait(1)])
+    arrive(r)
+    ack(r)
+    r.hub.tick()
+    r.hub.session.core.stop('server STOP')
+    r.hub.tick()
+    assert r.runs.snapshot()['wait_reason'] == 'STOPPED_BY_USER'
+
+
+def test_rehearsal_runs_on_proven_twin_and_keeps_original_request_scope(r):
+    from test_scenario_run import uid
+
+    configure(r, [wait()])
+    original = {k: r.start[k] for k in ('floor_id', 'map_version_id')}
+    local = {'floor_id': uid(), 'map_version_id': uid()}
+    r.data['rehearsal_source'] = {**original, 'floor_id': uid()}
+    r.data['waypoints'][0].update(local)
+    r.data['map_proofs'][0].update(local)
+    with pytest.raises(ValueError, match='MAP_VERSION_MISMATCH'):
+        plan_from_data(r.data, r.start, r.runs.support)
+
+    r.data['rehearsal_source'] = original
+    recovery = {**r.start, **local, 'start_reason': 'ROUTE_RECOVERY'}
+    plan, _ = plan_from_data(r.data, recovery, r.runs.support)
+    assert {key: plan.map_proof[key] for key in local} == local
+    with pytest.raises(ValueError, match='MAP_VERSION_MISMATCH'):
+        plan_from_data(r.data, {**recovery, 'map_version_id': uid()}, r.runs.support)
+    start(r)
+    reports = [m['data'] for m in r.runs.journal.entries.values() if m.get('code') == 'RUN_STARTED']
+    assert len(reports) == 1
+    assert {k: reports[0][k] for k in local} == local
+    assert {k: r.runs.starts[r.start['run_id']][k] for k in original} == original
+    assert r.runs.binding.floor == local['floor_id']
+
+
+@pytest.mark.parametrize('simulation', [True, False])
+def test_waypoint_only_installs_operator_request_in_simulation(r, simulation):
+    configure(r, [wait()])
+    binding = start(r)
+    r.hub.simulation = simulation
+    r.runs.arrival = lambda b, goal: dict(binding=b, received_at=r.clock(),
+        pose=dict(floor_id=r.start['floor_id'], map_version_id=r.start['map_version_id'],
+                  x=0., y=0., yaw=0., confidence=1.))
+    assert r.runs.nav.feedback(binding, 'SUCCEEDED')
+    r.hub.tick()
+    assert r.runs.current['status'] == 'PERFORMING'
+    expected = r.runs._operator_request if simulation else None
+    assert r.runs.performer.operator_request == expected

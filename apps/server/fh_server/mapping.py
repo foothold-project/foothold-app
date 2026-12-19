@@ -1,4 +1,4 @@
-"""Owner-authorized SLAM sessions and observation uploads, independent of movement leases."""
+"""Org-authorized SLAM sessions (any active ORG_ADMIN or OPERATOR) and observation uploads, independent of movement leases."""
 import asyncio
 from contextlib import contextmanager
 import json
@@ -13,14 +13,16 @@ from typing import Annotated
 
 from apps.contracts import models as C
 from apps.contracts.mapping_sources import DEFAULT_FINAL_SOURCE, mapping_adapter
-from .models import Building, Floor, MappingSession, MappingTile, Robot, Site, User, now
+from .models import Building, Floor, MappingSession, MappingTile, Robot, Run, Site, User, now
 from .maps import upload_work
 from .voxel_files import MAX_BYTES, PointCloudError, convert
 from .voxel_maps import publish_cloud
+from .robots import TERMINAL_RUNS
 from . import mapping_voxels
 
 ACTIVE = ('STARTING', 'RUNNING', 'SAVING', 'FINALIZING', 'UNKNOWN', 'FAILED')
 PERSISTED = ('SAVED', 'RECEIVED_ONLY')
+SCAN_ROLES = ('ORG_ADMIN', 'OPERATOR')
 
 
 @contextmanager
@@ -69,8 +71,10 @@ def owner_scope(db, org_id, robot_id, user, fail, floor_id=None):
     robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == robot_id))
     if robot is None:
         fail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
-    if user is None or user.role != 'OPERATOR' or robot.owner_user_id != user.id or user.locked or user.archived_at:
-        fail(403, 'MAPPING_OWNER_ONLY', '이 로봇의 담당 운영자만 지도를 만들 수 있습니다.')
+    # 팀장 11/30 13:22: 조직 안 총괄 · 운영자 누구나 (로봇 담당과 무관). 시작한 사람은 MappingSession.owner_id.
+    if (user is None or user.org_id != org_id or user.role not in SCAN_ROLES
+            or user.locked or user.archived_at):
+        fail(403, 'FORBIDDEN', '이 조직의 총괄 · 운영자만 지도를 만들 수 있습니다.')
     if robot.archived_at:
         fail(409, 'RESOURCE_ARCHIVED', '휴지통의 로봇을 먼저 되돌려 주세요.')
     if robot.simulation:
@@ -91,6 +95,8 @@ def owner_scope(db, org_id, robot_id, user, fail, floor_id=None):
 
 def progress(row):
     body = {**(row.progress or {}), 'session_id': row.id, 'floor_id': row.floor_id, 'status': row.status}
+    body.pop('pause_command_id', None)  # server bookkeeping of the last pause/resume frame
+    body.pop('start_command_id', None)  # server bookkeeping: the start frame's id after a save replaced command_id
     if row.result and 'bundle' in row.result:
         body.update(map_version_id=row.result['map_version_id'], terrain_id=row.result.get('terrain_id'))
     elif row.result:
@@ -118,6 +124,17 @@ def progress(row):
 class Mapping:
     def __init__(self, realtime, fail):
         self.realtime, self.fail = realtime, fail
+
+    def scanning(self, robot_id):
+        """start 를 보낸 뒤 save · cancel 전 (잠시 멈춤 포함). 이 동안 화면 걸음 바꾸기는 에이전트로 가지 않는다.
+        서버 메모리 값이라 서버가 다시 켜지면 비고, 그때는 에이전트의 같은 막음 (go2_direct/server.py) 이 남는다."""
+        return str(robot_id) in getattr(self, 'scans', {})
+
+    def forget_scan(self, robot_id, session_id):
+        """이 세션의 스캔 표식을 지운다 (취소가 오프라인이라 cancel 을 보내지 못해도, Codex 12/03 반려 4)."""
+        scans = getattr(self, 'scans', {})
+        if scans.get(str(robot_id)) == str(session_id):
+            del scans[str(robot_id)]
 
     def connected(self, robot_id):
         peer = self.realtime.agents.get(str(robot_id))
@@ -162,21 +179,35 @@ class Mapping:
                     server_time(row, body['op'] + '_forwarded_at')
                 db.commit()
 
-    def dispatch(self, row, op, *, actor_id=None):
+    def dispatch(self, row, op, *, actor_id=None, command_id=None):
         rid = str(row.robot_id)
         peer = self.realtime.agents.get(rid)
         if not self.connected(rid):
             self.fail(409, 'ROBOT_OFFLINE', '노트북 연결 프로그램을 먼저 연결해 주세요.')
         extra = dict(source=row.progress['source'], pipeline='point_lio+glim',
-            final_source=row.progress['final_source'], command_id=row.progress['command_id'],
+            final_source=row.progress['final_source'], command_id=command_id or row.progress['command_id'],
             requested_at=row.progress['times']['server_received_at'], revision=row.progress['revision']) if builtin(row) else {}
+        if op == 'start' and builtin(row):
+            # mai 12/01 03:06 · 팀장 12/03 19:26: 스캔은 늘 Classic 으로. 에이전트가 바꾸고 알린 뒤 지도 길을 켠다 (조종권 무관).
+            # 옛 legacy 프레임은 그대로 넷. 12/04 의 FH_SCAN_GAIT=off 우회는 뺐다: 8830 에 남아 12/06 실기 스캔이 Sports 그대로
+            # 말 없이 시작됐다 (GO2X-SCAN-1614). 잠금 거절 (SCAN_LATCHED) 은 에이전트 scan=True 관문이 사람 STOP 만 막아 풀렸다.
+            extra['gait'] = 'classic'
         body = C.AgentMappingCommand(op=op, session_id=row.id, floor_id=row.floor_id, **extra).model_dump(mode='json')
+        self.scans = getattr(self, 'scans', {})
+        if op in ('start', 'pause', 'resume'):
+            self.scans[rid] = str(row.id)
+        elif self.scans.get(rid) == str(row.id):
+            del self.scans[rid]
         # Preserve start→save ordering if both are queued before the first send.
         # A new session invalidates all older commands; cancel invalidates this session.
         if op == 'start':
             self.pending = {key: value for key, value in self.pending.items() if key[0] != rid}
         elif op == 'cancel':
             self.pending = {key: value for key, value in self.pending.items() if key[1] != str(row.id)}
+        elif op in ('pause', 'resume', 'save'):
+            # The latest pause/resume wins; save ends any pause on the agent too.
+            self.pending = {key: value for key, value in self.pending.items()
+                            if not (key[1] == str(row.id) and key[3] in ('pause', 'resume'))}
         key = (rid, str(row.id), str(row.floor_id), op)
         self.pending[key] = body
         self.command_peers = {key: value for key, value in self.command_peers.items() if key in self.pending}
@@ -221,7 +252,26 @@ class Mapping:
             owner_scope(db, row.org_id, row.robot_id, user, self.fail, row.floor_id)
             if builtin(row):
                 previous = row.progress or {}
-                if (msg.command_id is None or str(msg.command_id) != previous.get('command_id')
+                stamps = previous.get('times') or {}
+                start_id = previous.get('start_command_id') or (
+                    previous.get('command_id') if previous.get('phase') == 'START_REQUESTED' else None)
+                if (row.status in ('STARTING', 'SAVING')   # 보관 · 끝난 세션은 늦은 거절로 바꾸지 않는다 (Codex 2차 4)
+                        and msg.status == 'FAILED' and msg.phase == 'FAILED' and msg.error_code in ('SCAN_LATCHED', 'SCAN_GAIT_FAILED')
+                        and msg.command_id is not None and str(msg.command_id) in (start_id, previous.get('command_id'))
+                        and not stamps.get('start_ack_at')):
+                    # mai 12/01 03:19 · 03:26: Classic 을 못 바꿔 (잠금 · 그 밖) 에이전트가 녹화 없이 거절했다. 시작 안 된 세션으로
+                    # 닫아 다시 누를 수 있게 한다 (progress 응답 status CANCELLED 로 에이전트도 끝낸다). 시작 뒤 저장 (202) 이 겹쳐
+                    # command_id · 단계가 저장 것으로 바뀌었어도 같다 (Codex 12/03 반려 3): 시작 id · 저장 id 어느 쪽 보고든 닫는다.
+                    row.status = 'CANCELLED'
+                    row.progress = {**previous, 'phase': 'FAILED', 'error_code': msg.error_code, 'reason': msg.reason}
+                    self.forget_scan(rid, row.id)
+                    db.commit()
+                    return
+                if msg.status == 'FAILED' and msg.error_code in ('SCAN_LATCHED', 'SCAN_GAIT_FAILED'):
+                    # 시작 확인 (start_ack_at) 을 마친 · 다른 상태의 세션은 늦은 Classic 거절로 바꾸지 않는다 (Codex 3차 2)
+                    return
+                if (msg.command_id is None  # agents before c7bd9eab report with the latest pause/resume frame's id
+                        or str(msg.command_id) not in (previous.get('command_id'), previous.get('pause_command_id'))
                         or msg.update_seq is None or msg.update_seq <= previous.get('update_seq', 0)
                         or msg.revision is None or msg.revision < previous.get('revision', 1)):
                     return
@@ -307,7 +357,8 @@ class Mapping:
                     current.update_seq = msg.update_seq
                     current.frame_id, current.floor_z, current.cells = tile.frame_id, tile.floor_z, bytes(tile.cells)
                 supplied = msg.model_dump(mode='json', exclude_unset=True,
-                    exclude={'t', 'map_version_id', 'terrain_id', 'terrain_status', 'last_report_rejection', 'source', 'pipeline', 'final_source', 'name', 'times'})
+                    exclude={'t', 'paused', 'map_version_id', 'terrain_id', 'terrain_status', 'last_report_rejection', 'source', 'pipeline', 'final_source', 'name', 'times',
+                             'command_id'})  # stays the server's (a legacy agent may report a pause frame's id)
                 times = dict(previous.get('times') or {})
                 if msg.times:
                     times.update(msg.times.model_dump(mode='json', exclude_none=True,
@@ -342,7 +393,8 @@ class Mapping:
             db.commit()
 
 
-def install(app, DB, Identity, factory, settings, fail, event, lock_organization):
+def install(app, DB, Identity, factory, settings, fail, event, lock_organization, check_read_access):
+    from .api import APIError
     mapping = Mapping(app.state.realtime, fail)
     mapping.pending = {}
     mapping.command_peers = {}
@@ -355,15 +407,21 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
         return db.scalar(select(MappingSession).where(MappingSession.org_id == settings.org_id,
             MappingSession.robot_id == robot_id).order_by(MappingSession.created_at.desc()).limit(1))
 
-    def selected(db, robot_id, session_id, user, *, bind_owner=True):
+    def selected(db, robot_id, session_id, user):
         row = db.scalar(select(MappingSession).where(MappingSession.org_id == settings.org_id,
             MappingSession.robot_id == robot_id, MappingSession.id == session_id))
         if row is None:
             fail(409, 'MAPPING_SESSION_MISMATCH', '지도를 다시 열어 현재 작업을 확인해 주세요.')
         owner_scope(db, settings.org_id, robot_id, user, fail, row.floor_id)
-        if bind_owner and row.owner_id != user.id:
-            fail(403, 'MAPPING_OWNER_ONLY', '지도를 만들기 시작한 담당 운영자만 저장할 수 있습니다.')
         return row
+
+    def run_active(db, robot_id):
+        if db.scalar(select(Run.id).where(Run.org_id == settings.org_id, Run.robot_id == robot_id,
+                Run.status.not_in(TERMINAL_RUNS)).limit(1)) is not None:
+            return True
+        peer = mapping.realtime.agents.get(str(robot_id))
+        reported = (peer.state.get('reported_run') if peer is not None else None) or {}
+        return bool(reported) and reported.get('status') not in TERMINAL_RUNS
 
     @app.get('/api/v1/robots/{robot_id}/slam', response_model=C.MappingProgress | None)
     def get(robot_id: UUID, response: Response, db: DB, auth: Identity):
@@ -381,6 +439,23 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
 
     @app.post('/api/v1/robots/{robot_id}/slam/start', status_code=202, response_model=C.MappingProgress)
     async def start(robot_id: UUID, body: C.MappingStart, db: DB, auth: Identity):
+        row = await asyncio.to_thread(start_write, robot_id, body, db, auth)
+        try:
+            mapping.dispatch(row, 'start')
+        except APIError:
+            # The link dropped after the commit: never leave an undispatched active row.
+            await asyncio.to_thread(undo_dispatch, db, row, 'CANCELLED', row.progress)
+            raise
+        return progress(row)
+
+    def undo_dispatch(db, row, status, before):
+        wrote = row.status
+        db.refresh(row, with_for_update=True)
+        if row.status == wrote:  # a cancel/save committed meanwhile wins over this undo
+            row.status, row.progress = status, before
+        db.commit()
+
+    def start_write(robot_id, body, db, auth):
         lock_organization(db, settings.org_id)
         _, floor = owner_scope(db, settings.org_id, robot_id, auth[0], fail, body.floor_id)
         row = latest(db, robot_id)
@@ -388,6 +463,8 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
             fail(409, 'MAPPING_ACTIVE', '이미 지도를 만들고 있습니다. 저장하거나 취소해 주세요.')
         if not mapping.connected(robot_id):
             fail(409, 'ROBOT_OFFLINE', '노트북 연결 프로그램을 먼저 연결해 주세요.')
+        if run_active(db, robot_id):
+            fail(409, 'RUN_ACTIVE', '이 로봇은 임무 중입니다. 임무가 끝난 뒤 지도를 만들어 주세요.')
         row = MappingSession(id=uuid4(), org_id=settings.org_id, robot_id=robot_id,
             floor_id=floor.id, owner_id=auth[0].id, base_version_id=floor.approved_version_id,
             status='STARTING' if mapping_adapter(body.source) else 'RUNNING',
@@ -395,19 +472,20 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
         if builtin(row):
             row.progress = {**row.progress, 'pipeline': 'point_lio+glim', 'final_source': DEFAULT_FINAL_SOURCE,
                 'command_id': str(uuid4()), 'phase': 'START_REQUESTED', 'revision': 1}
+            # 저장이 command_id 를 바꿔도 시작 거절 보고를 알아본다 (Codex 12/03 반려 3)
+            row.progress = {**row.progress, 'start_command_id': row.progress['command_id']}
             server_time(row, 'server_received_at')
             server_time(row, 'start_requested_at')
         db.add(row)
         db.commit()  # durable identity before putting a frame on the live socket
-        mapping.dispatch(row, 'start')
-        return progress(row)
+        return row
 
     @app.get('/api/v1/robots/{robot_id}/slam/{session_id}/tiles', response_model=C.MappingTilePage)
     def tiles(robot_id: UUID, session_id: UUID, response: Response, db: DB, auth: Identity,
               revision: Annotated[int, Query(ge=1)],
               cursor: Annotated[int, Query(ge=0, le=39_062_500)] = 0,
               since: Annotated[int, Query(ge=0)] = 0):
-        row = selected(db, robot_id, session_id, auth[0], bind_owner=False)
+        row = selected(db, robot_id, session_id, auth[0])
         if revision != (row.progress or {}).get('revision'):
             fail(409, 'MAPPING_REVISION_CONFLICT', '지도 판이 바뀌었습니다. 처음부터 다시 받아 주세요.')
         rows = list(db.scalars(select(MappingTile).where(MappingTile.org_id == row.org_id,
@@ -427,7 +505,7 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
                since: Annotated[int, Query(ge=0, le=C.MAX_SAFE_INTEGER)] = 0,
                cursor: Annotated[str | None, Query(min_length=1, max_length=1024)] = None):
         lock_organization(db, settings.org_id)
-        row = selected(db, robot_id, session_id, auth[0], bind_owner=False)
+        row = selected(db, robot_id, session_id, auth[0])
         if revision != (row.progress or {}).get('revision'):
             fail(409, 'MAPPING_REVISION_CONFLICT', '지도 판이 바뀌었습니다. 처음부터 다시 받아 주세요.')
         response.headers['Cache-Control'] = 'private, no-store'
@@ -435,41 +513,93 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
 
     @app.post('/api/v1/robots/{robot_id}/slam/save', status_code=202, response_model=C.MappingProgress)
     async def save(robot_id: UUID, body: C.MappingAction, db: DB, auth: Identity):
+        row, send, before = await asyncio.to_thread(save_write, robot_id, body, db, auth)
+        if send:
+            try:
+                mapping.dispatch(row, 'save')
+            except APIError:
+                await asyncio.to_thread(undo_dispatch, db, row, *before)
+                raise
+        return progress(row)
+
+    def save_write(robot_id, body, db, auth):
         lock_organization(db, settings.org_id)
         row = selected(db, robot_id, body.session_id, auth[0])
         if row.status in PERSISTED:
-            return progress(row)
+            return row, False, None
         if row.status == 'CANCELLED':
             fail(409, 'MAPPING_STATE_CONFLICT', '취소한 지도입니다. 새로 시작해 주세요.')
         if not mapping.connected(robot_id):
             fail(409, 'ROBOT_OFFLINE', '노트북 연결 프로그램을 먼저 연결해 주세요.')
         if row.status in ('SAVING', 'FINALIZING'):
-            return progress(row)
+            return row, False, None
+        before = (row.status, row.progress)
         row.status = 'SAVING'
         if builtin(row):
+            if not row.progress.get('start_command_id') and not (row.progress.get('times') or {}).get('save_requested_at'):
+                # 이전 서버 판이 만든 세션: 첫 저장 전 command_id 가 곧 시작 id 다 (pause 는 바꾸지 않음, Codex 2차 5)
+                row.progress = {**row.progress, 'start_command_id': row.progress['command_id']}
             row.progress = {**row.progress, 'command_id': str(uuid4()), 'phase': 'SAVE_REQUESTED',
-                'error_code': None, 'reason': None}
+                'error_code': None, 'reason': None, 'paused': False}
             server_time(row, 'server_received_at')
             server_time(row, 'save_requested_at')
         db.commit()
-        mapping.dispatch(row, 'save')
+        return row, True, before
+
+    async def pause_or_resume(robot_id, body, db, auth, op):
+        row = await asyncio.to_thread(pause_write, robot_id, body, db, auth, op)
+        # A repeat re-sends the same frame (same id; the agent ignores a seen id), so a command
+        # lost on a dropped socket is delivered after reconnect.
+        mapping.dispatch(row, op, command_id=row.progress['pause_command_id'])
         return progress(row)
+
+    def pause_write(robot_id, body, db, auth, op):
+        lock_organization(db, settings.org_id)
+        row = selected(db, robot_id, body.session_id, auth[0])
+        if not builtin(row):
+            fail(409, 'MAPPING_PAUSE_UNSUPPORTED', '이 지도 만들기 방식은 잠시 멈춤을 지원하지 않습니다.')
+        saving = ((row.progress or {}).get('times') or {}).get('save_requested_at')
+        if row.status not in ('STARTING', 'RUNNING', 'UNKNOWN') or saving:
+            fail(409, 'MAPPING_STATE_CONFLICT', '스캔 중일 때만 멈추거나 이어 갈 수 있습니다.')
+        if not mapping.connected(robot_id):
+            fail(409, 'ROBOT_OFFLINE', '노트북 연결 프로그램을 먼저 연결해 주세요.')
+        paused = op == 'pause'
+        if bool((row.progress or {}).get('paused')) != paused or not row.progress.get('pause_command_id'):
+            # The session's command_id stays the start's: the agent keeps reporting with it.
+            row.progress = {**row.progress, 'pause_command_id': str(uuid4()), 'paused': paused}
+            db.commit()
+        return row
+
+    @app.post('/api/v1/robots/{robot_id}/slam/pause', response_model=C.MappingProgress)
+    async def pause(robot_id: UUID, body: C.MappingAction, db: DB, auth: Identity):
+        return await pause_or_resume(robot_id, body, db, auth, 'pause')
+
+    @app.post('/api/v1/robots/{robot_id}/slam/resume', response_model=C.MappingProgress)
+    async def resume(robot_id: UUID, body: C.MappingAction, db: DB, auth: Identity):
+        return await pause_or_resume(robot_id, body, db, auth, 'resume')
 
     @app.post('/api/v1/robots/{robot_id}/slam/cancel', response_model=C.MappingProgress)
     async def cancel(robot_id: UUID, body: C.MappingAction, db: DB, auth: Identity):
+        row = await asyncio.to_thread(cancel_write, robot_id, body, db, auth)
+        mapping.pending = {key: value for key, value in mapping.pending.items() if key[1] != str(row.id)}
+        mapping.forget_scan(robot_id, row.id)
+        if mapping.connected(robot_id):
+            mapping.dispatch(row, 'cancel', actor_id=auth[0].id)
+        return progress(row)
+
+    def cancel_write(robot_id, body, db, auth):
         lock_organization(db, settings.org_id)
-        row = selected(db, robot_id, body.session_id, auth[0], bind_owner=False)
+        row = selected(db, robot_id, body.session_id, auth[0])
         if row.status in PERSISTED:
             fail(409, 'MAPPING_STATE_CONFLICT', '이미 저장한 지도입니다.')
         row.status = 'CANCELLED'
         row.progress = {**(row.progress or {}), 'error_code': None, 'reason': None}
+        if (row.progress or {}).get('paused'):
+            row.progress = {**row.progress, 'paused': False}
         if builtin(row):
             row.progress = {**row.progress, 'command_id': str(uuid4())}
         db.commit()
-        mapping.pending = {key: value for key, value in mapping.pending.items() if key[1] != str(row.id)}
-        if mapping.connected(robot_id):
-            mapping.dispatch(row, 'cancel', actor_id=auth[0].id)
-        return progress(row)
+        return row
 
     @app.post('/api/v1/agent/robots/{robot_id}/slam/{session_id}/progress', status_code=202)
     async def report(robot_id: UUID, session_id: UUID, request: Request):
@@ -599,3 +729,5 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
 
     from .mapping_storage import install as install_bundles
     install_bundles(app, DB, Identity, factory, settings, fail, event, lock_organization, mapping)
+    from .mapping_post import install as install_post
+    install_post(app, DB, Identity, factory, settings, fail, lock_organization, event, check_read_access)

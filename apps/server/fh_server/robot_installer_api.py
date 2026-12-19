@@ -11,7 +11,7 @@ from .robot_installer import BUILDERS, PLATFORMS, SOURCE_ROOT, InstallerManager,
 
 def install(app, Identity, fail, authorize, settings):
     manager = InstallerManager(Path(settings.files_root) / 'robot-installer', SOURCE_ROOT,
-                               commit_at(SOURCE_ROOT), settings.ws_origin,
+                               commit_at(SOURCE_ROOT), next(iter(settings.ws_origin or ()), None),
                                enabled=settings.robot_installer_enabled)
     app.state.robot_installer = manager
 

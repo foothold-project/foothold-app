@@ -78,6 +78,15 @@ class Inputs:
         self.sink.hold()
         self.mailbox.put(state=None, invalid=reason)
 
+    def unsafe_same_stamp(self):
+        """Same-clock state that says stop / reset / policy off. Real robot: STOP feedback hold, frame kept."""
+        self.sink.hold()
+        return True
+
+    def feedback_gap(self, reason):
+        """State stopped arriving (stale / mailbox_stale). Real robot: STOP feedback hold."""
+        self.sink.hold()
+
     def state(self, raw, received_at=None):
         generation = self.sink.feedback_generation()
         received_at = self.now() if received_at is None else received_at
@@ -99,14 +108,16 @@ class Inputs:
         if self.gate.advanced:
             self.last_state = received_at
         elif (accepted["stop_requested"] or accepted["reset_in_progress"] or not accepted["policy_running"]):
-            self.sink.hold()
+            if not self.unsafe_same_stamp():
+                return
             self.mailbox.put(safety=frame)
         self.mailbox.put(state=frame)
 
     def stale(self):
         if self.last_state is not None and self.now() - self.last_state > STATE_STALE:
             self.last_state = None
-            self.reject("stale")
+            self.feedback_gap("stale")
+            self.mailbox.put(state=None, invalid="stale")
 
     def sensor(self, key):
         self._sensor_receipts[key] = self.now()
@@ -145,7 +156,7 @@ class Inputs:
     def _deliver_state(self, item):
         raw, receipt, generation, progress_at = item
         if not 0 <= self.now() - receipt <= STATE_STALE:
-            self.sink.hold()
+            self.feedback_gap("mailbox_stale")
             self.telemetry.invalidate("mailbox_stale")
             return
         if raw["reset_in_progress"]:

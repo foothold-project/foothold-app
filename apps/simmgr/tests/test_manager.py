@@ -56,6 +56,27 @@ def test_cap_and_one_person_one_robot():
     asyncio.run(run())
 
 
+def test_demo_robots_do_not_count_toward_the_owner_limit():
+    """mai 12/03 12:56: 데모 (관제 · 시나리오) 몸은 담당자당 상한에 세지 않는다. 만든 몸만 센다 · 담당 바꾸기도 같다."""
+    async def run():
+        cfg = replace(settings(), max_robots=2, max_per_owner=1); manager = Manager(cfg); a, b = cfg.slots.values()
+        owner, other = str(uuid4()), str(uuid4())
+        await manager.add('a', a.robot_id, owner, a.org_id, 'x' * 32, 1, demo=True)
+        await manager.add('a', b.robot_id, owner, b.org_id, 'x' * 32, 1)  # 데모 하나 + 만든 몸 하나: 받음
+        assert manager.owned(owner) == 1
+        await manager.remove(b.robot_id, 1)
+        await manager.add('a', b.robot_id, other, b.org_id, 'x' * 32, 2)
+        await manager.reassign(a.robot_id, 1, owner, other)  # 데모 몸은 상한이 찬 사람에게도 넘어간다
+        assert manager.owned(other) == 1 and manager.owned(owner) == 0
+        await manager.set_demo(b.robot_id, 2, True)  # 띄운 뒤 데모로 바꾼 몸 (서버 PATCH demo)
+        assert manager.owned(other) == 0
+        with pytest.raises(SimError) as error:
+            await manager.set_demo(b.robot_id, 1, False)
+        assert error.value.code == 'SIM_GENERATION_MISMATCH'
+        await manager.close()
+    asyncio.run(run())
+
+
 def test_stop_failure_retains_robot_and_world():
     class Broken(FakeLauncher):
         async def stop_agent(self, slot):

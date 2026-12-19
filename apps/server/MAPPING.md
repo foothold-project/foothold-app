@@ -5,9 +5,12 @@
 
 ## 화면 REST
 
-모든 경로 앞에 `/api/v1`. 기존 로그인/CSRF 사용. 요청자는 로봇의 **담당 OPERATOR**여야 한다.
-총괄·다른 운영자 거부(403 MAPPING_OWNER_ONLY). 실기 로봇, REAL 장소·HUMAN 층만 가능
-(422 MAPPING_REAL_ONLY), 휴지통 자원 거부(409 RESOURCE_ARCHIVED).
+모든 경로 앞에 `/api/v1`. 기존 로그인/CSRF 사용. 요청자는 같은 조직의 **총괄(ORG_ADMIN) 또는 운영자(OPERATOR)**
+누구나다. 로봇 담당이 아니어도 시작 · 저장 · 취소 · 다시 처리를 할 수 있다(팀장 2026-11-30 13:22). 잠긴 · 보관된
+계정, 다른 조직은 403 `FORBIDDEN`. 시작한 사람과 로봇은 `mapping_sessions.owner_id` · `robot_id` 에 남는다.
+실기 로봇, REAL 장소·HUMAN 층만 가능 (422 MAPPING_REAL_ONLY), 휴지통 자원 거부(409 RESOURCE_ARCHIVED).
+시작 거부: 연결 없음 409 `ROBOT_OFFLINE`, 임무 중 409 `RUN_ACTIVE`(끝나지 않은 run 또는 로봇이 알린 reported_run),
+이미 스캔 중 409 `MAPPING_ACTIVE`.
 
 - `POST /robots/{id}/slam/start` body `{floor_id}` → 202 MappingProgress.
 - `POST /robots/{id}/slam/save` body `{session_id}` → 202 MappingProgress.
@@ -210,3 +213,53 @@ DDS 구독을 닫도록 충돌을 해결했으며, 가짜 작업으로 동시 �
 
 이번 결과는 충돌 해소의 변경 영향 검사이며, 앞 절에 기록한 전체 회귀 실패를 삭제하거나
 전체 회귀 통과로 바꾸지 않는다. 실기·실제 DDS·Gazebo·운영 서버 접촉은 하지 않았다.
+
+## 현장 · 층 추가와 후처리 결과 게시 (A1, 2026-11-29)
+
+- `POST /api/v1/sites` body `{name, region?, scan_plan?, sort_order?}` → 201 MapSite (기존). 현장 «추가».
+- `POST /api/v1/sites/{site_id}/floors` body `{name, level}` → 201 MapFloor. 현장 «층 추가» 한 번 호출:
+  현장의 첫 건물에 넣고, 건물이 없으면 현장 이름으로 만든다. 같은 건물에 같은 `level` 이 있으면
+  409 `FLOOR_LEVEL_EXISTS`. SIM 현장은 409 `SIM_PLACE_BY_TERRAIN`.
+- 지도 스캔은 기존 `POST /robots/{id}/slam/start` `{floor_id, name, source:'point_lio'}` · `save` · `cancel`.
+  요청자는 같은 조직의 총괄 · 운영자 누구나(위 «화면 REST» 참조).
+- «잠시 멈춤» `POST /robots/{id}/slam/pause` · «이어 하기» `POST /robots/{id}/slam/resume` body `{session_id}`
+  → 200 MappingProgress (`paused` true/false). Point-LIO 세션(STARTING · RUNNING · UNKNOWN)만, 그 밖은 409
+  `MAPPING_STATE_CONFLICT`, legacy 는 409 `MAPPING_PAUSE_UNSUPPORTED`, 연결 없으면 409 `ROBOT_OFFLINE`.
+  같은 요청 반복은 같은 응답(새 명령 없음). 에이전트는 멈춤 동안 점을 더하지 않고 위치와 원본 녹화는 계속한다
+  (서버 GLIM 이 끊기지 않은 bag 을 받도록). 저장 · 취소는 멈춤을 푼다.
+- 후처리 job 이 DONE 이 되면 서버가 그 층의 **승인 지도 판**을 새로 만든다: 2D = `topview.png`
+  (5 cm, ROS trinary 0/254/205, origin 은 `topview.json`), 3D = `points.glb` 를 판의 모형으로 붙인다.
+  source `SLAM`, status `APPROVED`, `origin_kind` `FIELD_SCAN`, `point_count` = GLIM 원 점 수,
+  `area_m2` = 빈 곳 + 벽 칸 면적. 층의 `approved_version_id` 가 바뀌고 `MAP_VERSION_APPROVED` 이벤트.
+- 게시는 API 수명 동안 5 초마다 도는 감시기와 `GET /robots/{id}/slam/{sid}/post` 가 같이 한다
+  (창을 닫아도 지도에 올라감). 한 시도에 한 판: 업로드 metadata `slam_post.key = <session>:<attempt>`
+  로 이미 만든 판을 다시 찾는다. 다시 처리(retry)하면 새 시도로 새 판.
+- `GET .../post` 응답 `map_version_id`: 게시된 판 id (없으면 null). 웹 지도 탭은 이 판을
+  `GET /map-versions/{id}` · `/image` · `/model` 로 연다.
+- 로봇 쪽 bundle(Point-LIO 실시간 판)은 기존대로 먼저 올라간다(GLIM 미확인이면 RECEIVED_ONLY · 승인 대기 판).
+  서버 GLIM 이 끝나면 그 뒤 판이 승인 판이 된다. GLIM 이 실패하면 Point-LIO 판이 남는다.
+
+게시 조건 (Codex 검토 2204b8b9 반영): 작업기 감독이 그 시도를 확인(`confirmed_attempt`)한 DONE 만,
+세션이 취소되지 않았고 시작 당시 담당자가 지금도 그 로봇 · 층의 담당 OPERATOR 일 때만,
+층의 지금 승인 판이 스캔 시작 때의 판(`base_version_id`) 이거나 이 세션이 만든 판일 때만 올린다.
+아니면 job 은 DONE 그대로 두고 `error_code` `SLAM_POST_NOT_PUBLISHED_STALE` · `_CANCELLED` · `_OWNER_CHANGED`
+와 쉬운 이유를 보인다 (결과 파일은 남음). job.json 의 읽기-쓰기는 `.job.lock` 으로 재시도와 직렬화한다.
+pause · resume 는 세션 command_id 를 바꾸지 않고 따로 `pause_command_id` 로 보내며, 같은 요청을 다시 하면
+같은 프레임을 다시 보낸다 (끊긴 연결 뒤 전달). 저장을 요청한 뒤(`save_requested_at`)에는 상태가 UNKNOWN 이어도 409.
+에이전트 보고의 `paused` 는 무시한다 (서버가 주인).
+
+## 3DGS 를 지도 판에 붙이기 (A18, 2026-11-29)
+
+- 후처리 SPLAT 단계 (`FH_SLAM_SPLAT_CMD`, 틀 `apps/server/slam/train_splat.py`) 가 DONE 이면 학습 PLY 를
+  웹용 `splat.splat` 으로 바꿔 같은 승인 지도 판에 붙인다. 좌표는 `points.glb` 와 같은 수평 맞춘 지도 세계
+  (z 위, glTF 축 바꿈 없음). 가우시안 하나 32 B: float32 x,y,z · float32 크기 x,y,z (m) · uint8 r,g,b,a
+  (a = 불투명도) · uint8 w,x,y,z 회전 (round(q*128+128)). 크고 진한 것부터. 64 MiB 넘으면 3DGS 없이 게시.
+- `GET /api/v1/map-versions/{id}` 의 `splat_sha256` (없으면 null) · `GET /api/v1/map-versions/{id}/splat`
+  (ETag = sha256, 없으면 404 `SPLAT_NOT_FOUND`). 파일 자리와 학습 수치는 업로드 metadata `slam_post.splat`.
+- 로봇 녹화에 카메라가 있어야 한다: 에이전트 `FH_MAPPING_RAW_EXTRA_TOPICS=/camera/camera/color/image_raw/compressed,/camera/camera/color/camera_info`
+  (D435i 노드가 떠 있어야 함). 없으면 학습기가 `no ... in bag` 으로 끝나 SPLAT FAILED, 지도 판은 그대로 게시.
+- 학습기 기본값 (11/19 0520 bag 에서 잰 결과): 카메라 자세 = Go2 odom 을 GLIM 경로에 맞춤
+  (`FH_SPLAT_POSE_SOURCE=odom`, GLIM 은 서 있는 동안 0.5 m 흔들림), 시작점 = GLIM 점 (깊이 영상은 선택
+  `FH_SPLAT_DEPTH_TOPIC`), 15000 걸음, 240 장, 반 해상도, 카메라가 못 본 가우시안 지움. GPU 는
+  `FH_SPLAT_MAX_GPU_MIB` (기본 1500) 보다 빈 메모리가 적으면 시작하지 않는다 (같은 GPU 학습을 밀어내지 않음).
+- 카메라 장착 자세 (`FH_SPLAT_T_IMU_CAM`) 는 재지 않았다 (짐작값, splat.json `extrinsic: guess`).

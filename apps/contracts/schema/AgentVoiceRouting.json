@@ -1,0 +1,27 @@
+{
+  "$id": "fh-app/1/AgentVoiceRouting",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "output": {
+      "enum": [
+        "body",
+        "app"
+      ],
+      "title": "Output",
+      "type": "string"
+    },
+    "t": {
+      "const": "voice.routing",
+      "default": "voice.routing",
+      "title": "T",
+      "type": "string"
+    }
+  },
+  "required": [
+    "t",
+    "output"
+  ],
+  "title": "AgentVoiceRouting",
+  "type": "object"
+}

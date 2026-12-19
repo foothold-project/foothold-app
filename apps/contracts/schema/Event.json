@@ -39,6 +39,53 @@
       "title": "Message",
       "type": "string"
     },
+    "message_code": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "pattern": "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "S8: message 글의 고정 코드 (apps/contracts/messages.py, MessageCode). 화면은 이것과 message_params 로 언어별 글을 만든다. 0046 이전 행은 null, 그때는 message 를 그대로 쓴다. 사건 code 와 다를 수 있다.",
+      "title": "Message Code"
+    },
+    "message_params": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "S8: message 에 들어간 값 (평평한 JSON, MessageParamsByCode[message_code]). 0046 이전 행은 null.",
+      "title": "Message Params"
+    },
     "robot_at": {
       "anyOf": [
         {

@@ -877,6 +877,7 @@
       "gt_map": "collapsed_house_v2/maps/f1.yaml",
       "map_metadata": "collapsed_house_v2/maps/metadata.json",
       "scenarios": "collapsed_house_v2/scenarios.json",
+      "model": "collapsed_house_v2/models/collapsed_house_v2_f1floor.glb",
       "ledger_key": "collapsed_house_v2/f1",
       "height_source": "dust_and_rubble_heightfields_house_supports_and_loose_convex_pieces",
       "readiness": "draft",
@@ -885,7 +886,8 @@
       "sha256": {
         "world": "2c221417afb924f3dc505e807e38c2cdcc9519eef7007d6bc3197f15b396a742",
         "map": "4363df75e6204d4f341bd0f4fd18366aee351ce9b5bc5e6e952a2db7e9982661",
-        "metadata": "331a66089adfca502e35c6dd407cfbd631edac38c48b275dd48eaa140cb8537a"
+        "metadata": "331a66089adfca502e35c6dd407cfbd631edac38c48b275dd48eaa140cb8537a",
+        "model": "077008f67036e4165cdc87ae9e5666e908632da2c59e79c9842952153d5281dc"
       }
     },
     "plant_a/l1": {
@@ -987,6 +989,132 @@
         "map": "edab836dcc3c2f99a74b0aab9b6e32fc57b65d00d6c646b3ac5a2022239f965d",
         "metadata": "9609e5412b21792941a8ad0eb95e7bd97af693fec0f1ffbb610b7cf3d66fc98e",
         "model": "e6bef567ea66612ebc4ffcccc6fb5c27ee09085771f5d000ade4a3a86091202e"
+      },
+      "mesh_sha256": {}
+    },
+    "factory_site/f1": {
+      "world_id": "factory_site",
+      "floor_id": "f1",
+      "building_id": "factory_site",
+      "name": "공장 터 · 초안",
+      "floor_name": "마당",
+      "level": 1,
+      "description": "시안 공장 터 3D (900 x 560 m) 를 0.5 m 격자 상자로 바꾼 옥외 정적 월드. 실제 실행 미검증.",
+      "floor_z": 0.0,
+      "spawn_xyyaw": [
+        350.0,
+        -260.0,
+        -1.5708
+      ],
+      "spawn_z": 0.4,
+      "spawn_source": "design.json places.start (시안 u5_3 K-08 시작 위치 · 제어실 앞)",
+      "world": "factory_site/factory_site.sdf",
+      "gt_map": "factory_site/maps/f1.yaml",
+      "map_metadata": "factory_site/maps/metadata.json",
+      "ledger_key": "factory_site/f1",
+      "height_source": "static_sdf_collision",
+      "readiness": "offline_prepared",
+      "native_supported": false,
+      "notes": "MuJoCo 로컬 전용. 3D 모형은 원본에 없던 f1_floor 평면을 더해 다시 내보낸 것.",
+      "model": "factory_site/models/factory_site_f1floor.glb",
+      "scenarios": "factory_site/scenarios-f1.json",
+      "zones": "factory_site/zones-f1.json",
+      "sha256": {
+        "world": "525b62578ea70f6b06e123c945ffc57253b8f2817d3a585bdc69678e84c4b6b8",
+        "map": "d8823334f1b6926c479975be38d9cf05893973389c68ba4182c8ca56c46c64bd",
+        "metadata": "b6058983ce0434542da757b2afc2a39b2d079a4dbf5070a2aaf0f150a35c17ae",
+        "model": "4f64a33ad364c55a633ccc4fb49ab61dc60c7acb6e1dca759f89e3bbae535b08"
+      },
+      "mesh_sha256": {}
+    },
+    "sim_empty/f1": {
+      "world_id": "sim_empty",
+      "floor_id": "f1",
+      "building_id": "sim_empty",
+      "name": "빈 공간",
+      "floor_name": "바닥",
+      "level": 1,
+      "description": "장애물 없는 20 x 20 m 평지. 조종 · 걸음 연습용.",
+      "floor_z": 0.0,
+      "spawn_xyyaw": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "spawn_z": 0.4,
+      "spawn_source": "make_env_worlds.py WORLDS",
+      "world": "sim_empty/sim_empty.sdf",
+      "gt_map": "sim_empty/maps/f1.yaml",
+      "map_metadata": "sim_empty/maps/metadata.json",
+      "ledger_key": "sim_empty/f1",
+      "height_source": "static_sdf_collision",
+      "readiness": "offline_prepared",
+      "native_supported": false,
+      "notes": "MuJoCo 로컬 전용. 계단 · 턱 없음.",
+      "scenarios": "sim_empty/scenarios-f1.json",
+      "sha256": {
+        "world": "8880aaf943de5f664d84adc5c3cee0b5417c5ffe5afa9067db032466eed24412",
+        "map": "798d4c6c1adc6a6e088a4ceb8c5102f9443228f4eaef9dcafec80529ded09d43",
+        "metadata": "95890f472a154670fc6d28eb9227b4e2f0550d4b6ce3b5e68777fc98d5c5f737"
+      }
+    },
+    "sim_obstacles/f1": {
+      "world_id": "sim_obstacles",
+      "floor_id": "f1",
+      "building_id": "sim_obstacles",
+      "name": "장애물",
+      "floor_name": "바닥",
+      "level": 1,
+      "description": "20 x 20 m 평지에 1 m 넘는 상자 · 벽 · 기둥. 계단 · 턱 없음.",
+      "floor_z": 0.0,
+      "spawn_xyyaw": [
+        -7.0,
+        0.0,
+        0.0
+      ],
+      "spawn_z": 0.4,
+      "spawn_source": "make_env_worlds.py WORLDS",
+      "world": "sim_obstacles/sim_obstacles.sdf",
+      "gt_map": "sim_obstacles/maps/f1.yaml",
+      "map_metadata": "sim_obstacles/maps/metadata.json",
+      "ledger_key": "sim_obstacles/f1",
+      "height_source": "static_sdf_collision",
+      "readiness": "offline_prepared",
+      "native_supported": false,
+      "notes": "MuJoCo 로컬 전용. 계단 · 턱 없음.",
+      "scenarios": "sim_obstacles/scenarios-f1.json",
+      "sha256": {
+        "world": "bdf4eafe334632dd822ca2ea8608303558bf18fb083da4adb55b0fd597ca92c6",
+        "map": "798d4c6c1adc6a6e088a4ceb8c5102f9443228f4eaef9dcafec80529ded09d43",
+        "metadata": "54b7443b422a64d71076cfc891bbcb1573bdd10f7d0868564f656fed1f5caa5d"
+      }
+    },
+    "obstacle_arena/f1": {
+      "world_id": "obstacle_arena",
+      "floor_id": "f1",
+      "building_id": "obstacle_arena",
+      "name": "장애물 경기장",
+      "floor_name": "경기장 전체",
+      "level": 1,
+      "description": "학습 지형 39 종 판 (L5) 을 놓은 127 x 90 m 경기장. MuJoCo 높이장 월드는 FH_SIM_MAPS_DIR (Git 밖).",
+      "floor_z": 0.0,
+      "spawn_xyyaw": [
+        63.5,
+        -83.0,
+        1.5708
+      ],
+      "spawn_z": 0.4,
+      "spawn_source": "obstacle_arena.json spawn (지도 y 뒤집음)",
+      "gt_map": "obstacle_arena/maps/f1.yaml",
+      "map_metadata": "obstacle_arena/maps/metadata.json",
+      "ledger_key": "obstacle_arena/f1",
+      "height_source": "arena_tiles.npz heightfield",
+      "readiness": "offline_prepared",
+      "native_supported": false,
+      "notes": "MuJoCo 로컬 전용 (apps/simmgr/tools/import_arena.py). 격자는 8830 REAL 「경기장 전체」 판과 같은 0.1 m · origin [0, -90].",
+      "sha256": {
+        "map": "9457dbadf7e50af975f81fba0639a6953d0fc1386613ecc03977f1dec45377b5",
+        "metadata": "b54581d4c4ddc6f9218a60d5a593f3d190e818a10a03c5aa9eb2a5ffc68a6539"
       },
       "mesh_sha256": {}
     }

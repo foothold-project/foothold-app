@@ -87,7 +87,8 @@ def test_config_requires_explicit_identity_credentials_and_hides_them():
         missing.pop(key)
         with pytest.raises(ValueError):
             Config.from_env(missing)
-    assert Session().core.latch and Session().core.resume_pending is None
+    # 12/06 08:10 켜짐은 잠그지 않음: 0 · 손 뗌만 (팀장 12/01 · 12/04)
+    assert not Session().core.latch and Session().core.need_neutral and Session().core.resume_pending is None
 
 
 def test_twist_si_mapping():
@@ -462,3 +463,44 @@ def test_apply_stop_does_not_wait_for_publisher_and_supersedes_inflight_motion()
         thread.join(timeout=1)
     assert not thread.is_alive()
     assert outputs[-2:] == [("velocity", Z), ("stop",)]
+
+
+def test_sim_soft_deadline_zeroes_without_stop_and_resumes_on_next_command():
+    """시뮬 몸 (soft_deadline): 명령 적용 시한을 넘기면 속도 0 만, STOP · 잠금 없음. 다음 명령은 그대로 이어 간다
+    (팀장 12/01 · 12/04, 격리 12/06 06:46 CPU 부족 STOP_LATCHED)."""
+    clock = Clock()
+    outputs = []
+    sink = RosSink(lambda v: outputs.append(("velocity", v)), lambda: outputs.append(("stop",)),
+                   lambda: outputs.append(("resume",)), now=clock, watchdog=False, soft_deadline=True)
+    activate(sink, outputs)
+    sink.apply(MotionCommand(velocity=(0.6, 0, 0)))
+    sink.flush()
+    outputs.clear()
+    clock.t = 0.3
+    sink.check_watchdog()
+    sink.flush()
+    assert ("stop",) not in outputs and ("velocity", Z) in outputs, outputs
+    outputs.clear()
+    clock.t = 0.35
+    sink.apply(MotionCommand(velocity=(0.4, 0, 0)))
+    for t in (0.4, 0.5, 0.6):
+        clock.t = t
+        sink.flush()
+    assert outputs and outputs[-1] == ("velocity", (0.4, 0.0, 0.0)), outputs
+
+
+def test_sim_soft_deadline_publisher_stalls_never_kill_or_stop():
+    """시뮬 몸: 실행기 멈춤 (publisher_deadline) 이 되풀이돼도 error · STOP 없이 속도 0 만 (격리 12/06 06:59 K-10 죽음)."""
+    clock = Clock()
+    outputs = []
+    sink = RosSink(lambda v: outputs.append(("velocity", v)), lambda: outputs.append(("stop",)),
+                   lambda: outputs.append(("resume",)), now=clock, watchdog=False, soft_deadline=True)
+    activate(sink, outputs)
+    for k in range(1, 40):
+        clock.t = k * 0.25
+        sink.apply(MotionCommand(velocity=(0.4, 0, 0)))  # 적용은 신선, 발행 (flush) 은 멈춤
+        sink.check_watchdog()
+    assert sink.error is None
+    assert sink.output_safety()[0] == 0  # 세션 output stalled 잠금 신호도 없음 (격리 07:06 K-10 STOP_LATCHED)
+    sink.flush()
+    assert ("stop",) not in outputs

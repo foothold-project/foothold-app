@@ -24,7 +24,7 @@ def repository_registration(world_id):
 def connected_source(meta, version, world_id):
     """Recover only packaged legacy registrations, without changing the upload."""
     source = meta.get('connected_gt', {})
-    if world_id == 'warehouse':
+    if world_id in ('warehouse', 'collapsed_house_v2'):   # 무너진 집: 0d5be5a00 가 connected_gt 없이 등록 (12/05 20:05 기동 409)
         canonical, width, height = repository_registration(world_id)
         if (version is None or (version.width, version.height) != (width, height)
                 or meta.get('resolution') != canonical['resolution']
@@ -37,9 +37,14 @@ def connected_source(meta, version, world_id):
     return source
 
 
-# Approved floor heights; plant_a mirrors simmgr/worlds/worlds.json.
+# Approved floor heights; plant_a, factory_site, the environment worlds and obstacle_arena mirror simmgr/worlds/worlds.json.
 FLOOR_Z = {('warehouse', 'f1'): .034226, ('v5_building', 'l1'): 0.0, ('v5_building', 'l2'): 2.4,
-           ('plant_a', 'l1'): 0.0, ('plant_a', 'l2'): 3.375, ('plant_a', 'l3'): 6.75}
+           ('plant_a', 'l1'): 0.0, ('plant_a', 'l2'): 3.375, ('plant_a', 'l3'): 6.75, ('factory_site', 'f1'): 0.0,
+           ('sim_empty', 'f1'): 0.0, ('sim_obstacles', 'f1'): 0.0,
+           ('terrain_course', 'f1'): 0.0, ('obstacle_arena', 'f1'): 0.0,
+           ('site_factory_f2', 'f1'): 0.0, ('site_factory_roof', 'f1'): 0.0, ('site_tunnel_a', 'f1'): 0.0,
+           ('site_tunnel_b', 'f1'): 0.0, ('site_overseas_ground', 'f1'): 0.0, ('site_overseas_pipes', 'f1'): 7.0,
+           ('collapsed_house_v2', 'f1'): 1.23155292}
 
 
 def approved_bindings(db, org_id, world_id='v5_building'):

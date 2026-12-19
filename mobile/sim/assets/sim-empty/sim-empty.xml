@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="sim-empty">
+  <worldbody>
+    <geom name="ground" group="1" type="box" size="10 10 0.1" pos="0 0 -0.1" />
+  </worldbody>
+</mujoco>

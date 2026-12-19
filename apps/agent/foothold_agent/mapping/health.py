@@ -37,6 +37,7 @@ class PointLioHealth:
         self.reason_code = None
         self.receipts = [None, None]
         self.position = None
+        self.motion = deque(maxlen=1024)   # 1 초 정지를 셀 만큼 (step 마다 한 건) · (받은 시각, 위치, 방향) · 몸 멈춤 판정의 순정 상태 대신(START · LIST 08)
 
     @property
     def error(self):
@@ -56,6 +57,11 @@ class PointLioHealth:
                 and 0 <= at-pose[0] <= FRESH_SECONDS
                 and 0 <= at-cloud[0] <= self.cloud_fresh_seconds
                 and cloud[2])
+
+    def fresh_since(self, since, at=None):
+        """fresh() 이고 위치 · 점이 둘 다 since 뒤에 받은 것 (Point-LIO 를 다시 켠 뒤 첫 맞는 짝)."""
+        pose, cloud, _ = self.state
+        return self.fresh(at) and pose[0] > since and cloud[0] > since
 
     def expires_at(self):
         pose, cloud, _ = self.state
@@ -94,7 +100,8 @@ class PointLioHealth:
                         self.position = tuple(round(v, 2) for v in xyz)
                         if any(v < -10000 or v >= 10000 for v in xyz):
                             raise ValueError('coordinate_out_of_range')
-                    position, _, _ = source.decode_pose(message)
+                    position, quaternion, _ = source.decode_pose(message)
+                    self.motion.append((received, position, quaternion))
                     if pose and math.dist(position, pose[2]) > MAX_POSITION_JUMP_M:
                         raise ValueError('position_jump')
                     pose = received, stamp, position

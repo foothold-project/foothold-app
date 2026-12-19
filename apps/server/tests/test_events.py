@@ -80,6 +80,15 @@ def rows(http, **params):
     return response.json()
 
 
+def test_event_search_keeps_visibility_and_escapes_wildcards(client, records):
+    login(client)
+    ids = records['ids']
+    assert [e['id'] for e in rows(client, q='ownED')['items']] == [str(ids['owned'])]
+    assert rows(client, q='hidden')['items'] == []
+    assert rows(client, q='%')['items'] == []
+    assert str(ids['account']) in {e['id'] for e in rows(client, has_clip=False)['items']}
+
+
 def test_operator_scope_own_action_same_404_and_current_owner(client, seeded, records):
     login(client)
     ids = records['ids']
@@ -109,6 +118,24 @@ def test_admin_full_tenant_and_id_filters(client, seeded, records):
     for key, value in [('robot_id', uuid4()), ('robot_id', seeded['robots']['foreign']),
                        ('user_id', uuid4()), ('user_id', seeded['users']['foreign']), ('run_id', uuid4())]:
         assert client.get('/api/v1/events', params={key: str(value)}).status_code == 404
+
+
+def test_simulation_filter_puts_demo_robots_with_real(client, seeded, records):
+    """다듬기 36 · H26: 데모 = 실기. 「실제」 거르기에 데모 로봇 사건이 들고 「모의 실행」 에는 데모 아닌 시뮬만."""
+    engine = create_engine(seeded['urls']['migrate'])
+    mine, theirs = seeded['robots']['mine'], seeded['robots']['theirs']
+    try:
+        with engine.begin() as conn:
+            conn.execute(text('UPDATE robots SET simulation=true, demo=true WHERE id=:id'), {'id': mine})
+            conn.execute(text('UPDATE robots SET simulation=true, demo=false WHERE id=:id'), {'id': theirs})
+        login(client, 'admin')
+        real = {item['id'] for item in rows(client, simulation='false')['items']}
+        sim = {item['id'] for item in rows(client, simulation='true')['items']}
+        ids = {k: str(v) for k, v in records['ids'].items()}
+        assert ids['owned'] in real and ids['older'] in real and ids['owned'] not in sim
+        assert ids['hidden'] in sim and ids['action'] in sim and ids['hidden'] not in real
+    finally:
+        engine.dispose()
 
 
 def test_filters_inclusive_utc_seven_categories_and_cursor_ties(client, seeded, records):
@@ -244,6 +271,12 @@ def test_template_registry_covers_all_server_writers_and_missing_code_fails(clie
                         if isinstance(value.value, str) and value.value.isupper():
                             codes.add(value.value)
     codes |= {'RUN_TAKE', 'LOGIN_RATE_LIMITED', 'PASSWORD_CHANGE_RATE_LIMITED'}
+    codes -= {'REQUEST_CLOSED'}  # 대기 결재 행만 닫고 이력 줄은 남기지 않는다 (A4 #643, realtime.record)
+    # 화면 답에만 쓰는 LeaseError 코드: action · posture · run.start 거절은 reply 로만 가고 사건으로 남지 않는다.
+    # (사건 감사는 msg.t 가 cmd · unlock 인 LeaseError 만, realtime 화면 루프 except 절.)
+    codes -= {'RUN_BATTERY_LOW', 'RUN_DUPLICATE_INSPECTION', 'WRONG_POSTURE'}
+    # 넘겨주기 (12/05) 거절도 화면 답에만 간다. 넘겨주기 자체는 GIVE_* 사건으로 남는다.
+    codes -= {'LEASE_GIVE_SELF', 'LEASE_GIVE_BUSY', 'LEASE_GIVE_STALE', 'LEASE_NOT_TARGET', 'LEASE_GIVE_GONE'}
     assert codes <= messages.TEMPLATES.keys(), codes - messages.TEMPLATES.keys()
     engine = create_engine(seeded['urls']['app'])
     with DBSession(engine) as db:
@@ -339,24 +372,25 @@ def test_notification_input_and_auth_boundaries(client):
 
 def test_only_targeted_events_notify_holder_admin_owner_and_preferences(client, seeded):
     login(client, 'admin')
-    for code in ('STOP', 'TAKE', 'AGENT_CONNECTED', 'AGENT_INVALID_FRAME', 'PASSWORD_CHANGED'):
+    for code in ('TAKE', 'AGENT_CONNECTED', 'AGENT_INVALID_FRAME', 'PASSWORD_CHANGED'):
         if code != 'PASSWORD_CHANGED':
             record(client, seeded, code, user_id=str(seeded['users']['one']))
     assert client.get('/api/v1/notifications').json()['items'] == []
     record(client, seeded, 'REQUEST', user_id=str(seeded['users']['two']), other_user_id=str(seeded['users']['one']))
-    assert client.get('/api/v1/notifications').json()['items'] == []
-    login(client)
+    # 팀장 11/29 18:04: 조종권 요청 알림은 총괄에게만. 쥔 사람 · 담당자 (one) 에게 가지 않는다.
     notice = client.get('/api/v1/notifications').json()['items']
     assert [item['kind'] for item in notice] == ['LEASE_REQUESTED']
+    login(client)
+    assert client.get('/api/v1/notifications').json()['items'] == []
     assert 'two님' in notice[0]['body']
     engine = create_engine(seeded['urls']['migrate'])
     with DBSession(engine) as db:
         db.get(User, seeded['users']['one']).notify_prefs = {'LINK_LOST': False}
         db.commit()
     record(client, seeded)
-    assert client.get('/api/v1/notifications').json()['unread_count'] == 1
+    assert client.get('/api/v1/notifications').json()['unread_count'] == 0  # 끈 종류 · 조종권 요청 없음
     login(client, 'admin')
-    assert client.get('/api/v1/notifications').json()['unread_count'] == 1
+    assert client.get('/api/v1/notifications').json()['unread_count'] == 2  # 조종권 요청 + 이 이력
     for code, category, kind in [('ROUTE_DEVIATION', 'ROUTE', 'ROUTE_DEVIATION'), ('BATTERY_LOW', 'SAFETY', 'BATTERY_LOW'),
                                  ('RUN_FAILED', 'RUN', 'RUN_FAILED'), ('RUN_COMPLETED', 'RUN', 'RUN_COMPLETED')]:
         ev = record(client, seeded, 'AGENT_EVENT', code=code, data={'distance_m': 1.8, 'soc': 12})
@@ -373,6 +407,49 @@ def test_only_targeted_events_notify_holder_admin_owner_and_preferences(client, 
         assert db.get(Event, event_id) is None
         assert not db.scalar(select(Notification.id).where(Notification.event_id == event_id))
     engine.dispose()
+
+
+def test_a_persons_stop_latch_reaches_the_inbox(client, seeded):
+    """5195 (12/01): a person's STOP latched K-03 but the inbox never showed it. STOP is a notice to the
+    admin and the robot's owner, like a lost link."""
+    record(client, seeded, 'STOP', user_id=str(seeded['users']['two']))
+    for who in ('admin', 'one'):
+        login(client, who)
+        items = client.get('/api/v1/notifications').json()['items']
+        assert [(i['kind'], i['title']) for i in items] == [('STOP_LATCHED', '정지 잠금')], items
+        assert items[0]['link'].startswith('#/history?event_id=')
+
+
+def test_stop_latch_notice_cannot_be_turned_off(client, seeded):
+    """mai 12/01: 정지 잠금 알림은 끄는 설정이 없다. 저장된 값이 있어도 오고, 설정 저장은 거절."""
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        db.get(User, seeded['users']['one']).notify_prefs = {'STOP_LATCHED': False}
+        db.commit()
+    engine.dispose()
+    record(client, seeded, 'STOP', user_id=str(seeded['users']['two']))
+    login(client, 'one')
+    assert [i['kind'] for i in client.get('/api/v1/notifications').json()['items']] == ['STOP_LATCHED']
+    from apps.server.fh_server.notifications import CONFIGURABLE_KINDS
+    assert 'STOP_LATCHED' not in CONFIGURABLE_KINDS
+
+
+def test_stop_latch_notice_params_robot_and_actor(client, seeded):
+    """조정 12/01: 정지 잠금 알림 message_params 는 robot · actor 둘만. 문장은 웹이 만든다. 누른 사람을 모르면 actor null."""
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        robot = db.get(Robot, seeded['robots']['mine']).name
+        two = db.get(User, seeded['users']['two']).display_name
+    engine.dispose()
+    record(client, seeded, 'STOP', user_id=str(seeded['users']['two']))
+    login(client, 'one')
+    item = client.get('/api/v1/notifications').json()['items'][0]
+    assert (item['kind'], item['message_code']) == ('STOP_LATCHED', 'STOP_LATCHED')
+    assert item['message_params'] == {'robot': robot, 'actor': two}
+    assert item['body']  # body 는 그대로 남긴다
+    record(client, seeded, 'STOP')  # 누가 눌렀는지 모름
+    item = client.get('/api/v1/notifications').json()['items'][0]
+    assert item['message_params'] == {'robot': robot, 'actor': None}
 
 
 def test_notification_tenant_fk_and_restricted_roles(seeded):

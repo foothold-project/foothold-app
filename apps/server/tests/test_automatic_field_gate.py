@@ -35,6 +35,9 @@ def relay():
     rt.arbiter = Arbiter(rt.clock)
     rt.apply = lambda effects: None
     rt.put = lambda peer, body: None
+    # __new__ 로 __init__ 을 건너뛰므로 audit 큐가 없다. 버린 단추 기록 (note_button_dropped · 178abf1dc) 은 받개로 받는다.
+    rt.audits = []
+    rt.note_audit = lambda rid, body: rt.audits.append((rid, body))
     return rt, rid, owner, peer, sent
 
 
@@ -55,8 +58,13 @@ def test_automatic_gate_checks_every_final_send(relay, reason):
         assert not await rt.send_body(peer, {'t': 'cmd', 'axes': [0, 0, 0]})
         assert not await rt.send_body(peer, {'t': 'unlock'})
         assert not await rt.send_body(peer, {'t': 'lease', 'lease_id': 'old', 'holder_type': 'USER'})
-        await rt.send_body(peer, {'t': 'field_approval', 'expires_at': 'queued-positive'})
-        assert sent[-1] == {'t': 'field_approval', 'expires_at': None}
+        before = len(sent)
+        delivered = await rt.send_body(peer, {'t': 'field_approval', 'expires_at': 'queued-positive'})
+        if reason in ('auth', 'link'):
+            # mai 12/01 01:36: 인증 · 수신이 늦을 뿐이면 비움 (None) 을 보내지 않고 앞 승인을 둔다 (잠금 없음)
+            assert delivered is False and len(sent) == before
+        else:
+            assert sent[-1] == {'t': 'field_approval', 'expires_at': None}
         assert await rt.send_body(peer, {'t': 'stop'})
         assert await rt.send_body(peer, {'t': 'lease', 'lease_id': None, 'holder_type': None})
 

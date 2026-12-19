@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pcBoard } from '../pcboard';
 import type { Go2RobotInfo } from '../../../contracts/ts';
 import type { Robot } from '../fake';
 import { rt } from '../rt';
@@ -9,6 +10,9 @@ import { RobotTiles, tileOrder } from '../screens/robottiles';
 import { FakeWS, state } from './fakeWs';
 import { App } from '../App';
 import { ROBOTS, USERS } from './fixtures';
+// 옛 PC 관제 부품(관제 요약 · 상세 서랍 · 연결 상태 · 조종 준비) 시험: PC 로봇 탭은 시안 u4 라 부품을 앱 맥락 안에 직접 그린다 → W1 u5
+beforeEach(() => { pcBoard.on = true; });
+afterEach(() => { pcBoard.on = false; });
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -166,7 +170,7 @@ describe('값 없음은 「서버에 값 없음」 · 보기 전용', () => {
     expect(fact('r3', 'mission')).toBe('임무2층 순찰 3/5');
     expect(fact('r3', 'battery')).toBe('배터리80%');
     expect(fact('r3', 'owner')).toBe('담당이OO');
-    expect(fact('r7', 'mission')).toBe('임무임무 없음');
+    expect(fact('r7', 'mission')).toBe('임무대기 중');
   });
 
   it('타일 단추는 「정면 상태 보기」 · 「자세히」 (서랍 열기) 둘이고 뒤집는 판 밖에 둠 · 로봇 명령 · 정지 없음', () => {

@@ -1,10 +1,9 @@
 # FOOTHOLD 로봇 컴퓨터 설치 묶음
 
-설치 절차와 제한은 `apps/agent/JETSON-ONBOARD.md`를 따릅니다.
-설치 자체는 연결 프로그램이나 서비스를 시작하지 않습니다.
-
-처음에는 설치된 `~/foothold-robot/venv/bin/python -I ~/foothold-robot/launch.py`를
-실행하고, 상태 화면에서 랜선이 연결된 로봇을 확인한 뒤 웹에서 한 번 등록합니다.
+실기 설치 순서는 `apps/agent/installer/INSTALL-KO.md` 를 따릅니다 (제한은 `apps/agent/JETSON-ONBOARD.md`).
+12/05 판부터 설치 끝에 자동 시작 (사용자 서비스) 을 켭니다. 켜지 않으려면 `--no-autostart`.
+켜지면 에이전트가 서버에 붙고, 등록 전이면 앞 카메라로 등록 QR 을 기다리며 본체 스피커로 안내합니다.
+받아쓰기 모델 (faster-whisper-small) 과 음성 의존은 묶음 안에 있고, 음성 기본 설정은 `launch.py` 가 넣습니다.
 내부 유선 NIC(이름·MAC), 로봇 MAC, 컴퓨터 고유값의 해시를 비공개
 `private/agent.json`에 인증과 함께 저장합니다. 다음 시작에서 모두 일치하면
 확인을 생략합니다. 하나라도 다르거나 컴퓨터 고유값을 읽지 못하면 사람 확인을
@@ -24,6 +23,25 @@ sudo·시스템 서비스·linger 설정은 사용하지 않습니다. GUI 자�
 
 실행 기록: `~/foothold-robot-run.log` (계속 덧붙임).
 기록 크기는 운영자가 관리합니다.
+
+## 선택 기능 점검
+
+WebRTC 앞 카메라를 켜기 전에 설치된 가상환경에서 의존성을 점검합니다.
+
+```sh
+~/foothold-robot/venv/bin/python -I -m foothold_agent.media.camera_process --check-dependencies
+```
+
+`GO2_CAMERA_DEPENDENCIES ready`가 나오면 카메라 작업자가 쓰는 모듈을 모두 불러온 상태입니다.
+Go2 키나 영상 연결은 이 명령에서 사용하지 않습니다. Linux ARM64의 PyAudio는 별도
+소스 빌드와 PortAudio 개발 파일이 필요합니다.
+
+깊이 서비스는 `installer/policy-runner/`의 단위와 다리용 drop-in을 함께 갱신해야 합니다.
+다리는 새 깊이 프레임이 확인된 뒤 시작합니다.
+같은 폴더의 Point-LIO drop-in은 유선 DDS 인터페이스를 사용하는 단위에 적용합니다.
+코어 덤프를 받으려면 Jetson의 코어 수집 설정도 확인해야 합니다.
+
+## 로봇 교체
 
 로봇을 옮겨 달거나 랜선을 다른 Go2에 꽂기 전에는 서비스를 끄고 등록을 다시
 확인해야 합니다. **같은 MAC을 보내는 다른 기체를 같은 Jetson·같은 NIC에 연결하면

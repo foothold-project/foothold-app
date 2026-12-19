@@ -1,0 +1,33 @@
+{
+  "$id": "fh-app/1/RouteRecoveryErrorCode",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "enum": [
+    "AUTH_REQUIRED",
+    "FORBIDDEN",
+    "NOT_ROBOT_OWNER",
+    "LEASE_MISMATCH",
+    "RUN_NOT_ALLOWED",
+    "FIELD_APPROVAL_REQUIRED",
+    "PHONE_DIRECT_REQUIRED",
+    "NOT_FOUND",
+    "RUN_NOT_FOUND",
+    "RUN_STATE_CONFLICT",
+    "NO_NEXT_WAYPOINT",
+    "REAL_ROBOT_SCHEDULE_DISABLED",
+    "RUN_STOPPED",
+    "RUN_MOVING",
+    "RUN_BATTERY_LOW",
+    "RUN_ASSIGNMENT_INVALID",
+    "RUN_UNSUPPORTED",
+    "RUN_PRECHECK_FAILED",
+    "RUN_SPEED_POLICY",
+    "FLOOR_TRANSITION_UNSUPPORTED",
+    "MAP_PROOF_UNAVAILABLE",
+    "VALIDATION",
+    "ROBOT_OFFLINE",
+    "RUN_NOT_DELIVERED",
+    "SERVER_BUSY",
+    "POLICY_STALE"
+  ],
+  "type": "string"
+}

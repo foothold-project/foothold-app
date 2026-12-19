@@ -1,0 +1,488 @@
+"""A25 Go2 본체 마이크 · 스피커 길: 가짜 WebRTC (unitree_webrtc_connect 자리를 바꿔 끼움) 로 세 경우와 키 도구.
+
+- 키 파일 없음 (· 권한 넓음 · 꼴 틀림): 붙어 보지도 않고 앱 소리로 (사건 VOICE_SOURCE no_key).
+- 순정 앱 연결 중 (RobotBusyError): 앱 소리로 (busy), 순정 앱이 닫히면 다시 붙어 본체 소리로.
+- 정상: 본체 소리 48 kHz → 16 kHz 로 깨우기 흐름 · 대답은 본체 스피커 통로 (48 kHz stereo) 로 · 닫으면 통로 끄고 끊음.
+실기 연결은 미확인 (팀장 옆, STATUS-A25.md).
+"""
+import asyncio
+import os
+import sys
+import threading
+import types
+
+import numpy as np
+import pytest
+
+from test_voice_wake import FORWARD, Clock, LoopThread, NAMES, actor, fake_relay, h, quiet, scripted_local, tone  # noqa: F401
+from foothold_agent.voice import go2_key, go2_webrtc
+from foothold_agent.voice.go2_webrtc import Go2Audio, Go2Voice, classify, to16k
+from foothold_agent.voice.runner import Runner
+from foothold_agent.voice.wake import Flow
+from foothold_agent.voice import sound
+
+KEY = '0123456789abcdef' * 2  # 시험용 가짜 키
+
+
+class RobotBusyError(RuntimeError):
+    pass
+
+
+class Frame:
+    """aiortc AudioFrame 흉내: 48 kHz s16 stereo packed (1 x 표본*2)."""
+
+    def __init__(self, mono16k):
+        a = np.repeat(np.frombuffer(mono16k, dtype=np.int16), 3)
+        self.data = np.stack([a, a], axis=1).reshape(1, -1)
+        self.sample_rate = 48000
+        self.layout = types.SimpleNamespace(channels=[0, 1])
+
+    def to_ndarray(self):
+        return self.data
+
+
+class FakeRobot:
+    """로봇 한 대. mode: 'busy' (순정 앱 붙음) · 'ok'. frames: 붙으면 보낼 16 kHz 소리. drop_after: 그만큼 보내고 끊김."""
+
+    def __init__(self, mode='ok', frames=b'', drop_after=None):
+        self.mode, self.frames, self.drop_after = mode, frames, drop_after
+        self.offers, self.keys, self.switch, self.sent, self.disconnects = 0, [], [], [], 0
+        self.sent_any = threading.Event()
+
+    def modules(self):
+        robot = self
+
+        class Conn:
+            def __init__(self, method, ip=None, aes_128_key=None):
+                robot.keys.append(aes_128_key)
+                self.isConnected = False
+                self.callbacks = []
+                self.pc = types.SimpleNamespace(addTrack=lambda track: None)
+                self.audio = types.SimpleNamespace(add_track_callback=self.callbacks.append,
+                                                   switchAudioChannel=self._switch)
+
+            def _switch(self, on):
+                robot.switch.append(on)
+                if on:
+                    asyncio.get_event_loop().create_task(self._stream())
+
+            async def _stream(self):
+                pcm = robot.frames
+                for n, i in enumerate(range(0, len(pcm), 3200)):
+                    if robot.drop_after is not None and n >= robot.drop_after:
+                        self.isConnected = False
+                        return
+                    for cb in self.callbacks:
+                        await cb(Frame(pcm[i:i + 3200]))
+                    await asyncio.sleep(0)
+                if robot.drop_after is not None:
+                    self.isConnected = False
+
+            async def connect(self):
+                robot.offers += 1
+                if robot.mode == 'busy':
+                    raise RobotBusyError()
+                self.isConnected = True
+
+            async def disconnect(self):
+                robot.disconnects += 1
+                self.isConnected = False
+
+        class Track:
+            def enqueue_pcm(self, pcm):
+                robot.sent.append(len(pcm))
+                robot.sent_any.set()
+                fut = asyncio.get_event_loop().create_future()
+                fut.set_result(None)
+                return fut
+
+        driver = types.ModuleType('unitree_webrtc_connect.webrtc_driver')
+        driver.UnitreeWebRTCConnection = Conn
+        driver.WebRTCConnectionMethod = types.SimpleNamespace(LocalSTA='LocalSTA')
+        audio = types.ModuleType('unitree_webrtc_connect.webrtc_audio')
+        audio.QueuedAudioTrack = Track
+        return {'unitree_webrtc_connect': types.ModuleType('unitree_webrtc_connect'),
+                'unitree_webrtc_connect.webrtc_driver': driver, 'unitree_webrtc_connect.webrtc_audio': audio}
+
+
+@pytest.fixture
+def robot(monkeypatch):
+    r = FakeRobot()
+    for name, module in r.modules().items():
+        monkeypatch.setitem(sys.modules, name, module)
+    return r
+
+
+@pytest.fixture
+def key(tmp_path):
+    path = tmp_path / 'private' / 'go2_aes.key'
+    go2_key.write_key(str(path), KEY)
+    return str(path)
+
+
+def collect(voice, n):
+    """chunks() 에서 n 조각을 받거나 끝날 때까지 (다른 스레드)."""
+    got = []
+
+    def run():
+        for chunk in voice.chunks():
+            got.append(chunk)
+            if len(got) >= n:
+                break
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return got, t
+
+
+# ---------------------------------------------------------------- 키 파일 없음
+
+@pytest.mark.parametrize('setup', ['missing', 'too_open', 'bad_format'])
+def test_no_key_file_falls_back_to_app_sound_without_connecting(robot, tmp_path, setup):
+    path = tmp_path / 'go2_aes.key'
+    if setup == 'too_open':
+        path.write_text(KEY + '\n')
+        os.chmod(path, 0o644)
+    elif setup == 'bad_format':
+        path.write_text('not-a-key\n')
+        os.chmod(path, 0o600)
+    reports = []
+    voice = Go2Voice('192.168.123.161', key_file=str(path), report=lambda *a: reports.append(a), retry_s={'no_key': 0.01})
+    got, t = collect(voice, 1)
+    deadline = threading.Event()
+    deadline.wait(0.2)
+    voice.close()
+    t.join(2)
+    assert reports == [('app', 'no_key')]  # 한 번만 알림 (다시 봐도 같으면 조용히)
+    assert robot.offers == 0 and got == []
+    voice.play(b'\0\0' * 100)  # 본체에 안 붙었으면 소리는 버림 (앱이 말함)
+    assert robot.sent == []
+
+
+def test_key_file_appears_later_then_go2_sound(robot, tmp_path):
+    path = str(tmp_path / 'go2_aes.key')
+    robot.frames = tone(0.5)
+    reports = []
+    voice = Go2Voice('ip', key_file=path, report=lambda *a: reports.append(a), retry_s={'no_key': 0.02})
+    got, t = collect(voice, 3)
+    threading.Event().wait(0.1)
+    go2_key.write_key(path, KEY)  # 팀장이 가이드대로 키를 둠
+    t.join(3)
+    voice.close()
+    assert reports == [('app', 'no_key'), ('go2', None)] and len(got) == 3
+
+
+# ---------------------------------------------------------------- 순정 앱 연결 중
+
+def test_official_app_connected_falls_back_then_recovers(robot, key):
+    robot.mode = 'busy'
+    robot.frames = tone(0.5)
+    reports = []
+    voice = Go2Voice('ip', key_file=key, report=lambda *a: reports.append(a), retry_s={'busy': 0.02})
+    got, t = collect(voice, 2)
+    threading.Event().wait(0.3)
+    assert reports == [('app', 'busy')] and robot.offers >= 2 and got == []  # 다시 붙어 보지만 알림은 한 번
+    assert robot.disconnects >= 1  # 거절된 반쪽 연결은 닫음
+    voice.play(b'\0\0' * 100)
+    assert robot.sent == []
+    robot.mode = 'ok'  # 팀장이 순정 앱을 닫음
+    t.join(3)
+    voice.close()
+    assert reports == [('app', 'busy'), ('go2', None)] and len(got) == 2
+
+
+def test_connection_lost_reports_and_reconnects(robot, key):
+    robot.frames = tone(1.0)
+    robot.drop_after = 2
+    reports = []
+    voice = Go2Voice('ip', key_file=key, report=lambda *a: reports.append(a), retry_s={'lost': 0.01})
+    got, t = collect(voice, 5)
+    t.join(3)
+    voice.close()
+    assert reports[:3] == [('go2', None), ('app', 'lost'), ('go2', None)] and len(got) == 5
+
+
+def test_classify_library_errors():
+    names = {'RobotBusyError': 'busy', 'AesKeyRejectedError': 'key_rejected', 'AesKeyRequiredError': 'key_rejected',
+             'LocalSignalingPortError': 'unreachable', 'NoSdpAnswerError': 'unreachable', 'Weird': 'error'}
+    for name, code in names.items():
+        assert classify(type(name, (RuntimeError,), {})()) == code
+    assert classify(asyncio.TimeoutError()) == 'unreachable'
+    assert classify(ValueError('aes_128_key is not valid hex')) == 'key_rejected'
+
+
+# ---------------------------------------------------------------- 정상: 본체 마이크 → 깨움 → 본체 스피커 대답
+
+def test_to16k_downmixes_48k_stereo():
+    pcm = tone(0.1)
+    out = np.frombuffer(to16k(Frame(pcm)), dtype=np.int16)
+    assert len(out) == 1600 and np.array_equal(out, np.frombuffer(pcm, dtype=np.int16))
+
+
+def test_go2_mic_wakes_and_answers_on_go2_speaker(robot, key, h):
+    robot.frames = quiet(1) + tone(0.7) + quiet(0.8) + tone(0.6) + quiet(1)
+    reports = []
+    voice = Go2Voice('192.168.123.161', key_file=key, report=lambda *a: reports.append(a))
+    clock = Clock()
+    flow = Flow(scripted_local(['헤이 풋홀드']), NAMES, now=clock)
+    relay = fake_relay([FORWARD])
+    real_chunks = voice.chunks
+
+    def chunks():  # 들은 만큼 시계가 가고, 녹음이 끝나면 멈춘다
+        n = 0
+        for chunk in real_chunks():
+            clock.t += len(chunk) / 32000
+            n += len(chunk)
+            yield chunk
+            if n >= len(robot.frames):
+                if box['r'].worker is not None:  # 명령 스레드의 대답까지 본체로 나간 뒤 끝냄
+                    box['r'].worker.join(10)
+                return
+    voice.chunks = chunks
+    box = {}
+    with LoopThread() as loop:
+        r = box['r'] = Runner(voice, flow, relay, actor(h), loop, now=clock)
+        r.run()  # 끝나면 io.close()
+    assert robot.keys == [KEY]  # 파일의 키가 연결에 그대로 (값은 출력하지 않음)
+    assert reports[0] == ('go2', None)
+    assert [k for k, _ in r.log] == ['wake', 'command'] and r.log[-1][1] == 'done'
+    assert len(relay.sent) == 1
+    # 대답 둘 (깨움 · 한 일) 이 본체 스피커 통로로: 16 kHz mono → 48 kHz stereo 는 6 배
+    wake_pcm = sound.Replies().pcm('wake')
+    assert len(robot.sent) == 2 and robot.sent[0] == len(wake_pcm) * 6
+    assert robot.switch[0] is True and robot.switch[-1] is False and robot.disconnects == 1
+
+
+def test_go2audio_reports_busy_as_code(robot, key):
+    robot.mode = 'busy'
+    audio = Go2Audio('ip', key_file=key, connect_timeout_s=1)
+    with pytest.raises(go2_webrtc.Go2AudioError) as error:
+        list(audio.chunks())
+    assert error.value.code == 'busy' and KEY not in str(error.value)
+
+
+# ---------------------------------------------------------------- 앱에 보이는 줄 (사건)
+
+def test_source_event_for_app(h):
+    a = actor(h)
+    a.source('app', 'busy')
+    a.source('go2', None)
+    events = [e['data'] for e in h.events if e.get('code') == 'VOICE_SOURCE']
+    assert events[0]['source'] == 'app' and events[0]['why'] == 'busy'
+    assert events[0]['reason'].startswith('순정 앱 연결 중이라 본체 소리를 못 씀') and '앱 마이크' in events[0]['reason']
+    assert events[1]['source'] == 'go2' and '본체' in events[1]['reason']
+
+
+def test_server_sentence_for_voice_source():
+    pytest.importorskip('fh_server')
+    from fh_server.event_messages import AGENT_CODES, TEMPLATES
+    assert 'VOICE_SOURCE' in AGENT_CODES
+    assert TEMPLATES['VOICE_SOURCE'].format(robot='Go2 X', reason='키 파일이 없어 본체 소리를 못 씀') == \
+        'Go2 X 음성: 키 파일이 없어 본체 소리를 못 씀'
+
+
+# ---------------------------------------------------------------- 대답 소리 파일 (TTS 로 미리 만든 말)
+
+def test_replies_prefer_specific_then_general_then_chime(tmp_path):
+    with open(tmp_path / 'done.wav', 'wb') as f:
+        f.write(sound.to_wav(tone(0.2)))
+    with open(tmp_path / 'done-forward.wav', 'wb') as f:
+        f.write(sound.to_wav(tone(0.3)))
+    r = sound.Replies(str(tmp_path))
+    assert len(r.pcm('done-forward', 'done')) == len(tone(0.3))
+    assert len(r.pcm('done-back', 'done')) == len(tone(0.2))
+    assert r.pcm('held', 'refused') == sound.tones(*sound.CHIMES['refused'])
+    assert r.pcm('../done', 'done') == r.pcm('done')  # 폴더 밖 이름은 무시
+
+
+# ---------------------------------------------------------------- 키 도구 (값을 출력하지 않음)
+
+class FakeCloud:
+    class UnitreeCloudError(Exception):
+        pass
+
+    def __init__(self, devices):
+        self.devices = devices
+
+    def module(self):
+        cloud = self
+
+        class UnitreeCloud:
+            def __init__(self, **kwargs):
+                assert kwargs['device_type'] == 'Go2'
+
+            def login_email(self, email, password):
+                assert password == 'pw'
+
+            def list_devices(self):
+                return cloud.devices
+        return types.SimpleNamespace(UnitreeCloud=UnitreeCloud, UnitreeCloudError=FakeCloud.UnitreeCloudError)
+
+
+def device(sn, key):
+    return types.SimpleNamespace(sn=sn, alias='우리 Go2', series='Go2', model='EDU', online=True, key=key,
+                                 raw={'sn': sn, 'key': key, 'gcm_key': '', 'packageVersion': '1.1.15', 'iccid': 'SECRETISH'})
+
+
+def test_key_tool_list_and_save_never_print_key(monkeypatch, tmp_path, capsys):
+    cloud = FakeCloud([device('B42D0000TEST0001', KEY)])
+    monkeypatch.setattr(go2_key, 'load_cloud', cloud.module)
+    monkeypatch.setattr(go2_key.getpass, 'getpass', lambda prompt: 'pw')
+    assert go2_key.main(['list', '--email', 'a@b.c', '--fields']) == 0
+    listed = capsys.readouterr().out
+    assert 'gcm_key(빔) · iccid(값) · key(값) · packageVersion(값) · sn(값)' in listed and 'packageVersion 1.1.15' in listed
+    assert 'SECRETISH' not in listed and 'B42D0000TEST0001' in listed and '키 있음' in listed
+    assert KEY not in listed
+    out = tmp_path / 'private' / 'go2_aes.key'
+    assert go2_key.main(['save', '--email', 'a@b.c', '--sn', 'B42D0000TEST0001', '--out', str(out)]) == 0
+    assert go2_key.main(['check', str(out)]) == 0
+    printed = capsys.readouterr()
+    assert KEY not in printed.out + printed.err
+    assert '저장함' in printed.out
+    assert oct(os.stat(out).st_mode & 0o777) == '0o600' and out.read_text().strip() == KEY
+    assert go2_key.main(['save', '--email', 'a@b.c', '--sn', 'NOPE', '--out', str(out)]) == 1
+
+
+def test_key_tool_env_line_save_check_never_print(monkeypatch, tmp_path, capsys):
+    env = tmp_path / 'foothold.env'
+    env.write_text('A=1\nGO2_SN=B42D0000TEST0001\n')
+    os.chmod(env, 0o600)
+    cloud = FakeCloud([device('B42D0000TEST0001', KEY)])
+    monkeypatch.setattr(go2_key, 'load_cloud', cloud.module)
+    monkeypatch.setattr(go2_key.getpass, 'getpass', lambda prompt: 'pw')
+    assert go2_key.main(['save', '--email', 'a@b.c', '--sn', 'B42D0000TEST0001', '--env', str(env)]) == 0
+    assert go2_key.main(['check', '--env', str(env)]) == 0
+    printed = capsys.readouterr()
+    assert KEY not in printed.out + printed.err and '있음 (길이 32)' in printed.out
+    lines = env.read_text().splitlines()
+    assert lines[:2] == ['A=1', 'GO2_SN=B42D0000TEST0001'] and lines[2] == 'GO2_WEBRTC_AES_KEY=' + KEY
+    assert oct(os.stat(env).st_mode & 0o777) == '0o600'
+    assert [p.name for p in tmp_path.iterdir() if '.bak-' in p.name]  # 고치기 전 백업
+    go2_key.env_set(str(env), 'f' * 32)  # 같은 줄을 바꿈 (둘이 되지 않음)
+    assert env.read_text().count('GO2_WEBRTC_AES_KEY=') == 1
+
+
+class FakeSsh:
+    """ssh 흉내: 원격 파일 하나 (값 + 줄바꿈)."""
+
+    def __init__(self, remote=None):
+        self.remote, self.commands = remote, []
+
+    def __call__(self, argv, input=None, capture_output=True, timeout=30):
+        import hashlib
+        command = argv[-1]
+        self.commands.append(command)
+        assert KEY not in command  # 키는 명령 줄에 안 씀
+        out, code = b'', 0
+        if 'cat >' in command:
+            self.remote = input
+        elif command.startswith('test '):
+            out, code = (self.remote, 0) if self.remote else (b'', 1)
+        elif command.startswith('sha256sum'):
+            out = (hashlib.sha256(self.remote).hexdigest() + '  -\n').encode() if self.remote else b''
+        return types.SimpleNamespace(returncode=code, stdout=out, stderr=b'')
+
+
+def test_key_sync_env_to_jetson_and_back(tmp_path):
+    env = tmp_path / 'foothold.env'
+    env.write_text(f'GO2_WEBRTC_AES_KEY={KEY}\n')
+    fake = FakeSsh()
+    code, said = go2_key.sync(str(env), 'nvidia@jetson', run=fake)
+    assert code == 0 and '같음' in said and fake.remote == (KEY + '\n').encode() and KEY not in said
+    env2 = tmp_path / 'other.env'
+    env2.write_text('X=1\n')
+    code, said = go2_key.sync(str(env2), 'nvidia@jetson', run=fake)
+    assert code == 0 and 'Jetson → foothold.env' in said and go2_key.env_get(str(env2)) == KEY
+    upper = FakeSsh((KEY.upper() + '\n').encode())  # Jetson 파일이 대문자여도 같음으로 (Codex 재검토)
+    code, said = go2_key.sync(str(tmp_path / 'up.env'), 'h', run=upper)
+    assert code == 0 and '같음' in said and go2_key.env_get(str(tmp_path / 'up.env')) == KEY
+    code, said = go2_key.sync(str(tmp_path / 'none.env'), 'h', run=FakeSsh())
+    assert code == 1 and '양쪽 다 키 없음' in said
+
+
+def test_key_check_needs_a_target():
+    with pytest.raises(SystemExit) as error:
+        go2_key.main(['check'])
+    assert error.value.code == 2
+
+
+def test_key_check_env_rejects_readable_file(tmp_path, capsys):
+    env = tmp_path / 'foothold.env'
+    env.write_text(f'GO2_WEBRTC_AES_KEY={KEY}\n')
+    os.chmod(env, 0o644)
+    assert go2_key.main(['check', '--env', str(env)]) == 1
+    assert '600' in capsys.readouterr().out
+
+
+def test_key_sync_pull_without_trailing_newline(tmp_path):
+    fake = FakeSsh(KEY.encode())  # 끝 줄바꿈 없는 Jetson 파일
+    code, said = go2_key.sync(str(tmp_path / 'a.env'), 'h', run=fake)
+    assert code == 0 and '같음' in said
+
+
+def test_key_env_duplicate_lines_refused(tmp_path):
+    env = tmp_path / 'foothold.env'
+    env.write_text(f'GO2_WEBRTC_AES_KEY={KEY}\nGO2_WEBRTC_AES_KEY={"e" * 32}\n')
+    os.chmod(env, 0o600)
+    fake = FakeSsh()
+    code, said = go2_key.sync(str(env), 'h', run=fake)
+    assert code == 1 and '둘 이상' in said and fake.commands == []  # Jetson 은 건드리지 않음
+    assert go2_key.main(['check', '--env', str(env)]) == 1
+
+
+def test_key_sync_pull_leaves_env_alone_when_remote_changes(tmp_path):
+    class Changing(FakeSsh):
+        def __call__(self, argv, **kw):
+            out = super().__call__(argv, **kw)
+            if argv[-1].startswith('test '):
+                self.remote = ('e' * 32 + '\n').encode()  # 읽은 직후 바뀜
+            return out
+    env = tmp_path / 'a.env'
+    env.write_text('X=1\n')
+    code, said = go2_key.sync(str(env), 'h', run=Changing((KEY + '\n').encode()))
+    assert code == 1 and env.read_text() == 'X=1\n'
+
+
+@pytest.mark.parametrize('line', [f'export GO2_WEBRTC_AES_KEY={KEY}', f'  GO2_WEBRTC_AES_KEY={KEY}', f'GO2_WEBRTC_AES_KEY = {KEY}'])
+def test_key_env_shell_style_line_refused(tmp_path, line):
+    # Codex 4 차 P2: export · 들여쓴 줄을 「없음」 으로 보고 Jetson 키를 끌어와 두 번째 줄을 더하면 안 된다.
+    env = tmp_path / 'foothold.env'
+    env.write_text('X=1\n' + line + '\n')
+    os.chmod(env, 0o600)
+    fake = FakeSsh((('e' * 32) + '\n').encode())
+    code, said = go2_key.sync(str(env), 'h', run=fake)
+    assert code == 1 and 'export' in said and KEY not in said and fake.commands == []
+    assert env.read_text() == 'X=1\n' + line + '\n'
+    with pytest.raises(go2_key.DuplicateKey):
+        go2_key.env_set(str(env), 'e' * 32)
+
+
+def test_key_env_not_written_inside_a_repo_unless_ignored(tmp_path):
+    # Codex 4 차 P2: 저장소 안의 무시되지 않은 파일 (other.env) 에는 키를 쓰지 않는다. 저장소 밖 · .gitignore 에 걸린 파일은 쓴다.
+    import subprocess
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+    (repo / '.gitignore').write_text('foothold.env\n')
+    with pytest.raises(go2_key.RepoPath):
+        go2_key.env_set(str(repo / 'other.env'), KEY)
+    assert not (repo / 'other.env').exists()
+    code, said = go2_key.sync(str(repo / 'other.env'), 'h', run=FakeSsh((KEY + '\n').encode()))
+    assert code == 1 and 'git' in said and not (repo / 'other.env').exists()
+    go2_key.env_set(str(repo / 'foothold.env'), KEY)  # 처음 쓰기: 백업 없음
+    assert go2_key.env_get(str(repo / 'foothold.env')) == KEY
+    # Codex 5 차 P2: 두 번째 쓰기는 옛 키를 .bak-HHMM 에 남기므로, 백업이 무시되지 않으면 쓰지 않는다.
+    with pytest.raises(go2_key.RepoPath):
+        go2_key.env_set(str(repo / 'foothold.env'), 'e' * 32)
+    assert go2_key.env_get(str(repo / 'foothold.env')) == KEY and not list(repo.glob('*.bak-*'))
+    (repo / '.gitignore').write_text('foothold.env\nfoothold.env.*\n')
+    go2_key.env_set(str(repo / 'foothold.env'), 'e' * 32)
+    assert go2_key.env_get(str(repo / 'foothold.env')) == 'e' * 32
+
+
+def test_private_write_leaves_no_temp_file_on_failure(tmp_path, monkeypatch):
+    # Codex 6 차 P2: 키가 든 임시 파일이 실패 뒤 남지 않는다 (O_EXCL · 600).
+    target = tmp_path / 'foothold.env'
+    monkeypatch.setattr(go2_key.os, 'fsync', lambda fd: (_ for _ in ()).throw(OSError('disk')))
+    with pytest.raises(OSError):
+        go2_key.write_text(str(target), 'GO2_WEBRTC_AES_KEY=' + KEY + '\n')
+    assert list(tmp_path.iterdir()) == []

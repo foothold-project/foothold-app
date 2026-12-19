@@ -1,4 +1,6 @@
 // RV-485 막는 것: 판(revision)·세션이 바뀌면 같은 좌표·tile_seq 조각이라도 2D 그림을 새로 칠해야 한다(odom 없는 경우 포함).
+import { COL, COL_DARK } from '../occmap';
+import { setThemePref } from '../theme';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,10 +19,12 @@ const progress = (sid: string, rev: number, pose: boolean): MappingProgress => (
   voxels: { revision: rev, seq: 1, reset: true, frame_id: 'map', added: [[rev, 0, 0]] },
   odom: pose ? { provider: 'point_lio', source: '/aft_mapped_to_init', frame_id: 'map', stamp: { sec: 1, nanosec: 0 }, x: 0, y: 0, z: 0, yaw: 0 } : null });
 const tile = (rev: number, cell: number): MappingGridTile => ({ revision: rev, tile_seq: 1, x: 0, y: 0, frame_id: 'map', floor_z: 0, cells: Array(4096).fill(cell) });
-const FREE = 0xffffffff, WALL = 0xff1a1414;   // COL[1]·COL[2] 첫 화소
+// 어둠 판 = 어둠 칸 색(w93 u7_6 · 검은 바탕 · 밝은 벽), 밝은 판 = 흰 바닥 · 검은 벽(COL)
+const PAL = { dark: COL_DARK, light: COL } as const;
 
 for (const [name, a, b] of [['revision', [S1, 1], [S1, 2]], ['session', [S1, 1], [S2, 1]]] as const)
-  for (const pose of [true, false]) it(`${name} 이 바뀌면 같은 좌표·tile_seq 의 2D 그림을 다시 칠함; pose=${pose}`, async () => {
+  for (const pose of [true, false]) for (const theme of ['dark', 'light'] as const) it(`${name} 이 바뀌면 같은 좌표·tile_seq 의 2D 그림을 다시 칠함; pose=${pose} · ${theme}`, async () => {
+    setThemePref(theme); const [FREE, WALL] = [PAL[theme][1], PAL[theme][2]];
     const images = new Map<HTMLCanvasElement, number>(), draws: number[] = [];
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
       const cv = this;
@@ -37,6 +41,7 @@ for (const [name, a, b] of [['revision', [S1, 1], [S1, 2]], ['session', [S1, 1],
     cell = 2;
     await act(async () => { root!.render(<Hook p={progress(b[0], b[1], pose)} />); });
     expect(draws[draws.length - 1]).toBe(WALL);
+    setThemePref('dark');
   });
 
 // 11-25 RB-SLAM-WEB4: 3D 상자는 GET …/voxels?revision&since&cursor 로만 — 진행 자료 voxels 는 «새로 왔음» 신호. 판 바뀜·409·여러 쪽·다시 연결 때 빠짐·옛 판 없음

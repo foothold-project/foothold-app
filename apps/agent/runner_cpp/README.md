@@ -49,6 +49,10 @@ python apps/agent/runner_cpp/tests/vector_replay.py \
 
 지도 복원 입력은 `--mode reconstruction --depth-socket "$private_dir/depth.sock"`로 받는다. 소켓 디렉터리는 실행 사용자가 소유하고 접근 모드는 0700이어야 한다. 기존 카메라와 기준 Python 패키지가 있는 환경에서 `depth_bridge.py --socket "$private_dir/depth.sock"`를 실행하면 ROS 2 로컬 구독으로 정규화한 프레임을 보낸다. 재표본화는 기준 `DepthResampler`를 쓴다. 수신기는 250 ms 안의 유효한 프레임만 받아들이고 정책의 한 장 지연을 적용한다. 지도 복원 진입 후 유효 프레임을 잃으면 앉기와 순정 복귀 경로를 사용한다. `--benchmark --mode reconstruction`에 소켓을 생략하면 정규화된 합성 깊이를 쓴다. GT는 벡터 시험에서만 지원한다.
 
+## 지도 자동 켬/끔 (`--mode auto`, 11/29)
+
+`--mode auto --depth-socket PATH` 는 map_on 과 map_off ONNX 를 함께 올리고 정책 한 걸음마다 하나를 고른다. 규칙과 근거는 `../POLICY-RUNTIME.md` 의 「지도 자동 켬/끔」. 정책 세션은 늘 map_off 로 시작하고, 깊이를 3 초 채운 뒤 켬으로 간다. 깊이가 1 초 넘게 끊기면 앉지 않고 map_off 로 걷기를 이어 간다. D435i USB 속도는 sysfs 에서 0.25 초마다 읽는다. `--map-hold-file` (기본 `/tmp/foothold-map-hold`) 이 있으면 좁은 지형이라 보고 전환하지 않는다. live 일 때만 `/tmp/foothold-start-map.json` 을 1 초마다 바꿔 쓰고, 에이전트는 이것을 state.policy_map 으로 보고한다. `--assume-depth-link` 는 `--benchmark` 시험 전용이다.
+
 ## 적용 범위와 되돌림
 
 Classic 관절별 앉기·서기와 리모컨 진입을 지원한다. 앉기·다리 모으기·일어서기 중 실제 목표를 50 Hz로 기록한다. 표본에는 `h_kin`과 `bat`가, 상태 줄에는 `bat`와 `jetson_c`가 들어간다.
@@ -76,3 +80,15 @@ Classic 관절별 앉기·서기와 리모컨 진입을 지원한다. 앉기·�
 ```
 
 시작 로그의 각 `role` 행은 커널에서 읽은 CPU 목록·스케줄링 정책·우선순위, 그리고 요청값을 출력한다. 실행 중에는 스레드 TID를 찾아 `chrt -p TID`와 `taskset -pc TID`로 대조할 수 있다. FIFO 권한 부족 시 dry-run은 실제 적용된 정책을 기록한다. live 실행은 정책 또는 제어 실시간 설정이 실패하면 시작을 중단한다.
+
+## AME-2 (START+DOWN, 12/01)
+
+START와 같은 `foothold_start` 바이너리 · 저수준 표시 파일 · 앱 포트를 쓴다. Jetson wheel과 따로 ORT+SDK 빌드를 하고, 모델 두 파일과 센서 다리를 배치한 조합에서 에이전트 서비스에 `FH_AME2_ENABLED=1`을 준다. 앱에서 전환 완료는 요청의 `STARTED` 응답과 새 정책 칩을 함께 확인한다. 벡터는 configure에 `-DFOOTHOLD_AME2_VECTORS=...`를 주고 `ctest -R ame2_onnx_vectors`로 재생한다. `tests/ame2_ort_compare.py`는 두 ORT CPU 설치에서 벡터 출력과 지연을 남겨 대조한다.
+
+`--ame2 DIR` 는 `ame2-m20000.onnx` · `ame2-m20000_mapper.onnx` (PR #955, sha256 계약 확인) 를 올린다. 리모컨 아래+Start 로 순정 · 감쇠에서 서서 AME-2 로 걷고, START 로 걷는 중이면 멈춰 있을 때 (넘김과 같은 1 초 규칙) AME-2 로 바꾼다. 위+Start 는 거꾸로. 정책 한 걸음마다 이력 20 줄 · 막대 → 목표 (ame2Joystick) 또는 앱 목표점 (ame2WorldGoal) · 융합 지도 읽기 · 정책을 감각 스레드에서 돌리고, 새 지도 장이 오면 매퍼와 융합을 먼저 한다. 계약은 `/home/jay/data/foothold/ame2-orin-vectors-1130/src/CONTRACT.md`. 목표각은 기본각 + 0.25 a 를 START 와 같은 ±1.6 rad 테두리 안에서 쓴다 (계약의 «자르기 없음» 과 다른 점).
+
+몸 자세 (odom x · y · z · yaw) 와 L2 + D435i 점으로 만든 66 × 48 지도 장이 있어야 걷는다. 둘은 `--ame2-socket <0700 폴더>/ame2.sock` 로 받는다 (Ame2Receiver, 꼴은 `include/foothold/ame2_receiver.hpp`). 보내는 쪽은 `ame2_bridge.py --socket 같은 경로 [--base-in-body X Y Z R P YAW]` (ROS 2 로컬 노드, depth_bridge.py 와 같은 꼴): Point-LIO `/aft_mapped_to_init` 마다 자세 한 줄, L2 `/cloud_registered` 와 D435i 깊이가 둘 다 새로 오고 받은 시각이 0.12 s 안이면 지도 장 하나 (각 점 묶음은 받은 시각에 가장 가까운 자세로 옮기고 0.05 s 안 자세가 없으면 버림, 몸 상자 안 점은 뺌, 한 스캔은 한 번만). 시각은 모두 다리가 받은 때의 CLOCK_MONOTONIC. `--base-in-body` 는 Point-LIO 몸 틀 (L2 IMU) 에서 본 로봇 몸 자세다. 빼면 URDF radar_joint 와 L2 IMU 자리로 낸 값 (이동 -0.2838, -0.0147, 0.0553 m · 회전 0, `urdf_base_in_body()`) 을 쓰고, 실기에서 잰 값은 아직 없다. 소켓이 없으면 live 에서는 `AME2_UNAVAILABLE no_map_source` 로 거부한다. 다리 시험은 ctest `ame2_bridge` (numpy 가 있는 Python 을 `-DFOOTHOLD_BRIDGE_PYTHON=` 로) 이고 C++ `ame2::project` 와 격자가 같은지 본다.
+
+목표각 자르기 횟수: AME-2 정책 중 ±1.6 rad 테두리에 걸린 관절을 상태 줄에 `ame2_clip_count` (실행기가 뜬 뒤 누적, 관절 12 개, trace `target` 순서) 와 `ame2_clip_1s` (마지막 AME-2 정책 50 걸음 = 1 초) 로 남긴다 (`--ame2` 일 때만). 시뮬 · 계약 대조는 자르기 없음 그대로다 (mai 12/01 00:56).
+
+`--benchmark --ame2 DIR --ame2-benchmark` 는 평지 합성 장 (10 Hz) 으로 아래+Start 를 눌러 송신 없이 돈다 (ctest `runner_ame2_dry_run`). 정책 중 지도나 자세가 끊기면 (자세 100 ms · 장 300 ms) START 의 깊이 끊김과 같이 앉아 순정으로 돌아간다.

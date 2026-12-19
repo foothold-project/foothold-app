@@ -101,7 +101,8 @@
         "launcher": {
           "enum": [
             "fake",
-            "native-single"
+            "native-single",
+            "mujoco-local"
           ],
           "title": "Launcher",
           "type": "string"
@@ -118,7 +119,7 @@
         "remaining_s": {
           "anyOf": [
             {
-              "maximum": 3600,
+              "maximum": 86400,
               "minimum": 0,
               "type": "integer"
             },

@@ -1,0 +1,39 @@
+{
+  "generator_version": "terrain-course/1",
+  "generator": "apps/simmgr/tools/make_terrain_course.py",
+  "resolution": 0.1,
+  "origin": [
+    -0.1,
+    -0.1,
+    0.0
+  ],
+  "size_pixels": [
+    672,
+    572
+  ],
+  "size_m": [
+    67.2,
+    57.2
+  ],
+  "occupied_rule": "0.1 m 칸을 덮는 0.05 m 높이장 꼭짓점 3 x 3 의 높이 차 > 0.2 m. 바닥 밖 둘레 한 칸은 모름",
+  "pixel_values": {
+    "occupied": 0,
+    "free": 254,
+    "unknown": 205
+  },
+  "pixel_to_world": "x=xmin+(column+0.5)*resolution; y=ymin+(height-row-0.5)*resolution",
+  "floors": {
+    "f1": {
+      "floor_z": 0.0,
+      "image": "f1.png",
+      "yaml": "f1.yaml",
+      "image_sha256": "8e1a3891a40b361407c869bb321c9d1dc2741ffb9e96d4f484ac5401f0bce349",
+      "counts": {
+        "occupied": 844,
+        "free": 381056,
+        "unknown": 2484
+      }
+    }
+  },
+  "upstream_revision": "terrain_mesh.npz 745d7886b3ee"
+}

@@ -4,12 +4,13 @@
   "enum": [
     "Sit",
     "RiseSit",
+    "StandUp",
     "StandDown",
     "Stretch",
     "Hello",
     "Heart",
-    "Damp",
-    "Greet"
+    "Greet",
+    "Damp"
   ],
   "type": "string"
 }

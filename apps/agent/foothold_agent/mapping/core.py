@@ -35,6 +35,7 @@ class Accumulator:
         self.started = self.now()
         self.last_cloud_stamp = -1
         self.last_pose = None
+        self.anchor = None  # 스캔 첫 위치 (x, y, yaw): 상시 켜진 Point-LIO 를 다시 켜지 않고 이 자리를 원점으로 (팀장 12/06 05:59)
 
     def command(self, frame):
         if set(frame) != {'t', 'op', 'session_id', 'floor_id'} or frame['t'] != 'slam':
@@ -53,6 +54,7 @@ class Accumulator:
             self.cells.clear()
             self.path.clear()
             self.distance, self.robot, self.last_pose = 0., None, None
+            self.anchor = None
             self.last_cloud_stamp = -1
             self.started, self.status = self.now(), 'RUNNING'
         elif self.session_id == sid and self.floor_id == fid and op == 'save':
@@ -83,11 +85,17 @@ class Accumulator:
         if (cloud.ndim != 2 or cloud.shape[1] != 3 or len(cloud) > 100000 or
                 position.shape != (3,) or not np.isfinite(position).all() or np.max(np.abs(position)) > 10000):
             raise ValueError('invalid cloud or pose')
-        pos = tuple(map(float, position))
+        r = rotation(quaternion)
+        if self.anchor is None:
+            self.anchor = (float(position[0]), float(position[1]), math.atan2(r[1, 0], r[0, 0]))
+        ax, ay, ayaw = self.anchor
+        ca, sa = math.cos(ayaw), math.sin(ayaw)
+        to_scan = np.array([[ca, sa, 0.], [-sa, ca, 0.], [0., 0., 1.]])
+        shift = np.array([ax, ay, 0.])
+        pos = tuple(map(float, to_scan @ (position-shift)))
         if self.last_pose is not None and math.dist(pos[:2], self.last_pose[:2]) > 2:
             self.fail('ODOMETRY_JUMP', '로봇 위치가 크게 바뀌었습니다. 만든 지도를 확인한 뒤 저장하거나 취소해 주세요.')
             return
-        r = rotation(quaternion)
         if frame not in ('lidar_link', 'odom'):
             raise ValueError('invalid accumulation frame')
         x, y, z, roll, pitch, yaw = self.extrinsic
@@ -100,6 +108,7 @@ class Accumulator:
         ranges = np.linalg.norm(cloud-position if frame == 'odom' else cloud, axis=1)
         cloud = cloud[(ranges >= .3) & (ranges <= 40)]
         world = cloud if frame == 'odom' else (cloud @ mount.T + np.array([x, y, z])) @ r.T + position
+        world = (world-shift) @ to_scan.T
         if not np.isfinite(world).all() or (world.size and np.max(np.abs(world)) > 10000):
             raise ValueError('point range exceeded')
         keys = np.floor(world / .05).astype('int64')
@@ -120,12 +129,11 @@ class Accumulator:
                     self.fail('MAPPING_LIMIT', '지도 크기 한도에 도달했습니다. 지금까지 만든 지도를 저장해 주세요.')
                     break
                 self.cells[key] = tuple(map(float, world[index]))
-        pos = tuple(map(float, position))
         if self.last_pose is not None:
             delta = math.dist(pos[:2], self.last_pose[:2])
             self.distance += delta
         self.last_pose = pos
-        self.robot = [pos[0], pos[1], math.atan2(r[1, 0], r[0, 0])]
+        self.robot = [pos[0], pos[1], math.remainder(math.atan2(r[1, 0], r[0, 0])-ayaw, math.tau)]
         if not self.path or math.dist(pos[:2], self.path[-1]) >= .05:
             self.path.append(pos[:2])
         self.last_cloud_stamp = stamp

@@ -3,6 +3,7 @@ import base64
 import json
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -146,7 +147,8 @@ def test_sequence_conflicts_and_replay(scenario):
     assert len(stored(s)) == 2
 
 
-@pytest.mark.parametrize('mutate', ['simulation', 'foreign_user', 'other_owner', 'map', 'real', 'active'])
+# 'active' (시뮬 로봇에 끝나지 않은 run): 12/05 부터 묵은 run 을 닫고 받는다. test_new_sim_run_closes_stale_moving_run_without_stop.
+@pytest.mark.parametrize('mutate', ['simulation', 'foreign_user', 'other_owner', 'map', 'real'])
 def test_start_rejects_provenance_scope_and_conflicts(scenario, mutate):
     s = scenario
     if mutate == 'simulation': s['started']['simulation'] = False
@@ -157,15 +159,13 @@ def test_start_rejects_provenance_scope_and_conflicts(scenario, mutate):
         with s['factory'].begin() as db:
             db.get(Robot, s['seeded']['robots']['mine']).simulation = False
         s['started']['simulation'] = False; s['started']['surface'] = 'phone'
-    elif mutate == 'active':
-        save(s, event(s)); s['started']['run_id'] = str(uuid4())
-    seq = 2 if mutate == 'active' else 1
+    seq = 1
     raw = dict(t='event', code='RUN_STARTED', severity='INFO', robot_at=None,
         data=s['started'], agent_instance_id=s['instance'], report_seq=seq, monotonic_s=float(seq))
     result = save(s, raw)
     assert result['disposition'] == 'QUARANTINE'
     assert len(stored(s, RunReportRejection)) == 1
-    assert len(stored(s, RunReport)) == (1 if mutate == 'active' else 0)
+    assert len(stored(s, RunReport)) == 0
 
 
 def test_waypoint_events_and_display_only_results(scenario):
@@ -244,7 +244,7 @@ def test_ws_commit_failure_never_acknowledged(scenario, monkeypatch):
     assert not stored(s, RunReport)
 
 
-def test_signed_cancel_scope_and_real_admin_stays_blocked(pc, seeded):
+def test_signed_cancel_scope_and_real_admin_pass_allowed_pc_still_blocked(pc, seeded):
     with Session(pc.app.state.engine) as db:
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
@@ -259,11 +259,12 @@ def test_signed_cancel_scope_and_real_admin_stays_blocked(pc, seeded):
     with Session(pc.app.state.engine) as db:
         db.get(Robot, seeded['robots']['mine']).simulation = False
         db.commit()
-    assert issue(pc, seeded, purpose='control').status_code == 403
-    assert issue(pc, seeded, purpose='view').status_code == 403
+    # 운영 결정 2026-11-28: 총괄도 실기 출입증을 받는다. PC 화면의 실기 금지(WEB_SIM_ONLY)는 그대로.
+    assert issue(pc, seeded, purpose='control').status_code == 200
+    assert issue(pc, seeded, purpose='view').status_code == 200
     response = pc.post(f"{P}/robots/{seeded['robots']['mine']}/phone-pass", headers=pc.pass_headers,
         json={'purpose': 'view', 'device': str(uuid4()), 'surface': 'pc'})
-    assert response.status_code == 403
+    assert response.status_code == 403 and response.json()['error']['code'] == 'WEB_SIM_ONLY'
     pc.pass_headers = csrf(pc, 'two')
     assert issue(pc, seeded, purpose='view').status_code == 404
     assert issue(pc, seeded, robot='foreign', purpose='view').status_code == 404
@@ -523,6 +524,23 @@ def test_agent_repository_map_proof_legacy_registration(maps, seeded, monkeypatc
         if not accepted:
             assert not list(db.scalars(select(AgentPlanMap)))
 
+def test_collapsed_house_registered_without_connected_gt_still_binds(maps, seeded, monkeypatch):
+    """Codex 12/05 20:05: 0d5be5a00 가 무너진 집을 「지도 등록 필요」 세계로 넣었지만 등록 (connected_gt · 층 높이) 은
+    없이 가져와, 시작이 SIM_MAP_BINDING_INVALID. 저장된 업로드는 그대로 두고 저장소 판으로 복구한다."""
+    client, _, files = maps
+    root = Path(__file__).resolve().parents[2] / 'simmgr/worlds'
+    row = list(next(row for row in load_worlds(root) if row[0]['world_id'] == 'collapsed_house_v2'))
+    row[1].pop('connected_gt')   # 운영 DB 의 앞 판 가져오기와 같은 메타
+    with Session(client.app.state.engine) as db, db.begin():
+        with monkeypatch.context() as patch:
+            patch.setattr('apps.server.fh_server.sim_maps.load_worlds', lambda _: [tuple(row)])
+            sync_worlds(db, seeded['org'], seeded['users']['admin'], root, files)
+    canonical, _, _ = repository_registration('collapsed_house_v2')
+    with Session(client.app.state.engine) as db:
+        binding, = approved_bindings(db, seeded['org'], 'collapsed_house_v2')
+        assert (binding.world_id, binding.ros_floor_id) == ('collapsed_house_v2', 'f1')
+        assert binding.sha256 == canonical['connected_gt']['sha256']
+
 
 def test_agent_v5_map_without_connected_gt_stays_unavailable(scenario):
     s = scenario
@@ -571,6 +589,67 @@ def test_image_access_requires_agent_org_robot_and_fixed_plan_version(scenario):
         db.get(Robot, s['seeded']['robots']['mine']).agent_token_hash = digest('rotated-test-token')
     assert client.get(path, headers=token()).status_code == 403
 
+
+def test_view_model_is_the_map_operators_see_for_a_planned_sim_map(scenario, monkeypatch):
+    """Sim camera scene (agent view-model): planned map only, sim robots only, the field yard for the factory grid."""
+    import hashlib
+    from apps.server.fh_server import runs as runs_module
+    s = scenario; client = s['client']
+    planned = s['started']['map_version_id']
+    path = P + '/agent/map-versions/' + planned + '/view-model'
+    token = lambda robot='mine': {'authorization': 'Bearer fake-test-' + str(s['seeded']['robots'][robot])}
+    assert client.get(path, headers=token()).status_code == 403  # no fixed plan yet
+    assert client.get(P + '/agent/scenarios/' + s['started']['scenario_id'] + '?version=1', headers=token()).status_code == 200
+    missing = client.get(path, headers=token())
+    assert missing.status_code == 404 and missing.json()['error']['code'] == 'MODEL_NOT_FOUND'
+    root = Path(client.app.state.realtime.settings.files_root)
+    glb = b'glTF-test-model'
+    (root / 'maps/models').mkdir(parents=True, exist_ok=True)
+    (root / 'maps/models/t.glb').write_bytes(glb)
+    engine = create_engine(s['seeded']['urls']['migrate'])
+    try:
+        with Session(engine) as db, db.begin():
+            version = db.get(MapVersion, UUID(planned))
+            version.model_sha256, version.model_path = hashlib.sha256(glb).digest(), 'maps/models/t.glb'
+            db.get(Floor, version.floor_id).floor_z = 1.25
+    finally:
+        engine.dispose()
+    shown = client.get(path, headers=token())
+    assert shown.status_code == 200 and shown.content == glb and shown.headers['content-type'] == 'model/gltf-binary'
+    assert shown.headers['etag'] == '"' + hashlib.sha256(glb).hexdigest() + '"'
+    assert (shown.headers['x-map-version-id'], shown.headers['x-model-floor-z']) == (planned, '1.25')
+    # The big-factory collision grid shows the approved field yard (robots.presented_location), not itself.
+    with s['factory']() as db:
+        grid = db.get(MapVersion, UUID(planned))
+        field = SimpleNamespace(id=uuid4(), org_id=grid.org_id, floor_id=grid.floor_id, model_sha256=None, model_path=None,
+                                width=760, height=440, resolution=.05, origin_x=-1., origin_y=-1., origin_yaw=0.)
+    monkeypatch.setattr(runs_module, 'registered_yards', lambda db, org, world: (field, grid))
+    engine = create_engine(s['seeded']['urls']['migrate'])
+    try:
+        with Session(engine) as db, db.begin():
+            db.get(Robot, s['seeded']['robots']['mine']).sim_world_id = 'factory_site'
+    finally:
+        engine.dispose()
+    assert client.get(path, headers=token()).json()['error']['code'] == 'MODEL_NOT_FOUND'  # field yard has no model
+    field.model_sha256, field.model_path = grid.model_sha256, grid.model_path
+    assert client.get(path, headers=token()).headers['x-map-version-id'] == str(field.id)
+    assert client.get(path, headers=token()).headers['x-scene'] == 'map-model'
+    # A version in the factory drawing's frame gets the coloured texture board the app draws (FH_ASSET_DIR).
+    board = root / 'assets' / runs_module.SITE_TEX
+    board.parent.mkdir(parents=True, exist_ok=True)
+    board.write_bytes(b'glTF-factory-board')
+    field.width, field.height, field.resolution = 3200, 2000, 1 / 3.5
+    field.origin_x, field.origin_y = -25 / 3.5, -1980 / 3.5
+    assert client.get(path, headers=token()).headers['x-scene'] == 'map-model'  # host without the web assets
+    monkeypatch.setenv('FH_ASSET_DIR', str(root / 'assets'))
+    site = client.get(path, headers=token())
+    assert site.status_code == 200 and site.content == b'glTF-factory-board' and site.headers['x-scene'] == 'factory-site'
+    assert site.headers['etag'] == '"' + hashlib.sha256(b'glTF-factory-board').hexdigest() + '"'
+    field.origin_yaw = .3
+    assert client.get(path, headers=token()).headers['x-scene'] == 'map-model'  # same size, other frame
+    with s['factory'].begin() as db:
+        db.get(Robot, s['seeded']['robots']['mine']).simulation = False
+    assert client.get(path, headers=token()).status_code == 403  # hardware never gets a rendered scene
 
 def test_legacy_start_and_cause_cannot_write_persistent_run(scenario):
     s = scenario
@@ -633,3 +712,76 @@ def test_durable_hash_includes_scrubbed_secret_fields(scenario):
     raw['data']['token'] = 'synthetic-sensitive-value-b'
     assert save(s, raw)['code'] == 'RUN_REPORT_CONFLICT'
     assert 'synthetic-sensitive-value' not in json.dumps([row.data for row in stored(s, Event)])
+
+
+@pytest.mark.parametrize('skipped', [True, False])
+def test_low_battery_continuation_proof_requires_the_durable_return_skip(scenario, skipped):
+    s = scenario
+    assert save(s, event(s))['t'] == 'run.recorded'
+    seq = 2
+    if skipped:
+        p = s['body']['waypoints'][0]
+        goal = stored(s)[0].plan['segments'][0]['goals'][0]
+        data = dict(run_id=s['started']['run_id'], idx=0, waypoint_ref=p['waypoint_ref'],
+            mission_id=p['mission_id'], mission_version=p['mission_version'], mission_name=goal['mission_name'],
+            floor_id=p['floor_id'], map_version_id=p['map_version_id'], reason='OPERATOR_RETURN', pose=None,
+            agent_instance_id=s['instance'], report_seq=seq, monotonic_s=float(seq))
+        assert save(s, event(s, code='RUN_WAYPOINT_SKIPPED', seq=seq, data=data))['t'] == 'run.recorded'
+        seq += 1
+    proof = event(s, code='SIM_LOW_BATTERY_RETURN_READY', seq=seq,
+                  data={'run_id': s['started']['run_id'], 'start_idx': 0})
+    result = save(s, proof)
+    codes = {row.code for row in stored(s, Event)}
+    if skipped:
+        assert result['t'] == 'run.recorded' and proof.code in codes
+    else:
+        assert result['code'] == 'RUN_REPORT_STATE' and proof.code not in codes
+
+
+def test_view_model_before_first_plan_for_a_sim_body_of_that_world(scenario):
+    """새로 뜬 시뮬 몸(예행 로봇)은 첫 계획 전에도 자기 세계 건물의 지도 판 모형을 받는다 · 카메라 미리 준비 (조정 12/03 19:41)."""
+    s = scenario; client = s['client']
+    planned = s['started']['map_version_id']
+    path = P + '/agent/map-versions/' + planned + '/view-model'
+    token = {'authorization': 'Bearer fake-test-' + str(s['seeded']['robots']['mine'])}
+    assert client.get(path, headers=token).status_code == 403  # no plan, no world
+    with s['factory'].begin() as db:
+        version = db.get(MapVersion, UUID(planned))
+        building = db.get(Building, db.get(Floor, version.floor_id).building_id)
+        building.sim_world_id = 'w-test'
+        robot = db.get(Robot, s['seeded']['robots']['mine'])
+        robot.simulation, robot.sim_world_id = True, 'w-other'
+    assert client.get(path, headers=token).status_code == 403  # another world
+    with s['factory'].begin() as db:
+        db.get(Robot, s['seeded']['robots']['mine']).sim_world_id = 'w-test'
+    got = client.get(path, headers=token)
+    assert got.status_code == 404 and got.json()['error']['code'] == 'MODEL_NOT_FOUND'  # allowed · this version has no model
+    with s['factory'].begin() as db:
+        db.get(Robot, s['seeded']['robots']['mine']).simulation = False
+    assert client.get(path, headers=token).status_code == 403
+
+
+def test_new_sim_run_closes_stale_moving_run_without_stop(scenario):
+    """12/05 18:41 복제 K-05 · K-07: 이전 실행이 MOVING 으로 남은 채 (서버 재시작 · 에이전트 재시작) 새 순찰의
+    RUN_STARTED 가 RUN_REPORT_CONFLICT 로 격리됐다. 시뮬 로봇의 새 RUN_STARTED 는 받아들이고 묵은 run 은
+    FAILED RUN_REPORT_LOST 로 닫는다."""
+    s = scenario
+    assert save(s, event(s))['t'] == 'run.recorded'
+    assert save(s, update(s))['t'] == 'run.recorded'
+    old = s['started']['run_id']
+    assert stored(s)[0].status == 'MOVING'
+    # 새 에이전트 프로세스 (다른 instance) 가 새 실행을 알린다.
+    s2 = {**s, 'instance': str(uuid4()), 'started': {**s['started'], 'run_id': str(uuid4())}}
+    ack = save(s2, event(s2))
+    assert ack['t'] == 'run.recorded', ack
+    runs = {str(r.id): r for r in stored(s)}
+    assert runs[old].status == 'FAILED' and runs[old].fail_code == 'RUN_REPORT_LOST' and runs[old].ended_at
+    assert runs[s2['started']['run_id']].status == 'QUEUED'
+    assert not stored(s, RunReportRejection)
+    # 같은 에이전트 프로세스가 다음 실행을 알려도 (끝 보고를 잃은 경우) 받아들인다.
+    s3 = {**s2, 'started': {**s2['started'], 'run_id': str(uuid4())}}
+    assert save(s3, event(s3, seq=2))['t'] == 'run.recorded'
+    runs = {str(r.id): r for r in stored(s)}
+    assert runs[s2['started']['run_id']].status == 'FAILED'
+    assert runs[s3['started']['run_id']].status == 'QUEUED'
+

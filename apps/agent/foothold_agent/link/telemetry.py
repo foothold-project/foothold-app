@@ -61,4 +61,24 @@ def project(snapshot, now):
         result["battery"]["soc"] = battery["soc"]
         if number(battery.get("voltage")) and battery["voltage"] >= 0:
             result["battery"]["voltage"] = battery["voltage"]
+        minutes = battery.get("minutes_left")
+        if type(minutes) is int and minutes >= 0:
+            result["battery"]["minutes_left"] = minutes
+    # Producer-measured gait (GaitState shape); the MuJoCo bridge only.
+    gait = snapshot.get("gait")
+    if isinstance(gait, dict):
+        result["gait"] = gait
+    # Producer-measured posture (PostureState shape); the MuJoCo bridge only.
+    posture = snapshot.get("posture")
+    if isinstance(posture, dict):
+        result["posture"] = posture
+    # Display readout (Go2RobotInfo shape) only when the producer put one in the
+    # snapshot, e.g. the MuJoCo bridge's joint temperatures; ros_bridge never does.
+    info = snapshot.get("robot_info")
+    if isinstance(info, dict):
+        result["robot_info"] = info
+    # Producer-measured rates (LiveMetrics keys), e.g. the MuJoCo child's policy_hz.
+    metrics = snapshot.get("metrics")
+    if isinstance(metrics, dict):
+        result["metrics"] = metrics
     return deepcopy(result)

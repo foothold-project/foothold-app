@@ -36,6 +36,8 @@ constexpr auto names(const std::array<Tensor, N>& tensors) {
     return result;
 }
 
+}
+
 std::string sha256(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
     if (!file) throw std::runtime_error("cannot read model: " + path.string());
@@ -60,22 +62,47 @@ std::string sha256(const std::filesystem::path& path) {
     return result;
 }
 
+namespace {
+// Canonical bundles the runner accepts (file stem, map_off SHA-256, map_on SHA-256).
+struct Canon {
+    const char* stem;
+    const char* off;
+    const char* on;
+};
+constexpr Canon canon_models[] = {
+    {"start-m15500", "be6c8b103d3b39503447ee71076ec199e5ed0688c3540ccfe449a96d6e2a9a41",
+     "df91c2d772c7d054e33c74fca479e79550cfd228d7682402f7eef4a0865e279f"},
+    // EX-42 F freeze candidate 1 (Gamp3s2 m250 · vx b 0.009), lead decision 11/29 05:56.
+    {"start-F-Gamp3s2-m250", "d2b1c4ed775d9be57bd3bf21ec7964ccc3cd647cac35936b3ff86a3c776c99cf",
+     "b1437db3f03f4144776f2b78617ef9e48f1915f43ed3c20e49f000c1fb0a6da1"},
+};
+constexpr Canon debug_models[] = {
+    {"start-m15500", "d216f35cf56a90da9521c5d56f986be0b56dd439311b8917621a88002216c611",
+     "1b9718d3558a5c2d8f2383546e3ac82e56a55164b2b5aa50b1e816e64438b31a"},
+};
+
+// label: "file@sha256[:12]" of the verified model, for the trace.
 std::filesystem::path verified_model(const std::filesystem::path& bundle, MapMode mode,
-                                     const std::filesystem::path& debug_est) {
+                                     const std::filesystem::path& debug_est, std::string* label = nullptr) {
     const bool off = mode == MapMode::off;
     const bool debug = !debug_est.empty();
-    const std::string stem = off ? "start-m15500_map_off" : "start-m15500_map_on";
-    const auto path = debug ? debug_est / (stem + "_debug_est.onnx") : bundle / (stem + ".onnx");
-    constexpr const char* canonical[] = {
-        "be6c8b103d3b39503447ee71076ec199e5ed0688c3540ccfe449a96d6e2a9a41",
-        "df91c2d772c7d054e33c74fca479e79550cfd228d7682402f7eef4a0865e279f",
+    const auto suffix = std::string(off ? "_map_off" : "_map_on") + (debug ? "_debug_est.onnx" : ".onnx");
+    const auto folder = debug ? debug_est : bundle;
+    const auto pick = [&](const auto& table) -> const Canon* {
+        const Canon* found = nullptr;
+        for (const auto& model : table) {
+            if (!std::filesystem::exists(folder / (model.stem + suffix))) continue;
+            if (found) throw std::runtime_error("bundle holds more than one canonical model");
+            found = &model;
+        }
+        return found;
     };
-    constexpr const char* estimates[] = {
-        "d216f35cf56a90da9521c5d56f986be0b56dd439311b8917621a88002216c611",
-        "1b9718d3558a5c2d8f2383546e3ac82e56a55164b2b5aa50b1e816e64438b31a",
-    };
-    const auto expected = (debug ? estimates : canonical)[off ? 0 : 1];
-    if (sha256(path) != expected) throw std::runtime_error("model SHA-256 differs from contract");
+    const auto* model = debug ? pick(debug_models) : pick(canon_models);
+    if (!model) throw std::runtime_error("model SHA-256 differs from contract: no canonical model in " + folder.string());
+    const auto path = folder / (model->stem + suffix);
+    const std::string sum = sha256(path);
+    if (sum != (off ? model->off : model->on)) throw std::runtime_error("model SHA-256 differs from contract");
+    if (label) *label = path.filename().string() + "@" + sum.substr(0, 12);
     return path;
 }
 
@@ -152,14 +179,21 @@ struct OrtPolicy::Impl {
     }
 };
 
-OrtPolicy::OrtPolicy(const std::filesystem::path& bundle, MapMode mode, const std::filesystem::path& debug_est)
-    : impl_(std::make_unique<Impl>(verified_model(bundle, mode, debug_est), !debug_est.empty())) {}
+OrtPolicy::OrtPolicy(const std::filesystem::path& bundle, MapMode mode, const std::filesystem::path& debug_est,
+                     bool both)
+    : impl_(std::make_unique<Impl>(verified_model(bundle, both ? MapMode::reconstruction : mode, debug_est,
+                                                  both || mode != MapMode::off ? &on_label_ : &off_label_),
+                                   !debug_est.empty())),
+      off_(both ? std::make_unique<Impl>(verified_model(bundle, MapMode::off, debug_est, &off_label_),
+                                         !debug_est.empty())
+                : nullptr) {}
 OrtPolicy::~OrtPolicy() = default;
 
 void OrtPolicy::infer(const Inputs& inputs, Outputs& outputs) {
-    impl_->in = inputs;
-    impl_->run();
-    outputs = impl_->out;
+    auto& session = off_ && inputs.map_off ? *off_ : *impl_;
+    session.in = inputs;
+    session.run();
+    outputs = session.out;
 }
 
 MapMode parse_map_mode(std::string_view value) {

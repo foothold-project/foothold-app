@@ -122,6 +122,17 @@ def test_operator_summary_scope_and_cross_org_404(client, seeded):
     assert second['next_cursor'] is None
 
 
+def test_robot_list_default_scope_follows_role(client, seeded):
+    # 운영 결정 2026-11-28: 총괄은 가장 상위 계정. scope 를 안 주면 조직 전체, 운영자는 mine.
+    org_robots = {str(seeded['robots'][x]) for x in ('mine', 'theirs')}
+    login(client)
+    assert [r['id'] for r in client.get(P + '/robots').json()['items']] == [str(seeded['robots']['mine'])]
+    login(client, 'admin')
+    assert {r['id'] for r in client.get(P + '/robots').json()['items']} == org_robots
+    assert client.get(P + '/robots?scope=mine').json()['items'] == []
+    assert {r['id'] for r in client.get(P + '/robots?scope=all').json()['items']} == org_robots
+
+
 @pytest.mark.parametrize('permission,role,owns,allowed', [
     ('A', 'ORG_ADMIN', False, True), ('A', 'OPERATOR', True, False),
     ('O', 'OPERATOR', False, True), ('O_OWN', 'OPERATOR', True, True),
@@ -309,3 +320,57 @@ def test_central_policy_never_allows_cross_org_robot():
     with pytest.raises(APIError) as failure:
         authorize(user, 'O_OWN', robot)
     assert failure.value.status == 404
+
+
+def test_user_list_carries_last_seen_from_sessions_in_one_query(client):
+    # 설정 사용자 표 「마지막 접속」: 사람마다 /sessions 를 다 받지 않게 목록에 싣는다 (12/02 A4)
+    csrf(client, 'one')
+    csrf(client, 'admin')
+    items = {u['username']: u for u in client.get(P + '/users').json()['items']}
+    sessions = client.get(P + f"/users/{items['one']['id']}/sessions").json()['items']
+    assert items['one']['last_seen_at'] == max(s['last_seen_at'] for s in sessions)
+    assert items['two']['last_seen_at'] is None
+    assert 'last_seen_at' not in client.get(P + '/me').json()
+
+
+def test_sessions_active_lists_only_live_sessions(client):
+    # 설정 › 로그인 기기 (N7 · 12/06): active=true 는 끊긴 · 끝난 세션을 빼고 준다. 빼면 예전처럼 전부
+    csrf(client, 'one')
+    csrf(client, 'one')
+    headers = csrf(client, 'admin')
+    one = {u['username']: u for u in client.get(P + '/users').json()['items']}['one']['id']
+    every = client.get(P + f'/users/{one}/sessions').json()['items']
+    assert len(every) >= 2
+    assert client.delete(P + f"/users/{one}/sessions/{every[0]['id']}", headers=headers).status_code == 204
+    live = client.get(P + f'/users/{one}/sessions?active=true').json()['items']
+    assert {s['id'] for s in live} == {s['id'] for s in every[1:]}
+    assert all(s['revoked_at'] is None for s in live)
+    assert len(client.get(P + f'/users/{one}/sessions').json()['items']) == len(every)
+
+
+def test_sessions_active_keeps_app_session_until_refresh_expiry(client, seeded):
+    # Codex 12/06 A1: 앱 세션은 access 기한(15 분)만 지나도 refresh 가 200 이라 로그인 기기에 남아야 한다
+    app = login(client, client='app').json()
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        row = db.scalar(select(Session).where(Session.client == 'app'))
+        row.expires_at = now() - timedelta(minutes=5)
+        db.commit()
+        sid = str(row.id)
+    engine.dispose()
+    csrf(client, 'admin')
+    one = {u['username']: u for u in client.get(P + '/users').json()['items']}['one']['id']
+    assert sid in {s['id'] for s in client.get(P + f'/users/{one}/sessions?active=true').json()['items']}
+    assert client.post(P + '/auth/refresh', json={'refresh_token': app['refresh_token']}).status_code == 200
+
+
+def test_me_returns_own_notify_prefs_but_user_list_does_not(client):
+    headers = csrf(client, 'one')
+    assert client.get(P + '/me').json()['notify_prefs'] == {}
+    prefs = {'APPROVAL_DECIDED': False, 'LINK_LOST': True}
+    patched = client.patch(P + '/me', headers=headers, json={'notify_prefs': prefs})
+    assert patched.status_code == 200 and patched.json()['notify_prefs'] == prefs
+    assert client.get(P + '/me').json()['notify_prefs'] == prefs
+    csrf(client, 'admin')
+    assert client.get(P + '/me').json()['notify_prefs'] == {}
+    assert all('notify_prefs' not in item for item in client.get(P + '/users').json()['items'])

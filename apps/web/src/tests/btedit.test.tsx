@@ -33,7 +33,7 @@ describe('scenarioTree — 시뮬 나무로 바꾸기', () => {
     expect(t.root.children![t.root.children!.length - 1]).toEqual({ type: 'goto', point: { x: 9, y: 8 } });
   });
   it('시뮬이 못 하는 일·모르는 임무는 이유', () => {
-    expect(scenarioTree(scen([wp(1, 2, 'm-op')]), MS)).toMatch(/1번 지점: «운영자 확인»은 시뮬에서 실행할 수 없습니다/);
+    expect(scenarioTree(scen([wp(1, 2, 'm-op')]), MS)).toMatch(/1번 지점: 운영자 확인은 시뮬에서 실행할 수 없습니다/);
     expect(scenarioTree(scen([wp(1, 2), wp(1, 3, 'm-long')]), MS)).toMatch(/2번 지점: 대기 300초 · 시뮬은 한 번에 120초까지/);
     expect(scenarioTree(scen([wp(1, 2, 'm-new')]), MS)).toMatch(/옛 판 임무/);   // 고른 판 1 ≠ 최신 판 2 — 내용을 모른다
     expect(scenarioTree(scen([wp(1, 2, 'gone')]), MS)).toMatch(/옛 판 임무/);
@@ -77,7 +77,7 @@ describe('simAt — 시뮬과 좌표가 같은 층만', () => {
   });
 });
 
-describe('옛 «임무 편집» 저장본', () => {
+describe('옛 임무 편집 저장본', () => {
   it('scenario_id 없는 fh.btMission.* 만 세고 지우지 않는다 — 시뮬 탭에 한 줄, 편집기는 없음', () => {
     localStorage.setItem('fh.btMission.a1', JSON.stringify({ id: 'a1', name: '옛 것', map: 'warehouse', floor: '', tree: {} }));
     localStorage.setItem('fh.btMission.b2', 'not json');

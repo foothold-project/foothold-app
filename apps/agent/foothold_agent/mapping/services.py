@@ -1,5 +1,6 @@
 """Bounded local service lane; never runs systemctl on the control loop."""
 import logging
+import math
 import re
 import subprocess
 import threading
@@ -7,10 +8,18 @@ import time
 from datetime import datetime,timezone
 
 LOG=logging.getLogger(__name__)
+POINTLIO_START_WAIT_SECONDS=10.  # a start pressed during a Point-LIO restart waits, bounded
+# Point-LIO 는 늘 켜져 있다 (팀장 12/03 23:37). 스캔 시작에 다시 켜고 IMU 초기화를 기다리면 최대 30 초 걸려
+# 「스캔 시작 하나로 20 초 안 기다리게」 (팀장 12/06 05:59 · 16:13) 와 어긋난다. 그래서 기본은 다시 켜지 않고, 원점은
+# 쌓기 (core.Accumulator.anchor) 가 스캔 첫 위치로 다시 잡는다. FH_MAPPING_POINTLIO_RESTART=true 일 때만 옛 다시 켜기.
+STILL_WAIT_S=10.   # 다시 켜기 전 몸이 멈추기를 기다리는 한도
+INIT_WAIT_S=20.    # 다시 켠 뒤 첫 새 위치 · 점 (IMU 초기화 끝) 을 기다리는 한도
+SETTLE_S=1.        # 다시 켠 뒤 새 표본이 이만큼 이어서 정지여야 시작 (한 건 · 공백으로는 시작하지 않음)
+POLL_S=.1
 
 
 class Services:
-    def __init__(self,env,allowed,*,run=None,now=time.monotonic,fresh=lambda:False):
+    def __init__(self,env,allowed,*,run=None,now=time.monotonic,fresh=lambda:False,fresh_since=None,still=lambda:True,settled_for=None,sleep=time.sleep):
         self.env,self.allowed=env,allowed
         self.now,self.ready_at=now,None
         self.names=tuple(env.get(key,default).removesuffix('.service') for key,default in (
@@ -22,6 +31,18 @@ class Services:
         self.run=run or self.systemctl
         self.pointlio,self.glim=self.names
         self.fresh=fresh
+        self.start_wait=POINTLIO_START_WAIT_SECONDS
+        try:
+            wait=float(env.get('FH_MAPPING_POINTLIO_START_WAIT_S',POINTLIO_START_WAIT_SECONDS))
+            if math.isfinite(wait) and 0<=wait<=30:
+                self.start_wait=wait
+        except (ValueError,TypeError,OverflowError):
+            pass
+        self.fresh_since=fresh_since
+        self.still,self.sleep=still,sleep
+        # 실제 표본 시각으로 잰 「끊김 없이 이어진 정지 표본 구간의 길이」 (since 뒤 표본만 · 첫 ~ 마지막 표본). 없으면 검사
+        # 때마다 본 still() 로 센다 (검사 사이 공백 · 마지막 표본 뒤 시간을 못 가름 · Codex 00:21 · 00:42 재검증)
+        self.settled_for=settled_for
         self.pointlio_active=False
         self.pointlio_checked=False
         self.pointlio_was_down=False
@@ -39,6 +60,7 @@ class Services:
         self.version=0
         self.starting=False
         self.start_error=None
+        self.restart_at=None   # Point-LIO 를 다시 켠 시각 (초기화를 기다리는 동안만) · 몸 멈춤 판정이 그 뒤 표본만 보게
 
     @staticmethod
     def systemctl(action,name):
@@ -55,6 +77,84 @@ class Services:
 
     def control_enabled(self):
         return self.env.get('FH_MAPPING_SERVICE_CONTROL_ENABLED','').lower()=='true'
+
+    def restart_on_start(self):
+        return self.fresh_since is not None and self.env.get('FH_MAPPING_POINTLIO_RESTART','false').strip().lower()=='true'
+
+    def start_budget(self):
+        """시작 확인 한도 (onboard 의 시작 시간 초과): 다시 켜기 · IMU 초기화 기다림만큼 늘린다."""
+        return 10.+(STILL_WAIT_S+INIT_WAIT_S if self.restart_on_start() else 0.)
+
+    def wait(self,test,limit,job):
+        end=self.now()+limit
+        while not test():
+            if not self.wanted(job):
+                raise PermissionError('mapping service start canceled')
+            if self.now()>=end:
+                return False
+            self.sleep(POLL_S)
+        return True
+
+    def restart_pointlio(self,job):
+        """멈춘 몸에서 Point-LIO 를 다시 켜고, 그 뒤 받은 위치 · 점이 맞을 때 (IMU 초기화 끝) 까지 기다린다."""
+        if not self.wait(self.still,STILL_WAIT_S,job):
+            self.start_error='로봇이 멈춘 것을 확인하지 못해 위치 기준을 다시 잡지 않았습니다. 멈춘 뒤 다시 시작해 주세요.'
+            raise OSError('robot moving before Point-LIO restart')
+        # 취소 확인과 restart 띄우기를 한 lock 안에서 (Codex 22:37 · 22:59 08 경합): stop() 이 끝난 뒤에는 restart 가 없다.
+        # 끝을 기다리는 것은 lock 밖이라 조종 길의 stop() 은 fork · exec 동안만 기다린다.
+        with self.lock:
+            if not self.wanted(job):
+                raise PermissionError('mapping service start canceled')
+            LOG.warning('SLAM_SERVICE event=pointlio_restart monotonic=%.6f utc=%s',time.monotonic(),datetime.now(timezone.utc).isoformat())
+            finish=self.begin_restart()
+        if finish()!=0:
+            self.start_error='위치 계산을 다시 켜지 못했습니다. 실행 상태를 확인해 주세요.'
+            self.run('start',self.pointlio)   # 상시 위치가 꺼진 채 남지 않게 (이미 켜져 있으면 그대로)
+            raise OSError('Point-LIO restart failed')
+        at=self.now()   # restart 가 돌아온 뒤: 옛 실행이 늦게 보낸 표본을 새 실행 것으로 세지 않음
+        moved,settled=[],[None]
+        def ready():
+            # 다시 켜는 동안 표본 공백 (still() None) 은 예상된 것: 움직임이 실제로 보일 때 (False) 만 움직임 (Codex 23:34 재검증).
+            # 시작은 새 위치 · 점이 오고 새 표본이 SETTLE_S 동안 끊김 없이 정지일 때만 (Codex 23:56 재검증: 새 위치 한 건으로 시작함)
+            still=self.still()
+            if still is False:
+                moved.append(True)
+            if self.settled_for is not None:
+                span=self.settled_for(at) if still is True else None
+                return bool(moved) or (self.fresh_since(at) and span is not None and span>=SETTLE_S)
+            settled[0]=(settled[0] or self.now()) if still is True else None
+            return bool(moved) or (self.fresh_since(at) and settled[0] is not None and self.now()-settled[0]>=SETTLE_S)
+        self.restart_at=at
+        try:
+            waited=self.wait(ready,INIT_WAIT_S,job)
+        finally:
+            self.restart_at=None
+        if not waited and self.fresh_since(at):
+            self.start_error='위치 계산이 다시 켜진 뒤 로봇이 멈춘 것을 확인하지 못했습니다. 멈춘 뒤 다시 시작해 주세요.'
+            raise OSError('Point-LIO still not confirmed after restart')
+        if not waited:
+            self.start_error='위치 계산이 다시 켜진 뒤 위치와 점 자료가 오지 않습니다. 센서 상태를 확인해 주세요.'
+            raise OSError('Point-LIO init timeout')
+        if moved:
+            self.start_error='위치를 맞추는 동안 로봇이 움직였습니다. 멈춘 뒤 다시 시작해 주세요.'
+            raise OSError('robot moved during Point-LIO init')
+        LOG.warning('SLAM_SERVICE event=pointlio_ready wait_s=%.2f',self.now()-at)
+
+    def begin_restart(self):
+        """lock 안에서 부른다. systemctl 은 띄우기만 하고 끝은 돌려준 함수로 lock 밖에서 기다린다 (시험 run 은 그 자리에서)."""
+        if self.run is not self.systemctl:
+            code=self.run('restart',self.pointlio)
+            return lambda:code
+        process=subprocess.Popen(['systemctl','--user','restart','--quiet',self.pointlio],stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        def finish():
+            try:
+                return process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+                raise
+        return finish
 
     def pointlio_ready(self):
         return self.pointlio_active and not self.pointlio_restarted and self.fresh()
@@ -76,22 +176,48 @@ class Services:
             self.start_error='위치 계산의 실행 기준을 확인하지 못했습니다. 받은 자료를 저장하거나 새로 시작해 주세요.'
             raise
 
+    @property
+    def onboard_glim(self):
+        # false: GLIM runs on the server as post-processing of the raw recording, not on the robot.
+        # The session then needs only Point-LIO; the GLIM unit is never queried, started or stopped.
+        return self.env.get('FH_MAPPING_ONBOARD_GLIM','true').strip().lower()!='false'
+
+    def glim_ready(self):
+        return self.glim in self.owned or not self.onboard_glim
+
     def receiving_ready(self):
-        return self.status=='STARTED' and self.glim in self.owned and self.pointlio_ready()
+        return self.status=='STARTED' and self.glim_ready() and self.pointlio_ready()
 
     def recording_ready(self):
         # Raw sensor recording can span a short Point-LIO output gap. New
         # accumulation still requires receiving_ready(), including freshness.
-        return self.status=='STARTED' and self.glim in self.owned and self.pointlio_active
+        # Server GLIM rebuilds from the raw bag alone, so Point-LIO (live view
+        # only) may crash and restart without ending the recording.
+        return self.status=='STARTED' and self.glim_ready() and (self.pointlio_active or not self.onboard_glim)
 
-    def check_pointlio(self):
+    def raw_start_ready(self):
+        # Service start itself still required fresh Point-LIO (bounded wait).
+        return self.receiving_ready() if self.onboard_glim else self.recording_ready()
+
+    def wait_fresh(self,job):
+        # Service worker lane only; never the control loop. Cancellable.
+        deadline=time.monotonic()+self.start_wait
+        while not self.fresh():
+            if job is not None and not self.wanted(job):
+                raise PermissionError('mapping service start canceled')
+            if time.monotonic()>=deadline:
+                return False
+            time.sleep(.05)
+        return True
+
+    def check_pointlio(self,job=None):
         active=self.run('is-active',self.pointlio)
         self.pointlio_active=active==0
         self.pointlio_checked=True
         if active!=0:
             self.start_error='실시간 위치가 꺼져 있습니다. 실행 상태를 확인해 주세요.'
             raise OSError(f'mapping service state query failed: {active}')
-        if not self.fresh():
+        if not self.wait_fresh(job):
             self.start_error='실시간 위치와 점 자료가 끊겼습니다. 센서 상태를 확인해 주세요.'
             raise OSError('Point-LIO data unavailable')
         identity=self.pointlio_run_identity()
@@ -118,7 +244,7 @@ class Services:
                     self.pointlio_was_down=True
                 elif self.pointlio_was_down or identity!=self.pointlio_identity:
                     self.pointlio_restarted=True
-            if self.run('is-active',self.glim)!=0:
+            if self.onboard_glim and self.run('is-active',self.glim)!=0:
                 self.start_error='지도 기록이 꺼졌습니다. 받은 자료를 저장하거나 새로 시작해 주세요.'
                 raise OSError('owned GLIM service unavailable')
         except Exception:
@@ -211,8 +337,10 @@ class Services:
                         self.cleanup()  # never inherit the preceding SLAM graph
                         if self.owned:
                             raise OSError('previous mapping services still owned')
-                    self.check_pointlio()
-                    for name in (self.glim,):
+                    if self.restart_on_start():
+                        self.restart_pointlio(job)
+                    self.check_pointlio(job)
+                    for name in ((self.glim,) if self.onboard_glim else ()):
                         if not self.wanted(job):
                             raise PermissionError('mapping observation unavailable')
                         active=self.run('is-active',name)
@@ -228,7 +356,7 @@ class Services:
                             raise OSError('mapping service start failed')
                     # stop/save/replacement during the last blocking call must
                     # not publish readiness. stop() shares this commit lock.
-                    self.check_pointlio()
+                    self.check_pointlio(job)
                     with self.lock:
                         if not self.wanted(job):
                             raise PermissionError('mapping service start canceled')

@@ -1,25 +1,53 @@
-"""Explicit, opt-in import of reviewed static worlds; never launches a simulator."""
+"""Import reviewed static worlds without launching a simulator."""
 import argparse
 import json
 import math
 import os
 import re
 import struct
+from functools import lru_cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import UUID, uuid5
 
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 from apps.contracts import models as C
-from .map_files import MAX_IMAGE, gray_pixels, map_yaml, png_image, pgm_png, sha256, yaml_bytes
+from .map_files import MAX_IMAGE, MAX_MODEL, gray_pixels, map_yaml, png_image, pgm_png, sha256, yaml_bytes
 from .maps import refresh_connectors
 from .models import (Building, Event, Floor, MapVersion, Mission, MissionVersion,
                      Organization, Scenario, ScenarioVersion, Site, Terrain, Upload, User, now)
 from .resource_archive import require_unused
+from .event_messages import PLAIN, plain
 
 NAMESPACE = UUID('7cf30f97-697d-4f02-a196-635970db0246')
 WORLD_FOLDER = Path(__file__).resolve().parents[2] / 'simmgr/worlds'
+
+
+@lru_cache(maxsize=1)
+def history_registrations():
+    registrations = {}
+    for entry, meta, image, width, height, _ in load_worlds(WORLD_FOLDER):
+        world, floor = entry['world_id'], entry['floor_id']
+        _, _, pixels = gray_pixels(image)
+        pgm = f'P5\n{width} {height}\n255\n'.encode() + pixels
+        registers = dict(world_id=world, ros_floor_id=floor, source='SIMULATION',
+                         sha256=sha256(image).hex(), source_pgm_sha256=sha256(pgm).hex())
+        registrations[world, floor] = (registers, meta['origin'], meta['resolution'], width, height)
+    return registrations
+
+
+def history_source(world, floor, version, meta):
+    """Recover a proof for an offline run from the exact packaged occupancy raster."""
+    registration = history_registrations().get((world, floor))
+    if registration is None:
+        return {}
+    source, origin, resolution, width, height = registration
+    if (source['sha256'] != version.image_sha256.hex() or meta.get('origin') != origin
+            or meta.get('resolution') != resolution or (version.width, version.height) != (width, height)):
+        return {}
+    return source
 
 
 def supported_world_ids(prepared=None):
@@ -67,8 +95,10 @@ def archive_removed_worlds(db, world_ids, *, org_id=None, migration=None):
             reason=reason, before={'archived_at': None},
             after={'archived_at': row.archived_at.isoformat()})
         data.update(context)
+        # Migration 0028 runs this before 0046 adds the message code columns: text only there.
+        written = plain('SIM_PAIR_REPAIRED') if migration is None else {'message': PLAIN['SIM_PAIR_REPAIRED']}
         db.add(Event(org_id=row.org_id, category='ACCOUNT', code='SIM_PAIR_REPAIRED',
-            severity='INFO', message='시뮬 지형·지도 짝 정리', data=data))
+            severity='INFO', **written, data=data))
         logs.append(data)
 
     for building in buildings:
@@ -121,9 +151,6 @@ def local_file(root, path):
     if not result.is_relative_to(root.resolve()):
         raise ValueError('World asset escapes catalogue directory')
     return result
-
-
-MAX_MODEL = 64 * 1024 * 1024
 
 
 def load_model(root, entry, metadata, width, height):
@@ -245,15 +272,42 @@ def check_clearance(png, metadata, scenarios, clearance=.5):
                         raise ValueError('Preset waypoint lacks 0.5 m clearance')
 
 
-def load_worlds(folder):
+def site_folder():
+    """The outside catalogue of field-map worlds: FH_SIM_MAPS_DIR (the MuJoCo world folder simmgr already reads)
+    with a worlds.json of simmgr_static_worlds/1. Their boards stay outside the public repository. None = absent."""
+    value = os.environ.get('FH_SIM_MAPS_DIR', '').strip()
+    return Path(value) if value and (Path(value) / 'worlds.json').is_file() else None
+
+
+def catalogue_parts(folder):
+    """[(root, catalogue)]: the folder's worlds.json, plus the outside site_* catalogue for the packaged folder."""
     root = Path(folder).resolve(strict=True)
-    catalog = json.loads((root / 'worlds.json').read_text())
+    parts = [(root, json.loads((root / 'worlds.json').read_text()))]
+    extra = site_folder() if root == WORLD_FOLDER.resolve() else None
+    if extra is not None:
+        catalog = json.loads((extra / 'worlds.json').read_text())
+        if catalog.get('schema') != 'simmgr_static_worlds/1' or any(
+                e.get('world_id') not in C.SIM_SITE_WORLDS for e in catalog['worlds'].values()):
+            raise ValueError('Outside world catalogue may only add field-map (site_*) worlds')
+        parts.append((extra.resolve(strict=True), catalog))
+    return parts
+
+
+def catalogue_entries(folder=None):
+    """{key: (root, entry)} over the packaged and outside catalogues (simulation.simulator_world, simmgr spawn_arg)."""
+    return {key: (root, entry) for root, catalog in catalogue_parts(folder or WORLD_FOLDER)
+            for key, entry in catalog['worlds'].items()}
+
+
+def load_worlds(folder):
+    parts = catalogue_parts(folder)
+    root, catalog = parts[0]
     if catalog['schema'] == 'v2_map_worlds/1':
         return load_connected_worlds(root, catalog)
     if catalog['schema'] != 'simmgr_static_worlds/1':
         raise ValueError('Unsupported static catalogue')
     result, seen = [], set()
-    for entry in catalog['worlds'].values():
+    for root, entry in ((root, entry) for root, catalog in parts for entry in catalog['worlds'].values()):
         key = (entry['world_id'], entry['floor_id'])
         if any(not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', part) for part in key):
             raise ValueError('Static world/floor IDs must be simple stable identifiers')
@@ -276,7 +330,9 @@ def load_worlds(folder):
                 or not math.isfinite(entry['floor_z']) or generated['size_pixels'] != [width, height]
                 or generated['origin'] != metadata['origin'] or generated['resolution'] != metadata['resolution']):
             raise ValueError('Static map metadata does not match image/YAML/floor')
-        if key in (('warehouse', 'f1'), ('plant_a', 'l1'), ('plant_a', 'l2'), ('plant_a', 'l3')):
+        if key in (('warehouse', 'f1'), ('plant_a', 'l1'), ('plant_a', 'l2'), ('plant_a', 'l3'), ('factory_site', 'f1'),
+                   ('sim_empty', 'f1'), ('sim_obstacles', 'f1'), ('terrain_course', 'f1'),
+                   ('obstacle_arena', 'f1'), ('collapsed_house_v2', 'f1')) or key[0] in C.SIM_SITE_WORLDS:
             _, _, pixels = gray_pixels(png)
             pgm = f'P5\n{width} {height}\n255\n'.encode() + pixels
             metadata['connected_gt'] = dict(world_id=entry['world_id'], ros_building_id=entry['building_id'],
@@ -288,7 +344,10 @@ def load_worlds(folder):
             raise ValueError('Duplicate preset scenario')
         check_clearance(png, metadata, scenarios)
         model, rejected = load_model(root, entry, metadata, width, height)
-        entry = dict(entry, model_glb=model, model_rejected=rejected)
+        # Named places (AREA etc.) from the world file are its canonical zones; checked like editor saves.
+        zones = json.loads(local_file(root, entry['zones']).read_text())['zones'] if entry.get('zones') else []
+        zones = C.MapFeatures(zones=zones, waypoints=[], connectors=[], edits=[]).model_dump(mode='json', exclude_none=True)['zones']
+        entry = dict(entry, model_glb=model, model_rejected=rejected, zone_features=zones)
         result.append((entry, metadata, png, width, height, scenarios))
     return result
 
@@ -332,35 +391,52 @@ def load_connected_worlds(root, catalog):
     return result
 
 
-def sync_worlds(db, org_id, actor_id, folder, files_root):
+def sync_worlds(db, org_id, actor_id, folder, files_root, *, missing_only=False):
+    """Import reviewed worlds. Startup fills gaps while explicit imports reconcile changes."""
     prepared = load_worlds(folder)  # All files/waypoints checked before DB writes.
-    # Imports can be partial or a separate connected-v2 catalogue. They
-    # supplement packaged world identity rather than retire its other worlds.
-    world_ids = supported_world_ids() | supported_world_ids(prepared)
+    world_ids = supported_world_ids(prepared)
+    if not missing_only:
+        # Partial and connected-v2 imports supplement packaged world identity.
+        world_ids |= supported_world_ids()
     db.scalar(select(Organization).where(Organization.id == org_id).with_for_update())
     actor = db.scalar(select(User).where(User.id == actor_id, User.org_id == org_id,
         User.role == 'ORG_ADMIN', User.locked.is_(False), User.archived_at.is_(None)))
     if actor is None:
         raise ValueError('Active organization administrator required for import attribution')
     site_id = identifier(org_id, 'sim-site')
-    if db.get(Site, site_id) is None:
-        db.add(Site(id=site_id, org_id=org_id, name='시뮬 월드', purpose='SIM'))
-        db.flush()
+    site = db.get(Site, site_id)
     changed = []
     for entry, metadata, png, width, height, presets in prepared:
         world_id, floor_key = entry['world_id'], entry['floor_id']
         building_id = identifier(org_id, 'world/' + world_id)
-        building = db.get(Building, building_id)
+        if missing_only:
+            building = db.scalar(select(Building).where(
+                Building.org_id == org_id, Building.sim_world_id == world_id))
+            if building is not None and building.archived_at is not None:
+                continue
+        else:
+            building = db.get(Building, building_id)
         if building is None:
+            if site is None:
+                site = Site(id=site_id, org_id=org_id, name='시뮬 월드', purpose='SIM')
+                db.add(site)
+                db.flush()
+            if missing_only and site.archived_at is not None:
+                continue
             building = Building(id=building_id, org_id=org_id, site_id=site_id,
                 name=entry['name'], sim_world_id=world_id)
             db.add(building)
             db.flush()
         floor_id = identifier(org_id, f'world/{world_id}/{floor_key}')
+        if missing_only and db.scalar(select(Floor.id).where(
+                Floor.building_id == building.id, Floor.sim_floor_id == floor_key)) is not None:
+            continue
         floor = db.scalar(select(Floor).where(Floor.id == floor_id).with_for_update())
+        if missing_only and floor is not None:
+            continue
         if floor is None:
-            floor = Floor(id=floor_id, org_id=org_id, building_id=building_id, name=entry.get('floor_name', floor_key),
-                level=entry.get('level', len(list(db.scalars(select(Floor.id).where(Floor.building_id == building_id)))) + 1),
+            floor = Floor(id=floor_id, org_id=org_id, building_id=building.id, name=entry.get('floor_name', floor_key),
+                level=entry.get('level', len(list(db.scalars(select(Floor.id).where(Floor.building_id == building.id)))) + 1),
                 provenance='SIMULATION', sim_floor_id=floor_key, floor_z=entry['floor_z'])
             db.add(floor)
             db.flush()
@@ -390,7 +466,8 @@ def sync_worlds(db, org_id, actor_id, folder, files_root):
             version = MapVersion(provenance='SIMULATION', org_id=org_id, floor_id=floor.id, number=number, base_version_id=floor.approved_version_id,
                 upload_id=upload.id, status='APPROVED', image_path=str(path), image_sha256=digest, width=width, height=height,
                 resolution=metadata['resolution'], origin_x=metadata['origin'][0], origin_y=metadata['origin'][1],
-                origin_yaw=metadata['origin'][2], features=C.MapFeatures(zones=[], waypoints=[], connectors=[], edits=[]).model_dump(), source='IMPORT',
+                origin_yaw=metadata['origin'][2], features=dict(C.MapFeatures(zones=[], waypoints=[], connectors=[], edits=[]).model_dump(),
+                    zones=entry.get('zone_features', [])), source='IMPORT',
                 reason='검토된 시뮬 월드 자동 등록 (2026-10-23 결정)', created_by=actor.id)
             db.add(version)
             db.flush()
@@ -398,7 +475,7 @@ def sync_worlds(db, org_id, actor_id, folder, files_root):
             db.flush()
             refresh_connectors(db, floor)
             db.add(Event(org_id=org_id, category='ACCOUNT', code='SIM_MAP_REGISTERED', user_id=actor.id,
-                message='시뮬 월드 지도를 결재 없이 승인 등록했습니다.',
+                **plain('SIM_MAP_REGISTERED'),
                 data={'world_id': world_id, 'floor_id': str(floor.id), 'map_version_id': str(version.id), 'provenance': 'SIMULATION'}))
             changed.append(str(version.id))
         attach_model(version, entry.get('model_glb'), files_root)
@@ -407,24 +484,38 @@ def sync_worlds(db, org_id, actor_id, folder, files_root):
         # Existing historical images must not silently roll back a newer approval.
         if floor.approved_version_id == version.id:
             sync_presets(db, actor, world_id, floor, version, presets)
-    archive_removed_worlds(db, world_ids, org_id=org_id)
+    if not missing_only:
+        archive_removed_worlds(db, world_ids, org_id=org_id)
     db.flush()
     return changed
 
 
-def attach_model(version, data, files_root):
+def store_model(destination, data):
+    """Install a complete immutable blob without replacing a concurrent writer's file."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if not destination.exists():
+        with TemporaryDirectory(dir=destination.parent, prefix='.model-') as temp:
+            staged = Path(temp) / 'model.glb'
+            staged.write_bytes(data)
+            try:
+                os.link(staged, destination)
+            except FileExistsError:
+                pass
+            else:
+                return
+    if destination.read_bytes() != data:
+        raise ValueError('Static model storage collision')
+
+
+def attach_model(version, data, files_root, prefix='maps/simulation'):
     """Content-addressed GLB copy; the version keeps the last declared model."""
     if data is None:
         return
     digest = sha256(data)
     if version.model_sha256 == digest:
         return
-    path = Path('maps/simulation') / str(version.floor_id) / (digest.hex() + '.glb')
-    destination = Path(files_root) / path
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.exists() and destination.read_bytes() != data:
-        raise ValueError('Static model storage collision')
-    destination.write_bytes(data)
+    path = Path(prefix) / str(version.floor_id) / (digest.hex() + '.glb')
+    store_model(Path(files_root) / path, data)
     version.model_path, version.model_sha256 = str(path), digest
 
 
@@ -442,8 +533,7 @@ def reject_model(db, actor, world_id, floor, version, entry):
         Event.data.contains(key)).limit(1))
     if seen is None or detached is not None:
         db.add(Event(org_id=actor.org_id, category='ACCOUNT', code='SIM_MODEL_REJECTED', user_id=actor.id,
-            message='시뮬 월드 3D 모형을 검사에서 거절해 붙이지 않았습니다.' if detached is None
-                else '시뮬 월드 3D 모형을 검사에서 거절해 이전 모형을 떼고 2D 로 되돌렸습니다.',
+            **plain('SIM_MODEL_REJECTED' if detached is None else 'SIM_MODEL_REJECTED_DETACHED'),
             data={**key, 'world_id': world_id, 'floor_id': str(floor.id), 'model': entry.get('model'),
                   'detached_sha256': detached}))
 

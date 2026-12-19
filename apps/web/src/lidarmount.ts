@@ -28,7 +28,7 @@ export function lidarToBase(xyz: Float32Array, n: number): Float32Array {
 const done = new WeakMap<Float32Array, Float32Array>();
 /** raw 판이면 xyz 를 몸 좌표로 바꾼 판, 그 밖은 받은 판 그대로 */
 export function inBase(f: DriveFeed): DriveFeed {
-  if (f.frame !== RAW_FRAME) return f;
+  if (f.frame !== RAW_FRAME || f.body) return f;   // 시뮬 판은 이미 몸 좌표(drivemedia DriveFeed.body)
   const m = Math.min(f.n, Math.floor(f.xyz.length / 3));
   let b = done.get(f.xyz);
   if (b === f.xyz) return f;   // 이미 바꾼 판을 다시 넣음

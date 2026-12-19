@@ -26,6 +26,7 @@ def always_on_runtime(tmp_path):
         return 0
     rt=runtime(tmp_path,now=lambda:clock.t,service_run=run,real_health=True)
     rt.env['FH_MAPPING_SERVICE_CONTROL_ENABLED']='true'
+    rt.services.start_wait=.1  # bounded start wait is covered in test_raw_recording; keep fail-fast here
     rt.online=True
     return rt,clock,active,calls
 
@@ -197,11 +198,16 @@ def test_service_origin_is_preserved_when_session_starts_far_from_zero(tmp_path)
         rt.command(command());drain(rt)
         wait_for(lambda:rt.services.status=='STARTED')
         at_offset(2)
-        assert set(rt.core.cells)=={(2480,-1560,6)}
+        # Point-LIO 는 그대로 (읽기만) · 지도는 스캔 첫 자세 (123, -78, 0°) 를 원점으로 (world.py anchor · Codex VERIFY-MAPTAB 막음 1)
+        assert set(rt.core.cells)=={(20,0,6)}
+        assert rt.core.anchor==(123.,-78.,0.) and rt.core.last_pose[:2]==(123.,-78.)
         assert rt.last_odom['x']==123. and rt.last_odom['y']==-78.
+        # 진행 보고 odom (웹 slammap 로봇 화살표) 도 점 · 격자와 같은 스캔 자리 (Codex VERIFY-MAPTAB2 막음 1)
+        odom=rt.report_body()[0]['odom']
+        assert (odom['x'],odom['y'],odom['yaw'])==(0.,0.,0.) and odom['z']==rt.last_odom['z']
         grid=rt.grid_body()
-        assert grid['origin'][:2]==[73.,-128.]
-        assert rt.core.grid.at(124.,-78.)>=0
+        assert grid['origin'][:2]==[-50.,-50.]
+        assert rt.core.grid.at(1.,0.)>=0
         assert_pointlio_read_only(calls)
     finally:
         close_runtime(rt)

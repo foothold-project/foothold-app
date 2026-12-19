@@ -9,6 +9,7 @@ import time
 import numpy as np
 
 from foothold_agent.policy.depth import DepthResampler
+from foothold_agent.depth.preview import PreviewWriter
 
 
 def main():
@@ -16,6 +17,7 @@ def main():
     parser.add_argument("--socket", required=True)
     parser.add_argument("--topic", default="/camera/camera/depth/image_rect_raw")
     parser.add_argument("--camera-info", default="/camera/camera/depth/camera_info")
+    parser.add_argument("--preview", help="optional latest JPEG in the user runtime directory")
     args = parser.parse_args()
 
     if os.environ.setdefault("ROS_LOCALHOST_ONLY", "1") != "1":
@@ -30,6 +32,7 @@ def main():
     destination.setblocking(False)
     calibration = None
     resampler = None
+    preview = PreviewWriter(args.preview) if args.preview else None
 
     def info(message):
         nonlocal calibration, resampler
@@ -61,6 +64,8 @@ def main():
         except (BlockingIOError, FileNotFoundError, ConnectionRefusedError):
             # The runner may start later or restart. Never build a frame backlog.
             pass
+        if preview is not None:
+            preview.offer(observed, source)
 
     subscriptions = (
         node.create_subscription(CameraInfo, args.camera_info, info, qos_profile_sensor_data),
@@ -71,6 +76,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        if preview is not None:
+            preview.close()
         for subscription in subscriptions:
             node.destroy_subscription(subscription)
         destination.close()

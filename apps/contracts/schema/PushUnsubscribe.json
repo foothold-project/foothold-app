@@ -1,0 +1,18 @@
+{
+  "$id": "fh-app/1/PushUnsubscribe",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "endpoint": {
+      "maxLength": 1024,
+      "minLength": 1,
+      "title": "Endpoint",
+      "type": "string"
+    }
+  },
+  "required": [
+    "endpoint"
+  ],
+  "title": "PushUnsubscribe",
+  "type": "object"
+}

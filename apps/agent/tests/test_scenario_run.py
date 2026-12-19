@@ -9,6 +9,7 @@ import pytest
 from test_phone import Harness, signed
 from foothold_agent.executor.nav2 import NavExecutor
 from foothold_agent.executor.run_outbox import RunOutbox
+from foothold_agent.phone.hub import PhoneError
 from foothold_agent.phone.observer import Observer
 from foothold_agent.phone.tickets import TicketError
 from foothold_agent.safety.core import Z
@@ -39,14 +40,14 @@ class Adapter:
 
 
 @pytest.fixture
-def r():
+def r(request):
     h = Harness()
     runs = h.hub.runs
     actions = Actions()
     runs.nav = NavExecutor(Adapter(), actions, now=h.clock)
     runs.journal = RunOutbox(':memory:')
     runs.context = lambda request, plan: True  # mock verified map binding
-    h.peer, h.claim, _ = h.connect(surface='pc', exp=int(h.clock.wall())+600)
+    h.peer, h.claim, _ = h.connect(surface=getattr(request, 'param', 'pc'), exp=int(h.clock.wall())+600)
     assert h.take(h.peer)['ok']
     h.unlock(h.peer)
     h.cmd(h.peer, 0)
@@ -119,8 +120,8 @@ def test_fixed_plan_and_display_events(r):
     assert 'RUN_STARTED' in codes and 'RUN_WAYPOINT_ARRIVED' in codes and 'RUN_WAYPOINT_RECORDED' in codes
     assert next(m for m in reports if m.get('code') == 'RUN_WAYPOINT_RECORDED')['data']['results'] == {'mode': 'DISPLAY_ONLY'}
     assert [m['report_seq'] for m in reports] == list(range(1, len(reports)+1))
-    assert r.hub.owner is None and r.hub.session.holder_type is None and r.hub.session.core.latch
-    assert r.outputs[-1].velocity == Z
+    assert r.hub.owner is None and r.hub.session.holder_type is None and not r.hub.session.core.latch
+    assert r.outputs[-1].velocity == Z  # a finished run stands, no latch (11/28 19:24)
 
 
 @pytest.mark.parametrize('field,value,code', [('number', 2, 'PLAN_UNAVAILABLE'), ('floor_id', 'other', 'FLOOR_TRANSITION_UNSUPPORTED'), ('map_version_id', 'other', 'MAP_VERSION_MISMATCH')])
@@ -141,7 +142,7 @@ def test_link_three_seconds_and_old_success(r):
     r.hub.tick()
     assert r.runs.snapshot()['wait_reason'] == 'LINK_LOST'
     assert r.runs.snapshot()['status'] == 'PAUSED'
-    assert r.hub.session.core.latch and r.outputs[-1].velocity == Z
+    assert not r.hub.session.core.latch and r.outputs[-1].velocity == Z
     assert binding in r.actions.cancels
     assert not r.runs.nav.feedback(binding, 'SUCCEEDED')
     assert r.runs.snapshot()['progress']['done'] == 0
@@ -193,7 +194,7 @@ def test_uncanceled_goal_blocks_manual_and_resume(r):
     pause(r)
     assert not r.take(r.peer)['ok']
     assert not resume(r)['ok']
-    assert r.hub.session.core.latch
+    assert r.hub.owner is None and r.outputs[-1].velocity == Z
 
 
 def test_same_screen_resume_requires_fresh_gates_rotates_token(r):
@@ -271,6 +272,25 @@ def test_physical_phone_start_denied(r):
     assert not r.actions.goals
 
 
+@pytest.mark.parametrize('r', ['phone', 'pc'], indirect=True)
+def test_direct_peer_cannot_start_route_recovery(r):
+    reply = r.send(r.peer, 'run.start', **r.start, start_from=0, start_reason='ROUTE_RECOVERY')
+    assert reply['error']['code'] == 'FORBIDDEN'
+    assert r.runs.current is None
+    assert not r.actions.goals
+
+
+@pytest.mark.parametrize('fields', [
+    {'start_reason': 'HANDOVER', 'start_from': 0},
+    {'start_reason': 'ROUTE_RECOVERY'},
+], ids=['unsupported-reason', 'missing-start-step'])
+def test_run_start_rejects_invalid_recovery_fields(r, fields):
+    with pytest.raises(PhoneError) as rejected:
+        r.send(r.peer, 'run.start', **r.start, **fields)
+    assert rejected.value.code == 'VALIDATION'
+    assert r.runs.current is None
+
+
 def test_start_idempotence_conflict_and_no_token_to_new_connection(r):
     start(r)
     assert r.send(r.peer, 'run.start', **r.start)['detail'] == r.detail
@@ -342,7 +362,7 @@ def test_storage_failure_zero_lock_and_blocks_start(r):
     r.runs.journal.error = OSError('injected disk failure')
     r.hub.tick()
     assert r.runs.snapshot()['wait_reason'] == 'RECORDING_UNAVAILABLE'
-    assert r.hub.session.core.latch and r.outputs[-1].velocity == Z
+    assert not r.hub.session.core.latch and r.outputs[-1].velocity == Z
 
 
 def test_terminal_cancel_waits_for_cancel_ack_before_new_user_lease(r):
@@ -351,7 +371,7 @@ def test_terminal_cancel_waits_for_cancel_ack_before_new_user_lease(r):
     assert r.send(r.peer, 'run.control', run_id=r.start['run_id'], op='abort')['ok']
     assert not r.runs.active
     assert not r.take(r.peer)['ok']
-    assert r.hub.session.core.latch and r.outputs[-1].velocity == Z
+    assert r.hub.owner is None and r.outputs[-1].velocity == Z
     r.actions.canceled = True
     assert r.take(r.peer)['ok']
 
@@ -364,7 +384,7 @@ def test_source_deadman_and_nav_timeout_zero_lock(r):
     r.clock.t = .300001
     r.hub.tick()
     assert r.runs.snapshot()['status'] == 'FAILED'
-    assert r.hub.session.core.latch and r.outputs[-1].velocity == Z
+    assert not r.hub.session.core.latch and r.outputs[-1].velocity == Z
     assert not r.runs.nav.intent(binding, (.6, 0., 0.))
 
 
@@ -388,6 +408,36 @@ def test_map_context_invalid_never_submits_goal(r):
     r.hub.tick()
     assert r.runs.snapshot()['fail_code'] == 'MAP_VERSION_MISMATCH'
     assert not r.actions.goals
+
+
+def test_no_fresh_pose_at_plan_acceptance_is_nav_unavailable_not_map_mismatch(r):
+    """#640 K-01: a starved pose (actions not ready) was reported as MAP_VERSION_MISMATCH."""
+    assert r.send(r.peer, 'run.start', **r.start)['ok']
+    r.actions.available = False  # pose went stale while the plan was being prepared
+    r.hub.tick()
+    assert r.runs.snapshot()['fail_code'] == 'NAV_UNAVAILABLE'
+    assert not r.actions.goals
+
+
+def test_sim_self_stop_pauses_as_sim_self_stop_and_person_stop_stays_stopped_by_user(r):
+    """#640 K-02: the sim reported STOP while the app was unlocked (bridge hold on stale state)."""
+    start(r)
+    r.state(True)  # core.on_state robot_stop relock, no person STOP
+    r.hub.tick()
+    snap = r.runs.snapshot()
+    assert (snap['status'], snap['wait_reason']) == ('PAUSED', 'SIM_SELF_STOP')
+    from apps.contracts.models import RunSnapshot
+    RunSnapshot.model_validate({k: v for k, v in snap.items() if k in RunSnapshot.model_fields})
+    core = r.hub.session.core
+    core.stop('server STOP')  # a later STOP while latched keeps the first cause
+    assert core.latch_cause == 'robot_stop'
+
+
+def test_person_stop_while_running_stays_stopped_by_user(r):
+    start(r)
+    r.hub.session.core.stop('server STOP')  # the same latch path as K-02, but a person/server STOP
+    r.hub.tick()
+    assert r.runs.snapshot()['wait_reason'] == 'STOPPED_BY_USER'
 
 
 def test_goal_success_with_stale_pose_or_wrong_floor_is_not_arrival(r):
@@ -546,7 +596,7 @@ def test_source_deadman_blocks_robot_feedback_before_watchdog(r):
     before = len(r.outputs)
     r.state(False)  # no watchdog tick
     assert r.outputs[before:] and all(c.velocity == Z for c in r.outputs[before:])
-    assert r.outputs[-1].velocity == Z and r.hub.session.core.latch
+    assert r.outputs[-1].velocity == Z and not r.hub.session.core.latch
     assert r.runs.snapshot()['fail_code'] == 'NAV_TIMEOUT'
     assert binding in r.actions.cancels
 

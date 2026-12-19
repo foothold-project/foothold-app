@@ -1,0 +1,85 @@
+{
+  "$id": "fh-app/1/AgentVoiceCommand",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "POST /api/v1/agent/voice/command (에이전트 토큰). 로봇이 들은 몸 명령 하나.",
+  "properties": {
+    "angle_deg": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "maximum": 360,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Angle Deg"
+    },
+    "command": {
+      "enum": [
+        "forward",
+        "back",
+        "left",
+        "right",
+        "turn_left",
+        "turn_right",
+        "turn_around",
+        "resume",
+        "return",
+        "sit",
+        "stand",
+        "lie_down",
+        "go_to",
+        "follow",
+        "Stretch",
+        "Hello",
+        "Heart",
+        "Greet"
+      ],
+      "title": "Command",
+      "type": "string"
+    },
+    "distance_m": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "maximum": 5.0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Distance M"
+    },
+    "target": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Target"
+    },
+    "transcript": {
+      "maxLength": 200,
+      "title": "Transcript",
+      "type": "string"
+    }
+  },
+  "required": [
+    "command",
+    "transcript"
+  ],
+  "title": "AgentVoiceCommand",
+  "type": "object"
+}

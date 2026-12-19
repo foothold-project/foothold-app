@@ -14,6 +14,13 @@ from .preflight import ResourceGateError, startup_preflight
 from .launcher import CleanupUnconfirmed
 
 
+def _spawn(start):
+    # The server resolves map point ids before relaying; the manager only takes world-frame x, y, yaw.
+    if start.waypoint_id is not None:
+        raise SimError('SIM_VALIDATION', 400)
+    return (start.x, start.y, start.yaw or 0.0)
+
+
 def create_app(settings, launcher=None):
     manager = Manager(settings, launcher)
 
@@ -89,7 +96,8 @@ def create_app(settings, launcher=None):
     async def retain_stop():
         return await manager.prepare_retained_shutdown()
 
-    @app.get('/v1/worlds', dependencies=[Depends(authenticate)], response_model=C.SimCatalog)
+    @app.get('/v1/worlds', dependencies=[Depends(authenticate)], response_model=C.SimCatalog,
+             response_model_exclude={'available_slots'})
     def worlds(org_id: str):
         items = []
         for w in settings.worlds.values():
@@ -100,15 +108,16 @@ def create_app(settings, launcher=None):
                 if any(item['id'] == world for item in items):
                     continue
                 items.append(dict(id=world, name='연결 건물' if world == 'v5_building' else w.name,
-                    description=w.description,
+                    description=w.description, env=C.SIM_WORLD_ENVS.get(world, 'site'),
                     spawn_floor_ids=[f for f in floors if world + '/' + f in settings.worlds]))
             else:
-                items.append(dict(id=w.id, name=w.name, description=w.description))
+                items.append(dict(id=w.id, name=w.name, description=w.description, env=C.SIM_WORLD_ENVS.get(world, 'site')))
         return dict(worlds=items,
                     slots=[rid for rid, slot in settings.slots.items() if slot.org_id == org_id],
+                    dynamic_slots=settings.dynamic_org == org_id,
                     max_robots=1 if manager.launcher.real else settings.max_robots,
                     manager_instance_id=app.state.instance_id,
-                    launcher='native-single' if manager.launcher.real else 'fake')
+                    launcher='native-single' if manager.launcher.real else getattr(manager.launcher, 'label', 'fake'))
 
     @app.post('/v1/worlds', dependencies=[Depends(authenticate)])
     async def world(body: C.SimWorldStart):
@@ -122,17 +131,40 @@ def create_app(settings, launcher=None):
     @app.post('/v1/robots', dependencies=[Depends(authenticate)], response_model=C.SimRobot)
     async def add(body: C.SimProvision):
         return await manager.add(body.world_id, str(body.robot_id), str(body.owner_id), str(body.org_id), body.agent_token, body.generation, body.spawn_floor_id,
-                                 [b.model_dump(mode='json') for b in body.map_bindings])
+                                 [b.model_dump(mode='json') for b in body.map_bindings],
+                                 vitals=body.vitals.model_dump(mode='json') if body.vitals is not None else None,
+                                 spawn=None if body.start is None else _spawn(body.start), demo=body.demo, rehearsal=body.rehearsal,
+                                 objects=[o.model_dump(mode='json') for o in body.objects or []])
+
+    @app.patch('/v1/robots/{robot_id}/owner', dependencies=[Depends(authenticate)], response_model=C.SimRobot)
+    async def reassign(robot_id: UUID, body: C.SimOwnerChange):
+        return await manager.reassign(str(robot_id), body.generation, str(body.previous_owner_id), str(body.owner_id))
+
+    @app.patch('/v1/robots/{robot_id}/demo', dependencies=[Depends(authenticate)], response_model=C.SimRobot)
+    async def set_demo(robot_id: UUID, body: C.SimDemoChange):
+        return await manager.set_demo(str(robot_id), body.generation, body.demo)
+
+    @app.post('/v1/robots/{robot_id}/owner/restore', dependencies=[Depends(authenticate)], response_model=C.SimRobot)
+    async def restore_owner(robot_id: UUID, body: C.SimOwnerChange):
+        # 서버 되돌림 전용 (관리자 내부 길): previous_owner_id = 지금 담당이어야 할 값, owner_id = 되돌릴 담당.
+        return await manager.reassign(str(robot_id), body.generation, str(body.previous_owner_id), str(body.owner_id),
+                                      restore=True)
 
     @app.delete('/v1/robots/{robot_id}', dependencies=[Depends(authenticate)])
     async def remove(robot_id: UUID, body: C.SimRemove):
         absent = await manager.remove(str(robot_id), body.generation)
+        healthy = not (manager.failed or manager.closing or getattr(manager.launcher, 'failure', False))
+        startup_clean = app.state.preflight.get('resources_ok') is True and healthy
+        completion = manager.expired.get(str(robot_id))
+        proof = {}
+        if not startup_clean and healthy and absent and completion and completion['generation'] == body.generation:
+            # A confirmed cleanup of this generation is independent of the
+            # resource sample taken when this manager process started.
+            proof['deadline_clean'] = True
         return C.SimRemoval(robot_id=robot_id, generation=body.generation,
                             request_nonce=body.request_nonce,
                             manager_instance_id=app.state.instance_id, absent=absent,
-                            startup_clean=app.state.preflight.get('resources_ok') is True
-                            and not manager.failed and not manager.closing
-                            and not getattr(manager.launcher, 'failure', False))
+                            startup_clean=startup_clean, **proof).model_dump(mode='json', exclude_unset=True)
 
     async def observer_request(robot_id, body, op):
         from .external_camera import log_ipc_failure

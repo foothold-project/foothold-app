@@ -38,7 +38,7 @@ describe('설정 › 조작 설명 칸 (u9_7)', () => {
     expect(ph!.textContent).toContain('오른쪽 스틱');
     expect(p.querySelectorAll('[data-ctl-why]').length).toBe(1);
     expect(p.querySelector('[data-ctl-why]')!.textContent).toBe(NO_SAVE);
-    expect(NO_SAVE).toContain('서버 값');
+    expect(NO_SAVE).not.toContain('서버 값');   // W188: 빈 상태 글 없음
   });
 
   it('키 표는 dev 조종 코드에 있는 키만 · 뜻이 KEYS 축과 같다 (앞뒤 0 · 돌기 1 · 옆걸음 2)', () => {
@@ -48,24 +48,27 @@ describe('설정 › 조작 설명 칸 (u9_7)', () => {
       expect(AXIS[what]).toBeDefined();
       for (const c of codes) expect(KEYS[c]?.[0]).toBe(AXIS[what]);
     }
-    // KEYS 에 있는 키는 하나도 빠지지 않는다
-    expect(KEY_GUIDE.flatMap(([, , c]) => c).filter((c) => c !== 'Space').sort()).toEqual(Object.keys(KEYS).sort());
+    // KEYS 에 있는 키는 W · S 말고 하나도 빠지지 않는다(R15 · mai 12/01: 이동은 방향키만 적어 로봇 탭 「방향키 이동」 과 같게)
+    expect(KEY_GUIDE.flatMap(([, , c]) => c).filter((c) => c !== 'Space').sort()).toEqual(Object.keys(KEYS).filter((c) => c !== 'KeyW' && c !== 'KeyS').sort());
+    expect(KEY_GUIDE.map(([k]) => k).join(' ')).not.toMatch(/\bW\b|\bS\b/);
   });
 
-  it('폰 칸도 기준을 밝힘: 시뮬 기준 · 실기는 뒤로 가지 않음 (REVIEW-PR573 P1)', async () => {
+  it('폰 칸도 기준을 밝힘: 시뮬 기준 · 실기는 조직 상한 안에서 뒤로도 감 (REVIEW-PR573 P1 · 11-28 17:33)', async () => {
     const ph = (await open()).querySelector<HTMLElement>('[aria-label="모바일 (폰 터치)"]')!;
     expect(ph.querySelector('[data-ctl-basis]')!.textContent).toBe(PHONE_BASIS);
     expect(PHONE_BASIS).toContain('시뮬 조종 기준');
-    expect(PHONE_BASIS).toContain('뒤로 가지 않');
+    expect(PHONE_BASIS).toContain('조직 속도 상한 안에서 앞 · 뒤 · 옆');
     expect(PHONE_BASIS).not.toContain('—');
-    // 실기 폰 조종(drive.tsx)이 전후를 0 아래로 내리지 않는 동안만 참
-    expect(driveSrc).toContain("Math.max(0, clamp(+held(k, 'f') + stick[0]))");
+    // 실기 폰 조종(drive.tsx)이 PC 와 같은 손잡이 규칙 · 상한 검사를 쓰는 동안만 참
+    expect(driveSrc).toContain("stickTok('L', -x, -y)");
+    expect(driveSrc).toContain('(simIn ? allowedAxes(a, settingsRef.current, true) : permitted(a, settingsRef.current))');   // 실기 · 데모 = PC 와 같은 permitted · 사용자 시뮬 = 로봇 탭과 같은 allowedAxes(시뮬) · W52 데모도 실기 식(예전 기대 demo ?)
+    expect(driveSrc).toContain('allow(pick) ? pick : TABLE[\'\']');   // 손 입력 · 말 이동(A6) 같은 검사
   });
 
-  it('시뮬 속도 값이 비면 0.00 이 아니라 「값을 받지 못했습니다」 (REVIEW-PR573 P2)', async () => {
+  it('시뮬 속도 값이 비면 0.00 이 아니라 회색 「없음」 (REVIEW-PR573 P2 · W125)', async () => {
     const outs = [...(await open()).querySelectorAll('output')].map((o) => o.textContent);
     expect(outs.length).toBeGreaterThan(0);
-    expect(outs.every((t) => t === '값을 받지 못했습니다')).toBe(true);
+    expect(outs.every((t) => t === '기본값')).toBe(true);
     act(() => root?.unmount()); box?.remove(); root = null;
     const p = await open({ sim_max_vx: 0.5 });
     const vx = p.querySelector<HTMLInputElement>('input[name="sim_max_vx"]')!.closest('label')!.querySelector('output')!;
@@ -81,7 +84,7 @@ describe('설정 › 조작 설명 칸 (u9_7)', () => {
   });
 
   it('#573 후속: simOut 은 숫자가 아닌 값(NaN · 무한 · 글 · 빈 값 · null)을 0.00 으로 그리지 않음', () => {
-    for (const v of ['', null, undefined, 'abc', NaN, Infinity, '1e999']) expect(simOut(v, 'm/s')).toBe('값을 받지 못했습니다');
+    for (const v of ['', null, undefined, 'abc', NaN, Infinity, '1e999']) expect(simOut(v, 'm/s')).toBe('기본값');
     expect(simOut('0', 'm/s')).toBe('0.00 m/s');
     expect(simOut(1.2, '라디안/초')).toBe('1.20 라디안/초');
   });

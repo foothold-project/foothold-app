@@ -67,6 +67,33 @@ def test_existing_server_command_to_sdk_alphabet(axes, expected):
     assert state['battery']['soc'] == 75 and state['speed'] == 0
 
 
+def test_measure_vy_table_is_separate_exact_and_announced_in_hello():
+    """측정 고정 옆 속도 넷 (mai 18:37) 은 일반 표와 따로. 총괄만인지는 서버가 가리고, 서버는 hello 의
+    drive_features 를 본 에이전트에게만 보낸다 (Codex e099175c P2)."""
+    from foothold_agent.go2_direct.sink import SERVER_ALLOWED, SERVER_MEASURE, server_velocity
+    from apps.contracts.server_drive import MEASURE
+    from apps.contracts import models as C
+    assert SERVER_MEASURE == MEASURE == {(0., .1, 0.), (0., -.1, 0.), (0., .15, 0.), (0., -.15, 0.)}
+    assert not SERVER_MEASURE & SERVER_ALLOWED
+    assert all(server_velocity(list(v)) == v for v in SERVER_MEASURE)
+    for bad in ([0, .12, 0], [.1, .1, 0], [0, .1, .5], [0, .2, 0]):
+        with pytest.raises(ValueError):
+            server_velocity(bad)
+    _, _, _, _, session, _, _, _ = rig()
+    hello = session.connect().messages[0]
+    assert hello['t'] == 'hello' and hello['drive_features'] == ['measure_vy']
+    assert C.AgentHello.model_validate(dict(hello, lease_id=None)).drive_features == ['measure_vy']  # rig lease is not a UUID
+
+
+@pytest.mark.parametrize('vy', [.1, -.1, .15, -.15])
+def test_measure_vy_reaches_sdk_move_unchanged_after_the_server_ramp(vy):
+    now, sink, normal, _, session, client, measured, frame = rig()
+    actual = hold_for(now, sink, session, measured, frame, [0, vy, 0], seconds=1.)
+    assert not sink.latched and actual == (0., vy, 0.)   # 옆 0.5 m/s² 오름 (0.3 s 안) 뒤 정확히 그 값
+    moves = [args for name, args in normal.calls if name == 'Move']
+    assert all(abs(m[1]) <= abs(vy) and m[0] == 0 and m[2] == 0 for m in moves)
+
+
 def test_approved_vertical_still_evidence_reports_server_stop_ref():
     _, sink, _, _, session, client, _, frame = rig()
     frame('stop', stop_ref=42)
@@ -86,12 +113,18 @@ def test_ticks_cannot_refresh_point_three_second_input_deadline():
         client._emit(session.tick())
         sink.drain()
     now.value += .001
-    assert sink.check_watchdog()
-    assert sink.latched and sink.pending == (0,0,0)
-    assert emergency.calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    before = list(emergency.calls)
+    sink.check_watchdog()
+    # 입력 끊김 (팀장 11/30 23:29): 잠그지 않고 속도만 0, 정지 출력은 정상 길이 낸다 (비상 길 · 잠금 없음)
+    assert not sink.latched and sink.pending == (0,0,0) and emergency.calls == before
+    sink.drain()
+    # 링크 끊김 · 서버 침묵 · 입력 끊김은 Move(0) 만, StopMove 없음 (걸음 모드 유지 · mai 12/01 03:30)
+    assert not sink.latched and normal.calls[-1] == ('Move',(0,0,0)) and ('StopMove',()) not in normal.calls[-2:]
     frame('cmd', lease_id='fake-lease', seq=2, axes=[1.5,0,0])
     sink.drain()
-    assert sink.latched and normal.calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    # tick 은 기한을 되살리지 못하고, 세션 Core 는 손 뗌 한 번 전에는 0 이다
+    assert not sink.latched and sink.pending == (0,0,0)
+    assert [a for m, a in normal.calls if m == 'Move'][-1] == (0,0,0)
 
 
 @pytest.mark.parametrize('reason', ['disconnect', 'transport_closed', 'stop', 'lease'])
@@ -108,9 +141,15 @@ def test_socket_stop_and_lease_loss_lock_before_next_input(reason):
         assert session._state()['stop_ref'] == 0  # no recycled STOP measurement
     else:
         frame('lease', lease_id=None, holder_type=None)
-    assert sink.latched and sink.pending == (0,0,0)
+    # 소켓 끊김의 sink 하강은 잠그지 않고 0 으로 선다 (mai 12/01 03:51 C). 다음 움직임은 손 뗌 뒤
+    # LINK-CHAIN L3: 소켓 닫힘 (retry) 도 같은 조종권자면 잠그지 않는다
+    assert (sink.latched or reason in ('disconnect', 'transport_closed')) and sink.pending == (0,0,0)
     assert sink.check_watchdog()
-    assert emergency.calls[-1] == ('StopMove',())
+    # 소켓 끊김 · 닫힘은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30). lease 하강도 사람 STOP 이 아니라 Move(0) 만
+    # (Codex 12/06 4 차 막음 2). 원인 없는 옛 서버 STOP 은 사람 STOP 으로 보아 StopMove
+    link = reason in ('disconnect', 'transport_closed', 'lease')
+    assert emergency.calls[-1] == (('Move',(0,0,0)) if link else ('StopMove',()))
+    assert (('StopMove',()) in emergency.calls) is not link
     frame('cmd', lease_id='fake-lease', seq=2, axes=[1.5,0,0])
     assert sink.pending == (0,0,0)
 
@@ -129,6 +168,7 @@ def test_stop_confirmation_requires_new_measurement_then_explicit_unlock_and_new
     measured()
     frame('cmd', lease_id='fake-lease', seq=1, axes=[1.5,0,0])
     assert sink.pending == (0,0,0)
+    measured()  # fresh body feedback, as in hold_for
     frame('cmd', lease_id='fake-lease', seq=2, axes=[0,0,0])
     frame('cmd', lease_id='fake-lease', seq=3, axes=[1.5,0,0])
     sink.drain()
@@ -249,19 +289,23 @@ def test_real_loopback_ws_fake_sdk_disconnect_stops_and_locks(monkeypatch, fallb
             assert ('Move',(1.5,0,.5)) in normal.calls
             stop_counts = len(normal.calls), len(emergency.calls)
             await ws.close()
+            # LINK-CHAIN L3 · L4: 같은 조종권자의 소켓 닫힘은 잠그지 않고 0 으로 선다 (출력 0 · 다음 움직임은 손 뗌 뒤)
             async with asyncio.timeout(.25):
-                while not captured['client'].sink.sink.latched:
+                while captured['client'].sink.sink.pending != (0,0,0):
                     await asyncio.sleep(.001)
-            assert captured['client'].session.core.latch
+            assert not captured['client'].session.core.latch and not captured['client'].sink.sink.latched
             captured['latched_counts'] = len(normal.calls), len(emergency.calls)
             async with asyncio.timeout(.25):
                 # Both independent lanes must stop before shutting workers down.
                 # Ordinary latched ticks may append another Move(0) after STOP.
                 # Check each lane's new zero/stop evidence within the SAME .25 s
                 # deadline, then require only zero outputs after the close latch.
-                while not all(('Move',(0,0,0)) in calls[start:] and ('StopMove',()) in calls[start:]
+                # 소켓 닫힘은 링크 끊김: Move(0) 만, StopMove 없음 (걸음 모드 유지 · mai 12/01 03:30)
+                while not all(('Move',(0,0,0)) in calls[start:]
                         for calls, start in zip((normal.calls, emergency.calls), stop_counts)):
                     await asyncio.sleep(.001)
+            assert not any(('StopMove',()) in calls[start:]
+                           for calls, start in zip((normal.calls, emergency.calls), stop_counts))
             stop.set()
         async with serve(server, '127.0.0.1', 0) as listener:
             port = listener.sockets[0].getsockname()[1]
@@ -288,17 +332,20 @@ def test_feedback_loss_reports_lock_and_requires_explicit_recovery():
     now, sink, normal, emergency, session, client, measured, frame = rig()
     frame('cmd', lease_id='fake-lease', seq=1, axes=[1.5,0,0])
     client._emit(session.feedback_lost())
-    assert session.connected and sink.latched and session._state()['latched']
+    # 팀장 12/04 02:42: 피드백 끊김은 사람 STOP 이 아니다. 안에서 잠가 0 으로 서되 잠금으로 알리지 않는다
+    assert session.connected and sink.latched and session.core.latch and not session._state()['latched']
     assert sink.check_watchdog()
-    measured()
     frame('cmd', lease_id='fake-lease', seq=2, axes=[1.5,0,0])
     assert sink.latched and sink.pending == (0,0,0)
-    frame('unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen)
-    measured()
-    frame('cmd', lease_id='fake-lease', seq=3, axes=[1.5,0,0])
-    assert sink.pending == (0,0,0)
-    frame('cmd', lease_id='fake-lease', seq=4, axes=[0,0,0])
-    frame('cmd', lease_id='fake-lease', seq=5, axes=[1.5,0,0])
+    for seq in range(3, 12):   # 피드백이 돌아오면 「조종 시작」 없이 같은 풀기 관문으로 스스로 풀린다
+        now.value += .05
+        measured(); sink.drain()
+        frame('cmd', lease_id='fake-lease', seq=seq, axes=[1.5,0,0])   # 쥔 막대
+        sink.check_watchdog()   # 실행 루프처럼 감시도 돈다
+    assert not session.core.latch and not sink.latched
+    assert sink.pending == (0,0,0)   # 쥔 막대는 손 뗌 전에는 0
+    frame('cmd', lease_id='fake-lease', seq=12, axes=[0,0,0])
+    frame('cmd', lease_id='fake-lease', seq=13, axes=[1.5,0,0])
     sink.drain()
     sink.drain()
     assert hold_for(now, sink, session, measured, frame, [1.5,0,0]) == pytest.approx((1.5,0,0))
@@ -307,8 +354,19 @@ def test_feedback_loss_reports_lock_and_requires_explicit_recovery():
 def test_server_si_table_is_exact_and_phone_forward_ceiling_matches():
     from foothold_agent.go2_direct.sink import PHONE_FORWARD_STEPS, SERVER_ALLOWED
     from apps.contracts.server_drive import ALLOWED as CONTRACT
-    assert SERVER_ALLOWED == CONTRACT and len(SERVER_ALLOWED) == 13
+    assert SERVER_ALLOWED == CONTRACT and len(SERVER_ALLOWED) == 17
     assert PHONE_FORWARD_STEPS == {step / 10 for step in range(3, 16)}
+
+
+def test_server_diagonal_forward_and_side_together():
+    # 팀장 12/05 19:46: 실기 서버 경유 대각선 = 앞뒤 1.5 + 옆 1 두 축 함께 (표 값만 · 비례 값은 그대로 거절)
+    from foothold_agent.go2_direct.sink import server_velocity
+    for vx in (1.5, -1.5):
+        for vy in (1., -1.):
+            assert server_velocity((vx, vy, 0.)) == (vx, vy, 0.)
+    for bad in ((1.5, 1., .5), (1.2, .6, 0.), (1.5, .5, 0.)):
+        with pytest.raises(ValueError):
+            server_velocity(bad)
 
 
 def test_local_narrower_turn_limit_also_bounds_server_output():
@@ -369,7 +427,9 @@ def test_readonly_server_mode_never_constructs_motion_adapter(monkeypatch):
                     {'t':'unlock','lease_id':'bad','stop_gen':2},{'t':'stop','stop_ref':42}):
                     self.session.receive(frame)
                 value=self.session._state()
-                assert value['stop_ref']==0 and value['latched'] and value['applied']==[0,0,0]
+                # 원인 없는 STOP 은 이 읽기 전용 길에서 사람 STOP 으로 보이지 않는다 (팀장 12/04 02:42 잠금 보고는 사람 STOP 만)
+                # 12/06 08:10 켜짐은 잠그지 않음: 읽기 전용 길은 어떤 프레임도 받지 않아 잠금 없이 0 그대로
+                assert value['stop_ref']==0 and not self.session.core.latch and value['applied']==[0,0,0]
                 assert value['battery']['soc']==75 and value['speed']==.01
                 assert self.session.lease_id is None
                 stop.set()
@@ -461,10 +521,14 @@ def test_safety_stop_bypasses_in_progress_ramp_without_elapsed_time(reason):
     stamp = now()
     assert sink.check_watchdog()
     assert now() == stamp
-    assert emergency.calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    # 소켓 끊김은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30). 12/06 NOLATCH3 출력 멈춤 (deadline) 도 Move(0) 만
+    # 12/06 17:44 Codex 3 차 막음 4: feedback_lost 도 자체 StopMove 없이 Move(0) 만 (사람 STOP · 조종권 하강은 지금 규칙)
+    expected = [('Move',(0,0,0))] if reason in ('disconnect', 'deadline', 'feedback', 'lease') else [('Move',(0,0,0)), ('StopMove',())]
+    assert emergency.calls[-len(expected):] == expected
     sink.drain()
-    assert normal.calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
-    assert sink._ramp_velocity == (0,0,0) and sink.latched
+    assert normal.calls[-len(expected):] == expected
+    # 끊김은 안 잠금 (03:51 C). 12/06 08:10 출력 멈춤 (deadline) 도 잠그지 않음: 0 · 손 뗌 (팀장 12/01)
+    assert sink._ramp_velocity == (0,0,0) and (sink.latched or reason in ('disconnect', 'deadline'))
 
 
 
@@ -481,6 +545,7 @@ def test_setup_approval_revocation_during_ramp_stops_on_close_lane():
     stamp = now()
     gate.revoke()
     assert now() == stamp and sink.latched and sink._closed.is_set()
-    assert gate.active is None and session.core.latch and session.lease_id is None
-    assert emergency.calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    # 승인 거둠은 사람 STOP 이 아니다: 잠금 (정지 세대) 없이 Move(0) 만 (Codex 12/06 4 차 막음 2)
+    assert gate.active is None and not session.core.latch and session.lease_id is None
+    assert emergency.calls[-1:] == [('Move',(0,0,0))] and ('StopMove',()) not in emergency.calls
     assert sink._ramp_velocity == (0,0,0)

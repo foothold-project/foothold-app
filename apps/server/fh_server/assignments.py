@@ -53,6 +53,84 @@ def robot_for_write(db, user, robot_id, fail, *, creating):
     return robot
 
 
+def add(db, user, scenario, version, robot, fail, memo=''):
+    """A new ACTIVE assignment (POST /assignments, and 임무 넘기기 for a receiving robot without one). The caller
+    checked user may write robot (robot_for_write)."""
+    require_assignable(db, version, fail, robot)
+    require_target(db, version, robot, fail)
+    live = db.scalars(select(Assignment).join(ScenarioVersion,
+        ScenarioVersion.id == Assignment.scenario_version_id).where(Assignment.org_id == user.org_id,
+            Assignment.robot_id == robot.id, ScenarioVersion.scenario_id == scenario.id,
+            Assignment.status.in_(['ACTIVE', 'PENDING'])))
+    if any(effective_version(db, db.get(ScenarioVersion, item.scenario_version_id), scenario).id == version.id for item in live):
+        fail(409, 'ASSIGNMENT_EXISTS', '이미 배정되었거나 결재를 기다리는 시나리오 판입니다.')
+    row = Assignment(org_id=user.org_id, scenario_version_id=version.id, robot_id=robot.id,
+        status='ACTIVE', memo=memo, created_by=user.id)
+    db.add(row)
+    db.flush()
+    record(db, user, row, 'ASSIGNMENT_CREATED')
+    db.flush()
+    return row
+
+
+def release_for_scenario(db, user, scenario_id, fail):
+    """임무 삭제의 「배정 풀고 삭제」(팀장 12/06 img14 · Codex 2차): 이 임무의 ACTIVE · PENDING 배정을 한 거래에서 모두 푼다.
+    하나라도 풀 권한이 없으면(담당 아님 · 도중에 담당이 바뀜) 아무것도 바꾸지 않고 403. 잠금 차례는 remove 와 같게
+    approval -> assignment -> robot (부른 쪽이 그 뒤 scenario 를 잠금). 푼 ACTIVE 배정 id 를 돌려준다 (되돌리기가 되살림)."""
+    versions = select(ScenarioVersion.id).where(ScenarioVersion.org_id == user.org_id, ScenarioVersion.scenario_id == scenario_id)
+    live = Assignment.status.in_(('ACTIVE', 'PENDING'))
+    originals = list(db.scalars(select(Assignment).where(Assignment.org_id == user.org_id, live,
+        Assignment.scenario_version_id.in_(versions)).order_by(Assignment.id)))
+    if not originals:
+        return []
+    pending = sorted({a.approval_id for a in originals if a.approval_id})
+    held = {a.id: a for a in db.scalars(select(Approval).where(Approval.org_id == user.org_id,
+        Approval.id.in_(pending)).order_by(Approval.id).with_for_update())} if pending else {}
+    rows = [r for r in db.scalars(select(Assignment).where(Assignment.org_id == user.org_id,
+        Assignment.id.in_([a.id for a in originals])).order_by(Assignment.id).with_for_update()
+        .execution_options(populate_existing=True)) if r.status in ('ACTIVE', 'PENDING')]
+    for row in rows:   # 바꾸기 전에 모두 확인: 하나라도 403 이면 거래 전체가 되돌려짐
+        robot_for_write(db, user, row.robot_id, fail, creating=False)
+    released = []
+    for row in rows:
+        approval = held.get(row.approval_id)
+        if row.status == 'PENDING' and approval is not None and approval.status == 'PENDING':
+            approvals.transition(db, approval, user, 'CANCELED', None, fail)
+        elif row.status == 'ACTIVE':
+            released.append(str(row.id))
+        row.status, row.removed_at = 'REMOVED', now()
+        record(db, user, row, 'ASSIGNMENT_REMOVED')
+    db.flush()
+    return released
+
+
+def revive_released(db, user, ids):
+    """임무 되돌리기: 삭제 때 함께 푼 ACTIVE 배정을 다시 ACTIVE 로. 그 로봇을 쓸 수 없게 된 것(담당 바뀜 · 로봇 휴지통)과
+    그 사이 같은 로봇에 같은 임무 배정이 새로 생긴 것은 그대로 둔다 (화면이 다시 세어 보임)."""
+    if not ids:
+        return 0
+    rows = list(db.scalars(select(Assignment).where(Assignment.org_id == user.org_id,
+        Assignment.id.in_(ids)).order_by(Assignment.id).with_for_update()))
+    n = 0
+    for row in rows:
+        if row.status != 'REMOVED':
+            continue
+        robot = db.scalar(select(Robot).where(Robot.org_id == user.org_id, Robot.id == row.robot_id).with_for_update(read=True))
+        if robot is None or robot.archived_at is not None or (user.role != 'ORG_ADMIN' and robot.owner_user_id != user.id):
+            continue
+        version = db.get(ScenarioVersion, row.scenario_version_id)
+        twin = select(Assignment.id).join(ScenarioVersion, ScenarioVersion.id == Assignment.scenario_version_id).where(
+            Assignment.org_id == user.org_id, Assignment.robot_id == row.robot_id, Assignment.id != row.id,
+            ScenarioVersion.scenario_id == version.scenario_id, Assignment.status.in_(('ACTIVE', 'PENDING'))).limit(1)
+        if db.scalar(twin) is not None:
+            continue
+        row.status, row.removed_at = 'ACTIVE', None
+        record(db, user, row, 'ASSIGNMENT_CREATED')
+        n += 1
+    db.flush()
+    return n
+
+
 def install(app, DB, Identity, fail, page):
     @app.get('/api/v1/assignments', response_model=C.AssignmentList)
     def listing(auth: Identity, db: DB, robot_id: UUID | None = None, status: C.AssignmentStatus | None = None, archived: bool = False,
@@ -85,20 +163,7 @@ def install(app, DB, Identity, fail, page):
         if version is None:
             fail(404, 'NOT_FOUND', '시나리오 판을 찾을 수 없습니다.')
         robot = robot_for_write(db, user, body.robot_id, fail, creating=True)
-        require_assignable(db, version, fail)
-        require_target(db, version, robot, fail)
-        live = db.scalars(select(Assignment).join(ScenarioVersion,
-            ScenarioVersion.id == Assignment.scenario_version_id).where(Assignment.org_id == user.org_id,
-                Assignment.robot_id == body.robot_id, ScenarioVersion.scenario_id == scenario.id,
-                Assignment.status.in_(['ACTIVE', 'PENDING'])))
-        if any(effective_version(db, db.get(ScenarioVersion, item.scenario_version_id), scenario).id == version.id for item in live):
-            fail(409, 'ASSIGNMENT_EXISTS', '이미 배정되었거나 결재를 기다리는 시나리오 판입니다.')
-        row = Assignment(org_id=user.org_id, scenario_version_id=version.id, robot_id=body.robot_id,
-            status='ACTIVE', memo=body.memo, created_by=user.id)
-        db.add(row)
-        db.flush()
-        record(db, user, row, 'ASSIGNMENT_CREATED')
-        db.flush()
+        row = add(db, user, scenario, version, robot, fail, body.memo)
         return idempotency.finish(receipt, assignment_objects(db, [row])[0])
 
     @app.delete('/api/v1/assignments/{assignment_id}', status_code=204)

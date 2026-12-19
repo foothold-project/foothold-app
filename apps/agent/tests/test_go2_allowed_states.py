@@ -25,14 +25,15 @@ def test_only_confirmed_server_states_pass_readiness(accepted,code,ready):
     feedback=Feedback('1234-5678',now=now,accept_error_codes=accepted);feedback.sink=sink
     feedback.lowstate(low());feedback.sportmodestate(sport(error_code=code))
     assert feedback.consume(hub) is ready
-    assert states[-1]['policy_running'] is ready and states[-1]['stop_requested'] is ready
+    assert states[-1]['policy_running'] is ready
+    assert states[-1]['stop_requested'] is True  # 멈춘 몸은 상태값과 관계없이 정지 확인 (12/03 20:45)
 
 
 def test_phone_source_does_not_accept_server_only_state_list():
     now,sink,old_feedback,hub,states=fixture()
     feedback=Feedback('1234-5678',now=now,accept_error_codes=(100,));feedback.sink=sink
     feedback.lowstate(low());feedback.sportmodestate(sport(error_code=100))
-    assert not feedback.consume(hub) and not states[-1]['stop_requested']
+    assert not feedback.consume(hub) and not states[-1]['policy_running']
 
 
 @pytest.mark.parametrize('marker_codes,env_codes,allowed',[([], '',True),([100],'100',True),
@@ -75,8 +76,9 @@ def test_marker_generator_can_record_confirmed_state_list(tmp_path):
     assert json.loads(target.read_text())['accept_error_codes']==[100]
 
 
-@pytest.mark.parametrize('changes',[dict(mode=7),dict(body_height=.17),dict(progress=1),dict(velocity=(.4,0,0))])
+@pytest.mark.parametrize('changes',[dict(velocity=(.4,0,0)),dict(velocity=(0,.03,0)),dict(yaw_speed=.04)])
 def test_confirmed_state_does_not_bypass_other_stop_evidence(changes):
+    # 자세 (mode · 높이 · progress) 는 정지 확인 근거가 아니다 (12/03 20:45). 몸 속도는 그대로 본다.
     now,sink,old_feedback,hub,states=fixture();sink.select_source('server')
     feedback=Feedback('1234-5678',now=now,accept_error_codes=(100,));feedback.sink=sink
     feedback.lowstate(low());feedback.sportmodestate(sport(error_code=100,**changes))

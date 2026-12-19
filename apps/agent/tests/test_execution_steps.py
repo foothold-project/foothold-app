@@ -3,6 +3,7 @@ from concurrent.futures import Future
 from copy import deepcopy
 from datetime import datetime, timezone
 import json
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from uuid import uuid4
 
@@ -96,6 +97,41 @@ def test_photo_requires_new_frame_and_receipt(step_env):
     uploads.jobs[-1].set_result(receipt)
     runner.tick()
     assert runner.results[0]['photo'] == {k: receipt[k] for k in ('photo_id', 'source', 'captured_at', 'sha256')}
+
+
+def test_sim_photo_waits_for_requested_capture_when_stream_has_fresh_frame(step_env):
+    clock, camera, uploads, support, make = step_env
+    pending = Future()
+    support.sim_camera = SimpleNamespace(available=True, request=lambda: pending)
+    runner = photo(make)
+    runner.tick()
+
+    clock.t += .2
+    assert camera.submit(jpeg())
+    camera.sample()
+    assert support.frame_after(0) is not None
+    runner.tick()
+    assert runner.state == 'CAPTURING' and not uploads.calls
+
+    captured_at = '2026-12-02T01:00:00Z'
+    pending.set_result((jpeg(), captured_at))
+    runner.tick()
+    [(metadata, payload)] = uploads.calls
+    assert payload == jpeg() and metadata['captured_at'] == captured_at
+
+
+@pytest.mark.parametrize('error', [OSError, ValueError])
+def test_sim_photo_capture_start_failure_is_reported_on_first_tick(step_env, error):
+    _, _, uploads, support, make = step_env
+
+    def request():
+        raise error('capture unavailable')
+
+    support.sim_camera = SimpleNamespace(available=True, request=request)
+    runner = photo(make)
+    runner.tick()
+    assert runner.done and runner.results[0]['failure_code'] == 'DEVICE_UNAVAILABLE'
+    assert not uploads.calls
 
 
 def test_photo_capture_timeout(step_env):
@@ -252,8 +288,43 @@ def test_negotiated_scenario_query_and_422(step_env, monkeypatch):
         with pytest.raises(ExecutionUnavailable, match='EXECUTION_UNAVAILABLE') as error:
             source.fetch(dict(scenario_id=str(uuid4()), scenario_version=7)).result(timeout=2)
         assert error.value.reason == 'RGB unavailable'
+        assert len(seen) == 1  # an HTTP answer is final: no retry
         assert '?version=7&run_contract=scenario/2&execution_capability_revision=1' in seen[0].full_url
         assert seen[0].get_header('Authorization') == 'Bearer test-token'
+    finally:
+        source.pool.shutdown()
+
+
+def test_scenario_fetch_outlasts_a_busy_server(step_env, monkeypatch):
+    """8830 12/03 07:20 K-07: the plan request got no reply within 3 s and the duty slot failed PLAN_UNAVAILABLE."""
+    from urllib.error import URLError
+    _, _, _, support, _ = step_env
+    source = ScenarioSource('https://example.test', 'test-token', support=support)
+    timeouts = []
+    class Reply:
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def __init__(self): self.body = [b'{"id": "x"}']
+        def read(self, limit): return self.body.pop() if self.body else b''
+    class Opener:
+        def __init__(self, fails): self.fails = fails
+        def open(self, request, timeout):
+            timeouts.append(timeout)
+            if len(timeouts) <= self.fails:
+                raise URLError(TimeoutError('timed out'))
+            return Reply()
+    waits = []
+    monkeypatch.setattr('time.sleep', waits.append)
+    try:
+        monkeypatch.setattr('urllib.request.build_opener', lambda *a: Opener(2))
+        assert source.fetch(dict(scenario_id=str(uuid4()), scenario_version=1)).result(timeout=2) == {'id': 'x'}
+        assert timeouts == [10.] * 3
+        assert len(waits) == 2 and .2 <= waits[0] <= 1. and .4 <= waits[1] <= 2.  # 흩어진 재시도 (12/03 검토 8)
+        timeouts.clear()
+        monkeypatch.setattr('urllib.request.build_opener', lambda *a: Opener(3))
+        with pytest.raises(URLError):
+            source.fetch(dict(scenario_id=str(uuid4()), scenario_version=1)).result(timeout=2)
+        assert len(timeouts) == 3
     finally:
         source.pool.shutdown()
 
@@ -368,3 +439,138 @@ def test_oversized_media_uses_bounded_camera_or_fails_before_upload(step_env, ca
         assert runner.results[0]['failure_code'] == 'NO_FRESH_FRAME'
         assert '65536-byte' in runner.results[0]['failure_reason']
         assert not uploads.calls
+
+
+def test_sensor_log_samples_real_battery_values_and_finishes_after_duration(step_env):
+    clock, _, _, _, _ = step_env
+    measured = [73.5]
+    support = ExecutionSupport(now=clock, battery_sample=lambda: measured[0])
+    assert any(a['key'] == 'sensor_log.battery' and a['state'] == 'SUPPORTED' for a in support.hello()['actions'])
+    runner = StepRunner(support, org=str(uuid4()), robot=str(uuid4()), run=str(uuid4()),
+                        waypoint=0, steps=[dict(action='SENSOR_LOG', params=dict(device='battery', seconds=2))],
+                        now=clock)
+    runner.tick()
+    assert not runner.done
+    clock.t += 1
+    measured[0] = 73.25
+    runner.tick()
+    assert not runner.done
+    clock.t += 1
+    runner.tick()
+    assert runner.done and runner.results[0]['status'] == 'SUCCEEDED'
+    assert runner.results[0]['sensor_log'] == [dict(elapsed_s=0., soc=73.5), dict(elapsed_s=1., soc=73.25)]
+
+
+def test_sensor_log_without_measured_values_fails(step_env):
+    clock, _, _, _, _ = step_env
+    support = ExecutionSupport(now=clock, battery_sample=lambda: None)
+    runner = StepRunner(support, org=str(uuid4()), robot=str(uuid4()), run=str(uuid4()),
+                        waypoint=0, steps=[dict(action='SENSOR_LOG', params=dict(device='battery', seconds=1))],
+                        now=clock)
+    runner.tick()
+    clock.t += 1
+    runner.tick()
+    assert runner.done and runner.results[0]['failure_code'] == 'DEVICE_UNAVAILABLE'
+    assert runner.results[0].get('sensor_log') is None
+
+
+@pytest.mark.parametrize(('seconds', 'period'), [(2, 1), (180, 3)])
+def test_battery_sampling_respects_period_despite_frequent_ticks(step_env, seconds, period):
+    clock, _, _, support, make = step_env
+    sample_times = []
+
+    def battery_sample():
+        sample_times.append(clock())
+        return 72.
+
+    support.battery_sample = battery_sample
+    runner = make([dict(action='SENSOR_LOG', params=dict(device='battery', seconds=seconds))])
+    for tick in range(seconds * 4 + 1):
+        clock.t = tick / 4
+        runner.tick()
+
+    expected = list(range(0, seconds, period))
+    assert sample_times == expected
+    assert runner.done and runner.results[0]['status'] == 'SUCCEEDED'
+    assert [sample['elapsed_s'] for sample in runner.results[0]['sensor_log']] == expected
+
+
+@pytest.mark.parametrize('invalid', [-.001, 100.001, float('nan'), float('inf'), float('-inf')])
+def test_sensor_log_ignores_invalid_battery_values(step_env, invalid):
+    clock, _, _, _, _ = step_env
+    support = ExecutionSupport(now=clock, battery_sample=lambda: invalid)
+    runner = StepRunner(support, org=str(uuid4()), robot=str(uuid4()), run=str(uuid4()),
+                        waypoint=0, steps=[dict(action='SENSOR_LOG', params=dict(device='battery', seconds=1))],
+                        now=clock)
+    runner.tick()
+    clock.t += 1
+    runner.tick()
+    assert runner.done and runner.results[0]['failure_code'] == 'DEVICE_UNAVAILABLE'
+    assert 'sensor_log' not in runner.results[0]
+
+
+@pytest.mark.parametrize('device', ['rgb', 'depth', 'lidar'])
+def test_battery_executor_rejects_other_sensor_logs(step_env, device):
+    from foothold_agent.executor.scenario import validate_steps
+
+    clock, _, _, _, _ = step_env
+    steps = [dict(action='SENSOR_LOG', params=dict(device=device, seconds=1))]
+    with pytest.raises(ValueError, match='EXECUTION_UNAVAILABLE'):
+        validate_steps(dict(mission_steps=steps, required_capabilities=['sensor_log.battery']), battery_log=True)
+    support = ExecutionSupport(now=clock, battery_sample=lambda: pytest.fail('sampled the wrong device'))
+    runner = StepRunner(support, org=str(uuid4()), robot=str(uuid4()), run=str(uuid4()),
+                        waypoint=0, steps=steps, now=clock)
+    runner.tick()
+    assert runner.done and runner.results[0]['failure_code'] == 'UNSUPPORTED'
+
+
+def test_scenario_fetch_stops_at_its_wall_clock_budget(step_env, monkeypatch):
+    """12/03 검토 8: 재시도는 전체 벽시계 한도 안에서만 (시도당 시간 = 남은 한도와 10 초 중 작은 쪽)."""
+    from urllib.error import URLError
+    from foothold_agent.executor import scenario
+    _, _, _, support, _ = step_env
+    clock, timeouts = [0.], []
+    monkeypatch.setattr('time.monotonic', lambda: clock[0])
+    monkeypatch.setattr('time.sleep', lambda s: clock.__setitem__(0, clock[0] + s))
+    class Opener:
+        def open(self, request, timeout):
+            timeouts.append(timeout)
+            clock[0] += timeout
+            raise URLError(TimeoutError('timed out'))
+    monkeypatch.setattr('urllib.request.build_opener', lambda *a: Opener())
+    monkeypatch.setattr(scenario, 'FETCH_BUDGET_S', 15.)
+    source = ScenarioSource('https://example.test', 'test-token', support=support)
+    try:
+        with pytest.raises(URLError):
+            source.fetch(dict(scenario_id=str(uuid4()), scenario_version=1)).result(timeout=2)
+        assert timeouts[0] == 10. and len(timeouts) == 2 and timeouts[1] < 5.  # 두 번째는 남은 한도만큼
+    finally:
+        source.pool.shutdown()
+
+
+def test_scenario_fetch_slow_body_ends_at_the_budget_without_a_retry_wait(step_env, monkeypatch):
+    """12/03 재검토 3 차 3: 0.15 초마다 한 바이트 오는 본문이 기본 한도 30 초를 다 쓰면 재시도 지터를 기다리지 않고
+    바로 끝난다 (전에는 30.303 초)."""
+    from urllib.error import URLError
+    from foothold_agent.executor import scenario
+    _, _, _, support, _ = step_env
+    clock = [0.]
+    monkeypatch.setattr('time.monotonic', lambda: clock[0])
+    monkeypatch.setattr('time.sleep', lambda s: clock.__setitem__(0, clock[0] + s))
+    class Reply:
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read1(self, limit):
+            clock[0] += .15
+            return b' '
+    class Opener:
+        def open(self, request, timeout):
+            return Reply()
+    monkeypatch.setattr('urllib.request.build_opener', lambda *a: Opener())
+    source = ScenarioSource('https://example.test', 'test-token', support=support)
+    try:
+        with pytest.raises(URLError):
+            source.fetch(dict(scenario_id=str(uuid4()), scenario_version=1)).result(timeout=5)
+        assert scenario.FETCH_BUDGET_S <= clock[0] <= scenario.FETCH_BUDGET_S + .15
+    finally:
+        source.pool.shutdown()

@@ -30,7 +30,20 @@ MODEL_FILES = {'reconstruction': 'start-m15500_map_on.onnx', 'off': 'start-m1550
 MODEL_SHA256 = {
     'start-m15500_map_on.onnx': 'df91c2d772c7d054e33c74fca479e79550cfd228d7682402f7eef4a0865e279f',
     'start-m15500_map_off.onnx': 'be6c8b103d3b39503447ee71076ec199e5ed0688c3540ccfe449a96d6e2a9a41',
+    # EX-42 F 얼림 후보 1 (Gamp3s2 m250 · vx b 0.009) · lead 11/29 05:56 결정 · C++ ort_policy.cpp 와 같은 표
+    'start-F-Gamp3s2-m250_map_on.onnx': 'b1437db3f03f4144776f2b78617ef9e48f1915f43ed3c20e49f000c1fb0a6da1',
+    'start-F-Gamp3s2-m250_map_off.onnx': 'd2b1c4ed775d9be57bd3bf21ec7964ccc3cd647cac35936b3ff86a3c776c99cf',
 }
+CANON_STEMS = ('start-m15500', 'start-F-Gamp3s2-m250')
+
+
+def model_path(folder: Path, mode: str) -> Path:
+    """묶음 폴더에서 정본 ONNX 하나를 고른다 (이름 · SHA 는 MODEL_SHA256). 둘 이상이거나 없으면 거절."""
+    suffix = '_map_off.onnx' if mode == 'off' else '_map_on.onnx'
+    found = [Path(folder) / f'{stem}{suffix}' for stem in CANON_STEMS if (Path(folder) / f'{stem}{suffix}').exists()]
+    if len(found) != 1:
+        raise ValueError(f'{folder}: expected one canonical {suffix} model, found {len(found)}')
+    return found[0]
 # 기록용 (opus-code-lx 11/22 16:50 · planner 검증): 정본 그래프 그대로 + 출력 est_raw · est ([1,51] · 16 번 = 전진 속도 추정, 보정 전 / 후).
 # 행동은 정본과 비트 같음 (시험 벡터 세 벌). 정본 대체가 아니라 START_TRACE 기록용. est 로 다시 보정하지 않는다.
 DEBUG_EST_FILES = {'reconstruction': 'start-m15500_map_on_debug_est.onnx', 'off': 'start-m15500_map_off_debug_est.onnx',
@@ -120,7 +133,7 @@ class StartPolicy:
         if mode not in MODEL_FILES:
             raise ValueError(f'unknown START map mode: {mode}')
         files, shas = (DEBUG_EST_FILES, DEBUG_EST_SHA256) if debug_est else (MODEL_FILES, MODEL_SHA256)
-        path = Path(debug_est or folder) / files[mode]
+        path = Path(debug_est) / files[mode] if debug_est else model_path(Path(folder), mode)
         if check_sha and file_sha256(path) != shas[path.name]:
             raise ValueError(f'{path.name} SHA-256 differs from the canon contract')
         self.mode = mode

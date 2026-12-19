@@ -215,6 +215,40 @@ def test_command_relay_sequence_rate_and_unlock_cas(client, seeded, rt):
         assert db.scalar(select(Event).where(Event.code == 'TAKE')).category == 'LEASE'
 
 
+def test_robot_lease_driving_only_after_moving_cmd_within_window(client, seeded, rt):
+    # 관제 배지 「조종 중」 (팀장 11/29 01:19): robots[].lease.driving 은 움직이는 입력이 2 초 안에 있을 때만.
+    headers = app_token(client)
+    rid = seeded['robots']['mine']
+    clock = Clock()
+    rt.clock = rt.arbiter.clock = clock
+
+    def lease():
+        return client.get(f'/api/v1/robots/{rid}', headers=headers).json()['lease']
+
+    with agent(client, seeded) as ag, screen(client, headers) as ws:
+        assert lease() is None
+        lid = take(ws, ag, rid)
+        assert lease()['driving'] is False  # 조종권만 쥠
+        assert reply(ws, send(ws, 'cmd', rid, lease_id=lid, seq=0, axes=[0, 0, 0]))['ok']
+        receive(ag, 'cmd')
+        assert lease()['driving'] is False  # 0 입력 (조종권 유지) 은 조종이 아니다
+        assert reply(ws, send(ws, 'cmd', rid, lease_id=lid, seq=1, axes=[.5, 0, 0]))['ok']
+        receive(ag, 'cmd')
+        assert lease()['driving'] is True
+        # Hub 가 서버 조종권 주인을 조종자로 올린 보고 (데모 Hub) 도 같은 서버 입력으로 판정한다.
+        ag.send_json(state(3, controller=str(seeded['users']['one']), controller_connected=True,
+                           controller_since='2026-01-01T00:00:00Z'))
+        deadline = time.monotonic() + 2
+        while lease()['since'] != '2026-01-01T00:00:00Z':
+            assert time.monotonic() < deadline
+            time.sleep(.01)
+        assert lease()['driving'] is True
+        clock.step(1.9)
+        assert lease()['driving'] is True
+        clock.step(.2)
+        assert lease()['driving'] is False  # 2 초 넘게 움직이는 입력 없음
+
+
 def test_stop_and_cmd_while_organization_session_robot_and_audit_writes_locked(client, seeded, rt):
     headers = app_token(client)
     rid = seeded['robots']['mine']
@@ -383,24 +417,29 @@ def test_request_timeout_cooldown_and_transfer_verified_on_wire(client, seeded, 
     with DBSession(client.app.state.engine) as db:
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
-    headers, admin = app_token(client), app_token(client, 'admin')
+    # 요청자는 담당이 아닌 운영자 (two), 답하는 쪽은 총괄 (팀장 11/29 18:04, 총괄이 쥐면 그 화면). 시한 30 초.
+    headers, other = app_token(client, 'admin'), app_token(client, 'two')
     rid = seeded['robots']['mine']
     clock = Clock()
     rt.arbiter.clock = clock
-    with agent(client, seeded) as ag, screen(client, headers) as ws, screen(client, admin) as requester:
+    with agent(client, seeded) as ag, screen(client, headers) as ws, screen(client, other) as requester:
         lease = take(ws, ag, rid)
         ident = send(requester, 'lease.request', rid)
         assert reply(requester, ident)['ok']
         req = receive(ws, 'lease.requested')
         assert req['expires_at'].endswith('Z')
-        clock.at = 10
+        for at, seq in ((10, 0), (20, 1)):  # 쥔 사람은 계속 조종한다 (15 초 heartbeat)
+            clock.at = at
+            assert reply(ws, send(ws, 'cmd', rid, lease_id=lease, seq=seq, axes=[0, 0, 0]))['ok']
+            receive(ag, 'cmd')
+        clock.at = 30
         result = receive(requester, 'lease.result')
         assert result['result'] == 'TIMEOUT'
         ident = send(requester, 'lease.request', rid)
         limited = reply(requester, ident)
         assert limited['error']['code'] == 'LEASE_REQUEST_COOLDOWN'
         assert limited['error']['detail']['status'] == 429
-        for at, seq in ((10, 0), (20, 1), (30, 2), (40, 3)):
+        for at, seq in ((30, 2), (40, 3), (50, 4), (60, 5)):
             clock.at = at
             ident = send(ws, 'cmd', rid, lease_id=lease, seq=seq, axes=[0, 0, 0])
             assert reply(ws, ident)['ok']

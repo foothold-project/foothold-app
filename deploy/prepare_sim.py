@@ -17,7 +17,11 @@ AME2_SHA = {
     "ame2_actor.json": "92ddf3db0b36582b72d9e136e2749a2edf21dbc4156875ecf603c36dc3711fe7",
 }
 # docs/AME2-PROVENANCE.md and docs/POLICY-PROVENANCE.md, FP32 ONNX exports.
+# 웹 시뮬 start 정책은 정본 후보 1 (팀장 11/29 17:13). m13000 은 되돌림용으로 남긴다.
+START_PREFIX = "start-F-Gamp3s2-m250_"
 ONNX_SHA = {
+    "start-F-Gamp3s2-m250_map_on.onnx": "b1437db3f03f4144776f2b78617ef9e48f1915f43ed3c20e49f000c1fb0a6da1",
+    "start-F-Gamp3s2-m250_map_off.onnx": "d2b1c4ed775d9be57bd3bf21ec7964ccc3cd647cac35936b3ff86a3c776c99cf",
     "start-m13000_map_on.onnx": "4799677acdc9fbc22da28fd56fefa3181f24b38b198e3bea02270c1c1cd11d93",
     "start-m13000_map_off.onnx": "8317548f51a046afb537c212eec47a12b2888b6ea049fa84361d83aa8c30849f",
     "ame2-demo.onnx": "830595df1e78072c0606b5193d1ba787720ff6777edc7cabe496b8c1a9d25de6",
@@ -139,7 +143,7 @@ def copy_simulator(source, private, target):
             destination.chmod(0o644)
         except (FileNotFoundError, SimulatorUnavailable):
             destination.unlink(missing_ok=True)
-            detail = "start mode unavailable (no f32 fallback)" if name.startswith("start-m13000_") else "retaining f32 fallback"
+            detail = "start mode unavailable (no f32 fallback)" if name.startswith(START_PREFIX) else "retaining f32 fallback"
             print(f"WARNING: {name} absent or SHA-256 differs from provenance; {detail}.", file=sys.stderr)
     ort = target / "ort"
     if ort.exists():

@@ -321,3 +321,52 @@ def test_preview_disabled_by_default_and_silent_child_reason():
         assert '늦어' in child.reason
     finally:
         child.close()
+
+
+def test_progress_reports_reuse_one_connection_and_reconnect(tmp_path):
+    """LIST 09 (12/04 1 초 0~1 번): 진행 보고는 keep-alive 한 연결. 서버가 연결을 닫아도 다음 보고는 새로 열어 간다.
+    2xx 밖은 지금처럼 TransferError (오류 글 그대로)."""
+    seen = []   # (연결 번호, 길)
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers['Content-Length']))
+            seen.append((self.client_address[1], self.path))
+            status, response = 202, {'accepted': True}
+            if len(seen) == 4:
+                status, response = 409, {'error': {'code': 'MAPPING_SESSION_MISMATCH', 'message': '지도 만들기 작업을 확인해 주세요.'}}
+            payload = json.dumps(response).encode()
+            self.send_response(status)
+            self.send_header('Content-Length', str(len(payload)))
+            if len(seen) == 2:
+                self.send_header('Connection', 'close')
+                self.close_connection = True
+            self.end_headers()
+            self.wfile.write(payload)
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    rt = runtime(tmp_path)
+    rt.base = f'http://127.0.0.1:{server.server_port}/'
+    try:
+        assert rt.http('s1', 'progress', b'{}') == {'accepted': True}
+        assert rt.http('s1', 'progress', b'{}') == {'accepted': True}   # 서버가 닫음 (Connection: close)
+        assert rt.http('s1', 'progress', b'{}') == {'accepted': True}   # 새 연결
+        with pytest.raises(TransferError) as error:
+            rt.http('s1', 'progress', b'{}')
+        assert (error.value.code, error.value.status) == ('MAPPING_SESSION_MISMATCH', 409)
+        assert rt.http('s1', 'progress', b'{}') == {'accepted': True}   # 4xx 뒤에도 같은 연결
+        conns = [c for c, _ in seen]
+        assert conns[0] == conns[1] and conns[2] == conns[3] == conns[4] and conns[1] != conns[2]
+        assert all(path == '/s1/progress' for _, path in seen)
+    finally:
+        close_runtime(rt)
+        server.shutdown()
+        server.server_close()
+        thread.join(2)

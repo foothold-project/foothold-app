@@ -1,0 +1,29 @@
+[
+  {
+    "id": "loop",
+    "name": "빈 공간 한 바퀴",
+    "finish": "RETURN_TO_START",
+    "waypoints": [
+      {
+        "x": 4.0,
+        "y": 0.0,
+        "mission_name": "sim_empty-loop-p1"
+      },
+      {
+        "x": 4.0,
+        "y": 4.0,
+        "mission_name": "sim_empty-loop-p2"
+      },
+      {
+        "x": 0.0,
+        "y": 4.0,
+        "mission_name": "sim_empty-loop-p3"
+      },
+      {
+        "x": 0.0,
+        "y": 0.0,
+        "mission_name": "sim_empty-loop-p4"
+      }
+    ]
+  }
+]

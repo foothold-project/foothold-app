@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <iostream>
 #include <sstream>
+#include <string_view>
 #include <stdexcept>
 #include <thread>
 
@@ -22,7 +23,7 @@ constexpr auto active_flag = "/tmp/foothold-start-active";
 using Wall = std::chrono::system_clock;
 using Ms = std::chrono::duration<double, std::milli>;
 
-enum class Kind { event, sample, status };
+enum class Kind { event, sample, status, map };
 struct Row {
     Kind kind;
     Tick time;
@@ -38,6 +39,11 @@ struct Row {
     Phase phase;
     std::uint64_t commands, writes, n_policy, n_control, late_policy, late_control, resyncs;
     double p99_policy, max_policy, recent_p99, recent_max, p99_control, max_control;
+    MapStatus map;
+    std::optional<ClipCount> clips;
+    std::optional<MapMode> used_map;
+    const char* why = nullptr;     // static string (Sample::why)
+    const char* model = nullptr;   // Trace::Impl::model_on/off, alive as long as the trace
 };
 
 template<class Range>
@@ -120,6 +126,23 @@ std::optional<double> body_height(const Joints& q, const Vec3& gravity) {
     return (heights[1] + heights[2] + heights[3]) / 3 - bias;
 }
 
+// Mode change fields (gait change, its result, firmware takeover), written to the trace and to stdout so the
+// connector sees which mode, who started it and the check result (app-lx 11/30 23:56).
+void mode_fields(std::ostream& out, const Row& row) {
+    const std::string_view text = row.info.text ? row.info.text : "";
+    if (row.event == Event::gait_change) {
+        const auto space = text.find(' ');
+        out << ",\"gait\":\"" << text.substr(0, space) << "\",\"by\":\""
+            << (space == std::string_view::npos ? "" : text.substr(space + 1)) << '"';
+    }
+    if (row.event == Event::factory_gait || row.event == Event::factory_gait_failed)
+        out << ",\"gait\":\"" << text << "\",\"attempts\":" << row.info.value;
+    if (row.event == Event::firmware_took_over)
+        out << ",\"phase\":\"" << text << '"';
+    if (row.event == Event::mode_watch_failed)
+        out << ",\"failures\":" << row.info.value;
+}
+
 void keys(std::ostream& out, std::uint16_t value) {
     constexpr std::pair<int, const char*> sorted[]{
         {8,"A"}, {9,"B"}, {6,"F1"}, {7,"F2"}, {1,"L1"}, {5,"L2"}, {0,"R1"}, {4,"R2"},
@@ -165,10 +188,15 @@ std::string line(const Row& row) {
             out << ",\"gait\":\"" << row.info.text << "\",\"holding\":false";
         if (row.event == Event::app_key)
             out << ",\"key\":\"" << row.info.text << "\",\"started\":" << (row.info.value ? "true" : "false");
-        if (row.event == Event::handover_refused)
+        if (row.event == Event::handover_refused || row.event == Event::ame2_unavailable ||
+            (row.event == Event::depth_lost && row.info.text))
             out << ",\"reason\":\"" << row.info.text << '"';
         if (row.event == Event::app_drop)
             out << ",\"reason\":\"" << row.info.text << "\",\"dropped\":" << row.info.value;
+        // map on: seconds of depth fed to map_off before the switch · map off: seconds without depth
+        if (row.event == Event::map_switch)
+            out << ",\"map\":\"" << row.info.text << "\",\"seconds\":" << row.info.value;
+        mode_fields(out, row);
         out << "}\n";
         return out.str();
     }
@@ -186,6 +214,9 @@ std::string line(const Row& row) {
         array(out, row.goal);
         out << ",\"cmd\":";
         array(out, row.command);
+        if (row.used_map) out << ",\"map\":\"" << (*row.used_map == MapMode::reconstruction ? "on" : "off") << '"';
+        if (row.model) out << ",\"model\":\"" << row.model << '"';
+        if (row.why) out << ",\"why\":\"" << row.why << '"';
     } else {
         out << ",\"want\":null,\"shape\":null,\"goal\":null,\"cmd\":null";
     }
@@ -264,6 +295,7 @@ struct Trace::Impl {
     const std::filesystem::path folder, status_log;
     const bool live;
     std::filesystem::path stem;
+    std::string model_on, model_off;   // "file@sha12", set once before the runner starts
     std::uint64_t total = 0, size = 0, index = 0, rows = 0;
     bool full = false;
     std::ofstream file;
@@ -299,7 +331,32 @@ struct Trace::Impl {
         head.store(next, std::memory_order_release);
     }
 
+    static void map_json(std::ostream& out, const MapStatus& map) {
+        out << "\"policy_map\":\"" << (map.map == MapMode::reconstruction ? "on" : "off") << "\",\"depth_link\":\""
+            << depth_link_name(map.link) << "\",\"depth_gap_s\":";
+        if (map.gap_s && std::isfinite(*map.gap_s)) out << std::fixed << std::setprecision(3) << *map.gap_s;
+        else out << "null";
+        out << std::defaultfloat << ",\"map_filled_s\":" << std::fixed << std::setprecision(2) << map.filled_s
+            << std::defaultfloat << ",\"map_hold\":" << (map.hold ? "true" : "false");
+    }
+
     void output(const Row& row) {
+        if (row.kind == Kind::map) {
+            if (!live) return;
+            std::ostringstream text;
+            text << "{\"wall\":" << std::fixed << std::setprecision(3)
+                 << std::chrono::duration<double>(row.wall.time_since_epoch()).count() << std::defaultfloat << ',';
+            map_json(text, row.map);
+            text << "}\n";
+            const std::filesystem::path target(map_status_path), temporary(std::string(map_status_path) + ".tmp");
+            {
+                std::ofstream out(temporary, std::ios::trunc);
+                out << text.str();
+                if (!out) throw std::runtime_error("map status write failed");
+            }
+            std::filesystem::rename(temporary, target);
+            return;
+        }
         if (row.kind == Kind::status) {
             std::ostringstream status;
             status << "{\"status\":\"" << phase_name(row.phase) << "\",\"commands\":" << row.commands
@@ -318,6 +375,17 @@ struct Trace::Impl {
                       << ",\"bat\":" << battery_json(row.state.battery) << ",\"jetson_c\":";
             if (const auto temp = jetson_temperature()) status << *temp;
             else status << "null";
+            if (row.map.automatic) {
+                status << ',';
+                map_json(status, row.map);
+            }
+            if (row.clips) {
+                // AME-2 targets cut by the ±1.6 rad envelope, per joint (trace "target" order).
+                status << ",\"ame2_clip_count\":";
+                array(status, row.clips->total);
+                status << ",\"ame2_clip_1s\":";
+                array(status, row.clips->last_second);
+            }
             status << "}\n";
             const auto message = status.str();
             std::cout << message << std::flush;
@@ -329,8 +397,11 @@ struct Trace::Impl {
             }
             return;
         }
-        if (row.kind == Kind::event)
-            std::cout << "{\"code\":\"" << event_name(row.event) << "\"}\n" << std::flush;
+        if (row.kind == Kind::event) {
+            std::ostringstream fields;
+            mode_fields(fields, row);
+            std::cout << "{\"code\":\"" << event_name(row.event) << '"' << fields.str() << "}\n" << std::flush;
+        }
         if (folder.empty() || full || error.load()) return;
         const auto jsonl = line(row);
         if (total + jsonl.size() > total_limit) {
@@ -372,6 +443,8 @@ struct Trace::Impl {
                         if (!flag) throw std::runtime_error("cannot create START active flag");
                     } else {
                         std::filesystem::remove(active_flag);
+                        std::error_code ignored;
+                        std::filesystem::remove(map_status_path, ignored);
                     }
                 } catch (const std::exception& err) {
                     log_failure(err.what());
@@ -430,14 +503,23 @@ void Trace::sample(const Sample& sample) {
     row.target = sample.target;
     row.phase = sample.phase;
     row.estimate = sample.estimate;
+    row.used_map = sample.map;
+    row.why = sample.why;
+    if (sample.map) {
+        const auto& model = *sample.map == MapMode::reconstruction ? impl_->model_on : impl_->model_off;
+        if (!model.empty()) row.model = model.c_str();
+    }
     impl_->push(row);
 }
 
 void Trace::status(Tick now, Phase phase, std::uint64_t commands, std::uint64_t writes,
                    const PeriodStats& policy, const PeriodStats& control, std::uint64_t resyncs,
-                   const std::optional<Battery>& battery) {
+                   const std::optional<Battery>& battery, const MapStatus& map,
+                   const std::optional<ClipCount>& ame2_clips) {
     Row row{};
     row.kind = Kind::status;
+    row.map = map;
+    row.clips = ame2_clips;
     row.time = now;
     row.phase = phase;
     row.state.battery = battery;
@@ -456,6 +538,20 @@ void Trace::status(Tick now, Phase phase, std::uint64_t commands, std::uint64_t 
     row.late_control = control.over_30_ms;
     row.resyncs = resyncs;
     impl_->push(row);
+}
+
+void Trace::map(Tick now, const MapStatus& map) {
+    Row row{};
+    row.kind = Kind::map;
+    row.time = now;
+    row.wall = Wall::now();
+    row.map = map;
+    impl_->push(row);
+}
+
+void Trace::models(std::string map_on, std::string map_off) {
+    impl_->model_on = std::move(map_on);
+    impl_->model_off = std::move(map_off);
 }
 
 pthread_t Trace::thread() const { return impl_->writer.native_handle(); }

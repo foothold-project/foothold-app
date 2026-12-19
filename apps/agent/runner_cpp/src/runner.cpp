@@ -1,7 +1,9 @@
 #include "foothold/runner.hpp"
 #include "foothold/moves_dog_sit.hpp"
 
+#include <string_view>
 #include <algorithm>
+#include <utility>
 #include <cmath>
 #include <stdexcept>
 
@@ -68,6 +70,17 @@ constexpr auto handover_still_hold = std::chrono::seconds(1);
 constexpr float handover_command_max = .02f;  // |slewed policy command| per axis (m/s, rad/s)
 constexpr float handover_speed_max = .10f;    // |estimated body velocity| x, y (m/s) when --debug-est is loaded
 constexpr float handover_gyro_max = .30f;     // |gyro| per axis (rad/s)
+// Factory gait check after a 0 RPC reply (mai 11/30 23:45). Firmware 1.1.15 reports Classic as
+// SportModeState error_code 2010 (measured 11/30). The window and poll step are not yet measured on the robot.
+constexpr std::uint32_t classic_error_code = 2010;
+constexpr auto gait_confirm_window = std::chrono::seconds(2);
+constexpr auto gait_confirm_step = std::chrono::milliseconds(200);
+constexpr int gait_attempts = 3;
+// Double control guard (mai 11/30 23:45): while START walks, CheckMode is read about once a second on the
+// mode worker (never on the 200 Hz control thread). One second matches the CheckMode RPC timeout (1 s in
+// unitree_robot.cpp), so at most one call is in flight and a takeover is seen within about 2 s.
+constexpr auto watch_period = std::chrono::seconds(1);
+constexpr int watch_failures_logged = 3;   // a run this long records MODE_WATCH_FAILED once
 constexpr double dog_settle = .5;     // last rise row -> default_pose
 constexpr double dog_gain_ramp = 1.;  // transition gains -> policy gains, as at the end of stand-up
 
@@ -170,6 +183,8 @@ const char* mode_name(ModeCall call) {
     case ModeCall::confirm_factory: return "confirm_factory";
     case ModeCall::recovery_stand: return "recovery_stand";
     case ModeCall::select_gait: return "select_gait";
+    case ModeCall::confirm_gait: return "confirm_gait";
+    case ModeCall::watch_low: return "watch_low";
     }
     return "unknown";
 }
@@ -210,6 +225,13 @@ const char* event_name(Event event) {
     case Event::app_key: return "APP_KEY";
     case Event::app_drop: return "APP_DROP";
     case Event::handover_refused: return "HANDOVER_REFUSED";
+    case Event::gait_cancelled: return "GAIT_CANCELLED";
+    case Event::app_start_cancelled: return "APP_START_CANCELLED";
+    case Event::map_switch: return "MAP_SWITCH";
+    case Event::factory_gait_failed: return "FACTORY_GAIT_FAILED";
+    case Event::firmware_took_over: return "FIRMWARE_TOOK_OVER";
+    case Event::mode_watch_failed: return "MODE_WATCH_FAILED";
+    case Event::gait_change: return "GAIT_CHANGE";
     }
     return "UNKNOWN";
 }
@@ -229,6 +251,12 @@ const char* phase_name(Phase phase) {
     case Phase::recovering: return "recovering";
     }
     return "unknown";
+}
+
+bool gait_confirmed(Gait gait, std::optional<std::uint32_t> error_code, const std::optional<std::string>& mode_name) {
+    if (!error_code) return false;
+    if (gait == Gait::classic) return *error_code == classic_error_code;
+    return gait == Gait::free_walk && *error_code != classic_error_code && mode_name == std::string("mcf");
 }
 
 ModeResult execute_mode(Robot& robot, ModeRequest request) {
@@ -254,19 +282,93 @@ ModeResult execute_mode(Robot& robot, ModeRequest request) {
     case ModeCall::select_gait:
         result.succeeded = robot.select_gait(request.gait);
         break;
+    case ModeCall::confirm_gait:
+        result.succeeded = gait_confirmed(request.gait, robot.sport_error_code(),
+                                          request.gait == Gait::free_walk ? robot.mode_name() : std::nullopt);
+        break;
+    case ModeCall::watch_low: {
+        const auto name = robot.mode_name();
+        result.mode = !name ? RobotMode::unknown : name->empty() ? RobotMode::low : RobotMode::factory;
+        break;
+    }
     }
     result.duration_ms = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - started).count();
     return result;
 }
 
-Runner::Runner(Robot& robot, PolicyExecutor& policy, Observer& observer, Options options, ModeExecutor* modes)
-    : robot_(robot), policy_(policy), observer_(observer), options_(options), modes_(modes), memory_(options.map) {
+Runner::Runner(Robot& robot, PolicyExecutor& policy, Observer& observer, Options options, ModeExecutor* modes,
+               Ame2Executor* ame2)
+    : robot_(robot), policy_(policy), ame2_(ame2), observer_(observer), options_(options), modes_(modes),
+      memory_(options.map, options.auto_map) {
     if (options_.live && !modes_) throw std::invalid_argument("live runner requires a mode executor");
     if (!std::isfinite(options_.fwd_max)) throw std::invalid_argument("fwd_max must be finite");
     options_.fwd_max = std::clamp(options_.fwd_max, 0., 1.5);
+    if (!(options_.lateral_min >= 0 && options_.lateral_min <= lateral_min))
+        throw std::invalid_argument("lateral_min must be 0-0.15");
     if (options_.live && options_.map == MapMode::gt)
         throw std::invalid_argument("ground truth map mode is for replay");
+    if (options_.auto_map && options_.map != MapMode::off)
+        throw std::invalid_argument("auto map starts each policy session in off");
+}
+
+const char* depth_link_name(DepthLink link) {
+    switch (link) {
+    case DepthLink::usb3: return "usb3";
+    case DepthLink::usb2: return "usb2";
+    case DepthLink::none: return "none";
+    }
+    return "none";
+}
+
+void MapSwitch::restart(Tick now) {
+    mode_ = MapMode::off;
+    session_ = now;
+}
+
+bool MapSwitch::update(Tick now, std::optional<Tick> newest, DepthLink link, bool slow, bool hold) {
+    if (newest && (!newest_ || *newest > *newest_)) {
+        if (!newest_ || *newest - *newest_ > limits_.gap) clean_since_ = *newest;
+        newest_ = newest;
+    }
+    if (!newest_ || now - *newest_ > limits_.gap) clean_since_.reset();
+    if (hold) return false;
+    if (mode_ == MapMode::reconstruction) {
+        if (newest_ && now - *newest_ <= limits_.off_after) return false;
+        mode_ = MapMode::off;
+        reason_ = "depth_lost";
+        return true;
+    }
+    // USB2 also switches on (팀장 12/04 02:42): 640x480 at 30 fps fits USB2 depth-only, and a USB2 stream that
+    // stalls drops to map_off by the 1 s rule like USB3. Only an absent link (none) blocks.
+    if (link == DepthLink::none || !slow || !clean_since_) return false;
+    if (now - std::max(*clean_since_, session_) <= limits_.on_after) return false;
+    mode_ = MapMode::reconstruction;
+    reason_ = link == DepthLink::usb2 ? "depth_filled_usb2" : "depth_filled";
+    return true;
+}
+
+std::optional<double> MapSwitch::gap_s(Tick now) const {
+    if (!newest_) return std::nullopt;
+    return std::chrono::duration<double>(now - *newest_).count();
+}
+
+double MapSwitch::filled_s(Tick now) const {
+    if (!clean_since_) return 0;
+    return std::max(0., std::chrono::duration<double>(now - std::max(*clean_since_, session_)).count());
+}
+
+void Runner::depth_status(std::optional<Tick> newest, DepthLink link, bool hold) {
+    depth_newest_ = newest;
+    depth_link_ = link;
+    map_hold_ = hold;
+}
+
+MapStatus Runner::map_status(Tick now) const {
+    std::optional<double> gap;
+    if (depth_newest_) gap = std::chrono::duration<double>(now - *depth_newest_).count();
+    return {options_.auto_map, options_.auto_map ? memory_.mode() : options_.map, depth_link_,
+            gap, phase_ == Phase::policy ? map_switch_.filled_s(now) : 0., map_hold_};
 }
 
 void Runner::send(const Joints& q, float position_gain, float velocity_gain) {
@@ -275,6 +377,9 @@ void Runner::send(const Joints& q, float position_gain, float velocity_gain) {
 }
 
 void Runner::damp(Tick now, const char* reason) {
+    // Any damp ends an app START transition: a later physical restand is not the app's (Codex r5 P2).
+    app_started_ = false;
+    app_cancel_on_low_ = false;
     pending_sample_.reset();
     phase_ = Phase::damping;
     send(Joints{}, 0, 3);
@@ -301,6 +406,8 @@ void Runner::start(Tick now, const Joints& q, const Vec3& grav) {
 }
 
 std::optional<ModeResult> Runner::mode_step(Tick now, ModeCall call, Gait gait) {
+    // A guard CheckMode in flight is drained only by watch_firmware: other calls wait for it.
+    if (mode_pending_ == ModeCall::watch_low) return std::nullopt;
     if (!mode_pending_) {
         modes_->submit({call, gait});
         mode_pending_ = call;
@@ -314,6 +421,48 @@ std::optional<ModeResult> Runner::mode_step(Tick now, ModeCall call, Gait gait) 
     return result;
 }
 
+// Double control guard (mai 11/30 23:45). If something outside (the phone app, a factory remote key) selects a
+// sport mode while START drives the body, CheckMode names it. Stop LowCmd at once and leave the body to the
+// firmware: no damping, no taking low level back. A failed or timed-out CheckMode proves nothing and only a run
+// of failures is recorded. Returns true when the firmware took over on this tick.
+bool Runner::watch_firmware(Tick now) {
+    if (!options_.live) return false;
+    if (mode_pending_ == ModeCall::watch_low) {
+        const auto result = modes_->poll();
+        if (!result) return false;
+        mode_pending_.reset();
+        if (result->mode == RobotMode::unknown) {
+            if (++watch_failures_ == watch_failures_logged)
+                observer_.event(now, Event::mode_watch_failed, {nullptr, double(watch_failures_)});
+            return false;
+        }
+        watch_failures_ = 0;
+        // Only phases where START commands the body. While acquiring, returning or recovering the runner
+        // itself moves between modes and a late result says nothing new.
+        const bool driving = phase_ == Phase::folding || phase_ == Phase::standing || phase_ == Phase::policy ||
+                             phase_ == Phase::sitting || phase_ == Phase::dog_sitting || phase_ == Phase::moving ||
+                             phase_ == Phase::damping;
+        if (result->mode != RobotMode::factory || !driving) return false;
+        observer_.event(now, Event::firmware_took_over, {phase_name(phase_)});
+        pending_sample_.reset();
+        app_started_ = false;
+        app_cancel_on_low_ = false;
+        return_after_sit_ = false;
+        gait_ = Gait::none;
+        fall_recovery_ = false;
+        stale_since_.reset();
+        fall_since_.reset();
+        phase_ = Phase::high;
+        return true;
+    }
+    const bool walking = phase_ == Phase::policy || phase_ == Phase::dog_sitting || phase_ == Phase::moving;
+    if (mode_pending_ || !walking || now < next_watch_) return false;
+    modes_->submit({ModeCall::watch_low});
+    mode_pending_ = ModeCall::watch_low;
+    next_watch_ = now + watch_period;
+    return false;
+}
+
 void Runner::acquire(Tick now, const Joints& q, bool interrupted) {
     abort_acquire_ |= interrupted || now >= deadline_;
     if (!mode_pending_ && abort_acquire_) {
@@ -325,7 +474,7 @@ void Runner::acquire(Tick now, const Joints& q, bool interrupted) {
     const auto operation = mode_pending_.value_or(ModeCall::check_acquire);
     auto result = options_.live ? mode_step(now, operation)
                                 : std::optional<ModeResult>{ModeResult{RobotMode::low}};
-    if (result && result->mode == RobotMode::factory && !abort_acquire_ &&
+    if (result && result->mode == RobotMode::factory && !abort_acquire_ && !app_cancel_on_low_ &&
         operation == ModeCall::check_acquire)
         result = mode_step(now, ModeCall::release_factory);
     if (!result) return;
@@ -336,6 +485,12 @@ void Runner::acquire(Tick now, const Joints& q, bool interrupted) {
             return_to_factory(now);
             return;
         }
+        if (app_cancel_on_low_) {
+            app_cancel_on_low_ = false;
+            return_after_sit_ = true;
+            sit(now, q, false);
+            return;
+        }
         from_ = q;
         started_ = now;
         // Already sitting (L2+A sit): stand straight up. Fold only from a flat damped pose.
@@ -344,7 +499,8 @@ void Runner::acquire(Tick now, const Joints& q, bool interrupted) {
         const bool fold = restand_ && sit_gap > .25f;
         phase_ = fold ? Phase::folding : Phase::standing;
         if (fold) observer_.event(now, Event::stand_fold, {nullptr, 1.});
-    } else if (abort_acquire_) {
+    } else if (abort_acquire_ || app_cancel_on_low_) {
+        app_cancel_on_low_ = false;
         observer_.event(now, Event::mode_low_failed);
         if (result->mode == RobotMode::factory) complete_return(now);
         else return_to_factory(now);
@@ -406,7 +562,69 @@ void Runner::enter_policy(Tick now, Tick scheduled) {
     next_policy_ = scheduled + 20ms;
     fall_since_.reset();
     phase_ = Phase::policy;
-    observer_.event(now, Event::policy_start, {options_.map == MapMode::off ? "off" : "reconstruction"});
+    app_started_ = false;  // in policy app STOP zeroes the walk like any START (infer)
+    if (kind_ == PolicyKind::ame2) {
+        // New AME-2 session (CONTRACT §3.7): history refilled by the first row, last action 0, the fused
+        // map rebuilt at the current pose by the first job, no heading or goal carried over.
+        ame2_hist_.reset();
+        ame2_last_.fill(0);
+        ame2_heading_.reset();
+        goal_.reset();
+        ame2_cmds_ = {0, 0, 0, 1};
+        ame2_neutral_ = true;
+        ame2_reset_ = true;
+        ame2_clip_ring_.fill(0);
+        ame2_clips_.last_second.fill(0);
+        observer_.event(now, Event::policy_start, {"ame2"});
+        return;
+    }
+    if (options_.auto_map) {
+        memory_.set_mode(MapMode::off);
+        map_switch_.restart(now);
+    }
+    map_why_ = options_.auto_map ? "session_start" : "user";
+    observer_.event(now, Event::policy_start,
+                    {options_.auto_map ? "auto" : options_.map == MapMode::off ? "off" : "reconstruction"});
+}
+
+const char* Runner::policy_name() const {
+    if (phase_ != Phase::policy) return nullptr;
+    return kind_ == PolicyKind::ame2 ? "ame2" : "start";
+}
+
+std::uint16_t clipped_joints(const Joints& action) {
+    const auto bounded = joint_targets(action), free = joint_targets(action, false);
+    std::uint16_t mask = 0;
+    for (int j = 0; j < 12; ++j)
+        if (bounded[j] != free[j]) mask |= std::uint16_t(1u << j);
+    return mask;
+}
+
+// Why AME-2 cannot walk now (static string), or nullptr. The policy never runs without a fresh map
+// (CONTRACT §5a 5): no mapper frame means no START+DOWN, and losing it in policy sits down.
+const char* Runner::ame2_unready(Tick now) const {
+    if (!ame2_) return "not_loaded";
+    if (!ame2_input_) return "no_map_source";
+    const auto& in = *ame2_input_;
+    const auto& p = in.pose;
+    if (in.pose_stamp == Tick{} || now - in.pose_stamp > ame2_pose_freshness ||
+        !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) || !std::isfinite(p.yaw))
+        return "pose_stale";
+    if (!in.frame || in.frame_stamp == Tick{} || now - in.frame_stamp > ame2_frame_freshness) return "map_stale";
+    return nullptr;
+}
+
+// START <-> AME-2 inside the policy phase, only when stopped (the handover rule). Returns true when switched.
+bool Runner::switch_policy(Tick now, Tick scheduled, PolicyKind kind) {
+    if (!still_since_ || now - *still_since_ < handover_still_hold) {
+        observer_.event(now, Event::handover_refused, {"not_stopped"});
+        refusal_ = "not_stopped";
+        return false;
+    }
+    pending_sample_.reset();   // a result in flight belongs to the other policy and is drained unused
+    kind_ = kind;
+    enter_policy(now, scheduled);
+    return true;
 }
 
 // Factory move replay (same keys as the factory remote). From policy: two diagonal taps to the
@@ -455,6 +673,8 @@ void Runner::run_move(Tick now, Tick scheduled, const LowState& state, const Vec
 }
 
 void Runner::return_to_factory(Tick now) {
+    app_started_ = false;
+    app_cancel_on_low_ = false;
     phase_ = Phase::returning;
     attempts_ = 0;
     confirm_return_ = false;
@@ -504,6 +724,7 @@ void Runner::complete_return(Tick now) {
     if (options_.live && (fall_recovery_ || gait_ != Gait::none)) {
         phase_ = Phase::recovering;
         recovery_stand_pending_ = true;
+        gait_confirming_ = false;
         attempts_ = 0;
         next_attempt_ = now;
         recover_gait(now);
@@ -512,7 +733,7 @@ void Runner::complete_return(Tick now) {
     if (fall_recovery_) observer_.event(now, Event::robot_fall_recovery_stand);
     fall_recovery_ = false;
     if (gait_ != Gait::none) {
-        observer_.event(now, Event::factory_gait);
+        observer_.event(now, Event::factory_gait, {gait_ == Gait::free_walk ? "free_walk" : "classic"});
         gait_ = Gait::none;
     }
 }
@@ -521,6 +742,14 @@ void Runner::recover_gait(Tick now) {
     if (shutdown_) {
         if (mode_pending_ && !mode_step(now, *mode_pending_, gait_)) return;
         stopped_ = true;
+        return;
+    }
+    if (gait_ == Gait::none && !fall_recovery_) {
+        // Handover cancelled (app STOP): let an in-flight call return, then stay in factory.
+        if (mode_pending_ && !mode_step(now, *mode_pending_, gait_)) return;
+        recovery_stand_pending_ = false;
+        gait_confirming_ = false;
+        phase_ = Phase::high;
         return;
     }
     if (now < next_attempt_) return;
@@ -534,19 +763,75 @@ void Runner::recover_gait(Tick now) {
         else next_attempt_ = now + 3s;
         return;
     }
-    const auto result = mode_step(now, ModeCall::select_gait, gait_);
-    if (!result) return;
-    ++attempts_;
-    if (result->succeeded || attempts_ == 3) {
-        phase_ = Phase::high;
-        gait_ = Gait::none;
-        observer_.event(now, Event::factory_gait);
+    // A 0 RPC reply is not proof (mai 11/30 23:45): FACTORY_GAIT only once the firmware state shows the
+    // gait; three attempts without it end in FACTORY_GAIT_FAILED (the robot stays in factory, gait unknown).
+    if (gait_confirming_) {
+        const auto result = mode_step(now, ModeCall::confirm_gait, gait_);
+        if (!result) return;
+        if (result->succeeded) {
+            gait_confirming_ = false;
+            phase_ = Phase::high;
+            observer_.event(now, Event::factory_gait, {gait_ == Gait::free_walk ? "free_walk" : "classic", double(attempts_)});
+            gait_ = Gait::none;
+            return;
+        }
+        if (now < gait_deadline_) {
+            next_attempt_ = now + gait_confirm_step;
+            return;
+        }
+        gait_confirming_ = false;
     } else {
-        next_attempt_ = now + 1s;
+        const auto result = mode_step(now, ModeCall::select_gait, gait_);
+        if (!result) return;
+        ++attempts_;
+        if (result->succeeded) {
+            gait_confirming_ = true;
+            gait_deadline_ = now + gait_confirm_window;
+            next_attempt_ = now;
+            return;
+        }
     }
+    if (attempts_ < gait_attempts) {
+        next_attempt_ = now + 1s;
+        return;
+    }
+    phase_ = Phase::high;
+    observer_.event(now, Event::factory_gait_failed, {gait_ == Gait::free_walk ? "free_walk" : "classic", double(attempts_)});
+    gait_ = Gait::none;
 }
 
 void Runner::collect(Tick now) {
+    if (ame2_pending_) {
+        Joints actions{};
+        const auto result = ame2_->poll(actions);
+        if (result != Inference::pending) {
+            ame2_pending_ = false;
+            if (pending_sample_) {
+                const auto sample = *pending_sample_;
+                pending_sample_.reset();
+                if (result == Inference::failed || !finite(actions)) {
+                    observer_.event(now, Event::inference_failed);
+                    damp(now, "inference failed");
+                    return;
+                }
+                // Adopted: this raw action is the next row's last action (CONTRACT §3.4). Targets use the
+                // runner's ±1.6 rad envelope around the default pose (joint_targets), as START does.
+                ame2_last_ = actions;
+                target_ = joint_targets(actions);
+                // Live clip count (mai 12/01 00:56): bits leaving the 1 s ring leave last_second.
+                const auto mask = clipped_joints(actions), old = ame2_clip_ring_[ame2_clip_at_];
+                ame2_clip_ring_[ame2_clip_at_] = mask;
+                ame2_clip_at_ = (ame2_clip_at_ + 1) % ame2_clip_ring_.size();
+                for (int j = 0; j < 12; ++j) {
+                    ame2_clips_.total[j] += (mask >> j) & 1;
+                    ame2_clips_.last_second[j] += ((mask >> j) & 1) - ((old >> j) & 1);
+                }
+                const Vec3 goal{ame2_cmds_[0], ame2_cmds_[1], std::atan2(ame2_cmds_[2], ame2_cmds_[3])};
+                observer_.sample({sample.time, sample.state, sample.gravity, sample.want, goal, goal,
+                                  Mark::none, target_, Phase::policy});
+            }
+        }
+    }
     if (!inference_pending_) return;
     const auto result = policy_.poll(outputs_);
     if (result == Inference::pending) return;
@@ -565,7 +850,7 @@ void Runner::collect(Tick now) {
     target_ = joint_targets(last_action_);
     observer_.sample({sample.time, sample.state, sample.gravity, sample.want,
                       sample.shaped.command, command_, sample.shaped.mark, target_,
-                      Phase::policy, outputs_.estimate});
+                      Phase::policy, outputs_.estimate, submitted_map_, submitted_why_});
 }
 
 void Runner::infer(Tick now, Tick scheduled, const LowState& state, const Vec3& grav,
@@ -574,15 +859,23 @@ void Runner::infer(Tick now, Tick scheduled, const LowState& state, const Vec3& 
     next_policy_ += 20ms;
     if (next_policy_ <= scheduled) next_policy_ = scheduled + 20ms;
     if (inference_pending_) return;
-    const auto want = state.app_want && !remote_active(state.remote) ? *state.app_want
-                                                                     : remote_want(state.remote, options_.fwd_max);
-    const auto shaped = shape_command(want, options_.fwd_max);
-    slew_command(command_, shaped.command);
+    // The held physical remote wins, even over the app STOP lock (팀장 11/30 23:15, replaces 11/28). The lock
+    // zeroes app motion only; with the remote neutral it holds 0 until the app release.
+    const auto want = remote_active(state.remote) ? remote_want(state.remote, options_.fwd_max)
+                      : state.app_stop             ? Wanted{}
+                      : state.app_want             ? *state.app_want
+                                                   : remote_want(state.remote, options_.fwd_max);
+    const auto shaped = shape_command(want, options_.fwd_max, options_.lateral_min);
+    slew_command(command_, shaped.command, options_.lateral_min);
     const auto dq = to_policy(state.dq);
     const auto obs = observation(state.gyro, grav, command_, q, dq, last_action_);
+    hipan_obs_ = obs;
+    hipan_obs_at_ = now;
     try {
         if (!finite(obs) || (frame && !finite(*frame)))
             throw std::runtime_error("nonfinite policy input");
+        submitted_map_ = memory_.mode();
+        submitted_why_ = std::exchange(map_why_, nullptr);
         policy_.submit(memory_.prepare(obs, memory_.depth_needed() ? frame : nullptr));
     } catch (const std::exception&) {
         observer_.event(now, Event::inference_failed);
@@ -595,11 +888,78 @@ void Runner::infer(Tick now, Tick scheduled, const LowState& state, const Vec3& 
     collect(now);
 }
 
+void Runner::infer_ame2(Tick now, Tick scheduled, const LowState& state, const Vec3& grav, const Joints& q) {
+    // Same priority as START (infer): the held physical remote, then the app STOP lock, then app velocity.
+    const auto want = remote_active(state.remote) ? remote_want(state.remote, options_.fwd_max)
+                      : state.app_stop             ? Wanted{}
+                      : state.app_want             ? *state.app_want
+                                                   : remote_want(state.remote, options_.fwd_max);
+    const auto& in = *ame2_input_;   // fresh: checked this tick before the policy phase runs
+    const auto axes = ame2::axes_from_want(want);
+    const bool stick = axes[0] != 0 || axes[1] != 0 || axes[2] != 0;
+    // A picked goal (app) drives until any stick (physical or app velocity) moves or the app STOP locks.
+    if (state.app_goal && !stick && !state.app_stop && !remote_active(state.remote)) {
+        const auto& g = *state.app_goal;
+        const double heading = g.yaw ? *g.yaw : std::atan2(g.y - in.pose.y, g.x - in.pose.x);
+        goal_ = Goal{g.x, g.y, heading};
+    }
+    if (stick || state.app_stop) goal_.reset();
+    // The goal is taken on every tick above (a goal packet lasts one tick); the policy steps at 50 Hz.
+    if (scheduled < next_policy_ || options_.stand_only) return;
+    next_policy_ += 20ms;
+    if (next_policy_ <= scheduled) next_policy_ = scheduled + 20ms;
+    if (ame2_pending_) return;
+    std::array<double, 4> command;
+    if (goal_) {
+        ame2_heading_.reset();
+        command = ame2::world_goal(in.pose.x, in.pose.y, in.pose.yaw, goal_->x, goal_->y, goal_->heading);
+    } else {
+        const auto joy = ame2::joystick(ame2_heading_, ame2::yaw_of(state.orientation), axes);
+        ame2_heading_ = joy.heading;
+        command = joy.command;
+    }
+    ame2_neutral_ = !goal_ && !stick;
+    std::uniform_real_distribution<double> draw(0., 1.);
+    const auto observed = ame2::goal_observation(command, draw(ame2_rng_));
+    for (int i = 0; i < 4; ++i) ame2_cmds_[i] = float(observed[i]);
+    ame2::Job job;
+    job.hist = ame2_hist_.push(state.gyro, grav, q, to_policy(state.dq), ame2_last_);
+    job.cmds = ame2_cmds_;
+    job.pose = in.pose;
+    job.reset = ame2_reset_;
+    if (in.frame && (ame2_reset_ || in.frame->seq != ame2_frame_seq_)) job.frame = *in.frame;
+    try {
+        if (!finite(job.hist) || !finite(job.cmds)) throw std::runtime_error("nonfinite policy input");
+        ame2_->submit(job);
+    } catch (const std::exception&) {
+        observer_.event(now, Event::inference_failed);
+        damp(now, "inference failed");
+        return;
+    }
+    if (job.frame) ame2_frame_seq_ = job.frame->seq;
+    ame2_reset_ = false;
+    ++policy_steps_;
+    pending_sample_ = PendingSample{now, state, grav, want, {}};
+    ame2_pending_ = true;
+    collect(now);
+}
+
 void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shutdown,
                   std::optional<Tick> scheduled_slot) {
     const auto scheduled = scheduled_slot.value_or(now);
     if (stopped_) return;
     shutdown_ = shutdown_ || shutdown;
+    // App STOP cancels a factory handover in progress (Codex pr550 H1): finish the sit and the return to
+    // factory, but never stand up again for it. A fall recovery stand is not a handover and is kept.
+    // A STOP held since before the press (the agent's standing stop lock while the person on the remote
+    // drives START) does not withdraw a remote gait change (팀장 15:29: Classic came back as Sport). A STOP
+    // accepted during the handover still does.
+    if (!state.app_stop) gait_under_stop_ = false;
+    if ((state.app_stop_pressed || (state.app_stop && !gait_under_stop_)) && gait_ != Gait::none && !fall_recovery_ &&
+        !gait_by_remote_) {
+        gait_ = Gait::none;
+        observer_.event(now, Event::gait_cancelled);
+    }
     const auto keys = state.remote.keys;
     const bool emergency = pressed(keys, l2_button | b_button);
     const bool lie = pressed(keys, l2_button | a_button);
@@ -630,6 +990,9 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
         return true;
     };
     const bool still_now = phase_ == Phase::policy && small(command_, 3, handover_command_max) &&
+                           (kind_ != PolicyKind::ame2 || ame2_neutral_) &&
+                           small(remote_want(state.remote, options_.fwd_max), 3, handover_command_max) &&
+                           (!state.app_want || small(*state.app_want, 3, handover_command_max)) &&
                            small(state.gyro, 3, handover_gyro_max) &&
                            (!outputs_.estimate || small(outputs_.estimate->velocity, 2, handover_speed_max));
     if (!still_now) still_since_.reset();
@@ -638,6 +1001,7 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     // The worker may finish after a safety transition. Drain that result without
     // applying it before submitting work from a new policy session.
     if (!pending_sample_) collect(now);
+    if (watch_firmware(now)) return;
 
     if (phase_ == Phase::returning) {
         advance_return(now);
@@ -647,9 +1011,38 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
         recover_gait(now);
         return;
     }
+    // App STOP cancels an app-started START before policy (A7 Codex r3 P1, SF-02 · SF-04): acquisition
+    // aborts back to factory; a stand-up sits down under control and returns to factory. A START from the
+    // physical remote is not cancelled here (app STOP still zeroes its walk in policy).
+    // The physical remote's L2+B (emergency) runs first: it damps below on the same tick (Codex r4 P1).
+    if (app_started_ && (state.app_stop || state.app_stop_pressed) && !emergency) {
+        if (phase_ == Phase::acquiring) {
+            // Recorded at once (Codex r4 P1), even with a mode call in flight: no new mode call for this
+            // START, and a later unlock cannot revive it. No call in flight: give up in factory. A call in
+            // flight that lands in low sits down (acquire) instead of the damp an abort does from standing.
+            observer_.event(now, Event::app_start_cancelled, {"acquiring"});
+            app_started_ = false;
+            if (mode_pending_) app_cancel_on_low_ = true;
+            else abort_acquire_ = true;
+        } else if (standing_up && !invalid) {
+            observer_.event(now, Event::app_start_cancelled, {"standing_up"});
+            app_started_ = false;
+            return_after_sit_ = true;
+            // Same freshness gate as the remote's stand-up (Codex e3daa4d7 P1): stale feedback damps
+            // instead of a blind position-controlled sit on the last joint sample.
+            if (stale) {
+                damp(now, phase_ == Phase::folding ? "fold interrupted" : "stand-up interrupted");
+                return_to_factory(now);
+            } else {
+                sit(now, q, false);
+            }
+            return;
+        }
+    }
     if (phase_ == Phase::acquiring) {
         acquire(now, q, shutdown_ || emergency || stale || invalid ||
-                        (options_.map == MapMode::reconstruction && !frame));
+                        (kind_ == PolicyKind::start && options_.map == MapMode::reconstruction && !frame) ||
+                        (kind_ == PolicyKind::ame2 && ame2_unready(now)));
         return;
     }
     if (shutdown_ && phase_ == Phase::high) { stopped_ = true; return; }
@@ -686,13 +1079,25 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     // Fresh depth is required to arm reconstruction. Loss during policy uses
     // the same controlled sit and mode return as a lost LowState stream.
     if (options_.map == MapMode::reconstruction && !frame) {
-        if (active) {
+        if (active && kind_ == PolicyKind::start) {
             observer_.event(now, Event::depth_lost);
             return_after_sit_ = true;
             sit(now, q, stale);
             return;
         }
-        if (phase_ == Phase::high || phase_ == Phase::damping) return;
+        // START+DOWN (AME-2) does not need the START depth.
+        const bool ame2_restand = phase_ == Phase::damping && kind_ == PolicyKind::ame2 && (lie || state.app_restand);
+        if ((phase_ == Phase::high || phase_ == Phase::damping) && !ame2_restand &&
+            !pressed(keys, start_button | down_button)) return;
+    }
+    // AME-2 map or pose lost while START drives with it: the same controlled sit and return as a lost depth.
+    if (active && kind_ == PolicyKind::ame2) {
+        if (const auto* why = ame2_unready(now)) {
+            observer_.event(now, Event::depth_lost, {why});
+            return_after_sit_ = true;
+            sit(now, q, stale);
+            return;
+        }
     }
 
     if (moving && stale) {
@@ -739,9 +1144,16 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
         fall_since_.reset();
     }
 
+    if (phase_ == Phase::damping && (state.app_restand || (lie && !lie_latched_))) {
+        lie_latched_ = lie;
+        if (kind_ == PolicyKind::ame2 && (refusal_ = ame2_unready(now))) return;
+        app_started_ = state.app_restand;
+        start(now, q, grav);
+        if (phase_ == Phase::damping) app_started_ = false;
+        return;
+    }
     if (lie && !lie_latched_) {
         lie_latched_ = true;
-        if (phase_ == Phase::damping) { start(now, q, grav); return; }
         // While standing up, L2+A is ignored (L2+B still damps). Sit only from policy.
         if (phase_ == Phase::policy) { sit(now, q, false); return; }
     }
@@ -757,18 +1169,51 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
         run_move(now, scheduled, state, grav);
         return;
     }
-    if ((phase_ == Phase::high || phase_ == Phase::damping) &&
-        pressed(keys, start_button | up_button)) {
+    const bool up_key = pressed(keys, start_button | up_button);
+    if ((phase_ == Phase::high || phase_ == Phase::damping) && up_key) {
+        const auto from = phase_;
+        kind_ = PolicyKind::start;
+        app_started_ = state.app_start;
         start(now, q, grav);
+        if (phase_ == from) app_started_ = false;  // refused (tilted): nothing started
         return;
     }
-    if (pressed(keys, start_button | down_button)) {
-        if (!ame2_latched_) observer_.event(now, Event::ame2_unavailable);
-        ame2_latched_ = true;
-        if (phase_ == Phase::policy) send(target_, kp, kd);
-        return;
+    // START+UP while AME-2 walks: back to START, only when stopped.
+    if (phase_ == Phase::policy && kind_ == PolicyKind::ame2 && up_key && !up_latched_) {
+        up_latched_ = true;
+        if (options_.map == MapMode::reconstruction && !frame) refusal_ = "depth_stale";
+        else if (switch_policy(now, scheduled, PolicyKind::start)) return;
     }
-    ame2_latched_ = false;
+    if (!up_key) up_latched_ = false;
+    // START+DOWN: AME-2. From high or damping it stands up like START+UP; while START walks it switches
+    // when stopped. Refused (AME2_UNAVAILABLE with the reason) without the model or a fresh map and pose.
+    const bool down_key = pressed(keys, start_button | down_button);
+    if (down_key && !ame2_latched_) {
+        const bool idle = phase_ == Phase::high || phase_ == Phase::damping;
+        const bool walking_start = phase_ == Phase::policy && kind_ == PolicyKind::start;
+        if (idle || walking_start) {
+            if (const auto* why = ame2_unready(now)) {
+                observer_.event(now, Event::ame2_unavailable, {why});
+                refusal_ = why;
+            } else if (idle) {
+                const auto from = phase_;
+                const auto before = kind_;
+                kind_ = PolicyKind::ame2;
+                app_started_ = state.app_start;
+                start(now, q, grav);
+                if (phase_ == from) {   // refused (tilted)
+                    app_started_ = false;
+                    kind_ = before;
+                }
+                ame2_latched_ = true;
+                return;
+            } else if (switch_policy(now, scheduled, PolicyKind::ame2)) {
+                ame2_latched_ = true;
+                return;
+            }
+        }
+    }
+    ame2_latched_ = down_key;
     if (phase_ == Phase::policy || phase_ == Phase::damping) {
         if (handover_key && phase_ == Phase::policy &&
             (handover_latched_ || !still_since_ || now - *still_since_ < handover_still_hold)) {
@@ -778,6 +1223,13 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
             refusal_ = "not_stopped";
         } else if (handover_key) {
             gait_ = pressed(keys, left_button) ? Gait::free_walk : Gait::classic;
+            gait_under_stop_ = state.app_stop && !state.app_stop_pressed;
+            gait_by_remote_ = !state.app_key;
+            // Every factory gait change START begins is reported with its target and who pressed it (app-lx
+            // 11/30 23:56): the result follows as FACTORY_GAIT, FACTORY_GAIT_FAILED or GAIT_CANCELLED.
+            const bool classic = gait_ == Gait::classic;
+            observer_.event(now, Event::gait_change, {state.app_key ? (classic ? "classic app" : "free_walk app")
+                                                                    : (classic ? "classic remote" : "free_walk remote")});
             if (phase_ == Phase::policy) {
                 return_after_sit_ = true;
                 sit(now, q, false);
@@ -796,11 +1248,37 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
         interpolate(now, scheduled, state, grav, true);
         return;
     }
+    if (phase_ == Phase::policy && kind_ == PolicyKind::ame2) {
+        collect(now);
+        if (phase_ == Phase::policy) infer_ame2(now, scheduled, state, grav, q);
+        if (phase_ == Phase::policy) send(target_, kp, kd);
+        return;
+    }
     if (phase_ == Phase::policy) {
         collect(now);
+        if (phase_ == Phase::policy && options_.auto_map) {
+            const auto& limits = map_switch_.limits();
+            const bool slow = std::hypot(command_[0], command_[1]) < limits.slow_speed &&
+                              std::abs(command_[2]) < limits.slow_turn && std::abs(state.gyro[2]) < limits.slow_turn;
+            const auto filled = map_switch_.filled_s(now);
+            if (map_switch_.update(now, depth_newest_, depth_link_, slow, map_hold_)) {
+                memory_.set_mode(map_switch_.mode());
+                map_why_ = map_switch_.reason();
+                const bool on = map_switch_.mode() == MapMode::reconstruction;
+                observer_.event(now, Event::map_switch,
+                                {on ? "on" : "off", on ? filled : map_switch_.gap_s(now).value_or(-1)});
+            }
+        }
         if (phase_ == Phase::policy) infer(now, scheduled, state, grav, q, frame);
         if (phase_ == Phase::policy) send(target_, kp, kd);
     }
+}
+
+
+std::vector<float> Runner::hipan_obs(Tick now) const {
+    const char* name = policy_name();
+    if (!hipan_obs_at_ || !name || std::string_view(name) != "start" || now - *hipan_obs_at_ > 100ms) return {};
+    return std::vector<float>(hipan_obs_.begin(), hipan_obs_.end());
 }
 
 }

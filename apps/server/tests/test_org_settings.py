@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from apps.contracts import models as C
 from .test_api import csrf
+from .test_realtime import rt  # noqa: F401 (fixture)
 
 P = '/api/v1/org/settings'
 DEFAULTS = dict(sim_max_vx=1.5, sim_min_vx=0.2, sim_max_vy=0.5,
@@ -32,6 +33,41 @@ def test_old_json_defaults_and_all_roles_read_only_admin_writes(client):
     saved = client.get(P).json()
     assert saved['sim_runner_vx'] == 0.7 and saved['real_no_fast_server_drive'] is True
     assert saved['battery_low_pct'] == 20
+
+
+@pytest.mark.parametrize('cue', ['wake', 'many_people'])
+def test_voice_reply_output_is_persisted_and_delivered_to_a_capable_agent(client, seeded, rt, cue):
+    from sqlalchemy.orm import Session
+    from apps.server.fh_server.models import Organization, Robot
+    from .test_realtime import agent, receive, screen, send, reply
+    rid = str(seeded['robots']['mine'])
+    with Session(client.app.state.engine) as db:
+        db.get(Robot, seeded['robots']['mine']).simulation = False
+        db.commit()
+    operator = csrf(client, 'one')
+    assert client.get(P).json()['voice_reply_output'] == 'body'
+    assert client.patch(P, headers=operator, json={'voice_reply_output': 'app'}).status_code == 403
+    admin = csrf(client, 'admin')
+    assert client.patch(P, headers=admin, json={'voice_reply_output': 'speaker'}).status_code == 400
+
+    with agent(client, seeded, direct=True, voice_reply_routing=True) as robot:
+        assert rt.agents[rid].voice_reply_output == 'body'
+        # body 설정이어도 에이전트가 보낸 voice.reply (본체 재생 실패의 대신 대답) 는 앱으로 (팀장 12/04 01:20)
+        with screen(client, {'origin': 'https://testserver'}) as app:
+            assert reply(app, send(app, 'sub', robots=[rid], streams=['state']))['ok']
+            robot.send_json({'t': 'voice.reply', 'cue': cue})
+            assert receive(app, 'voice.reply') == {'t': 'voice.reply', 'robot': rid, 'cue': cue}
+        rt.agents[rid].voice_reply_at = float('-inf')
+        assert client.patch(P, headers=admin, json={'voice_reply_output': 'app'}).json()['voice_reply_output'] == 'app'
+        assert receive(robot, 'voice.routing')['output'] == 'app'
+        with screen(client, {'origin': 'https://testserver'}) as app:
+            assert reply(app, send(app, 'sub', robots=[rid], streams=['state']))['ok']
+            robot.send_json({'t': 'voice.reply', 'cue': cue})
+            assert receive(app, 'voice.reply') == {'t': 'voice.reply', 'robot': rid, 'cue': cue}
+    with Session(client.app.state.engine) as db:
+        assert db.get(Organization, seeded['org']).settings['voice_reply_output'] == 'app'
+    with agent(client, seeded, direct=True, voice_reply_routing=True):
+        assert rt.agents[rid].voice_reply_output == 'app'
 
 
 def test_previously_saved_turn_cap_is_narrowed_on_read_and_next_write(client, seeded):
@@ -97,7 +133,8 @@ def test_browser_settings_cover_but_do_not_change_agent_final_envelope(monkeypat
                                    ('sim_max_wz', 'wz_max', 1.2), ('sim_key_vx', 'vx_max', 1.5)):
         assert schema[setting]['maximum'] == maximum
         assert min(maximum, limits[axis]) == limits[axis]
-    assert limits['vy_max'] == .3 and limits['wz_max'] == .5
+    # a388a36c (팀장 11/28 23:08): the agent envelope is now the organization setting ceiling itself.
+    assert limits['vy_max'] == .5 and limits['wz_max'] == 1.2
 
 
 @pytest.mark.parametrize('field', ['sim_max_vx', 'sim_key_vx', 'sim_runner_vx'])
@@ -297,3 +334,100 @@ def test_real_caps_only_admin_patch_persist_zero_and_reject_overflow(client, fie
     assert client.get(P).json()[field] == 0
     assert client.patch(P, headers=csrf(client, 'admin'), json={field: BOUNDS[field][1] + .01}).status_code == 400
     assert client.get(P).json()[field] == 0
+
+
+# u9_6 데모 표시 · u9_8 혼잡 시간 · 중복 점검 기준 (팀장 11/28 20:23)
+BUSY = [{'day': 'mon', 'start': '08:30', 'end': '09:12', 'label': '출근'},
+        {'day': 'wed', 'start': '14:00', 'end': '15:00', 'label': '설비 반입'}]
+
+
+def test_site_settings_defaults_admin_write_operator_read_and_audit(client, seeded):
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+    from apps.server.fh_server.models import Event
+    operator = csrf(client, 'one')
+    got = client.get(P).json()
+    assert (got['show_demo_label'], got['busy_hours'], got['dup_inspect_min']) == (True, list(C.DEFAULT_BUSY_HOURS), 240)
+    # 저장한 적 없는 조직 = 승인 시나리오 정본 SCENARIO-MISSIONS-1202 하루 일정의 보류 구간 (매일)
+    assert {(b['start'], b['end'], b['label']) for b in got['busy_hours'] if b['day'] == 'sat'} == {
+        ('06:30', '07:00', '아침 교대'), ('07:00', '08:30', '출근 집중'),
+        ('11:45', '13:00', '점심 집중'), ('18:30', '19:00', '저녁 교대')}
+    change = {'show_demo_label': False, 'busy_hours': BUSY, 'dup_inspect_min': 180}
+    for key, value in change.items():
+        assert client.patch(P, headers=operator, json={key: value}).status_code == 403
+    assert client.get(P).json() == got
+    admin = csrf(client, 'admin')
+    result = client.patch(P, headers=admin, json=change)
+    assert result.status_code == 200, result.text
+    assert {k: result.json()[k] for k in change} == change
+    csrf(client, 'one')
+    assert {k: client.get(P).json()[k] for k in change} == change
+    with Session(client.app.state.engine) as db:
+        row = db.scalars(select(Event).where(Event.code == 'ORG_SETTINGS_UPDATED')).one()
+        assert row.data == change and row.user_id == seeded['users']['admin'] and row.at
+
+
+@pytest.mark.parametrize('patch', [
+    {'show_demo_label': 1}, {'show_demo_label': None}, {'show_demo_label': 'false'},
+    {'dup_inspect_min': 29}, {'dup_inspect_min': 1441}, {'dup_inspect_min': 240.0}, {'dup_inspect_min': True},
+    {'busy_hours': None},
+    {'busy_hours': [{**BUSY[0], 'day': 'MON'}]},
+    {'busy_hours': [{**BUSY[0], 'start': '8:30'}]},
+    {'busy_hours': [{**BUSY[0], 'end': '24:00'}]},
+    {'busy_hours': [{**BUSY[0], 'start': '09:12', 'end': '09:12'}]},
+    {'busy_hours': [{**BUSY[0], 'start': '10:00', 'end': '09:00'}]},
+    {'busy_hours': [{**BUSY[0], 'label': ''}]},
+    {'busy_hours': [{**BUSY[0], 'label': 'x' * 33}]},
+    {'busy_hours': [{**BUSY[0], 'extra': 1}]},
+    {'busy_hours': [BUSY[0]] * 65},
+])
+def test_site_settings_reject_bad_values_without_saving(client, patch):
+    headers = csrf(client)
+    before = client.get(P).json()
+    assert client.patch(P, headers=headers, json=patch).status_code in (400, 422)
+    assert client.get(P).json() == before
+
+
+def test_busy_hours_patch_replaces_whole_list(client):
+    headers = csrf(client)
+    assert client.patch(P, headers=headers, json={'busy_hours': BUSY}).status_code == 200
+    assert client.patch(P, headers=headers, json={'busy_hours': BUSY[1:]}).json()['busy_hours'] == BUSY[1:]
+    assert client.patch(P, headers=headers, json={'busy_hours': []}).json()['busy_hours'] == []
+
+
+def test_seed_script_patches_through_app_login_bearer(client, seeded):
+    from tools import seed_org_settings as seed
+    PASSWORD = 'fake-test-password'
+    def send(method, path, body, token):
+        response = client.request(method, path, json=body,
+                                  headers={'Authorization': 'Bearer ' + token} if token else {})
+        return response.status_code, response.json() if response.content else None
+    payload = {'show_demo_label': False, 'busy_hours': BUSY, 'dup_inspect_min': 240}
+    assert seed.seed(send, 'admin', PASSWORD, payload) == payload
+    csrf(client, 'one')
+    assert {k: client.get(P).json()[k] for k in payload} == payload
+    with pytest.raises(SystemExit):
+        seed.seed(send, 'one', PASSWORD, payload)
+
+
+# app-lx 11/28 20:47: 클립 보관 일수 (지우기는 범위 밖)
+def test_clip_retention_default_admin_only_range_422_and_audit(client, seeded):
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+    from apps.server.fh_server.models import Event
+    operator = csrf(client, 'one')
+    assert client.get(P).json()['clip_retention_days'] == 30
+    assert client.patch(P, headers=operator, json={'clip_retention_days': 60}).status_code == 403
+    admin = csrf(client, 'admin')
+    for bad in (0, 366, -1):
+        assert client.patch(P, headers=admin, json={'clip_retention_days': bad}).status_code == 422
+    assert client.patch(P, headers=admin, json={'clip_retention_days': 1.5}).status_code in (400, 422)
+    assert client.get(P).json()['clip_retention_days'] == 30
+    for good in (1, 365, 60):
+        assert client.patch(P, headers=admin, json={'clip_retention_days': good}).json()['clip_retention_days'] == good
+    csrf(client, 'one')
+    assert client.get(P).json()['clip_retention_days'] == 60
+    with Session(client.app.state.engine) as db:
+        rows = list(db.scalars(select(Event).where(Event.code == 'ORG_SETTINGS_UPDATED').order_by(Event.id)))
+        assert [row.data for row in rows] == [{'clip_retention_days': v} for v in (1, 365, 60)]
+        assert all(row.user_id == seeded['users']['admin'] for row in rows)

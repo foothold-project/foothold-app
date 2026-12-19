@@ -63,4 +63,23 @@ describe('.fh 에 반영', () => {
     expect([fh().classList.contains('light'), document.documentElement.dataset.theme]).toEqual([false, 'dark']);
     act(() => root.unmount());
   });
+  it('W154: 고른 그 그리기에서 <html data-theme> 를 읽는 칸도 바로 바뀜(서버 값으로 다시 그려지기를 기다리지 않음)', async () => {
+    const t = await load();
+    const Child = () => <div data-kid className={document.documentElement.dataset.theme === 'light' ? 'proto light' : 'proto'} />;
+    const Box = () => <div className={t.useTheme()[1] ? 'fh light' : 'fh'}><Child /></div>;
+    const el = document.body.appendChild(document.createElement('div')), root = createRoot(el);
+    document.documentElement.dataset.theme = 'dark';   // 처음 열 때 .fh(어두움) 를 옮긴 값
+    act(() => root.render(<Box />));
+    t.syncTheme();
+    const kid = () => el.querySelector('[data-kid]')!;
+    expect(kid().classList.contains('light')).toBe(false);
+    act(() => t.setThemePref('light')); await Promise.resolve();
+    expect([document.documentElement.dataset.theme, kid().classList.contains('light')]).toEqual(['light', true]);
+    t.setThemePref('system');
+    act(() => { light = true; subs.forEach((f) => f()); }); await Promise.resolve();
+    expect(kid().classList.contains('light')).toBe(true);
+    act(() => { light = false; subs.forEach((f) => f()); }); await Promise.resolve();
+    expect([document.documentElement.dataset.theme, kid().classList.contains('light')]).toEqual(['dark', false]);
+    act(() => root.unmount());
+  });
 });

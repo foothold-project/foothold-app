@@ -1,0 +1,309 @@
+{
+  "schema": "foothold_terrain_course/1",
+  "world": "terrain_course/f1",
+  "name": "지형 코스",
+  "units": "m",
+  "frame": "x 동 · y 북 · z 위 · 원점 남서 모서리 = 세계 = 지도",
+  "size_m": [
+    67.0,
+    57.0
+  ],
+  "spawn_xyyaw": [
+    41.0,
+    6.0,
+    1.570796
+  ],
+  "mesh": "/mnt/win-d/mai/data/foothold/sonnet_beam_mesh_1119/b2m_rpy_lv/terrain_mesh.npz",
+  "mesh_sha256": "745d7886b3ee6b7ed3a7c71649b1cd9bcc00ef0b97676a2b1d68f2d5ef77baea",
+  "rule": "학습 메쉬 판 (행 = 레벨, 첫 열) 을 그대로 잘라 90 도 돌림 (학습 앞 +x -> 세계 +y)",
+  "tiles": [
+    {
+      "id": "tc-01",
+      "family": "A",
+      "kind": "pyramid_stairs",
+      "level": 3,
+      "column": 0,
+      "name": "피라미드 계단 오름",
+      "rect": [
+        7.0,
+        12.0,
+        8.0,
+        8.0
+      ],
+      "faces": 346,
+      "z_range_m": [
+        -0.1166,
+        0.8159
+      ],
+      "edge_z_m": [
+        0.0,
+        0.0
+      ],
+      "holes": 0
+    },
+    {
+      "id": "tc-02",
+      "family": "A",
+      "kind": "pyramid_stairs_inv",
+      "level": 3,
+      "column": 5,
+      "name": "피라미드 계단 내림",
+      "rect": [
+        22.0,
+        12.0,
+        8.0,
+        8.0
+      ],
+      "faces": 348,
+      "z_range_m": [
+        -0.9277,
+        0.0
+      ],
+      "edge_z_m": [
+        0.0,
+        0.0
+      ],
+      "holes": 0
+    },
+    {
+      "id": "tc-03",
+      "family": "A",
+      "kind": "stage_stairs",
+      "level": 3,
+      "column": 22,
+      "name": "무대 계단",
+      "rect": [
+        37.0,
+        12.0,
+        8.0,
+        8.0
+      ],
+      "faces": 346,
+      "z_range_m": [
+        -0.15,
+        1.05
+      ],
+      "edge_z_m": [
+        0.0,
+        0.0
+      ],
+      "holes": 0
+    },
+    {
+      "id": "tc-04",
+      "family": "A",
+      "kind": "hf_pyramid_slope",
+      "level": 3,
+      "column": 18,
+      "name": "경사 오름",
+      "rect": [
+        52.0,
+        12.0,
+        8.0,
+        8.0
+      ],
+      "faces": 12800,
+      "z_range_m": [
+        0.0,
+        0.265
+      ],
+      "edge_z_m": [
+        0.0,
+        0.0
+      ],
+      "holes": 0
+    },
+    {
+      "id": "tc-05",
+      "family": "A",
+      "kind": "hf_pyramid_slope_inv",
+      "level": 3,
+      "column": 20,
+      "name": "경사 내림",
+      "rect": [
+        7.0,
+        27.0,
+        8.0,
+        8.0
+      ],
+      "faces": 12800,
+      "z_range_m": [
+        -0.25,
+        0.0
+      ],
+      "edge_z_m": [
+        0.0,
+        0.0
+      ],
+      "holes": 0
+    },
+    {
+      "id": "tc-06",
+      "family": "A",
+      "kind": "random_rough",
+      "level": 3,
+      "column": 14,
+      "name": "자갈 · 거친 바닥",
+      "rect": [
+        22.0,
+        27.0,
+        8.0,
+        8.0
+      ],
+      "faces": 12802,
+      "z_range_m": [
+        -1.0,
+        0.06
+      ],
+      "edge_z_m": [
+        0.0,
+        0.0
+      ],
+      "holes": 0
+    },
+    {
+      "id": "tc-07",
+      "family": "A",
+      "kind": "boxes",
+      "level": 3,
+      "column": 10,
+      "name": "상자 격자",
+      "rect": [
+        37.0,
+        27.0,
+        8.0,
+        8.0
+      ],
+      "faces": 3528,
+      "z_range_m": [
+        -1.0,
+        0.0548
+      ],
+      "edge_z_m": [
+        0.0,
+        0.0
+      ],
+      "holes": 0
+    },
+    {
+      "id": "tc-08",
+      "family": "A",
+      "kind": "balance_beams",
+      "level": 3,
+      "column": 35,
+      "name": "외나무 보",
+      "rect": [
+        52.0,
+        27.0,
+        8.0,
+        8.0
+      ],
+      "faces": 48,
+      "z_range_m": [
+        -0.8965,
+        0.0
+      ],
+      "edge_z_m": [
+        -0.238,
+        0.0
+      ],
+      "holes": 0
+    },
+    {
+      "id": "tc-09",
+      "family": "A",
+      "kind": "stage_stairs",
+      "level": 5,
+      "column": 22,
+      "name": "무대 계단 (높음)",
+      "rect": [
+        7.0,
+        42.0,
+        8.0,
+        8.0
+      ],
+      "faces": 346,
+      "z_range_m": [
+        -0.15,
+        1.05
+      ],
+      "edge_z_m": [
+        0.0,
+        0.0
+      ],
+      "holes": 0
+    },
+    {
+      "id": "tc-10",
+      "family": "A",
+      "kind": "pyramid_stairs",
+      "level": 5,
+      "column": 0,
+      "name": "피라미드 계단 오름 (높음)",
+      "rect": [
+        22.0,
+        42.0,
+        8.0,
+        8.0
+      ],
+      "faces": 346,
+      "z_range_m": [
+        -0.1576,
+        1.1029
+      ],
+      "edge_z_m": [
+        0.0,
+        0.0
+      ],
+      "holes": 0
+    },
+    {
+      "id": "tc-11",
+      "family": "B",
+      "kind": "beam",
+      "level": 5,
+      "column": 59,
+      "name": "보",
+      "rect": [
+        35.0,
+        40.0,
+        12.0,
+        12.0
+      ],
+      "faces": 40,
+      "z_range_m": [
+        -1.4773,
+        0.0383
+      ],
+      "edge_z_m": [
+        -1.3773,
+        0.0227
+      ],
+      "holes": 0
+    },
+    {
+      "id": "tc-12",
+      "family": "C",
+      "kind": "box",
+      "level": 3,
+      "column": 64,
+      "name": "상자 단",
+      "rect": [
+        51.5,
+        41.5,
+        9.0,
+        9.0
+      ],
+      "faces": 25088,
+      "z_range_m": [
+        -0.02,
+        0.725
+      ],
+      "edge_z_m": [
+        0.0,
+        0.0
+      ],
+      "holes": 0
+    }
+  ]
+}

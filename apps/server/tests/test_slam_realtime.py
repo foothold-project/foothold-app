@@ -36,7 +36,7 @@ def mapping_wire(seeded, tmp_path):
         engine.dispose()
 
 
-@pytest.mark.parametrize('rejection', ['source', 'owner', 'locked', 'legacy_owner', 'voxel_limit'])
+@pytest.mark.parametrize('rejection', ['source', 'archived', 'locked', 'legacy_archived', 'voxel_limit'])
 def test_rejected_slam_report_keeps_agent_control_stop_and_state(mapping_wire, seeded, monkeypatch, rejection):
     http, headers, floor, rid, engine = mapping_wire
     rt = http.app.state.realtime
@@ -53,7 +53,7 @@ def test_rejected_slam_report_keeps_agent_control_stop_and_state(mapping_wire, s
         receive(ag, 'stop')
         receive(ag, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
         request = {'floor_id': floor}
-        if rejection != 'legacy_owner':
+        if rejection != 'legacy_archived':
             request['source'] = 'point_lio'
         response = http.post(P + f'/robots/{rid}/slam/start', headers=headers, json=request)
         assert response.status_code == 202, response.text
@@ -73,10 +73,11 @@ def test_rejected_slam_report_keeps_agent_control_stop_and_state(mapping_wire, s
                 if rejection == 'locked':
                     db.get(User, seeded['users']['one']).locked = True
                 else:
-                    db.get(Robot, rid).owner_user_id = seeded['users']['two']
+                    # 팀장 11/30: 로봇 담당 바꿈은 거부 까닭이 아님. 시작한 사람이 보관 (archived) 되면 거부.
+                    db.get(User, seeded['users']['one']).archived_at = now()
                 db.commit()
         expected_code = ('MAPPING_SOURCE_CONFLICT' if rejection == 'source' else
-            'MAPPING_VOXEL_LIMIT' if rejection == 'voxel_limit' else 'MAPPING_OWNER_ONLY')
+            'MAPPING_VOXEL_LIMIT' if rejection == 'voxel_limit' else 'FORBIDDEN')
         # REST continues to expose the actual policy rejection to its caller.
         denied = http.post(P + f'/agent/robots/{rid}/slam/{initial["session_id"]}/progress',
             headers={'authorization': 'Bearer synthetic-mapping-ws'}, json=message)

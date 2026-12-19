@@ -231,7 +231,7 @@ def test_no_motion_objects_before_approval_and_existing_locked_start_after():
                   {'t':'cmd', 'lease_id':'lease', 'seq':1, 'axes':[1.5,0,0]},
                   {'t':'stop', 'stop_ref':42}):
         client._emit(session.receive(frame)); activate()
-    assert made == [] and session._state()['stop_ref'] == 0 and session.core.latch
+    assert made == [] and session._state()['stop_ref'] == 0 and session.core.out == (0., 0., 0.) # 켜짐 · 첫 승인 · 연결 바뀜은 잠그지 않음 (12/06 08:10)
     assert session.lease_id is None
     session.receive({'t':'field_approval', 'expires_at':1100})
     activate()
@@ -258,9 +258,15 @@ def test_automatic_renewal_past_thirty_minutes_keeps_sink_lease_and_latch():
         assert session.lease_id == lease and session.core.latch == latch
         assert gate.epoch == epoch and len(made) == 1
     assert len(saved) == 63  # Every fresh expiry is durable, including renewals.
+    before = len(made[0][1].calls)
     session.transport_closed(1006, retry=True)
-    assert gate.active is None and session.lease_id is None and session.core.latch
-    assert made[0][1].calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    # 12/06 08:10 켜짐 잠금이 없어져 이 lease 는 같은 조종권자 재연결 대기 (LINK-CHAIN L2) 로 간다: 잠그지 않고 0 으로
+    # 서며, 승인 · 출력기는 남고 lease 는 다시 확인 (lease_confirmed) 전까지 움직이지 못한다 (예전: 기동 잠금 위라 stop · 회수)
+    assert session.link_hold() and gate.allowed() and gate.active is active
+    assert session.lease_id == lease and not session.lease_confirmed and not session.core.latch
+    assert session.core.out == (0, 0, 0)
+    # 소켓 닫힘은 스스로 건 잠금: 앱 움직임이 없었으니 순정 몸에 아무것도 보내지 않는다 (12/03 18:28 · 걸음 모드 유지)
+    assert made[0][1].calls[before:] == [] and ('StopMove',()) not in made[0][1].calls[before:]
 
 
 @pytest.mark.parametrize('failure', ['nic', 'serial', 'too_far', 'expired', 'feedback', 'disconnect'])
@@ -285,6 +291,7 @@ def test_revocation_stops_locks_and_cannot_rearm_same_approval(reason):
     session.receive({'t':'field_approval', 'expires_at':1100})
     activate()
     old_sink = gate.active.sink
+    before = len(made[0][1].calls)
     if reason == 'expiry': wall.value = 1100
     elif reason == 'monotonic-expiry': now.value += 101
     elif reason == 'revoke': session.receive({'t':'field_approval', 'expires_at':None})
@@ -294,8 +301,14 @@ def test_revocation_stops_locks_and_cannot_rearm_same_approval(reason):
     elif reason == 'transport': client._emit(session.transport_closed(1006, retry=True))
     else: session.link_lost = True
     gate.apply(MotionCommand(velocity=(1.5,0,0)))
-    assert gate.active is None and old_sink.latched and session.core.latch
-    assert made[0][1].calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    # 12/06 08:10 링크 끊김 · 연결 끊김 · 소켓 닫힘은 Core 를 잠그지 않음 (0 · 조종권 회수만). 걷힌 옛 출력기는 잠긴 채 버림
+    assert gate.active is None and old_sink.latched
+    # 명시 승인 회수 (revoke) 도 사람 STOP 이 아니라 Core 를 잠그지 않는다 (LIVE9 · 팀장 12/06 17:44 자발 STOP 없음).
+    # 조종권 · 승인은 거두고, 걷힌 옛 출력기는 잠긴 채 버린다 (위 old_sink.latched)
+    assert session.core.latch is (reason not in ('link-lost', 'disconnect', 'transport', 'revoke'))
+    # 사람 입력 없는 닫힘의 몸 출력은 비상 길 영점 Move(0) 하나뿐 · StopMove 없음 (LIVE9 규칙).
+    # 영점이 실패하면 StopMove 로 정지 송신을 지킨다 (test_close_zero_fallback_final9c)
+    assert made[0][1].calls[before:] == [('Move',(0,0,0))]
     assert not session.lease_confirmed and session.lease_id is None
     wall.value = 1000; now.value = 0; nic_ok[0] = True
     client._emit(session.connect())
@@ -396,7 +409,7 @@ def test_fake_http_dds_and_real_loopback_ws_pair_save_approve_move_expire(tmp_pa
                 await asyncio.sleep(.1)
                 assert motion == []
                 state = await read(ws, lambda m:m['t']=='state')
-                assert state['latched'] and state['stop_ref'] == 0
+                assert not state['latched'] and state['stop_ref'] == 0 # 켜짐 · 첫 승인 · 연결 바뀜은 잠그지 않음 (12/06 08:10)
                 approval = time.time()+1.1
                 await ws.send(json.dumps(dict(t='field_approval', expires_at=datetime.fromtimestamp(approval, timezone.utc).isoformat())))
                 async with asyncio.timeout(1):
@@ -418,7 +431,7 @@ def test_fake_http_dds_and_real_loopback_ws_pair_save_approve_move_expire(tmp_pa
                            for kind, axes in motion[0][0].calls)
                 async with asyncio.timeout(2):
                     while observed['gate'].active is not None: await asyncio.sleep(.01)
-                assert motion[0][1].calls[-1] == ('StopMove',())
+                assert motion[0][1].calls[-1] == ('Move',(0,0,0))   # 닫힘 정지는 영점 (LIVE9 규칙 · StopMove 없음)
                 assert observed['session'].core.latch
                 await ws.send(json.dumps(dict(t='field_approval', expires_at=approval)))
                 await asyncio.sleep(.05)
@@ -488,7 +501,7 @@ def test_used_approval_is_saved_before_motion_and_rejected_after_restart(tmp_pat
     assert restarted_objects == [] and restarted.active is None
     session.receive({'t':'field_approval', 'expires_at':1200})
     activate()
-    assert len(restarted_objects) == 1 and restarted.active.sink.latched
+    assert len(restarted_objects) == 1 and not restarted.active.sink.latched # 켜짐 · 첫 승인 · 연결 바뀜은 잠그지 않음 (12/06 08:10)
     restarted.revoke()
 
 
@@ -588,7 +601,7 @@ def test_server_field_approval_clock_skew_and_expired_boundary(skew, accepted):
             assert gate.last_expiry == 2800
             wall.value = 2800
             gate.apply(MotionCommand(velocity=(1.5,0,0)))
-            assert gate.active is None and made[0][1].calls[-1] == ('StopMove',())
+            assert gate.active is None and made[0][1].calls[-1] == ('Move',(0,0,0))   # 만료 닫힘은 영점 (LIVE9 규칙)
     finally:
         gate.revoke()
 
@@ -741,6 +754,39 @@ def test_failed_explicit_repair_preserves_file_and_never_falls_back_to_old_token
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize('state', ['consumed', 'paired'])
+def test_pairing_failure_announces_once_on_robot_speaker_success_does_not(tmp_path, state):
+    """12/03 팀장 「QR · Wi-Fi 등록 멘트」: 로봇 쪽에서 알 수 있는 등록 실패 순간에 본체 스피커로 한 번 (성공은 Runner.registered)."""
+    from foothold_agent.setup import __main__ as setup
+
+    async def scenario():
+        path = tmp_path/'private'/'agent.json'
+        said = []
+        class Played:
+            def join(self, timeout): said.append(('joined', timeout))
+        def post(endpoint, body):
+            if endpoint.endswith('/start'):
+                return dict(pairing_id=PID, code='123456', poll_secret=SECRET, expires_at=time.time()+600)
+            if state == 'consumed': return dict(state='consumed')
+            return dict(state='paired', robot_id=RID, agent_token='new-token',
+                        agent_ws_url='wss://pairing.invalid/api/v1/agent/ws')
+        def announce_failed(env):
+            said.append('pair-failed'); return Played()
+        async def runtime(*args, **kwargs): said.append('runtime')
+        args = NS(config=path, server='https://pairing.invalid', nic=None, wheel_dir='fake-wheels')
+        call = setup.connect(args, Status(), asyncio.Event(), **setup_dependencies(),
+                             pairing_factory=lambda server:Pairing(server, post=post), runtime=runtime,
+                             announce_code=lambda env, code: None, announce_failed=announce_failed)
+        if state == 'consumed':
+            with pytest.raises(PermissionError):
+                await call
+            assert said == ['pair-failed', ('joined', setup.PAIR_FAILED_WAIT_S)]
+        else:
+            await call
+            assert said == ['runtime']
+    asyncio.run(scenario())
+
+
 def test_rejected_saved_connection_explains_web_code_repair_without_old_cli_copy(monkeypatch, capsys):
     from types import SimpleNamespace
     from foothold_agent.setup import __main__ as setup
@@ -762,3 +808,162 @@ def test_rejected_saved_connection_explains_web_code_repair_without_old_cli_copy
     for old in ('--repair', '폰에서', 'QR'):
         assert old not in message+output
     assert not status.snapshot()['connected']
+
+
+def test_state_reports_field_gate_open_closed_and_null_without_gate():
+    gate, session, client, inputs, wall, now, nic_ok, made, activate = rig()
+    assert session._state()['field_gate'] == 'CLOSED'
+    session.receive({'t':'field_approval', 'expires_at':1100}); activate()
+    assert gate.active is not None and session._state()['field_gate'] == 'OPEN'
+    session.receive({'t':'field_approval', 'expires_at':None})
+    assert gate.active is None and session._state()['field_gate'] == 'CLOSED'
+    from foothold_agent.go2_direct.server import DriveSession
+    plain = DriveSession(Feedback(SERIAL)); plain.connect()
+    assert plain._state()['field_gate'] is None
+
+
+def test_stop_while_field_gate_closed_reports_closed_and_outputs_nothing():
+    # Pins the existing behaviour: a closed gate forwards no STOP to the robot,
+    # so latched with zero applied must not be read as a stop having been sent.
+    gate, session, client, inputs, wall, now, nic_ok, made, activate = rig()
+    session.receive({'t':'field_approval', 'expires_at':1100}); activate()
+    session.receive({'t':'field_approval', 'expires_at':None})
+    calls = [list(pair.calls) for pair in made[0]]
+    client._emit(session.receive({'t':'stop', 'stop_ref':7}))
+    value = session._state()
+    # 승인 회수는 Core 를 잠그지 않으므로 (LIVE9) 닫힌 관문의 앱 STOP 은 operator_stop 으로만 남고 latched 는 거짓이다.
+    # 관문이 닫혀 출력기가 없으니 몸 출력은 없다 (아래). 잠김 표시 차이는 Codex ROBOT3 가 상태 보고 차이로 적음
+    assert value['field_gate'] == 'CLOSED' and value['latched'] is False
+    assert [list(pair.calls) for pair in made[0]] == calls and len(made) == 1
+    assert session.operator_stop
+    never = rig()
+    never[2]._emit(never[1].receive({'t':'stop', 'stop_ref':7}))
+    assert never[1]._state()['field_gate'] == 'CLOSED' and never[7] == []
+
+
+def test_state_closing_gate_reports_one_consistent_snapshot():
+    # Review M3: expiry noticed inside _state must not mix pre-close
+    # stop_gen with field_gate=CLOSED in one message.
+    gate, session, client, inputs, wall, now, nic_ok, made, activate = rig()
+    session.receive({'t':'field_approval', 'expires_at':1100}); activate()
+    before = session._state()
+    assert before['field_gate'] == 'OPEN'
+    wall.value = 1100  # expires between reports; _state notices it
+    value = session._state()
+    assert value['field_gate'] == 'CLOSED' and gate.active is None
+    after = session._state()
+    assert (value['latched'], value['stop_gen'], value['applied'], value['stop_ref']) == (
+        after['latched'], after['stop_gen'], after['applied'], after['stop_ref'])
+    assert value['stop_gen'] > before['stop_gen']
+
+
+# wifiqr-1202 unit 2 (review N3): `--setup-qr` runs the one-QR path inside connect(). Fake nmcli and server only.
+def setup_qr_args(path):
+    return NS(config=path, server=None, nic=None, wheel_dir='fake-wheels', repair=False, setup_qr=True)
+
+
+def setup_qr_post(calls, *, paired=True):
+    def post(endpoint, body, token=None):
+        calls.append((endpoint, body))
+        if endpoint.endswith('/offer/claim'):
+            return dict(pairing_id=PID, poll_secret='p'*43, expires_at=time.time()+300)
+        if endpoint.endswith('/poll'):
+            return dict(state='paired', robot_id=RID, agent_token=TOKEN,
+                        agent_ws_url='wss://app.example.invalid/api/v1/agent/ws')
+        return {}
+    return post
+
+
+def test_first_run_setup_qr_joins_wifi_then_claims_and_pairs(tmp_path):
+    import cv2
+
+    from foothold_agent.setup.__main__ import connect
+    from test_setup_wifi_qr import CODE, Fake, qr, qr_png
+
+    image = cv2.imread(str(qr_png(tmp_path/'setup.png', qr())))
+    written, jpeg = cv2.imencode('.jpg', image)
+    assert written
+    camera_calls = []
+
+    class FakeCamera:
+        def SetTimeout(self, timeout):
+            assert 0 < timeout <= .1
+
+        def GetImageSample(self):
+            camera_calls.append('read')
+            return 0, jpeg.tobytes()
+
+    class CameraSubscriptions(RepairSubscriptions):
+        video_client = FakeCamera()
+        video_lock = threading.Lock()
+
+    async def scenario():
+        path = tmp_path/'private'/'agent.json'
+        calls, used, fake = [], [], Fake()
+        async def runtime(value, *args, **kwargs):
+            used.append(value.agent_token)
+        dependencies = {**setup_dependencies(), 'subscriptions_factory': CameraSubscriptions}
+        await connect(setup_qr_args(path), Status(), asyncio.Event(), **dependencies,
+                      pairing_factory=lambda server: Pairing(server, post=setup_qr_post(calls)), runtime=runtime,
+                      wifi_runner=fake.run, online_for=lambda server: fake.online)
+        assert camera_calls == ['read']
+        assert [c[0] for c in calls] == ['/api/v1/pairing/offer/wifi', '/api/v1/pairing/offer/wifi',
+                                         '/api/v1/pairing/offer/claim', f'/api/v1/pairing/{PID}/poll']
+        assert calls[2][1] == dict(code=CODE, robot_serial=SERIAL)
+        assert used == [TOKEN] and load(path).agent_token == TOKEN
+        assert any('connect' in c[0] for c in fake.calls)
+    asyncio.run(scenario())
+
+
+def test_registered_robot_setup_qr_moves_wifi_only_and_keeps_token(tmp_path):
+    from foothold_agent.setup.__main__ import connect
+    from test_setup_wifi_qr import Fake, qr
+
+    async def scenario():
+        path = tmp_path/'private'/'agent.json'
+        old = credentials('wss://app.example.invalid/api/v1/agent/ws')
+        save(old, path)
+        calls, used, fake = [], [], Fake()
+        async def runtime(value, *args, **kwargs):
+            used.append(value.agent_token)
+        await connect(setup_qr_args(path), Status(), asyncio.Event(), **setup_dependencies(),
+                      pairing_factory=lambda server: Pairing(server, post=setup_qr_post(calls)), runtime=runtime,
+                      setup_qr_reader=lambda: qr(wifi_only=True), wifi_runner=fake.run,
+                      online_for=lambda server: fake.online)
+        assert [(c[0], c[1]['stage']) for c in calls] == [('/api/v1/pairing/offer/wifi', 'SWITCHING'),
+                                                          ('/api/v1/pairing/offer/wifi', 'JOINED')]
+        assert used == [TOKEN] and load(path) == old
+    asyncio.run(scenario())
+
+
+# Codex 15:28 반려 4: a refused registration poll after the setup-QR move returns to the previous Wi-Fi.
+@pytest.mark.parametrize('up_rc', [0, 4])
+def test_setup_qr_poll_refused_returns_to_previous_wifi(tmp_path, up_rc):
+    from urllib.error import HTTPError
+
+    from foothold_agent.setup.__main__ import connect
+    from test_setup_wifi_qr import HOT_UUID, Fake, qr
+
+    async def scenario():
+        path = tmp_path/'private'/'agent.json'
+        calls, fake = [], Fake(up_rc=up_rc)
+
+        def post(endpoint, body, token=None):
+            calls.append((endpoint, body))
+            if endpoint.endswith('/offer/claim'):
+                return dict(pairing_id=PID, poll_secret='p'*43, expires_at=time.time()+300)
+            if endpoint.endswith('/poll'):
+                raise HTTPError(endpoint, 403, 'refused', {}, None)
+            return {}
+
+        async def runtime(*args, **kwargs):
+            raise AssertionError('no runtime without registration')
+        with pytest.raises(PermissionError):
+            await connect(setup_qr_args(path), Status(), asyncio.Event(), **setup_dependencies(),
+                          pairing_factory=lambda server: Pairing(server, post=post), runtime=runtime,
+                          setup_qr_reader=qr, wifi_runner=fake.run, online_for=lambda server: fake.online,
+                          announce_failed=lambda env: None)
+        assert not path.exists()
+        assert [c[0][-5:-3] for c in fake.calls if 'up' in c[0]] == [['up', 'uuid']]
+        assert (fake.active == HOT_UUID) == (up_rc == 0)
+    asyncio.run(scenario())

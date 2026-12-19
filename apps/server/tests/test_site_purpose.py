@@ -38,7 +38,7 @@ def test_site_create_default_explicit_tree_and_immutable_purpose(maps):
     assert default.status_code == 201 and default.json()['purpose'] == 'REAL'
     sim = http.post(P + '/sites', headers=headers, json={'name': '시뮬 장소', 'purpose': 'SIM'})
     assert sim.status_code == 409 and sim.json()['error']['code'] == 'SIM_PLACE_BY_TERRAIN'
-    assert sim.json()['error']['message'] == '시뮬 지도는 «지형 만들기» 저장으로만 만듭니다'
+    assert sim.json()['error']['message'] == '시뮬 지도는 지형 만들기에서 저장해야 만들어집니다'
     assert http.post(P + '/sites', headers=headers, json={'name': '잘못된 장소', 'purpose': 'OTHER'}).status_code == 400
     path = P + '/sites/' + default.json()['id']
     assert http.patch(path, headers=headers, json={'name': '새 이름'}).json()['purpose'] == 'REAL'
@@ -90,11 +90,16 @@ def test_sim_scenario_no_assignment_or_approval_real_unchanged(maps, seeded, rob
         with engine.begin() as conn:
             conn.execute(text('UPDATE robots SET simulation=:sim WHERE id=:id'),
                          {'sim': robot_simulation, 'id': seeded['robots']['mine']})
-        for actor in (headers, auth(http, 'one')):
-            denied = assignment(http, actor, sim, seeded['robots']['mine'])
-            assert denied.status_code == 409, denied.text
-            assert denied.json()['error']['code'] == 'SIM_SCENARIO_NO_ASSIGN'
-            assert denied.json()['error']['message'] == '시뮬 시나리오는 시뮬 탭에서 바로 실행합니다'
+        if robot_simulation:  # local demo-day 11/28: a sim robot takes a SIM place scenario, ACTIVE, no approval
+            made = assignment(http, auth(http, 'one'), sim, seeded['robots']['mine'])
+            assert made.status_code == 201 and made.json()['status'] == 'ACTIVE', made.text
+            http.delete(P + '/assignments/' + made.json()['id'], headers=headers)
+        else:
+            for actor in (headers, auth(http, 'one')):
+                denied = assignment(http, actor, sim, seeded['robots']['mine'])
+                assert denied.status_code == 409, denied.text
+                assert denied.json()['error']['code'] == 'SIM_SCENARIO_NO_ASSIGN'
+                assert denied.json()['error']['message'] == '시뮬 시나리오는 시뮬 탭에서 바로 실행합니다'
         # Exercise the approval-request boundary directly (there is no new
         # public approval-request endpoint). Roll back the rejected candidate.
         with Session(engine) as db:
@@ -108,7 +113,7 @@ def test_sim_scenario_no_assignment_or_approval_real_unchanged(maps, seeded, rob
                 approvals.request_assignment(db, user, candidate, fail)
             assert exc.value.status == 409 and exc.value.code == 'SIM_SCENARIO_NO_ASSIGN'
             db.rollback()
-        assert http.get(P + '/assignments', headers=headers).json()['items'] == []
+        assert [a for a in http.get(P + '/assignments', headers=headers).json()['items'] if a['status'] != 'REMOVED'] == []
         assert http.get(P + '/approvals', headers=headers).json()['items'] == []
         allowed = assignment(http, auth(http, 'one'), real, seeded['robots']['mine'])
         assert allowed.status_code == 201 and allowed.json()['status'] == 'ACTIVE', allowed.text

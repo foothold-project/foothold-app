@@ -17,6 +17,8 @@ public:
     bool select_mode() override;
     void recovery_stand() override;
     bool select_gait(Gait) override;
+    std::optional<std::uint32_t> sport_error_code() override;
+    std::optional<std::string> mode_name() override;
     void send(const Joints& q_sdk, float kp, float kd) override;
     void send_ff(const Joints& q_sdk, const Joints& dq_sdk, const Joints& tau_sdk, float kp, float kd,
                  float hip_kp) override;

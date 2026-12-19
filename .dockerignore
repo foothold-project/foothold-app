@@ -5,6 +5,13 @@
 !apps/server/**
 !apps/contracts/
 !apps/contracts/**
+# 서버 음성 깨우기 이름 판정 (agent_voice.py) 이 쓰는 에이전트 파일 셋만 (나머지 에이전트 트리는 빼 둠)
+!apps/agent/
+!apps/agent/foothold_agent/
+!apps/agent/foothold_agent/__init__.py
+!apps/agent/foothold_agent/voice/
+!apps/agent/foothold_agent/voice/__init__.py
+!apps/agent/foothold_agent/voice/wake.py
 !apps/simmgr/
 !apps/simmgr/worlds/
 !apps/simmgr/worlds/**

@@ -1,24 +1,31 @@
 """S4a map requests and one terminal transition, atomic with map/event/inbox."""
+from datetime import timedelta
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import Query
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from apps.contracts import models as C
-from .event_messages import render
+from .event_messages import APPROVAL_LABELS, render
 from .scenario_targets import require_assignable, simulation_only, site_purposes
 from .models import Approval, Assignment, Event, Floor, MapVersion, Robot, Scenario, ScenarioVersion, User, now
 from .notifications import append_for_event
 from .scenario_maps import effective_version
 
 
-KINDS = {'MAP_REVISION': '지도 수정', 'MAP_ROLLBACK': '지도 되돌리기', 'SCENARIO_ASSIGNMENT': '시나리오 배정'}
+KINDS = APPROVAL_LABELS
 
 
 def visible(user):
     query = select(Approval).where(Approval.org_id == user.org_id)
     if user.role != 'ORG_ADMIN':
-        query = query.where(Approval.requester_id == user.id)
+        # 조종권 요청 (A4 #643) 은 그 로봇 담당 (요청 때) 도 본다.
+        scoped = (Approval.kind == 'LEASE_REQUEST') & Approval.target_id.in_(
+            select(Robot.id).where(Robot.org_id == user.org_id, Robot.simulation.is_(True),
+                                   Robot.archived_at.is_(None), Robot.lease_site == user.lease_site))
+        query = query.where(or_(Approval.requester_id == user.id,
+                                (Approval.kind == 'LEASE_REQUEST') & (Approval.assignee_id == user.id),
+                                scoped if user.lease_site else False))
     return query
 
 
@@ -37,7 +44,8 @@ def record(db, approval, actor, version, code, *, approved=None):
                 {'floor_id': str(version.floor_id), 'map_version_id': str(version.id)}),
             'base_version_id': str(approval.base_ref_id) if approval.base_ref_id else None,
             'number': db.get(ScenarioVersion, version.scenario_version_id).number if approval.kind == 'SCENARIO_ASSIGNMENT' else version.number, 'reason': approval.reason,
-            'decision_comment': approval.decision_comment, 'approved': approved})
+            'decision_comment': approval.decision_comment, 'approved': approved,
+            'self_applied': code == 'APPROVAL_DECIDED' and approved is True and actor.id == approval.requester_id})
     if approval.kind == 'SCENARIO_ASSIGNMENT':
         original = db.get(ScenarioVersion, version.scenario_version_id)
         effective = effective_version(db, original)
@@ -71,6 +79,86 @@ def request_assignment(db, user, assignment, fail):
     return row
 
 
+def lease_pending(db, org_id, robot_id):
+    return db.scalar(select(Approval).where(Approval.org_id == org_id, Approval.kind == 'LEASE_REQUEST',
+        Approval.target_type == 'robot', Approval.target_id == robot_id, Approval.status == 'PENDING').with_for_update())
+
+
+def close_lease_request(db, org_id, robot_id, status, at):
+    """대기 중 조종권 요청 행을 닫는다 (A4 #643): 요청자가 거둠 · 회수 · 정지 = CANCELED, 30 초 답 없음 = STALE.
+    LEASE_REQUEST 의 닫힘은 답한 사람이 없으니 decider 에 요청자를 둔다 (approval_decision 검사)."""
+    row = lease_pending(db, org_id, robot_id)
+    if row is not None:
+        row.status, row.decided_at, row.decider_id = status, at, row.requester_id
+    return row
+
+
+def open_lease_request(db, org_id, robot_id, requester, data, at):
+    """조종권 요청 즉시 결재 행 (A4 #643, PENDING). 한 로봇에 대기 하나라 남은 행은 먼저 닫는다."""
+    close_lease_request(db, org_id, robot_id, 'CANCELED', at)
+    db.flush()
+    db.add(Approval(org_id=org_id, kind='LEASE_REQUEST', status='PENDING', target_type='robot', target_id=robot_id,
+        requester_id=requester, assignee_id=UUID(data['assignee_id']) if data.get('assignee_id') else None,
+        duration=data.get('duration'), reason='', created_at=at))
+
+
+def change_owner_by_lease(db, org_id, robot_id, decider, requester, at, clock):
+    """아예 (PERMANENT) 수락 (A4 #643): 결재와 같은 트랜잭션에서 담당을 요청자로. PATCH 와 같이 옛 담당과 이
+    로봇의 조종 출입증을 거두고 ROBOT_UPDATED 를 남긴다. 옛 담당 · 새 담당에게 LEASE_OWNER_CHANGED 알림."""
+    from . import phone_pass
+    robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == robot_id,
+                                          Robot.archived_at.is_(None)).with_for_update())
+    if robot is None or robot.owner_user_id == requester:
+        return
+    old = robot.owner_user_id
+    robot.owner_user_id = requester
+    if old is not None:
+        phone_pass.revoke(db, org_id, user_id=old, robot_id=robot_id, clock=clock)
+    phone_pass.revoke(db, org_id, robot_id=robot_id, purpose='control', clock=clock)
+    common = {'name': robot.name, 'old_owner_user_id': str(old) if old else None, 'owner_user_id': str(requester),
+              'reason': 'LEASE_PERMANENT'}
+    db.add(render(db, Event(org_id=org_id, robot_id=robot_id, user_id=decider, at=at, category='ACCOUNT',
+                            severity='INFO', code='ROBOT_UPDATED', data=common)))
+    told = Event(org_id=org_id, robot_id=robot_id, user_id=decider, at=at, category='LEASE', severity='INFO',
+                 code='LEASE_OWNER_CHANGED', data=common)
+    db.add(render(db, told, other_user_id=requester))
+    append_for_event(db, told)
+
+
+def record_lease_decision(db, org_id, robot_id, body, clock=None):
+    """조종권 요청 결재 (팀장 11/29 18:04): 총괄이 수락 · 거절한 그 순간을 결정된 행 하나로 (PENDING 없음).
+    realtime 기록 줄 (audit) 에서 lease_log · 이력과 같은 트랜잭션으로 쓴다. 요청자에게 결재 결과 알림이 간다."""
+    data, at = body['approval'], body['at']
+    approved = data['approved'] is True
+    requester, decider = UUID(data['requester_id']), UUID(body['user_id'])
+    row = lease_pending(db, org_id, robot_id)
+    if row is not None and row.requester_id == requester:  # 요청 때 연 대기 행 (A4 #643) 을 그 자리에서 바꾼다
+        row.status, row.decider_id, row.decided_at = 'APPROVED' if approved else 'REJECTED', decider, at
+        row.duration = data.get('duration')
+    else:
+        if row is not None:
+            row.status, row.decided_at, row.decider_id = 'CANCELED', at, row.requester_id
+            db.flush()
+        row = Approval(org_id=org_id, kind='LEASE_REQUEST', status='APPROVED' if approved else 'REJECTED',
+            target_type='robot', target_id=robot_id, requester_id=requester, decider_id=decider,
+            assignee_id=UUID(data['assignee_id']) if data.get('assignee_id') else None, duration=data.get('duration'), reason='',
+            created_at=at - timedelta(seconds=max(0.0, float(data.get('waited_s') or 0))), decided_at=at)
+        db.add(row)
+    db.flush()
+    if approved and data.get('duration') == 'PERMANENT':
+        import time
+        change_owner_by_lease(db, org_id, robot_id, decider, requester, at, clock or time.time)
+    event = Event(org_id=org_id, category='APPROVAL', code='APPROVAL_DECIDED', severity='INFO', at=at,
+        user_id=decider, approval_id=row.id, robot_id=robot_id, data={
+            'approval_id': str(row.id), 'kind': KINDS['LEASE_REQUEST'], 'approval_kind': 'LEASE_REQUEST',
+            'requester_id': str(requester), 'status': row.status, 'robot_id': str(robot_id),
+            'assignee_id': data.get('assignee_id'), 'request_id': data.get('request_id'), 'approved': approved,
+            **({'auto': True} if data.get('auto') is True else {})})
+    db.add(render(db, event, other_user_id=requester))
+    append_for_event(db, event)
+    return event
+
+
 def approval_objects(db, rows):
     if not rows:
         return []
@@ -89,6 +177,14 @@ def approval_object(db, row):
 
 
 def approval_detail(db, row):
+    if row.kind == 'LEASE_REQUEST':
+        name = db.scalar(select(Robot.name).where(Robot.org_id == row.org_id, Robot.id == row.target_id))
+        assignee = db.execute(select(User.id, User.display_name).where(User.org_id == row.org_id,
+            User.id == row.assignee_id)).one_or_none() if row.assignee_id else None
+        return C.ApprovalDetail(**approval_object(db, row).model_dump(), preview=C.ApprovalLeasePreview(
+            robot_id=row.target_id, robot_name=name if name is not None else '삭제된 로봇',
+            assignee=C.Person(id=assignee.id, display_name=assignee.display_name) if assignee else None,
+            duration=row.duration))
     if row.kind == 'SCENARIO_ASSIGNMENT':
         assignment = db.scalar(select(Assignment).where(Assignment.org_id == row.org_id, Assignment.id == row.target_id))
         version = db.scalar(select(ScenarioVersion).where(ScenarioVersion.org_id == row.org_id, ScenarioVersion.id == assignment.scenario_version_id))
@@ -117,8 +213,10 @@ def transition(db, row, user, status, comment, fail):
     # Caller holds the approval row. All terminal transitions pass this guard.
     if row.status != 'PENDING':
         fail(409, 'ALREADY_DECIDED', '이미 끝난 요청입니다. 결재 목록을 새로 확인하세요.')
-    if status != 'CANCELED' and row.requester_id == user.id:
-        fail(403, 'FORBIDDEN', '본인이 요청한 결재는 취소만 할 수 있습니다. 다른 총괄에게 처리를 요청하세요.')
+    # 총괄이 올린 자기 요청은 확인 한 번으로 바로 반영 (팀장 12/04 18:21). 반려는 여전히 본인 불가 (취소를 씀),
+    # 승격 전에 올린 요청도 지금 총괄이면 반영. 기록에 self_applied 로 남는다 (record).
+    if status != 'CANCELED' and row.requester_id == user.id and not (status == 'APPROVED' and user.role == 'ORG_ADMIN'):
+        fail(403, 'FORBIDDEN', '본인이 요청한 결재는 취소 또는 바로 반영만 할 수 있습니다.')
     if row.kind == 'SCENARIO_ASSIGNMENT':
         version, stale = transition_assignment(db, row, user, status, fail)
         detail = {'assignment_id': str(version.id)}

@@ -235,7 +235,9 @@ class Server:
                 self._failed(exc)
         finally:
             try:
-                self.hub.disconnect(peer, requester_withdrawal=primary is None and not self.stopping.is_set())
+                # 폰 소켓 끊김: 잠그지 않고 서기 (12/06 Codex NOLATCH3 2). 내부 오류로 끝난 연결은 그대로 STOP
+                self.hub.disconnect(peer, requester_withdrawal=primary is None and not self.stopping.is_set(),
+                                    hold=primary is None)
                 # STOP above precedes any asynchronous cleanup.
             except BaseException as error:
                 if primary is None:

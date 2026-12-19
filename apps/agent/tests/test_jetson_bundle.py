@@ -146,6 +146,58 @@ def test_real_staging_and_mocked_build_install_stay_in_fake_home(bundle, monkeyp
         assert 'autostart.py' in script.read_text()
     assert not any(word in str(calls) for word in ('systemctl', 'sudo', 'apt', 'ssh'))
     assert '--write-receipt' in str(calls) and 'go2_direct.preflight' in str(calls)
+    assert installer.VOICE_IMPORT_CHECK in str(calls)  # 음성 의존 가져오기 확인 (12/05 faster-whisper 빠짐)
+    assert installer.VOICE_MODEL_CHECK not in str(calls)  # 이 fixture 의 lock 에는 모델이 없음
+
+
+def test_bundle_carries_locked_voice_model_and_install_loads_it(bundle, monkeypatch):
+    """12/05 팀장 「음성 설정 없음」: 받아쓰기 모델은 lock 해시로 묶음에 들고, 설치가 venv 로 한 번 올려 본다."""
+    directory, home, lock = bundle
+    model = directory/'models/faster-whisper-small/model.bin'
+    model.parent.mkdir(parents=True)
+    model.write_bytes(b'fixture model')
+    lock['models'] = [dict(path='models/faster-whisper-small/model.bin', url='https://huggingface.co/x',
+                           sha256=common.digest(model), bytes=13)]
+    (directory/'apps/agent/installer/jetson-wheels.lock.json').write_text(json.dumps(lock))
+    sums(directory)
+    assert common.checked_bundle(directory)[1]['models'] == lock['models']
+    model.write_bytes(b'changed model')
+    sums(directory)
+    with pytest.raises(ValueError, match='voice model'):
+        common.checked_bundle(directory)
+    model.write_bytes(b'fixture model')
+    sums(directory)
+    root, calls = home/'foothold-robot', []
+    monkeypatch.setattr(installer, 'bootstrap', lambda r, l, e: r/'venv/bin/python')
+    monkeypatch.setattr(installer, 'build_sources', lambda r, p, e: None)
+    monkeypatch.setattr(installer, 'run', lambda argv, *a, **kw: calls.append(tuple(map(str, argv))))
+    previous = os.umask(0o077)
+    try:
+        installer.install(directory, root, lock, installer.configuration('https://example.invalid', 'auto', 9539))
+    finally:
+        os.umask(previous)
+    check = [c for c in calls if installer.VOICE_MODEL_CHECK in c]
+    assert check and check[0][-1] == str(root/'bundle/models/faster-whisper-small')
+    assert (root/'bundle/models/faster-whisper-small/model.bin').read_bytes() == b'fixture model'
+
+
+def test_launcher_turns_voice_on_with_bundled_model_but_drop_in_wins(tmp_path, monkeypatch):
+    root = tmp_path/'foothold-robot'
+    root.mkdir()
+    (root/'connection.json').write_text(json.dumps(dict(server='https://example.invalid', nic='enP8p1s0', port=9539)))
+    for key in ('FOOTHOLD_VOICE_NAME', 'FOOTHOLD_VOICE_WAKE_MODEL', 'FOOTHOLD_VOICE_IO', 'FOOTHOLD_VOICE_STT',
+                'FOOTHOLD_VOICE_THREADS', 'FOOTHOLD_VOICE_CPUS', 'FOOTHOLD_VOICE_NICE', 'FOOTHOLD_SETUP_VOICE',
+                'FOOTHOLD_VOICE_REPLIES', 'FOOTHOLD_VOICE_NIC', 'FH_GO2_MEDIA_WS'):
+        monkeypatch.setenv(key, 'x')  # 기록해 두어야 시험 뒤 launch 가 넣은 값이 지워진다
+        monkeypatch.delenv(key)
+    monkeypatch.setenv('FOOTHOLD_VOICE_STT', 'local')  # Go2 X zz-voice-a25.conf 값
+    calls = []
+    monkeypatch.setattr(os, 'execv', lambda exe, argv: calls.append(argv))
+    exec(compile(installer.LAUNCHER, str(root/'launch.py'), 'exec'), {'__file__': str(root/'launch.py')})
+    assert calls and os.environ['FOOTHOLD_VOICE_NAME'] == '풋홀드' and os.environ['FOOTHOLD_VOICE_IO'] == 'go2'
+    assert os.environ['FOOTHOLD_VOICE_WAKE_MODEL'] == str(root/'bundle/models/faster-whisper-small')
+    assert os.environ['FOOTHOLD_VOICE_STT'] == 'local' and os.environ['FOOTHOLD_SETUP_VOICE'] == '1'
+    assert os.environ['FH_GO2_MEDIA_WS'] == '1'   # 앞 카메라 빠른 길 (사건 영상이 관절 재현으로 빠지지 않게)
 
 
 def test_failed_build_keeps_incomplete_and_no_launcher(bundle, monkeypatch):
@@ -248,7 +300,9 @@ def test_autostart_enable_disable_via_fake_systemctl(tmp_path):
     binary = tmp_path/'bin'; binary.mkdir()
     log = tmp_path/'systemctl-calls'
     fake = binary/'systemctl'
-    fake.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALL_LOG"\n')
+    # A first install: reset-failed answers "Unit foothold-robot.service not loaded." exit 1 (조선대 12/04).
+    fake.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALL_LOG"\n'
+                    'case "$*" in *reset-failed*) echo "Unit foothold-robot.service not loaded." >&2; exit 1;; esac\n')
     fake.chmod(0o700)
     env = dict(os.environ, HOME=str(home), PATH=str(binary)+':/usr/bin:/bin', CALL_LOG=str(log))
     script = root/'autostart.py'
@@ -338,3 +392,153 @@ def test_installed_shell_wrappers_enable_disable_with_fake_systemctl(bundle, mon
     assert '--user enable --now foothold-robot.service' in log.read_text()
     assert '--user disable --now foothold-robot.service' in log.read_text()
     assert not (home/'.config/systemd/user/foothold-robot.service').exists()
+
+
+def test_lock_carries_the_voice_stack_with_hashes():
+    """12/05: 묶음 venv 에 faster-whisper 가 없어 음성 Runner 가 안 떴다. 받아쓰기 · 깨움 의존이 해시 고정 목록에 있다."""
+    import json
+    from pathlib import Path
+    lock = json.loads((Path(installer.__file__).parent/'jetson-wheels.lock.json').read_text())
+    rows = {r['name']: r for r in lock['wheels']}
+    for name in ('faster-whisper', 'ctranslate2', 'av', 'onnxruntime', 'tokenizers', 'huggingface-hub', 'numpy'):
+        row = rows[name]
+        assert len(row['sha256']) == 64 and row['url'].startswith('https://files.pythonhosted.org/')
+        assert row['filename'].endswith(('-none-any.whl', 'aarch64.whl'))
+    assert len(rows) == len(lock['wheels'])  # 이름 하나에 한 판
+
+
+# ---- 12/05 Codex final4 막음 1: HiPAN 정본을 묶음에 싣고 FH_HIPAN_MODEL 로 가리킨다 ----
+# 12/06 13:57 팀장: 정본 E m5750. 되돌리기용 앞 정본 ctrl m3200 도 같은 묶음에 싣는다.
+HIPAN_CANONS = ('hipan-e-m5750', 'hipan-ctrl-m3200')
+
+
+def hipan_fixture(directory, lock, body=b'fixture onnx', weights=b'fixture npz'):
+    rows = []
+    for canon in HIPAN_CANONS:
+        for name, data in ((canon+'.onnx', body+canon.encode()), (canon+'-weights.npz', weights)):
+            path = directory/'models'/canon/name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            rows.append(dict(path='models/'+canon+'/'+name, sha256=common.digest(path), bytes=len(data)))
+    lock['hipan'] = rows
+    if (directory/'apps/agent/installer').is_dir():
+        (directory/'apps/agent/installer/jetson-wheels.lock.json').write_text(json.dumps(lock))
+        sums(directory)
+    return rows
+
+
+def test_lock_pins_the_canon_hipan_model_the_agent_checks():
+    from foothold_agent.policy import hipan
+    lock = json.loads((DIRECTORY/'jetson-wheels.lock.json').read_text())
+    rows = {Path(r['path']).name: r for r in lock['hipan']}
+    assert set(rows) == {c['name']+ext for c in hipan.CANONS for ext in ('.onnx', '-weights.npz')}
+    assert hipan.ONNX_NAME == 'hipan-e-m5750.onnx' and rows[hipan.ONNX_NAME]['sha256'] == hipan.ONNX_SHA
+    assert all(rows[c['name']+'.onnx']['sha256'] == c['onnx_sha'] for c in hipan.CANONS)
+    assert all(Path(r['path']).parent.as_posix() == 'models/'+Path(r['path']).name.split('.')[0].removesuffix('-weights')
+               for r in rows.values())
+    assert installer.HIPAN_DIR == 'bundle/models/hipan-e-m5750'
+
+
+def test_bundle_checks_hipan_model_and_install_loads_it(bundle, monkeypatch):
+    directory, home, lock = bundle
+    hipan_fixture(directory, lock)
+    assert common.checked_bundle(directory)[1]['hipan'] == lock['hipan']
+    (directory/'models/hipan-e-m5750/hipan-e-m5750.onnx').write_bytes(b'other model')
+    sums(directory)
+    with pytest.raises(ValueError, match='HiPAN model'):
+        common.checked_bundle(directory)
+    (directory/'models/hipan-e-m5750/hipan-e-m5750.onnx').unlink()
+    sums(directory)
+    with pytest.raises(ValueError, match='HiPAN model'):
+        common.checked_bundle(directory)
+    hipan_fixture(directory, lock)
+    root, calls = home/'foothold-robot', []
+    monkeypatch.setattr(installer, 'bootstrap', lambda r, l, e: r/'venv/bin/python')
+    monkeypatch.setattr(installer, 'build_sources', lambda r, p, e: None)
+    monkeypatch.setattr(installer, 'run', lambda argv, *a, **kw: calls.append(tuple(map(str, argv))))
+    previous = os.umask(0o077)
+    try:
+        installer.install(directory, root, lock, installer.configuration('https://example.invalid', 'auto', 9539))
+    finally:
+        os.umask(previous)
+    check = [c for c in calls if installer.HIPAN_CHECK in c]
+    assert {c[-1] for c in check} == {str(root/'bundle/models'/c) for c in HIPAN_CANONS}   # 정본 · 되돌리기 둘 다 올려 봄
+    assert str(root/installer.HIPAN_DIR) in {c[-1] for c in check}
+    assert (root/installer.HIPAN_DIR/'hipan-e-m5750-weights.npz').read_bytes() == b'fixture npz'
+
+
+def test_install_without_hipan_lock_does_not_run_the_check(bundle, monkeypatch):
+    directory, home, lock = bundle
+    calls = []
+    monkeypatch.setattr(installer, 'bootstrap', lambda r, l, e: r/'venv/bin/python')
+    monkeypatch.setattr(installer, 'build_sources', lambda r, p, e: None)
+    monkeypatch.setattr(installer, 'run', lambda argv, *a, **kw: calls.append(tuple(map(str, argv))))
+    previous = os.umask(0o077)
+    try:
+        installer.install(directory, home/'foothold-robot', lock, installer.configuration('https://example.invalid', 'auto', 9539))
+    finally:
+        os.umask(previous)
+    assert installer.HIPAN_CHECK not in str(calls)
+
+
+def test_launcher_points_at_bundled_hipan_but_unit_or_drop_in_wins(tmp_path, monkeypatch):
+    root = tmp_path/'foothold-robot'
+    root.mkdir()
+    (root/'connection.json').write_text(json.dumps(dict(server='https://example.invalid', nic='enP8p1s0', port=9539)))
+    monkeypatch.setenv('FH_HIPAN_MODEL', 'x')
+    monkeypatch.delenv('FH_HIPAN_MODEL')
+    monkeypatch.setattr(os, 'execv', lambda exe, argv: None)
+    exec(compile(installer.LAUNCHER, str(root/'launch.py'), 'exec'), {'__file__': str(root/'launch.py')})
+    assert os.environ['FH_HIPAN_MODEL'] == str(root/'bundle/models/hipan-e-m5750')
+    monkeypatch.setenv('FH_HIPAN_MODEL', '/other/model')
+    exec(compile(installer.LAUNCHER, str(root/'launch.py'), 'exec'), {'__file__': str(root/'launch.py')})
+    assert os.environ['FH_HIPAN_MODEL'] == '/other/model'
+
+
+@pytest.mark.parametrize('name', ['foothold-robot', 'space % path'])
+def test_autostart_unit_never_pins_the_hipan_model(tmp_path, name):
+    """12/06 Codex VERIFY-HIPAN-E5750 막음: 유닛에 FH_HIPAN_MODEL 을 박으면 묶음 교체 · 폴더 되돌리기 때 다른 판을 가리킨다.
+    런처가 설치된 판의 정본을 기본값으로 준다."""
+    import jetson_autostart as auto
+    root = tmp_path/name
+    (root/'venv/bin').mkdir(parents=True)
+    (root/'launch.py').touch()
+    before = auto.unit_text(root)
+    (root/installer.HIPAN_DIR).mkdir(parents=True)
+    text = auto.unit_text(root)
+    assert 'FH_HIPAN_MODEL' not in text and text == before
+    analyzer = shutil.which('systemd-analyze')
+    if analyzer is None:
+        return
+    python = root/'venv/bin/python'
+    python.write_text('#!/bin/sh\nexit 0\n')
+    python.chmod(0o700)
+    unit = tmp_path/auto.UNIT
+    unit.write_text(text)
+    home = tmp_path/'home'; home.mkdir()
+    runtime = tmp_path/'runtime'; runtime.mkdir(mode=0o700)
+    result = subprocess.run([analyzer, 'verify', '--user', '--generators=no', str(unit)],
+        env=dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home/'.config'),
+                 XDG_RUNTIME_DIR=str(runtime)), capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, result.stdout+result.stderr
+
+
+def test_builder_copies_the_locked_hipan_model_or_refuses(tmp_path):
+    lock = {}
+    rows = hipan_fixture(tmp_path/'src', lock)
+    folders = {c: tmp_path/('model-'+c) for c in HIPAN_CANONS}   # 판마다 따로 있는 폴더 (hipan-e5750-onnx · hipan-m3200-onnx)
+    for row in rows:
+        folder = folders[Path(row['path']).parent.name]
+        folder.mkdir(exist_ok=True)
+        (folder/Path(row['path']).name).write_bytes((tmp_path/'src'/row['path']).read_bytes())
+    source = os.pathsep.join(map(str, folders.values()))
+    with pytest.raises(ValueError, match='folder required'):
+        builder.copy_hipan('', tmp_path/'b0', lock)
+    with pytest.raises(ValueError, match='missing'):   # 되돌리기 판 폴더를 빠뜨리면 묶음을 만들지 않는다
+        builder.copy_hipan(str(folders['hipan-e-m5750']), tmp_path/'b0', lock)
+    builder.copy_hipan(source, tmp_path/'b1', lock)
+    assert all(common.digest(tmp_path/'b1'/r['path']) == r['sha256'] for r in rows)
+    (folders['hipan-ctrl-m3200']/'hipan-ctrl-m3200.onnx').write_bytes(b'not canon')
+    with pytest.raises(ValueError, match='SHA256 mismatch'):
+        builder.copy_hipan(source, tmp_path/'b2', lock)
+    builder.copy_hipan('', tmp_path/'b3', {})   # lock 에 hipan 이 없으면 (옛 lock) 할 일 없음

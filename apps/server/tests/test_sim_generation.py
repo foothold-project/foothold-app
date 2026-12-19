@@ -103,8 +103,8 @@ def test_normal_delete_and_owner_patch_cannot_change_simulation(simulation_conte
     result, _ = start_slot(simulation_context)
     assert result.status_code == 201
     headers = csrf(client, 'admin')
-    for response in (client.patch(f'/api/v1/robots/{rid}', headers=headers, json={'owner_user_id': None}),
-                     client.delete(f'/api/v1/robots/{rid}', headers=headers)):
-        assert response.status_code == 409 and response.json()['error']['code'] == 'SIM_ROBOT_MANAGED'
+    # 11/29 데모 = 실기: 담당 비우기는 실기처럼 400, 보관은 몸을 먼저 내리고 보관한다 (test_sim_robot_admin).
+    response = client.patch(f'/api/v1/robots/{rid}', headers=headers, json={'owner_user_id': None})
+    assert response.status_code == 400 and response.json()['error']['code'] == 'VALIDATION'
     with Session(client.app.state.engine) as db:
-        assert db.get(Robot, rid).archived_at is None
+        assert db.get(Robot, rid).archived_at is None and db.get(Robot, rid).owner_user_id is not None

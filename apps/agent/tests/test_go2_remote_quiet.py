@@ -6,7 +6,7 @@ import pytest
 from foothold_agent.go2_direct.feedback import Feedback
 from foothold_agent.go2_direct.remote import REMOTE_MOTION_STATES
 from foothold_agent.go2_direct.server import DriveSession, ServerSink
-from foothold_agent.go2_direct.sink import Go2Sink, QUIET_STOP_MAX_S, ZERO
+from foothold_agent.go2_direct.sink import Go2Sink, QUIET_STOP_MAX_S, STOP_RETRY_S, ZERO
 from foothold_agent.link.client import Client, Settings
 from foothold_agent.link.session import MotionCommand
 from test_go2_actions import send
@@ -52,7 +52,9 @@ def test_no_lease_never_outputs_or_relatches_on_feedback(code, caplog):
 
 
 @pytest.mark.parametrize('code', sorted(REMOTE_MOTION_STATES))
-def test_owned_remote_state_blocks_motion_without_stop_or_feedback_loss(code):
+def test_remote_state_alone_is_not_handset_use(code):
+    # 팀장 12/04 13:08: 상태값 1001 · 1002 · 2006 만으로는 리모컨 조종이라 하지 않는다 (막대 · 키 활동만).
+    # 걷기 자세가 아닌 표본 (mode 2 · progress) 이라 비영 Move 는 여전히 없고, 잠금 · 표본 손실도 없다.
     now, sink, normal, emergency, session, client, _, frame = rig()
     normal.calls.clear()
     emergency.calls.clear()
@@ -64,10 +66,10 @@ def test_owned_remote_state_blocks_motion_without_stop_or_feedback_loss(code):
         frame('cmd', seq=seq, lease_id='fake-lease', axes=[1.5, 0., 0.])
         sink.drain()
         sink.check_watchdog()
-    assert not normal.calls and not emergency.calls
+    assert not [v for name, v in normal.calls if name == 'Move' and v != ZERO] and not emergency.calls
     assert not sink.latched and not session.core.latch
     assert session.core.stop_gen == generation and session.lease_confirmed
-    assert any('리모컨 동작 중' in d['label'] for d in session._state()['devices_changed'])
+    assert not any(d['label'].startswith('리모컨') for d in session._state()['devices_changed'])
     assert session.feedback.telemetry()['status_code'] == dict(
         raw=code, level='ACCEPTED', reason='REMOTE_MOTION_STATE')
 
@@ -79,7 +81,7 @@ def test_explicit_stop_dominates_remote_state_and_quiet_without_lease(owned, eme
         _, sink, _, _, session, client, _, _ = rig()
     else:
         _, sink, session, client = idle_rig()
-    sample(session.feedback, client, 100, error_code=2010)
+    sample(session.feedback, client, 100, error_code=1002)
     sink.client.calls.clear()
     sink.emergency_client.calls.clear()
     if emergency:
@@ -105,20 +107,32 @@ def test_release_stops_once_per_existing_lane_then_confirmation_is_sticky(releas
         client._emit(session.transport_closed(1006, retry=True))
     sink.check_watchdog()
     sink.drain()
-    assert normal.calls == emergency.calls == [('Move', ZERO), ('StopMove', ())]
+    # 소켓 끊김 · 닫힘은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30). lease 하강도 사람 STOP 이 아니라 Move(0) 만
+    # (팀장 「STOP 은 음성 · 앱 둘뿐」 · Codex 12/06 4 차 막음 2)
+    expected = [('Move', ZERO)]
+    assert normal.calls == emergency.calls == expected
     sample(session.feedback, client, 100)
     sink.check_watchdog()
     sink.drain()
     for seq in range(101, 145):
         now.value += .05
         # Exercise #479 motion/noise/staleness and fresh Core STOP generations.
-        if seq % 3:
+        if seq % 3 and release == 'lease':
             sample(session.feedback, client, seq, dq=.155, velocity=(.4, 0., 0.))
+        elif seq % 3:   # LINK-CHAIN L3: 링크 갈래는 Move(0) 을 먹고 선 로봇 (계속 움직이는 갈래는 test_go2_link_loss_gait)
+            sample(session.feedback, client, seq)
         client._emit(session.tick())
         sink.apply(MotionCommand('stop', stop_generation=seq), source='server', operator_stop=False)
         sink.drain()
         sink.check_watchdog()
-    assert normal.calls == emergency.calls == [('Move', ZERO), ('StopMove', ())]
+    if release in ('disconnect', 'transport_closed'):   # LINK-CHAIN L3: 소켓 닫힘도 같은 조종권자면 안 잠근 서기
+        # 안 잠근 서기 (mai 12/01 03:51 C): 정지 실측 확인은 잠금 길만이라, 비상 길 Move(0) 는 조용히 창 (1 s) 안에서만 되풀이
+        # LINK-CHAIN L3 · L4: Core 가 잠기지 않으므로 이 시험이 직접 넣는 새 세대 정지마다 정상 길도 Move(0) 로 선다.
+        assert set(normal.calls) == set(expected)
+        assert set(emergency.calls) == set(expected)
+        assert len(emergency.calls) <= QUIET_STOP_MAX_S / STOP_RETRY_S + 1
+    else:
+        assert normal.calls == emergency.calls == expected
 
 
 @pytest.mark.parametrize('failure', [3104, 3102, 'exception'])
@@ -138,15 +152,9 @@ def test_release_unconfirmed_retries_only_within_one_deadline_then_new_lease_res
         sink.check_watchdog()
         sink.drain()
         now.value += .21
-    assert len(attempts) == 10
-    assert all(0 <= stamp-started < QUIET_STOP_MAX_S for stamp in attempts)
+    # 조종권 하강의 풀어 주기는 사람 STOP 이 아니다: StopMove 를 한 번도 내지 않는다 (Codex 12/06 4 차 막음 2)
+    assert attempts == []
     assert sink.error is None
-    normal.StopMove = emergency.StopMove = lambda: attempts.append(now()) or 0
-    client._emit(session.connect())  # expired transport needs the ordinary handshake
-    frame('lease', lease_id='new', holder_type='USER')
-    sink.check_watchdog()
-    sink.drain()
-    assert len(attempts) > 10
 
 
 def test_unknown_owned_state_retains_existing_error_lock_and_stop():
@@ -156,7 +164,8 @@ def test_unknown_owned_state_retains_existing_error_lock_and_stop():
     sink.check_watchdog()
     assert sink.latched and session.core.latch
     assert session.feedback.telemetry()['status_code']['level'] == 'ERROR'
-    assert ('StopMove', ()) in sink.emergency_client.calls
+    # 12/06 17:44 Codex 3 차 막음 4: feedback_lost 는 사람 입력이 아니라 잠금만 · 자체 SDK StopMove 없음
+    assert ('StopMove', ()) not in sink.emergency_client.calls
 
 
 def test_health_reads_new_dds_receipts_without_refreshing_core_or_requiring_consume():
@@ -176,7 +185,8 @@ def test_settled_sitting_confirms_stop_ref_before_new_lease_without_walk_permiss
     _, sink, session, client = idle_rig()
     client._emit(session.receive(dict(t='stop', cause='lease_take', stop_ref=42)))
     assert not sample(session.feedback, client, 1, mode=10)
-    assert session.core.st['stop_requested'] and session._state()['stop_ref'] == 42
+    # 12/06 08:10 켜짐은 잠그지 않음: 넘김 (lease_take) 정지는 잠금이 아니라 stop_requested 거짓 · stop_ref 0 (예전엔 켜짐 잠금 덕에 참 · 42)
+    assert not session.core.st['stop_requested'] and session._state()['stop_ref'] == 0 and session.core.out == (0., 0., 0.)
     client._emit(session.receive(dict(t='lease', lease_id='new', holder_type='USER')))
     assert session.lease_confirmed and session.core.controller == 'new'
     assert not session.feedback.posture_snapshot()['walkable']
@@ -193,7 +203,8 @@ def test_settled_sitting_allows_only_risesit_to_recover(code):
     assert calls == ['RiseSit'] and sink.actions.result['status'] == 'SUCCEEDED'
 
 
-@pytest.mark.parametrize('action', ['RecoveryStand', 'StopMove', 'Hello'])
+# Hello 는 팀장 12/01 00:09 부터 RiseSit 뒤에 한다 (test_go2_chain).
+@pytest.mark.parametrize('action', ['RecoveryStand', 'StopMove'])
 def test_sitting_still_rejects_other_existing_actions(action):
     _, sink, _, _, _, _, _, frame = posture_rig(10)
     send(frame, action)
@@ -236,21 +247,24 @@ def test_direct_phone_uses_the_same_quiet_release_and_explicit_stop_policy(physi
     assert h.send(peer, 'lease.release')['ok']
     sink.check_watchdog()
     sink.drain()
-    assert sink.client.calls == sink.emergency_client.calls == [('Move', ZERO), ('StopMove', ())]
+    # 조종권 놓음은 사람 STOP 이 아니다: Move(0) 만 (Codex 12/06 4 차 막음 2)
+    assert sink.client.calls == sink.emergency_client.calls == [('Move', ZERO)]
     sample(feedback, hub, 3)
     sink.drain()
     sink.client.calls.clear()
     sink.emergency_client.calls.clear()
     for seq in range(4, 30):
         h.clock.t += .05
-        sample(feedback, hub, seq, error_code=2010, dq=.155)
+        sample(feedback, hub, seq, error_code=1002, dq=.155)
         hub.tick()
         sink.check_watchdog()
         sink.drain()
     assert not sink.client.calls and not sink.emergency_client.calls
     assert h.send(peer, 'stop')['ok']
     sink.check_watchdog()
-    assert ('StopMove', ()) in sink.emergency_client.calls
+    # 막대 · 키 입력 없이 순정 동작 상태 (1002) 만 보이면 리모컨 「쓰임」 이 아니다: 사람 STOP 은 지금처럼 몸 정지
+    # (Codex 12/03 반려 P1 · cb6c8799b 기대로 돌아감)
+    assert ('StopMove', ()) in sink.emergency_client.calls and sink.latched
 
 
 def test_phone_runtime_remote_state_is_healthy_but_unknown_and_stale_feedback_still_stop(monkeypatch, physical_h):
@@ -305,13 +319,12 @@ def test_phone_runtime_remote_state_is_healthy_but_unknown_and_stale_feedback_st
         try:
             await until(lambda: hubs and hubs[0].session.core.st is not None)
             assert not normal.calls and not emergency.calls  # startup has no lease
-            channel.code = 2010
-            await until(lambda: channel.feedback.telemetry()['error_code'] == 2010)
+            channel.code = 1002
+            await until(lambda: channel.feedback.telemetry()['error_code'] == 1002)
             for _ in range(5):
                 channel.emit()
                 await asyncio.sleep(.02)
             assert not stop_calls and channel.feedback.healthy()
-            assert not channel.feedback._last_ready
             channel.code = 9999
             await until(lambda: len(stop_calls) == 1)
             channel.code = 0
@@ -384,7 +397,7 @@ def test_remote_tilt_failure_reaches_live_runtime_stop_with_or_without_lease(
                 message = low(self.sequence)
                 message.imu_state.rpy = [self.roll, 0., 0.]
                 self.feedback.lowstate(message)
-                self.feedback.sportmodestate(sport(self.sequence, error_code=2010))
+                self.feedback.sportmodestate(sport(self.sequence, error_code=1002))
         def close(self):
             pass
 
@@ -467,3 +480,141 @@ def test_remote_tilt_failure_reaches_live_runtime_stop_with_or_without_lease(
             finally:
                 h.hub = original_hub
     asyncio.run(scenario())
+
+
+# ---- 2010 = 순정 Classic 상태값 (11/30 trace 조사): 리모컨 동작이 아니다 (mai 11/30 23:45) ----
+# Go2 X 1.1.15 는 Classic 에 있는 동안 error_code 2010 을 낸다 (리모컨 START+RIGHT · 실행기 넘김 직후 100 -> 2010).
+# 그 동안 앱 조종이 늘 막히면 안 된다. 1001 · 1002 · 2006 도 막대 · 키를 안 잡으면 막지 않는다 (팀장 12/04 13:08).
+
+@pytest.mark.parametrize('code,blocked', [(2010, False), (1001, False), (1002, False), (2006, False)])
+def test_factory_and_remote_states_do_not_block_app_drive_without_handset(code, blocked):
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    normal.calls.clear()
+    emergency.calls.clear()
+    for seq in range(100, 125):
+        now.value += .05
+        ready = sample(session.feedback, client, seq, error_code=code)
+        assert ready is not blocked
+        assert session.feedback.healthy()
+        assert session.feedback.posture_snapshot()['walkable'] is not blocked
+        frame('cmd', seq=seq, lease_id='fake-lease', axes=[1.5, 0., 0.])
+        sink.drain()
+        sink.check_watchdog()
+    moved = [v for name, v in normal.calls if name == 'Move' and v != ZERO]
+    assert bool(moved) is not blocked, normal.calls
+    assert not sink.latched and not session.core.latch
+    assert session.feedback.telemetry()['status_code'] == dict(
+        raw=code, level='ACCEPTED', reason='REMOTE_MOTION_STATE' if code in REMOTE_MOTION_STATES else None)
+
+
+def test_lease_release_never_sends_stopmove_to_a_settled_lying_robot():
+    """Go2 X 12/03 14:27:45: 풀기가 거절된 뒤 서버가 조종권을 놓자 조용히 풀어 주기가 엎드린 로봇 (mode 0 · 0.07 m)
+    에 StopMove 를 보냈고 (code 0) 로봇이 0.33 m 로 일어섰다. 쉬는 자세는 정지 길 (_stop_output) 처럼 생략한다."""
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    for seq in range(50, 54):
+        now.value += .05
+        sample(session.feedback, client, seq, mode=0, body_height=.07)
+    assert sink._posture_sample()['state'] == 'LYING'
+    normal.calls.clear()
+    emergency.calls.clear()
+    frame('lease', lease_id=None, holder_type=None)
+    for seq in range(54, 64):   # 실기처럼 DDS 표본은 계속 온다 (멈춘 표본은 UNKNOWN 이라 기존 정지 길을 탄다)
+        sample(session.feedback, client, seq, mode=0, body_height=.07)
+        sink.check_watchdog()
+        sink.drain()
+        now.value += STOP_RETRY_S / 2
+    assert ('StopMove', ()) not in normal.calls + emergency.calls
+    assert ('Move', ZERO) not in normal.calls + emergency.calls
+
+
+def test_settled_lying_1001_is_not_reported_as_handset_use():
+    """Go2 X 12/03 22:52~23:05: 엎드려 1001 이 이어지는 동안 리모컨을 안 만졌는데 (wireless_remote 0) 장치 줄이
+    「리모컨 동작 중이라 …」 로 나가 웹이 「리모컨으로 조종 중입니다」 를 띄웠다. 쉬는 자세의 상태값만으로는 리모컨이라
+    말하지 않는다 (움직임은 그대로 막힘). 막대를 쥐면 다시 리모컨 줄이다."""
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    normal.calls.clear()
+    for seq in range(100, 125):
+        now.value += .05
+        sample(session.feedback, client, seq, error_code=1001, mode=0, body_height=.07)
+        frame('cmd', seq=seq, lease_id='fake-lease', axes=[1.5, 0., 0.])
+        sink.drain()
+        sink.check_watchdog()
+    assert sink._posture_sample()['state'] == 'LYING'
+    assert not [v for name, v in normal.calls if name == 'Move' and v != ZERO]
+    labels = [d['label'] for d in session._state()['devices_changed'] if d['key'] == 'go2-drive-input']
+    assert not any(label.startswith('리모컨') for label in labels), labels
+    message = low(125)
+    message.wireless_remote = bytes(4) + __import__('struct').pack('<f', .8) + bytes(32)
+    now.value += .05
+    session.feedback.lowstate(message)
+    session.feedback.sportmodestate(sport(125, error_code=1001, mode=0, body_height=.07))
+    session.feedback.consume(client)
+    labels = [d['label'] for d in session._state()['devices_changed'] if d['key'] == 'go2-drive-input']
+    assert any(label.startswith('리모컨') for label in labels), labels
+
+
+def test_remote_line_stays_while_rising_after_keys_released():
+    """Codex 23:17 반려: 엎드린 1001 → L2+A → 키를 놓고 1002 로 일어나는 중 (낮은 몸 · 관절 움직임 → LYING · still 아님)
+    0.65 초 뒤에도 웹 리모컨 안내 (go2-drive-input 「리모컨 …」) 가 남아야 한다. 가리는 것은 쉬는 1001 하나뿐."""
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    for seq in range(100, 110):
+        now.value += .05
+        sample(session.feedback, client, seq, error_code=1001, mode=0, body_height=.07)
+    for seq in range(110, 114):   # L2+A 키 누름
+        now.value += .05
+        message = low(seq)
+        message.wireless_remote = bytes(2) + bytes([1 << 5, 1]) + bytes(36)
+        session.feedback.lowstate(message)
+        session.feedback.sportmodestate(sport(seq, error_code=1001, mode=0, body_height=.07))
+        session.feedback.consume(client)
+    for seq in range(114, 128):   # 키를 놓고 1002 로 일어나는 중 (0.7 초)
+        now.value += .05
+        sample(session.feedback, client, seq, dq=.6, error_code=1002, mode=0, body_height=.12)
+    posture = sink._posture_sample()
+    assert posture['state'] == 'LYING' and not posture['still'], posture
+    # 키를 놓은 뒤 REMOTE_SHOW_S (3 초) 안은 「리모컨으로 조종 중」 줄이 남는다 (12/04: 막대 · 키 활동 기준)
+    assert any(d['key'] == 'go2-remote-control' for d in session._state()['devices_changed'])
+
+
+def test_1002_without_handset_keeps_app_keys_and_standup_open_until_sticks_move():
+    """팀장 12/04 13:08: L2+A 로 선 뒤 1002 가 남아도 막대 · 키를 안 잡으면 앱 키보드 · 일어서기를 막지 않고
+    「리모컨 조종 중」 도 안 띄운다. 막대를 움직이면 리모컨이 이기고 표시가 뜨며, 놓고 3 초 뒤 꺼진다."""
+    import struct
+    from foothold_agent.go2_direct.remote import REMOTE_SHOW_S
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    normal.calls.clear()
+    for seq in range(100, 125):
+        now.value += .05
+        sample(session.feedback, client, seq, error_code=1002)
+        frame('cmd', seq=seq, lease_id='fake-lease', axes=[1.5, 0., 0.])
+        sink.drain()
+        sink.check_watchdog()
+    assert [v for name, v in normal.calls if name == 'Move' and v != ZERO]
+    assert sink.movement_reason() is None
+    assert not sink.movement_trial_blocked('StandUp')
+    rows = session._state()['devices_changed']
+    assert not any(d['key'] == 'go2-remote-control' or d['label'].startswith('리모컨') for d in rows)
+    # 막대를 움직이면 리모컨이 이긴다
+    message = low(125)
+    message.wireless_remote = bytes(4) + struct.pack('<f', .8) + bytes(32)
+    now.value += .05
+    session.feedback.lowstate(message)
+    session.feedback.sportmodestate(sport(125, error_code=1002))
+    session.feedback.consume(client)
+    assert sink.movement_reason().startswith('리모컨')
+    assert sink.movement_trial_blocked('StandUp')
+    assert any(d['key'] == 'go2-remote-control' for d in session._state()['devices_changed'])
+    # 놓은 뒤: 3 초 안은 표시가 남고, 지나면 꺼진다
+    seq = 126
+    def idle(dt):
+        nonlocal seq
+        end = now.value + dt
+        while now.value < end:
+            now.value += .05
+            sample(session.feedback, client, seq, error_code=1002)
+            seq += 1
+    idle(REMOTE_SHOW_S - .3)
+    assert any(d['key'] == 'go2-remote-control' for d in session._state()['devices_changed'])
+    idle(.5)
+    assert not any(d['key'] == 'go2-remote-control' for d in session._state()['devices_changed'])
+    assert not (sink.movement_reason() or '').startswith('리모컨')

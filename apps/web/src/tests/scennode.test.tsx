@@ -11,8 +11,8 @@ import { LIFE, STAGES, type Where } from '../screens/lifecycle';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const ITEMS: NodeIn[] = [{ title: '«입구»', sub: '이동', kind: 'MOVE' }, { title: '(1.0, 0.5) m', sub: '사진 찍기(RGB)', kind: 'PHOTO' },
-  { title: '(2.0, 1.0) m', sub: '창고 점검', kind: 'OTHER', no: '«운영자 확인»은 시뮬에서 실행할 수 없습니다.' }];
+const ITEMS: NodeIn[] = [{ title: '입구', sub: '이동', kind: 'MOVE' }, { title: '(1.0, 0.5) m', sub: '사진 찍기(RGB)', kind: 'PHOTO' },
+  { title: '(2.0, 1.0) m', sub: '창고 점검', kind: 'OTHER', no: '운영자 확인은 시뮬에서 실행할 수 없습니다.' }];
 let box: HTMLDivElement, root: Root, fetchSpy: ReturnType<typeof vi.fn>, pick: ReturnType<typeof vi.fn>, edit: ReturnType<typeof vi.fn>;
 const $ = (s: string) => box.querySelector<HTMLElement>(s)!;
 const $$ = (s: string) => [...box.querySelectorAll<HTMLElement>(s)];
@@ -83,7 +83,7 @@ describe('운영 흐름 데이터', () => {
     for (const s of ['연결', '운행 준비'] as const) { const g = stageGraph(s, 'websim'), last = g.nodes.find((n) => n.id === g.last)!;
       expect(g.nodes.filter((n) => n.position.x > 0 && n.position.y === last.position.y), s).toEqual([]); }
   });
-  it('R3 접힌 흐름: 임무만 묶음, 고정 절차 넷 = 요약 카드(«N개 항목»), 기둥 = 연결·운행 준비 | 임무 | 복귀·종료·예외, 선 셋 + 시작 → 예외 점선 하나', () => {
+  it('R3 접힌 흐름: 임무만 묶음, 고정 절차 넷 = 요약 카드(N개 항목), 기둥 = 연결·운행 준비 | 임무 | 복귀·종료·예외, 선 셋 + 시작 → 예외 점선 하나', () => {
     const g = flowGraph(ITEMS, '대기', 'websim'), A = g.areas;
     expect(g.boxes.map((b) => b.data.stage)).toEqual(['임무']);
     expect(g.nodes).toHaveLength(FOLDED);
@@ -161,7 +161,7 @@ describe('운영 흐름 화면', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('R3 요약 카드 누르면 그 묶음이 펼쳐지고(읽기만) «접기»로 다시 접힘, «모두 펼치기/모두 접기» = 두 번째 안', async () => {
+  it('R3 요약 카드 누르면 그 묶음이 펼쳐지고(읽기만) 접기로 다시 접힘, 모두 펼치기/모두 접기 = 두 번째 안', async () => {
     await show('websim');
     expect(node('robot')).toBeNull();
     await tap(node('s:연결'));
@@ -181,7 +181,7 @@ describe('운영 흐름 화면', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('시뮬 탭 다른 단계 = 읽기만, 띠 = 이동(노드 수 그대로): 연결은 «브라우저 시뮬엔 없음», 예외 처리 17노드, 누르면 처리 주체·실패 시', async () => {
+  it('시뮬 탭 다른 단계 = 읽기만, 띠 = 이동(노드 수 그대로): 연결은 브라우저 시뮬엔 없음, 예외 처리 17노드, 누르면 처리 주체·실패 시', async () => {
     await show('websim');
     await openAll(); await support();
     const edges = flow().dataset.edges;
@@ -197,7 +197,7 @@ describe('운영 흐름 화면', () => {
     expect($('.sn-hint').textContent).toContain('편집기로는 만들지 않습니다');
     await tap(node('battery_low'));
     const d = $('[data-detail]').textContent!;
-    expect(d).toContain('배터리 부족 감지'); expect(d).toContain('처리 주체'); expect(d).toContain('실패 시'); expect(d).toContain('«모의 배터리 부족» 단추로만');
+    expect(d).toContain('배터리 부족 감지'); expect(d).toContain('처리 주체'); expect(d).toContain('실패 시'); expect(d).toContain('모의 배터리 부족 단추로만');
     expect($('[data-edit-point]')).toBeNull();
     expect(pick).not.toHaveBeenCalled();
   });
@@ -215,7 +215,7 @@ describe('운영 흐름 화면', () => {
     expect(ed().textContent).toContain('지점 편집 · 2번 지점 · (1.0, 0.5) m');
     expect(ed().textContent).toContain('이동·할 일만 편집됩니다. 안전 절차는 고정입니다.'); expect(ed().textContent).toContain('위치 변경 뒤에는 실제 경로 검사가 필요합니다.');
     await act(async () => mapPick(2));                                                    // 지도에서 3번 지점
-    expect([ed().dataset.pointEdit, $('[data-miss]').textContent, node('w2').querySelector('.sn-card')!.hasAttribute('data-on')]).toEqual(['2', ' «운영자 확인»은 시뮬에서 실행할 수 없습니다.', true]);
+    expect([ed().dataset.pointEdit, $('[data-miss]').textContent, node('w2').querySelector('.sn-card')!.hasAttribute('data-on')]).toEqual(['2', ' 운영자 확인은 시뮬에서 실행할 수 없습니다.', true]);
     await tap($('[data-detail-close]')); expect(ed()).toBeNull();
     await act(async () => mapPick(0)); expect(ed().dataset.pointEdit).toBe('0');           // 지도에서 다른 지점 = 다시 뜸
     await tap($('[data-edit-point="0"]')); expect(edit).toHaveBeenLastCalledWith(0);

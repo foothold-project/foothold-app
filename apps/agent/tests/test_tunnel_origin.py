@@ -55,5 +55,6 @@ def test_tunnel_handshake_keeps_ticket_requirement_and_rejects_other_origins(h):
                 from websockets.exceptions import ConnectionClosed
                 with pytest.raises(ConnectionClosed):
                     await ws.recv()
-                assert h.hub.owner is None and h.hub.session.core.latch
+                # 12/06 08:10 켜짐은 잠그지 않음: 맞는 Origin 만으로 조종권 · 움직임이 생기지 않음 (0 그대로)
+                assert h.hub.owner is None and h.hub.session.core.out == (0., 0., 0.)
     asyncio.run(run())

@@ -111,7 +111,7 @@ def agent_mapper(tmp_path,monkeypatch):
     from foothold_agent.link.client import Settings
     mapper=OnboardRuntime(NS(connected=True,link_lost=False,reconnect_required=False),NS(),
         Settings('wss://example.invalid/api/v1/agent/ws','fake'),str(uuid4()),
-        {'FH_MAPPING_POINT_LIO_FRAME':'world_map','FH_MAPPING_CACHE_DIR':str(tmp_path)},
+        {'FH_MAPPING_POINT_LIO_FRAME':'world_map','FH_MAPPING_CACHE_DIR':str(tmp_path),'FH_MAPPING_LEVEL':'false'},
         request=lambda *args:{'accepted':True})
     # Drive progress through the actual HTTP endpoint explicitly; no fake HTTP
     # acknowledgement may clear reset/tiles before the server receives them.
@@ -215,16 +215,14 @@ def test_pair_roundtrip_retries_hash_and_cancel(setup):
     assert manifest['terrain_id'] is None and 'terrain' not in manifest
     assert http.get(prefix + '/grid', headers=headers).content == bytes(body['grid']['cells'])
     assert len(http.get(prefix + '/voxels', headers=headers).content) == len(set(body['voxels'])) * 12
-    assert http.get(prefix, headers=auth(http, 'two')).status_code == 403
+    assert http.get(prefix, headers=auth(http, 'two')).status_code == 200  # 팀장 11/30: 조직 안 운영자 누구나
     with Session(engine) as db:
         version = db.get(MapVersion, saved['map_version_id'])
         assert version.resolution == .05 and version.origin_x == -2
-        assert version.status == 'PENDING'
-        assert db.get(Floor, s[2]).approved_version_id is None
+        assert version.status == 'APPROVED'  # 실측 지도는 결재 없이 (팀장 12/04 17:54)
+        assert db.get(Floor, s[2]).approved_version_id == version.id
         image = db.get(Upload, version.upload_id)
         assert image.metadata_json['slam_bundle']['frame_id'] == 'world_map'
-        from apps.server.fh_server.voxel_links import same_annotation_raster
-        assert not same_annotation_raster(version, version, image)  # execution/inheritance still requires approval
     # Late stop acknowledgement does not replace either saved artifact.
     report(s, save, status='FINALIZING', phase='SLAM_SAVED', update_seq=10)
     late = current(s)
@@ -293,7 +291,8 @@ def test_cancel_and_token_rotation_during_bundle_processing(setup, monkeypatch):
     assert current(s)['status'] == 'CANCELLED'
 
 
-def test_final_send_rechecks_owner(setup):
+def test_final_send_rechecks_owner(setup, seeded):
+    from apps.server.fh_server.models import User
     s = setup
     start(s)
     http, _, _, rid, rt, peer, engine = s
@@ -304,7 +303,7 @@ def test_final_send_rechecks_owner(setup):
             sent.append(body)
     peer.socket = Socket()
     with Session(engine) as db:
-        db.get(Robot, rid).owner_user_id = None
+        db.get(User, seeded['users']['one']).locked = True  # 시작한 사람이 잠기면 마지막 보내기에서 막힘
         db.commit()
     assert not http.portal.call(rt.send_body, peer, command)
     assert not sent
@@ -369,7 +368,7 @@ def test_tiles_persist_paginate_catchup_and_reset(setup):
     assert http.get(url, headers=headers, params={'revision': 1}).status_code == 409
     fresh = http.get(url, headers=headers, params={'revision': 2}).json()
     assert [t['x'] for t in fresh['tiles']] == [7]
-    assert http.get(url, headers=auth(http, 'two'), params={'revision': 2}).status_code == 403
+    assert http.get(url, headers=auth(http, 'two'), params={'revision': 2}).status_code == 200  # 팀장 11/30
     assert not rt.field_approved(rid)
 
 
@@ -436,7 +435,7 @@ def test_unknown_save_can_preserve_pair_and_accept_late_ack(setup):
 
 
 @pytest.mark.parametrize('outcome', ['UNKNOWN', 'FAILED'])
-def test_unconfirmed_pair_keeps_previous_approved_map_and_never_converts_terrain(setup, monkeypatch, outcome):
+def test_unconfirmed_pair_lists_without_approval_and_never_converts_terrain(setup, monkeypatch, outcome):
     from sqlalchemy import select
     from .test_mapping import start as legacy_start, upload as legacy_upload
     s = setup
@@ -458,11 +457,11 @@ def test_unconfirmed_pair_keeps_previous_approved_map_and_never_converts_terrain
     assert '받은 범위' in saved['reason']
     assert post_bundle(s, body).json() == saved
     with Session(s[-1]) as db:
-        assert str(db.get(Floor, s[2]).approved_version_id) == old_map
+        # 실측 지도는 결재 없이 바로 층의 지도가 된다 (팀장 12/04 17:54)
+        assert str(db.get(Floor, s[2]).approved_version_id) == saved['map_version_id']
         assert db.get(MapVersion, old_map).status == 'APPROVED'
-        assert db.get(MapVersion, saved['map_version_id']).status == 'PENDING'
-        approval = db.scalar(select(Approval).where(Approval.target_id == saved['map_version_id']))
-        assert approval.status == 'PENDING'
+        assert db.get(MapVersion, saved['map_version_id']).status == 'APPROVED'
+        assert db.scalar(select(Approval).where(Approval.target_id == saved['map_version_id'])) is None
     # Stored pairs remain terminal and immutable despite late reports/actions.
     assert action(s, 'save', initial['session_id']).json()['status'] == 'RECEIVED_ONLY'
     assert action(s, 'cancel', initial['session_id']).status_code == 409
@@ -491,8 +490,8 @@ def test_late_confirmed_bundle_retry_cannot_promote_received_geometry(setup, mon
     stored = http.get(P + f'/robots/{rid}/slam/{initial["session_id"]}/bundle', headers=headers).json()
     assert stored['bundle']['slam_save'] == 'UNKNOWN' and stored['bundle']['completeness'] == 'RECEIVED_ONLY'
     with Session(s[-1]) as db:
-        assert db.get(Floor, s[2]).approved_version_id is None
-        assert db.get(MapVersion, first['map_version_id']).status == 'PENDING'
+        assert str(db.get(Floor, s[2]).approved_version_id) == first['map_version_id']
+        assert db.get(MapVersion, first['map_version_id']).status == 'APPROVED'
 
 
 @pytest.mark.parametrize('source', [None, 'legacy', 'point_lio'])
@@ -599,4 +598,4 @@ def test_current_assignee_cancel_uses_requesting_actor(setup, seeded):
     peer.socket = Socket()
     assert http.portal.call(rt.send_body, peer, cancel)
     assert sent == [cancel]
-    assert post_bundle(s, bundle(initial['session_id'])).status_code == 403
+    assert post_bundle(s, bundle(initial['session_id'])).status_code == 409  # 취소한 세션

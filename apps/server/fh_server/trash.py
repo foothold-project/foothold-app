@@ -93,6 +93,14 @@ def install(app, DB, Identity, fail, authorize, event):
         authorize(user, 'O')
         if kind == 'floor':
             db.scalar(select(Organization).where(Organization.id == user.org_id).with_for_update())
+        if kind == 'scenario':
+            # 「배정 풀고 삭제」 로 함께 푼 배정을 되살림(img14 Codex 2차) · 배정을 시나리오보다 먼저 잠금
+            archived = db.scalar(select(Scenario.archived_at).where(Scenario.org_id == user.org_id, Scenario.id == identifier))
+            last = db.scalar(select(Event.data).where(Event.org_id == user.org_id, Event.code == 'SCENARIO_ARCHIVED',
+                Event.data['id'].astext == str(identifier)).order_by(Event.id.desc()).limit(1)) if archived is not None else None
+            if last and last.get('released_assignments'):
+                from .assignments import revive_released
+                revive_released(db, user, last['released_assignments'])
         row = own(db, user, kind, identifier)
         if row.archived_at is None:
             return
@@ -177,6 +185,9 @@ def install(app, DB, Identity, fail, authorize, event):
             fail(404, 'NOT_FOUND', '임무 기록을 찾을 수 없습니다.')
         version = db.get(ScenarioVersion, run.scenario_version_id) if run.scenario_version_id else None
         floor = db.get(Floor, run.floor_id) if run.floor_id else None
-        return C.RunHistory(**{k: getattr(run, k) for k in C.RunHistory.model_fields if k not in ('scenario_name', 'floor_name')},
+        from .run_checks import run_checks
+        checks = run_checks(db, run, app.state.realtime.settings.files_root)
+        return C.RunHistory(**{k: getattr(run, k) for k in C.RunHistory.model_fields if k not in ('scenario_name', 'floor_name', 'checks')},
+            **({'checks': checks} if checks is not None else {}),
             scenario_name=version.name if version else '삭제된 시나리오: ' + (run.scenario_name_snapshot or ''),
             floor_name=floor.name if floor else '삭제된 층: ' + (run.floor_name_snapshot or ''))

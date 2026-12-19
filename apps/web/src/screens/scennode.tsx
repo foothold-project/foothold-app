@@ -231,8 +231,8 @@ function Lifecycle({ where, items, end, on, pick, edit, form }: { where: Where; 
         <span className="sn-muted" data-watch-note>기능 설명 · 지금 로봇 상태 아님</span></div>
     </div>
     <p className="sn-hint">{stage === '임무' ? '임무 = 지금 시나리오 · 지점 카드를 누르면 편집 창(할 일·위치·순서), 지도를 눌러 지점 추가 · 고정 절차는 눌러 펼쳐 읽기만'
-      : stage === '예외 처리' ? '읽기만 · 예외 갈래는 내장 «모의 BT 공장 순찰»에만 있고 시나리오 편집기로는 만들지 않습니다'
-      : '읽기만 · 코드 기준 판정(11-09 대조표)'}{where === 'real' ? ' · 실기 «됨» = 코드 경로 기준, 실기체 검증과 다름' : ''}</p>
+      : stage === '예외 처리' ? '읽기만 · 예외 갈래는 내장 모의 BT 공장 순찰에만 있고 시나리오 편집기로는 만들지 않습니다'
+      : '읽기만 · 코드 기준 판정(11-09 대조표)'}{where === 'real' ? ' · 실기 칸의 됨 = 코드 경로 기준, 실기체 검증과 다름' : ''}</p>
     <div className="sn-main">
       <Flow key={key} nodes={[...g.boxes, ...g.nodes]} edges={g.edges} on={focus} stage={stage} tap={tap} init={init} view={view} big={big} />
       {(!big || (focus && shut !== focus)) && (form && wp != null && wp === on && items[wp]

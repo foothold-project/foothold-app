@@ -51,19 +51,19 @@ def test_deadman_boundary_discards_intent_without_setting_latch():
     assert core.applied() == (0.6, 0, 0)
     clock[0] += 0.000001
     assert core.applied() == Z and core.need_neutral and core.intent == Z
-    assert not core.latch  # SF-03: discard + fresh neutral, no latch; adding one is PRD Q7.
+    assert not core.latch  # SF-03: zero, no latch
+    core.cmd("driver", (1, 0, 0)); assert core.applied() == Z   # 12/06 NOLATCH4: 입력 공백으로 섰으면 중립 한 번 뒤에만
+    core.cmd("driver", Z); core.cmd("driver", (1, 0, 0))
+    assert core.applied() == (0.6, 0, 0)
 
 
 @pytest.mark.parametrize("axes", [(0.3, 0, 0), (-0.2, 0, 0), (0, 0.5, 0), (0, 0, 0.5)])
-def test_rejected_zero_command_cannot_replace_fresh_neutral_after_deadman(axes):
+def test_rejected_zero_command_cannot_replace_fresh_neutral_after_take(axes):
+    # 손 떼기 경계는 조종권 받음 · STOP 해제 같은 사람 조작에만 (입력 끊김은 아님 · 팀장 12/05)
     clock = [0.0]
     core = Core(now=lambda: clock[0])
     state(core)
     core.take("driver")
-    core.cmd("driver", Z)
-    core.cmd("driver", (1, 0, 0))
-    assert core.applied() == (0.6, 0, 0)
-    clock[0] = DEAD + 0.01
     assert core.applied() == Z and core.need_neutral
     assert quantize(*axes)[0] == Z and quantize(*axes)[1]
     core.cmd("driver", axes)
@@ -192,3 +192,16 @@ assert not any(name.split('.')[0] in {{'rclpy', 'tornado', 'server', 'sim', 'web
                for name in sys.modules)
 """
     subprocess.run([sys.executable, "-I", "-S", "-c", code], cwd=tmp_path, check=True)
+
+
+def test_user_stop_over_auto_latch_reports_user_stop_0612():
+    """Codex 7 차 12/06 (VERIFY-HOUSEWALK7 막음 1): 끊김 (agent_disconnected) 으로 이미 잠긴 뒤 마이크 · 음성 · 폰의 사람 STOP 이
+    오면 잠금 원인은 user_stop 이어야 한다. 전에는 첫 원인이 남아 서버가 LINK_LOST (AUTO) 로 받아 +300 초에 풀고 걸었다."""
+    from foothold_agent.safety.core import Core
+    core = Core()
+    core.stop('link lost', cause='agent_disconnected')
+    assert core.latch and core.latch_cause == 'agent_disconnected'
+    core.stop('voice STOP', cause='user_stop')
+    assert core.latch_cause == 'user_stop'
+    core.stop('server STOP', cause='lease_expired')  # 뒤따르는 자동 원인이 사람 STOP 을 덮지 않는다
+    assert core.latch_cause == 'user_stop'

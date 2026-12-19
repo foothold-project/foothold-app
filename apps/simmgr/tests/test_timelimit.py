@@ -24,6 +24,19 @@ def test_shared_runtime_default_and_maximum():
     assert replace(cfg, runtime_seconds=3600).unit_runtime_seconds == 3690
 
 
+def test_mujoco_local_runtime_up_to_a_week():
+    """Local MuJoCo demo only: up to 604800 s (팀장 12/06 「12/10 발표 전까지 무중단」, 8830 432000); others keep 3600."""
+    cfg = replace(settings(), local_backend='mujoco')
+    assert cfg.runtime_seconds == 1800
+    day = replace(cfg, runtime_seconds=86400)
+    assert day.runtime_seconds == 86400 and day.unit_runtime_seconds == 86490
+    assert replace(cfg, runtime_seconds=432000).runtime_seconds == 432000
+    with pytest.raises(ValueError, match='5..604800'):
+        replace(cfg, runtime_seconds=604801)
+    with pytest.raises(ValueError, match='runtime'):
+        replace(settings(), runtime_seconds=3601)
+
+
 @pytest.mark.parametrize('seconds', [5, 299])
 def test_native_runtime_rejects_short_values(native_episode, seconds):
     cfg, _ = native_episode

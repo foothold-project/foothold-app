@@ -1,4 +1,4 @@
-import { realpathSync, statSync, createReadStream } from 'node:fs';
+import { realpathSync, statSync, createReadStream, readdirSync, readFileSync } from 'node:fs';
 import { extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -70,4 +70,72 @@ function simHandler(dir) {
 /** @returns {import('vite').Plugin} */
 export function localSim(dir) {
   return { name: 'fh-local-sim', apply: 'serve', configureServer(server) { server.middlewares.use(simHandler(dir)); } };
+}
+
+/** 시안 자산 폴더(사진 · 3D 모형 · 지도 그림, 저장소 밖). FH_ASSET_DIR 이 없으면 null (그 화면 칸은 비어 보임) */
+export function assetDir(env) {
+  const value = env.FH_ASSET_DIR?.trim();
+  if (!value) return null;
+  return isAbsolute(value) ? value : join(WEB, value);
+}
+
+const ASSET_TYPES = { ...TYPES, '.glb': 'model/gltf-binary', '.bin': 'application/octet-stream', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+
+/** 개발 서버(serve)에만. /proto-assets/ 를 FH_ASSET_DIR 폴더 안의 실제 파일로만 준다 */
+/** @returns {import('vite').Plugin} */
+export function localAssets(dir) {
+  const handler = (req, res, next) => {
+    const raw = req.url ?? '', q = raw.indexOf('?'), path = q < 0 ? raw : raw.slice(0, q);
+    if (!path.startsWith('/proto-assets/')) return next();
+    const head = req.method === 'HEAD';
+    if (req.method !== 'GET' && !head) return send(res, 405, 'text/plain; charset=utf-8', 'GET 만 받습니다', false);
+    const file = dir ? inside(dir, path.slice('/proto-assets/'.length)) : null;
+    if (!file) return send(res, 404, 'text/plain; charset=utf-8', '자산 폴더에 없는 파일입니다', head);
+    res.writeHead(200, { 'content-type': ASSET_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
+      'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+    if (head) return res.end();
+    createReadStream(file).on('error', () => res.destroy()).pipe(res);
+  };
+  return { name: 'fh-local-assets', apply: 'serve', configureServer(server) { server.middlewares.use(handler); } };
+}
+
+/** 지도 컬러 렌더 그림 폴더(webp · index.json · 컬러 모형 glb, 저장소 밖 · 지도 그림은 커밋하지 않음). FH_MAP_RENDERS 이 상대 경로면 apps/web 기준.
+ *  12/04 renders-1204r/web = renders/web 위에 2 층 · 지붕 컬러 다시 렌더 + glb (팀장 18:2x 「둘 다 넣음」)
+ *  12/05 renders-1205s/web = 1204r 위에 고르기 큰 칸(pick)을 팀장 12/04 05:06 각도(지도 열기 3D 보기 · 정북 42°)로 · scripts/map-pick.sha256 */
+export const MAP_RENDERS_DEFAULT = '/home/jay/data/foothold/owner-0124/renders-2330/web';   // 12/06 23:40 renders-1205s + 테스트 층 셋 미로 보정 탑 (maptex-2043/app-2333 · MAPTAB-LEFT-2330)
+export function mapRendersDir(env) {
+  const value = env.FH_MAP_RENDERS?.trim() || MAP_RENDERS_DEFAULT;
+  return isAbsolute(value) ? value : join(WEB, value);
+}
+
+const RENDER_EXT = new Set(['.webp', '.json', '.png', '.jpg', '.jpeg', '.glb']);
+/** 폴더 맨 위의 렌더 파일 이름(하위 폴더 · 다른 갈래 · 바깥 링크 뺌). 폴더가 없으면 null */
+function renderFiles(dir) {
+  let names;
+  try { names = readdirSync(dir); } catch { return null; }
+  return names.filter((n) => RENDER_EXT.has(extname(n).toLowerCase()) && inside(dir, n)).sort();
+}
+
+/** /map-renders/ (screens/u7/renders.ts 가 읽는 자리): 개발 서버는 그 폴더에서 주고, 빌드는 dist/map-renders 로 복사한다.
+ *  폴더나 index.json 이 없으면 빌드 로그에 경고 한 줄 · 화면은 지금 자산(3D 모형 · 판 썸네일)으로 떨어진다 */
+/** @returns {import('vite').Plugin} */
+export function mapRenders(dir) {
+  const handler = (req, res, next) => {
+    const raw = req.url ?? '', q = raw.indexOf('?'), path = q < 0 ? raw : raw.slice(0, q);
+    if (!path.startsWith('/map-renders/')) return next();
+    const head = req.method === 'HEAD';
+    if (req.method !== 'GET' && !head) return send(res, 405, 'text/plain; charset=utf-8', 'GET 만 받습니다', false);
+    const rest = path.slice('/map-renders/'.length), file = !rest.includes('/') && RENDER_EXT.has(extname(rest).toLowerCase()) ? inside(dir, rest) : null;
+    if (!file) return send(res, 404, 'text/plain; charset=utf-8', '렌더 폴더에 없는 파일입니다', head);
+    res.writeHead(200, { 'content-type': ASSET_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
+      'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
+    if (head) return res.end();
+    createReadStream(file).on('error', () => res.destroy()).pipe(res);
+  };
+  return { name: 'fh-map-renders', configureServer(server) { server.middlewares.use(handler); },
+    generateBundle() {
+      const files = renderFiles(dir);
+      if (!files?.includes('index.json')) { this.warn(`지도 컬러 렌더 없음 (${dir}/index.json) · 지도 탭은 회색 3D · 판 썸네일로 보임. FH_MAP_RENDERS 를 확인`); return; }
+      for (const n of files) this.emitFile({ type: 'asset', fileName: `map-renders/${n}`, source: readFileSync(join(dir, n)) });
+    } };
 }

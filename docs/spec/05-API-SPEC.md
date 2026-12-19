@@ -70,13 +70,14 @@
 | POST | `/auth/logout` | 이 기기 세션 끝 + 웹 쿠키 지움. 열린 WS 는 4401 로 닫힘 | 로그인 |
 | POST | `/auth/refresh` | 앱 토큰 갱신 `{refresh_token}` → `{access_token, refresh_token}` | 앱 |
 | GET | `/auth/session` | 지금 세션 확인 → `{client:"web"|"app", csrf_token}`. 웹은 새 `csrf_token`, 앱은 `null`. 새로고침 뒤 CSRF 재획득용 | 로그인 |
-| GET | `/me` | 내 정보·역할·담당 로봇 ID 목록 | 로그인 |
+| GET | `/me` | 내 정보·역할·담당 로봇 ID 목록·알림 설정 (`Me` = `User` + `notify_prefs`). 사용자 목록 (`User`) 에는 `notify_prefs` 가 없다 | 로그인 |
 | PATCH | `/me` | 표시 이름·알림 설정 `{display_name?, notify_prefs?}` | 로그인 |
 | POST | `/me/password` | 비밀번호 변경 `{current_password, new_password}`. 성공하면 이 사용자의 모든 세션(지금 기기 포함)을 끝낸다. 현재 비밀번호가 틀리면 403, 5회/5분 넘으면 429 | 로그인 |
 | GET | `/users` | 사용자 목록 | A |
 | POST | `/users` | 계정 만들기 `{username, display_name, role, temp_password}` | A |
 | PATCH | `/users/{id}` | 이름·역할·잠금. 잠그면 그 사용자의 세션을 모두 끝낸다 | A |
 | DELETE | `/users/{id}` | 지우기(보관 처리, 세션 모두 끝). 담당 로봇이 있으면 409 `VERSION_CONFLICT` | A |
+| POST | `/users/{id}/password` | 임시 비밀번호 다시 정하기 `{temp_password}` → 204 (규칙은 `POST /users` 와 같음 · 응답 · 사건에 비밀번호 없음). 그 사용자의 세션을 모두 끝낸다. 잠긴 계정은 잠긴 채 둔다. 내 계정이면 409 `SELF_PASSWORD_RESET` (`/me/password` 사용) | A |
 | GET | `/users/{id}/sessions` | 로그인 기기 목록 | A |
 | DELETE | `/users/{id}/sessions/{sid}` | 강제 로그아웃 | A |
 
@@ -101,11 +102,11 @@
 
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| GET | `/robots` | 목록 + 최신 상태 요약 `?scope=mine|all` (기본 `mine`). `all` = 조직의 전체 로봇 | 로그인 |
+| GET | `/robots` | 목록 + 최신 상태 요약 `?scope=mine|all` (기본: 운영자 `mine` · 총괄 `all`, 운영 결정 2026-11-28). `all` = 조직의 전체 로봇 | 로그인 |
 | POST | `/robots` | 실기 직접 등록 폐지 →403 `PAIRING_REQUIRED`; §3.1 사용 | 없음 |
 | GET | `/robots/{id}` | 상세(장치 목록·담당자·현재 실행·현재 층). 담당 밖 운영 관리자에게는 로봇 요약 객체만 200 | 로그인 |
 | GET | `/robots/{id}/owner-candidates` | 넘길 수 있는 같은 조직의 활성(잠금·보관 제외) OPERATOR, 본인 제외. `{items:[{user_id,display_name}],next_cursor}`, 이름순(동명은 user_id순), 기존 `limit/cursor`. 시뮬은 기존 ROBOT_WRITE 판정 후409 `SIM_ROBOT_MANAGED`, 없는 로봇404 | 실기 O(내), 담당 밖·총괄403 |
-| PATCH | `/robots/{id}` | 이름·담당 운영 관리자 `{name, owner_user_id}`. 실기 넘기기 대상은 같은 조직의 활성 운영, null 거부, 넘기면 STOP·잠금·조종권 회수 | 실기 O(내), 담당 없는 실기 지정만 A, 시뮬 기존 A |
+| PATCH | `/robots/{id}` | 이름·담당 운영 관리자 `{name, owner_user_id}`. 실기 넘기기 대상은 같은 조직의 활성 운영, null 거부, 넘기면 STOP·잠금·조종권 회수 | 실기 O(내) · A(전체, 11/28), 시뮬 기존 A |
 | DELETE | `/robots/{id}` | 해제(실행·조종 중이면 409), 연결 키 폐기 | 실기 O(내), 시뮬 전용 관리 API |
 | POST | `/robots/{id}/agent-token` | 실기 직접 발급 폐지 →403 `PAIRING_REQUIRED`, 시뮬 기존409 `SIM_TOKEN_MANAGED` | 없음 |
 | GET | `/robots/{id}/telemetry` | 그래프용 요약 `?from&to&fields=battery,speed,latency&step=10s` | A, O(내). 담당 밖 운영 관리자는 404 |
@@ -125,7 +126,7 @@
   "owner": { "id": "…", "display_name": "이OO" },
   "connection": "ONLINE"|"OFFLINE",
   "status": "IDLE"|"TELEOP"|"RUNNING"|"PAUSED"|"STOP_LATCHED"|"ERROR",
-  "battery": { "soc": 82, "updated_at": "…" } | null,
+  "battery": { "soc": 82, "updated_at": "…", "minutes_left": 41 | null } | null,   // minutes_left: 남은 분 (정수, 모르면 null, 옛 응답엔 없음)
   "location": { "floor_id": "…", "map_version_id": "…", "x": 3.2, "y": -1.1, "yaw": 1.57,
                 "confidence": 0.91, "updated_at": "…" } | null,
   "lease": { "holder_type": "USER"|"RUN", "user": {"id":"…","display_name":"…"}|null, "since": "…" } | null,
@@ -149,22 +150,28 @@
 | POST `/pairing/claim` | `{code}` → `{pairing_id,robot_serial,expires_at}` | 운영만 |
 | POST `/pairing/{id}/confirm` | `{name}` → `RobotSummary`; 새 등록은 담당=claim한 운영·simulation=false, 같은 담당 기체는 기존 id 재연결 | 같은 운영만 |
 | POST `/pairing/{id}/poll` | `{poll_secret}` → `{state:"waiting"}` / `{state:"paired",robot_id,agent_token,agent_ws_url}` / `{state:"consumed"}` | 시작 프로그램의 비밀 필요 |
+| POST `/pairing/offer` | 본문 없음 → `{offer_id,code,expires_at}` (u08 폰 QR). poll_secret·연결 키 없음 | 운영만 |
+| POST `/pairing/offer/claim` | `{code,robot_serial}` → `{pairing_id,expires_at,poll_secret}`; 로봇이 QR에서 읽은 코드로 1회만 | 로그인 없음 (로봇) |
+| GET `/pairing/offer/{offer_id}` | → `{offer_id,state,expires_at,robot_serial,pairing_id,robot_id}`; state `WAITING`·`READ`·`PAIRED`·`EXPIRED`·`FAILED` | 만든 운영만 |
 | POST `/robots/{id}/field-approval` | 폐기된 사람 승인 API →410 `FIELD_APPROVAL_RETIRED` | 실기 담당 운영만 |
 | DELETE `/robots/{id}/field-approval` | 폐기된 사람 승인 API →410 `FIELD_APPROVAL_RETIRED` | 실기 담당 운영만 |
 | DELETE `/robots/{id}/connection` | 연결 키·폰 출입증 폐기, 진행 중 조종 STOP·잠금·조종권 회수, 연결 종료 →204 | 실기 담당 운영만 |
 
 - serial은 DDS uint32 두 개를 정규화한 `앞숫자-뒷숫자`다. 같은 serial의 활성 실기가 있고 담당이 confirm한 운영 본인이면 기존 robot_id로 재연결한다. 이름을 바꾸고 새 토큰을 발급하며 옛 토큰·폰 출입증·현장 승인을 폐기하고 진행 중 조종은 연결 끊기와 같은 STOP·잠금·조종권 회수 뒤 옛 연결을 닫는다. 토큰이 살아 있는 노트북 재설치도 같은 처리다. 다른 담당의 기체는409와 «담당 운영에게 넘겨받기 또는 삭제 요청» 안내를 준다. 기존 serial 없는 로봇·토큰은 그대로 둔다.
+- **폰 QR 방향 (u08, 2026-11-28)**: 로그인한 운영의 폰이 QR `foothold-offer:<code>`를 띄우고 Go2 앞 카메라가 읽는다. code는 24자 무작위(`[A-Za-z0-9_-]`)·5분·1회용이며 원문은 저장하지 않는다. offer 응답과 상태 응답에는 poll_secret·연결 키가 없다. 로봇이 `offer/claim`을 하면 서버가 기존 pairings 행을 만들어 poll_secret을 로봇 응답에만 주고 offer는 `READ`가 된다. 폰은 상태에서 읽힌 serial과 `pairing_id`를 보고 기존 `/pairing/{pairing_id}/confirm`으로 이름을 정한다 (`PAIRED`). 연결 키는 로봇이 기존 `poll`로만 받는다. 이미 쓴 코드·만료 코드·다른 조직 코드는 404 `PAIRING_NOT_FOUND`이고 만료된 offer는 `EXPIRED`로 닫힌다. 같은 운영이 새 offer를 받으면 앞의 열린 offer는 즉시 `EXPIRED`, 읽혔던 pairing은 consumed가 되어 confirm 404·poll `consumed`다. 다른 담당 기체라 confirm이 409이면 offer는 `FAILED`. `offer`는 사용자당 10회·IP당 20회, `offer/claim`은 IP당 20회 (10분 창). 로봇 앞 카메라 QR 읽기는 계약(`read_offer_qr_from_front_camera`)만 있고 실기 시험은 팀장 현장 확인 뒤다. QR로 Wi-Fi 비밀번호 넘기기는 보류(팀장 결정). 기존 `start`·`claim` 흐름은 호환으로 남는다.
+- **PC · 폰 짝 맺기 세션 (wifilink-1202, 2026-12-02 · 시안 4차)**: PC 실기 로봇 추가가 `POST /pairing/link`로 세션을 만들고 앱 열기 QR(`foothold://link#<code>.<key>`)을 띄운다. code는 24자 1회용 합류 코드(서버는 해시만), key는 PC가 만든 32바이트 일회용 키로 URL 조각(# 뒤)에만 있어 서버로 가지 않는다. 같은 사용자의 다른 세션(폰 앱)이 `POST /pairing/link/join {code}`로 합류하면 두 화면이 `GET /pairing/link/{id}`(1초)로 같은 상태를 본다: 폰 기기 이름, 폰이 `PATCH`로 올린 주변 망(SSID·신호·잠금 여부만, 64개), 고른 SSID와 고른 쪽, 핫스팟 여부(폰만), 단계(PICK·QR), 등록을 마친 robot_id(상대는 `GET /robots/{id}`로 읽음). 입력을 마친 쪽이 기존 `POST /pairing/offer {network}`로 offer를 만들고 `{code, psk}`를 key로 봉한 `PairingSealed`(HMAC-SHA256 키 흐름 XOR + HMAC-SHA256 꼬리표)와 offer_id를 `PATCH`로 올리면 상대가 풀어 같은 `foothold-setup:` QR을 그린다. 서버는 봉한 덩어리를 풀 수 없고 메모리에만 5분 둔다(DB·로그 0). 평문 비밀번호는 서버를 지나지 않는다(전에는 「비밀번호는 서버를 지나지 않는다」, 이제 「평문은 지나지 않는다」 · 조정 14:57). 만든 PC 세션과 합류한 폰 세션 밖은 404, 망 목록·핫스팟을 PC가 쓰면 403, 세션 30분, 새 세션은 같은 사람의 앞 세션을 닫는다. `DELETE /pairing/link/{id}`는 PC만.
 - 코드는 10분·1회용, poll_secret은 32바이트 무작위이며 start 응답에서만 전달한다. claim한 다른 운영의 claim/confirm, 없는 코드·사용한 코드·만료 코드는 같은404 `PAIRING_NOT_FOUND`다. 같은 운영의 대기 claim 재요청은 허용한다.
 - start는 실제 연결 IP당 10분 고정 창 10회, claim은 사용자당 10회·IP당 20회다(429). 프록시의 임의 전달 헤더는 신뢰하지 않는다. DB에 카운터를 저장해 실패·재시작으로 초기화되지 않는다. 조직당 확인 전 대기 상한100건이다.
 - 모든 pairing 응답은 `Cache-Control: no-store`. poll_secret은 해시만, 전달 전 토큰은 poll_secret에서 별도로 유도한 키로 AES-GCM 암호화해 저장한다. 한 번 poll하면 암호문을 지운다. 코드·비밀·토큰·serial 원문은 사건에 기록하지 않는다.
-- 담당 없는 실기만 총괄이 PATCH에 `{owner_user_id}` 한 필드만 보내 같은 조직의 활성 운영에게 담당을 지정할 수 있다. null·이름 동시 변경·기존 담당 교체는 허용하지 않는다. 지정은 진행 중 조종을 정지·잠금·조종권 회수하고 사건으로 남기며 연결 키를 발급하지 않는다.
+- 총괄은 담당 없는 실기와 남이 담당하는 실기 모두 이름 · 담당 바꾸기 · 끊기 · 지우기를 한다(운영 결정 2026-11-28). 담당은 담당 바꾸기 때만 바뀌고, 실기 담당을 비우는 null은 거부한다. 사건 data에 그때 담당 `owner_user_id`를 남긴다. 지정은 진행 중 조종을 정지·잠금·조종권 회수하고 사건으로 남기며 연결 키를 발급하지 않는다.
 - 현장 안전 확인 없음 — 담당·연결·전체 스위치로 관문. 사람의 세 항목 체크와 승인·해제는 사용하지 않는다. 이전 POST/DELETE는 담당 권한 확인 뒤410이며 상태를 바꾸지 않는다.
 - `RobotSummary.robot_serial`은 총괄도 읽는다. 호환 필드 `field_approval_expires_at`은 항상 null이며 DB의 옛 값은 권한으로 쓰지 않는다. DB 열을 지우거나 이관하지 않는다.
 - 서버 경유 실기 수동 조종은 전체 스위치 AND 담당 있음 AND 페어링 기체번호 있음 AND 인증된 실기 agent 연결이 모두 필요하다. `FH_SERVER_DRIVE_ENABLED=1`은 전체 스위치이며, env가 없을 때만 옛 `FH_SERVER_DRIVE_ROBOTS` UUID 목록을 대신 쓴다. 명시0·다른 값은 닫힘이며 wildcard는 거부한다. 목록의 `server_drive_allowed`도 이 조건으로 정한다.
-- 전체 스위치가 닫히면 운영은 `PHONE_DIRECT_REQUIRED`; 연결·담당 확인 중에는 호환 코드 `FIELD_APPROVAL_REQUIRED`를 사용한다. 총괄은 항상 `ADMIN_NO_REAL_CONTROL`. 시뮬·폰 출입증·명령표·속도 제한·0.30초 감시는 유지한다.
+- 전체 스위치가 닫히면 운영은 `PHONE_DIRECT_REQUIRED`; 연결·담당 확인 중에는 호환 코드 `FIELD_APPROVAL_REQUIRED`를 사용한다. 총괄도 운영자와 같은 관문을 받는다(운영 결정 2026-11-28로 `ADMIN_NO_REAL_CONTROL` 폐지). 시뮬·폰 출입증·명령표·속도 제한·0.30초 감시는 유지한다.
 - 연결 중 서버는 `{t:"field_approval",expires_at:UTC|null}` 표식을 자동 발급하고60초마다 갱신한다. 한 표식은30분 이하이며, 연결이 살아 있는 동안 자동 관문에 총 시간 제한은 없다. 최종 발신 때 현재 peer·담당·전체 스위치·500ms 이내 인증 확인·연결 생존을 다시 검사한다. 연결이 끊기거나 확인이 오래되면 갱신하지 않는다. `FIELD_APPROVAL_EXPIRED` 사건은 더 만들지 않으며 옛 기록은 읽을 수 있다.
 - 노트북은 기존 nic·serial·최대1800초·벽시계/단조시계 만료 검사를 유지한다. 같은 유효 연결의 정상 표식 갱신은 조종권·잠금 상태를 유지하며, 끊김·만료·검사 실패는 STOP·잠금·조종권 회수다. 연결 끊기·담당 변경·재연결도 진행 중 조종을 끝내며, 재연결 뒤 자동 표식을 받아도 조종권·잠금 해제는 복원하지 않는다. 다시 취득·STOP 확인·명시 잠금 해제가 필요하다. 안전 STOP·lease-null 경로는 그대로다.
 - 배포 담당이 할 일: 기존0022 DB 이관 적용 확인(이번 추가 이관 없음), 서버·새 연결 프로그램의 호환 및 비밀 전달 경로 확인, 필요한 경우 전체 스위치 설정, 별도 승인된 절차로 재시작·통합 검증. 이 구현 작업은 운영 env·서버·실기·시뮬을 건드리지 않는다.
+- **실시간 지표 `AgentState.metrics` · `ScreenState.metrics` (D6, 2026-11-29)**: 보기 전용이고 관문은 읽지 않는다. 옛 서버는 모르는 칸이 든 에이전트 상태 프레임 전체를 `extra_forbidden` 으로 거절하므로, 서버가 `{t:"ping", features:["metrics"]}` 로 알린 연결에서만 에이전트가 싣는다 (새 연결마다 다시 알릴 때까지 싣지 않음). 옛 에이전트는 ping 의 모르는 칸을 읽지 않는다. 칸 값이 범위 · 형에 맞지 않으면 null 로 떨어뜨리고 상태는 받는다. **올릴 때는 서버 먼저, 되돌릴 때는 에이전트 먼저.** 이 협상 덕에 순서가 바뀌어도 상태는 끊기지 않지만 (시험: `apps/agent/tests/test_agent_live_metrics.py` · `apps/server/tests/test_live_metrics.py`), 지표는 둘 다 새 판일 때만 보인다. 칸 뜻: `cam_fps` = 앱이 받아 온 그림 횟수 (초당, 앞 카메라 GetImageSample 을 0.2 s 마다 읽어 최대 약 5 · 센서 fps 아님). `depth_fps` 는 D435i 깊이를 200 ms 미리보기 샘플러 뒤에서만 받아 재지 않는다 (null). `metrics` 칸 자체가 틀린 형이면 그 칸만 null 이 되고 상태는 받는다.
 
 ---
 
@@ -186,19 +193,26 @@
 
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| GET | `/sites` | 장소 → 건물 → 층 나무 (층마다 승인 판, 대기 요청 수) | 로그인 |
+| GET | `/sites` | 장소 → 건물 → 층 나무 (층마다 승인 판, 대기 요청 수). 장소 순서는 `sort_order` 오름차순 (null 은 뒤), 같으면 이름 | 로그인 |
 | POST | `/sites` · `/sites/{id}/buildings` · `/buildings/{id}/floors` | 만들기 `{name}` / 층은 `{name, level}` | A |
-| PATCH/DELETE | `/sites/{id}` · `/buildings/{id}` · `/floors/{id}` | 이름 바꾸기·휴지통 이동(사용 중이면 409, 아래 §5.1) | A, O |
+| PATCH/DELETE | `/sites/{id}` · `/buildings/{id}` · `/floors/{id}` | 이름 바꾸기·휴지통 이동(사용 중이면 409, 아래 §5.1). 장소는 `{name?, region?, scan_plan?, sort_order?}` (표시 칸 셋은 null 로 지움) | A, O |
 | GET | `/floors/{id}/map-versions` | 판 목록 | 로그인 |
 | GET | `/map-versions/{id}` | 판 정보 + 지도 요소(구역·지점·연결점) | 로그인 |
 | GET | `/map-versions/{id}/image` | 지도 이미지(png) | 로그인 |
+| PATCH | `/map-versions/{id}/meta` | 판 표시 칸만 고침 `{point_count?, area_m2?, origin_kind?, label?, captured_on?}`, null 은 지움. 판 내용(그림·요소)은 그대로. 휴지통 층은 409 | A, O |
+| GET | `/map-versions/{id}/model` | 3D 모형(GLB, `model/gltf-binary`, ETag = `model_sha256`). 없으면 404 `MODEL_NOT_FOUND` | 로그인 |
+| PUT | `/map-versions/{id}/model` | 실측(REAL 장소) 판에 GLB 붙이기. 본문 = GLB 그대로, `content-type: model/gltf-binary`. 64 MiB 넘으면 413 `UPLOAD_TOO_LARGE`, glTF 2 머리·길이·JSON 조각이 틀리면 422 `INVALID_MODEL`, SIM 장소는 409 `SIM_PLACE_BY_TERRAIN`(시뮬 월드 동기화로만). 같은 바이트는 그대로, 새 바이트는 바꿔 끼움. 응답은 판 | A, O |
 | GET | `/map-versions/{id}/diff?base={id}` | 두 판 차이(요소 목록 + 바뀐 칸 이미지) | 로그인 |
-| POST | `/floors/{id}/map-versions` | 새 판 저장 `{base_version_id, image(업로드 ID), features, reason}`. A → 바로 `APPROVED`. O → `PENDING` + 결재 생성 | A, O |
+| POST | `/floors/{id}/map-versions` | 새 판 저장 `{base_version_id, image(업로드 ID), features, reason}` + 선택 표시 칸 (아래). A → 바로 `APPROVED`. O → `PENDING` + 결재 생성 | A, O |
 | POST | `/floors/{id}/map-versions/{vid}/rollback` | 이 판으로 되돌리기. O → 결재 생성 | A, O |
 | POST | `/uploads` | 큰 파일 올리기(지도 이미지·사진) → `{upload_id, sha256}` | 로그인 |
 | POST | `/robots/{id}/slam/start` | SLAM 새 지도 시작 `{floor_id}` | A, O(내) |
 | POST | `/robots/{id}/slam/save` | 지금 SLAM 결과를 새 판으로 저장 요청 | A, O(내) |
 | GET | `/floor-connectors?building_id=` | 층 연결점 목록 | 로그인 |
+
+**지도 탭 표시 칸 (2026-11-28, 시안 u7_1, alembic 0042)** 모두 선택 칸이고 옛 응답·요청은 그대로 맞다. 값이 없으면 null.
+- 장소 `MapSite`: `region` = `DOMESTIC`(국내) · `OVERSEAS`(해외) · `TEST`(시험), `scan_plan` = 짧은 글 1~64 자 (예 «스캔 예정 월 · 화»), `sort_order` = 정수 0~100000.
+- 판 `MapVersion`: `point_count` = 정수 0~10^12 (점 수, 화면이 «9.6 억 점» 으로 줄여 씀), `area_m2` = 실수 > 0 (m²), `origin_kind` = `FIELD_SCAN`(현장 스캔) · `IMPORTED`(가져온 지도) · `TEST_TERRAIN`(시험 지형), `label` = 짧은 글 1~32 자 (예 «11/20 · v3»), `captured_on` = 날짜 `YYYY-MM-DD`. 되돌리기 판은 원래 판의 `point_count` · `area_m2` · `origin_kind` · `captured_on` 을 물려받고 `label` 은 물려받지 않는다.
 
 **지도 요소(features)**
 ```json
@@ -330,10 +344,45 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 | DELETE | `/assignments/{id}` | 해제 | A, O(내) |
 
 ### 6.5 실행
-**직결 실행의 정본은 §13.10**이다(ADR-002 §9, ADR-003 §5·§11). 아래 POST 시작·제어는
-옛 서버 중계 설계이며 직결 모드에서 실행 명령 경로로 구현하지 않는다. GET 기록·보고서는
+**실행 명령은 서버 실시간 길이 정본이다 (2026-11-28 팀장 05:09 · 05:14).** 시작 · 일시정지 · 이어 가기 ·
+취소는 폰 · 웹 어느 기기에서든 화면 실시간 메시지 `run.start` · `run.control` (§9, 계약
+`ScreenRunStart` · `ScreenRunControl`) 로 서버에 보내고, 서버가 관문을 확인해 에이전트 메시지
+`run.start` · `run.control` (`AgentRunStart` · `AgentRunControl`) 로 넘긴다. 결과는 에이전트 상태
+`run_result` 로 돌아와 화면 상태 `run_result` · `run` 으로 보인다. 필드는 폰 직결 프레임 (§13.10) 과
+같고, 다른 점은 `assignment_id` 필수 · `screen_id` 필수 · `lease_id` 는 pause 말고 모든 op 에 필수 ·
+`resume_token` 없음 · `return` 없음이다.
+- 일시정지 (11/28 #542 R5, 팀장 05:09 모든 기기에서 멈추고 이어 가기). lease 규칙은 바꾸지 않는다.
+  - 쥔 쪽이 RUN (예약 실행 · 다시 붙은 run) 이면 그 로봇 담당 (O_OWN) 누구나 lease_id 없이 pause 한다.
+    `{"t":"run.control","id":"<요청>","robot":"<로봇>","run_id":"<그 run>","screen_id":"<화면>","op":"pause"}`
+    (필수 t · id · robot · run_id · screen_id · op, lease_id 는 생략 또는 무시). run_id 가 RUN lease 의 run 과 같아야 한다.
+    서버는 RUN lease 를 푼다 (lease null → STOP, 원인 `run_paused`). 중계가 Hub 를 놓아 속도 0 · 잠금 없음 (11/28 19:24),
+    run 은 PAUSED 로 남는다. 이어 가기는 사람이 USER lease 를 잡고 그 lease 로 resume (아래 «이어 가기 증명»), 잠금 해제는
+    필요 없다. RUN lease 는 다시 잡지 않는다. resume 에는 `resume_from` (선택, 0 부터 지점 순번, 지금 지점 이상 지점 수 이하)
+    을 실을 수 있고, 없으면 에이전트가 사람이 조종한 동안의 도착 조건으로 정한다. 건너뛴 지점은 `RUN_WAYPOINT_SKIPPED`.
+  - 쥔 쪽이 USER 면 그 lease 를 쥔 화면 (같은 연결 · lease_id 맞춤) 만 pause 한다. 다른 화면 (같은 사람의 다른
+    기기 포함) 은 `LEASE_MISMATCH`. 그 화면이 멈추려면 STOP (누구나, 잠김) 또는 `lease.request` (넘겨받기) 를 쓴다.
+  - resume · abort 는 그대로 (lease_id 필수). STOP 잠금이 우선이다. pause 도 resume 도 잠금을 풀지 않는다.
+  - 모든 pause 는 사건 `RUN_PAUSE_REQUESTED` (보낸 사람 user_id · `data.run_id` · `data.holder_type` USER|RUN) 를 남긴다.
+- 서버 관문: 담당 (총괄은 담당과 같은 관문, 운영 결정 2026-11-28 · #544) · 조종권 USER lease 일치 · 에이전트 인증 0.5 s 안 · 담당 변경 중
+  아님, 실기는 현장 승인 · 서버 조종 켬을 더한다. 시작은 ACTIVE 배정 (로봇 · 시나리오 판 · 층 · 지도 판) 이어야
+  한다. 시작 · 이어 가기는 멈춰 있을 때만. 정지 · 반납 · 승인 · 조종권이 바뀌면 큐에 남은 `run.*` 는 보내지 않는다.
+  거절 코드 `RUN_NOT_ALLOWED` · `RUN_MOVING` · `RUN_ASSIGNMENT_INVALID` · `RUN_STOPPED` (배정 확인 중 STOP, 큐에 넣지 않음) (+ 기존 lease · 권한 코드).
+  `run.*` 의 `reply` 는 서버가 에이전트 소켓에 실제로 보낸 뒤에 `ok:true` 다. 마지막 발신 관문에서 막히면 `RUN_NOT_DELIVERED`,
+  STOP · lease 로 큐에서 지워지면 `RUN_STOPPED`, 에이전트가 끊기면 `ROBOT_OFFLINE`. `run.start` 는 보내기 바로 앞에서 배정을 한 번 더 읽고,
+  그 사이 철회되면 `RUN_ASSIGNMENT_INVALID`, 그 사이 STOP 이면 `RUN_STOPPED` (Codex 검토 M3 · M4, 11/28).
+  데모 로봇에서 조종권을 쥔 화면 소켓이 닫히면 서버는 15 초를 기다리지 않고 바로 조종권을 거둔다 (cause `screen_disconnected`, M2).
+  중계기는 서버 unlock 의 `stop_gen` 이 지금 세대와 같을 때만 푼다. 그 사이 다른 STOP 이 있었으면 버린다 (H1).
+- 데모 (시뮬) 로봇도 같은 메시지 · 같은 관문이다. 다른 것은 지금 있는 안전 차이 (현장 승인 · 서버 조종 켬은 실기만) 뿐.
+- 이어 가기 증명: 서버가 «그 로봇의 지금 USER lease 주인» 을 확인한다 (같은 run 을 시작한 사용자이거나 지금
+  lease 를 넘겨받은 사용자). 비밀값은 서버 상태에 싣지 않는다. 잠김 중이면 거절.
+- 폰 직결 (§13.10) 은 그대로 남는다. 서버가 죽었을 때 정지 · 끝 (STOP · 일시정지 · 취소) 길이다. 에이전트 Hub 는
+  먼저 잡은 조종자 하나만 둔다 (폰이 잡고 있으면 서버 길은 `LEASE_HELD`).
+- 실기: 에이전트 실행 기계가 아직 `FORBIDDEN` 으로 막는다 (실기 Hub 에 Nav2 · 시나리오 자료 · 실행 기록 · SF-12
+  없음, 팀장 결정 대기).
+
+아래 POST 시작·제어는 옛 HTTP 설계이며 구현하지 않는다 (실시간 메시지가 정본). GET 기록·보고서는
 서버 데이터 경로로 유지한다. `POST /runs/precheck`는 실기의 SF-12 데이터 점검 API로
-유지하며 시뮬에서는 호출·선행 조건 모두 생략한다. 시뮬은 배정·결재도 거치지 않고 실기 조건은 유지한다.
+유지하며 시뮬에서는 호출·선행 조건 모두 생략한다. 시뮬은 결재를 거치지 않음 (배정은 시뮬 로봇에 한해 결재 없이 ACTIVE). 실기 조건은 유지한다.
 
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
@@ -353,6 +402,27 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
   { "key": "BATTERY", "ok": true, "message": "배터리 82%" },
   { "key": "LOCALIZATION", "ok": false, "message": "현재 층을 알 수 없습니다. 층을 입력하세요.", "action": "SET_FLOOR" } ] }
 ```
+
+### 6.6 경로 실패 지점에서 새 실행 시작
+
+`POST /api/v1/runs/{run_id}/route-recovery`는 현재 로봇의 마지막 실행이 `FAILED`이고
+`fail_code`가 `NAV_ROUTE_FAILED`인 경우에 쓴다. 에이전트가 길이 없다고 판정했거나 이동 목표가
+거절된 경우에 이 코드를 보고한다. 이동 명령의 안전 정책 거절이나 원인을 알 수 없는 이전
+`NAV_GOAL_REJECTED` 기록에는 복구를 제공하지 않는다.
+
+- 요청 `RouteRecoveryRequest`의 `action`은 `retry` 또는 `skip`이다. 화면이 본 실패 지점 순번
+  `expected_step`은 0부터 센다. `lease_id`는 그 인증 세션의 현재 USER 조종권이고 `screen_id`는 요청 화면이다.
+- `retry`는 그 지점, `skip`은 다음 지점부터 같은 시나리오 판과 지도로 새 실행을 시작한다.
+  원래 실행 기록을 보존한다. 새 실행의 시작 지점 앞은 `RUN_WAYPOINT_SKIPPED`에 사유 `ROUTE_RECOVERY`로 남긴다.
+- 202 `RouteRecoveryResponse`의 `status`는 `DELIVERED`이며 에이전트 소켓에 시작 명령을 전달했다는 뜻이다.
+  `request_id`에 대응하는 `run_result`에서 에이전트의 수락·거절을, 새 `run_id`에서 실행 진행을 확인한다.
+  `source_run_id`, `action`, `start_step`도 반환한다.
+- 지점이 바뀌었거나 같은 실패에서 이미 시작 요청을 보냈으면 409 `RUN_STATE_CONFLICT`다.
+  같은 로봇에서 뒤이어 실행이 시작되면 오래된 실패 화면도 이 오류를 받는다. 에이전트가 시작을 명시적으로
+  거절해 실패 지점이 그대로라면 다시 누를 수 있다. 이어갈 지점이 없으면 409 `NO_NEXT_WAYPOINT`다.
+- 로봇 담당자 또는 총괄이 현재 조종권을 쥐고 로봇이 멈춰 있어야 한다. 실기는 운영자 요청을 받아
+  기존 시작 경로를 타며, 실기 실행 스위치, STOP 확인·잠김, 현장 승인, SF-12 증명과 조종권을 검사한다.
+  오류는 `ApiError` 형식과 `RouteRecoveryErrorCode`를 쓴다.
 
 ---
 
@@ -383,17 +453,21 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| GET | `/events` | 사건 `?category=&severity=&robot_id=&user_id=&run_id=&from&to` | 로그인(운영자는 범위 제한) |
+| GET | `/events` | 사건 `?category=&severity=&robot_id=&user_id=&run_id=&map_version_id=&source=&from=&to=&q=&code=&simulation=&has_clip=` | 로그인(운영자는 범위 제한) |
 | GET | `/events/export.csv` | 같은 필터로 CSV | 로그인(`/events` 와 같은 범위 판정) |
+| GET | `/events/export.json` | 같은 필터로 `EventExportJSON` 배열 | 같음 |
+| GET | `/events/export.zip?format=csv\|json` | 같은 필터로 기록과 보존 영상·관절 ZIP. `X-Clip-Count`는 MP4 수, `Content-Length`는 ZIP 바이트 수 | 같음 |
 | GET | `/notifications` | 내 알림 `?unread=1` | 로그인 |
 | POST | `/notifications/read` | `{ids}` 또는 `{all:true}` | 로그인 |
 | POST | `/push/subscribe` | Web Push 구독 등록 | 로그인 |
 | GET | `/org/settings` | 조직 기준값 ([06 organizations.settings](06-DB-DESIGN.md#31-조직사람)) | 로그인 |
-| PATCH | `/org/settings` | 기준값 고치기. 범위: `battery_low_pct` 5~50, `run_min_battery_pct` 10~90, `deviation_m` 0.5~5, `lease_request_timeout_s` 5~30, `link_loss_wait_s` 0~30. 바꾼 값은 다음 실행부터 적용하고, 실행 중인 것은 `run.start` 때 받은 값을 쓴다 | A |
+| PATCH | `/org/settings` | 기준값 고치기. 범위: `battery_low_pct` 5~50, `run_min_battery_pct` 10~90, `deviation_m` 0.5~5, `lease_request_timeout_s` 5~30, `link_loss_wait_s` 0~30. 바꾼 값은 다음 실행부터 적용하고, 실행 중인 것은 `run.start` 때 받은 값을 쓴다. 현장 칸 (11/28): `show_demo_label` bool (기본 true, 데모 로봇에 「데모」 표시) · `busy_hours` `BusyHour[]` 최대 64 (`{day: mon~sun, start: "HH:MM", end: "HH:MM", label: 1~32자}`, end 는 같은 날 start 보다 늦어야 함, PATCH 는 목록 전체를 바꿈) · `dup_inspect_min` 30~1440 정수 (기본 240). `clip_retention_days` 1~365 정수 (기본 30, 범위 밖은 422, 값만 두고 지우기는 아직 없음). 바꾼 기록은 사건 `ORG_SETTINGS_UPDATED` (category ACCOUNT, user_id · at · data=PATCH 한 칸 그대로) | A |
 | GET | `/media/{id}` | 사진 파일 | 로그인(그 사진이 붙은 실행·사건과 같은 범위 판정) |
 
 - 범위 판정은 서버가 요청마다 한다. 목록에서 안 보이는 실행·사건·사진을 ID 로 직접 요청하면 **404**(있다는 사실도 숨김). 운영 관리자가 남의 로봇에 대해 볼 수 있는 것은 관제의 로봇 요약 객체뿐이다.
 - 남의 로봇에 내가 한 행동(예: 내가 누른 STOP)의 사건을 기록에서 볼 수 있는지는 **결정 필요**. [02 §10](02-FUNCTIONAL-SPEC.md#10-권한-표)의 «내 행동»과 위 범위 판정이 겹친다. 사건 REST 는 아직 구현 전이라 확인된 동작이 없다.
+
+- `source=sim_history` 는 S4 가 과거에 배치한 시뮬레이션 실행의 사건만 고른다. 목록과 CSV 모두 다른 필터 및 기존 권한과 함께 적용한다.
 
 **사건 객체**
 ```json
@@ -420,19 +494,24 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 - 등급: 위험(`ERROR`)은 늘 영상을 남긴다. 주의(`WARN`)는 고른 때만 남긴다. 정보(`INFO`)는 기록만 하고 영상이 없다.
 - 상태 `status`: `PENDING`(만드는 중) · `READY`(`url` 있음) · `FAILED`(`reason` 있음) · `NOT_BUILT`(만드는 장치가 아직 없음, `clip_id` null, `reason` 있음). `url` 은 `READY` 일 때만 값이 있다.
 
+보존된 실제·일반 모의 영상의 원천과 확인된 일어섬 시각은 `EventClip.source`와 `recovered_at`에 제공한다. 서버의 `apps.server.tools.attach_incident` 명령으로 기존 사건에 MP4를 연결한다. 실기 앞 카메라 자동 보존은 `FH_INCIDENT_FFMPEG`를 지정한 서버에서 인증된 RGB 영상, 넘어짐 사건, 실제 일어섬 보고가 함께 있을 때 동작한다.
+
+같은 명령의 `--joints`로 일치하는 사건·로봇 관절 기록을 연결한다. 재생 중 영상과 관절은 사건과 각 파일의 시작 시각 차이에 맞춘다.
+
 **관절 기록 재생**: `JointLogReplay { event_id, robot_id, start_at, joint_names[12], rate_hz, frames[] }`, 프레임은 `JointLogFrame { t, q[12], base { xyz[3], wxyz[4] }, gait|null }`. `t` 는 `start_at` 부터 초이고 프레임은 시간 순으로 늘어난다. `q` 는 `joint_names` 순서의 rad. 재생 빠르기 0.25 · 0.5 · 1 · 2 배와 반복은 웹이 프레임을 다시 그려서 한다. 서버는 빠르기를 받지 않는다.
 
 | 메서드 | 경로 | 설명 | 권한 | 지금 |
 |---|---|---|---|---|
 | POST | `/robots/{id}/records/mark-now` | 「지금 남기기」. 본문 `{severity?: INFO\|WARN\|ERROR (기본 WARN), note?: ≤200자, clip?: bool\|null}`. 201 `{event, clip}` | 그 로봇 보기 권한 (`ROBOT_READ`: 담당 운영자 · 총괄) | 사건은 실제로 `events` 에 남는다 (`category RUN`, `code RECORD_MARKED`). 영상은 `NOT_BUILT`, INFO · `clip:false` 면 `clip: null` |
-| GET | `/robots/{id}/records/clips` | 그 로봇의 사건 영상 목록 `EventClipList` | 같음 | **501** `CLIP_PIPELINE_NOT_BUILT` |
-| GET | `/robots/{id}/records/clips/{clip_id}` | 영상 하나 `EventClip` | 같음 | **501** `CLIP_PIPELINE_NOT_BUILT` |
-| GET | `/robots/{id}/records/events/{event_id}/joint-log` | 사건 둘레 관절 기록 `JointLogReplay` | 같음 | **501** `JOINT_LOG_NOT_BUILT` |
+| GET | `/robots/{id}/records/clips` | 최근 사건 영상 최대 50개 `EventClipList`. `?event_id=` 로 사건 하나의 영상 조회 | 같음 | S4 재현 영상은 `READY`. 시뮬에서 특정 사건에 영상이 없으면 빈 목록 |
+| GET | `/robots/{id}/records/clips/{clip_id}` | 영상 하나 `EventClip` | 같음 | S4 재현 영상은 `READY`. 그 밖의 영상은 **501** `CLIP_PIPELINE_NOT_BUILT` |
+| GET | `/robots/{id}/records/clips/{clip_id}/media` | `video/mp4`, 범위 요청 지원 | 같음 | S4 재현 영상. 파일 크기 범위와 무관하게 저장 시 남긴 SHA-256을 비교한다 |
+| GET | `/robots/{id}/records/events/{event_id}/joint-log` | 사건 둘레 관절 기록 `JointLogReplay` | 같음 | S4 관절 기록. 그 밖의 사건은 **501** `JOINT_LOG_NOT_BUILT` |
 
 - 권한 판정을 먼저 한다. 볼 수 없는 로봇은 501 이 아니라 404 다 (있다는 사실도 숨김).
 - 501 본문은 보통 오류 모양 `{error: {code, message, detail: {}}}` 이고 `message` 는 한 줄이다. 웹은 그대로 보여 준다. 까닭 코드 목록은 `RecordsNotBuiltCode`.
 - 규칙에 어긋난 고르기 (`ERROR` + `clip:false`, `INFO` + `clip:true`) 는 조용히 고치지 않고 400 `VALIDATION`.
-- 이번 범위 밖: 실제 영상 만들기 · 관절 기록 저장 (실기 · Jetson 쪽 일 없음), 「지금 남기기」 알림 발송.
+- S4 영상은 지난 날짜에 배치한 MuJoCo 위치·자세·관절 프레임을 해당 월드에서 재현해 만든다. 영상은 관측된 프레임 범위까지만 제공한다. 실기와 「지금 남기기」의 영상 생성은 별도다.
 
 ---
 
@@ -455,11 +534,11 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 | t | 본문 | 설명 | 권한 |
 |---|---|---|---|
 | `sub` | `{robots:[id], streams:["state","rgb","depth","lidar","map"]}` | 구독 설정(덮어쓰기). 영상은 구독이 있을 때만 로봇이 보냄 | 볼 수 있는 로봇 |
-| `lease.take` | `{robot}` | 조종권 잡기. 비어 있으면 받음, 아니면 `LEASE_HELD` | A, O(내) |
+| `lease.take` | `{robot}` | 조종권 잡기. 비어 있으면 받음, 아니면 `LEASE_HELD`. 총괄(A)은 사람이 쥐고 있어도 가져온다(팀장 결정 11/28 22:22, 넘김 순서 그대로 · cause `admin_takeover`. 다른 넘김처럼 `HOLD_CAUSES` 라 서기만 하고 총괄은 바로 조종, 이미 사람 · 폰 STOP 으로 잠긴 로봇은 잠긴 채 · 잠금은 풀지 않음). 총괄이 이미 쥐고 있으면 그 사람 말고는 `LEASE_HELD` | A, O(내) |
 | `lease.request` | `{robot}` | 조종권 요청(조종권자에게 창) | A, O(내) |
-| `lease.respond` | `{robot, request_id, accept: bool}` | 조종권자의 응답 | 조종권자 |
+| `lease.respond` | `{robot, request_id, accept: bool}` | 조종권자의 응답. 총괄도 쥔 사람 대신 답할 수 있다 (같은 frame, 11/28) | 조종권자, A |
 | `lease.release` | `{robot}` | 조종 끝내기(0 명령 + 잠금 + 반납) | 조종권자 |
-| `cmd` | `{robot, lease_id, seq, axes:[fx, fy, fw]}` | 조종 입력, 50 ms 마다(0 포함). 각 축 -1..1 | 조종권자 |
+| `cmd` | `{robot, lease_id, seq, axes:[fx, fy, fw]}` | 조종 입력, 50 ms 마다(0 포함). 각 축 -1..1. 시뮬 로봇은 SI (vx, vy, wz) 를 teleop `SIM_CEILING` 안에서, 실기 서버 조종 시험은 정해진 SI 표 (2026-11-29) | 조종권자 |
 | `unlock` | `{robot, lease_id, stop_gen}` | 잠금 해제(지금 `resume` 의 CAS 규칙 유지) | 조종권자 |
 | `stop` | `{robot}` | STOP | 볼 수 있으면 |
 | `hidden` | `{robot}` | 화면 숨김·떠남 → 정지·잠금·반납 | 조종권자 |
@@ -469,11 +548,11 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 ### 9.3 서버 → 화면
 | t | 본문 | 빈도 |
 |---|---|---|
-| `state` | 로봇 요약 객체(§3)의 바뀐 부분 + `speed`, `latency_ms`(지금 미측정 `null`), `stop_gen`, `latched`, `applied` | 구독 로봇마다 10 Hz |
-| `lease` | `{robot, holder, lease_id(조종권자 연결에만), since}` | 바뀔 때 |
-| `lease.requested` | `{robot, request_id, requester:{display_name, role}, expires_at}` | 조종권자에게 |
-| `lease.result` | `{robot, request_id, result: "ACCEPTED"|"DECLINED"|"TIMEOUT"|"CANCELED", error?}`. 정지 확인 실패([02 F-TO-04](02-FUNCTIONAL-SPEC.md#f-to-04-조종권-요청-sf-05sf-08--확정--제안-보완) 넘김 순서 4)는 `CANCELED` + `error:"STOP_CONFIRM_FAILED"` | 요청자·조종권자에게 |
-| `run` | `{run_id, robot, status, progress, current_step, wait: null|"FLOOR_CONFIRM"|"OPERATOR_CONFIRM"}` | 바뀔 때 |
+| `state` | 로봇 요약 객체(§3)의 바뀐 부분 + `speed`, `latency_ms`(지금 미측정 `null`), `stop_gen`, `latched`, `applied`, `field_gate`(`OPEN`\|`CLOSED`\|`null`, 에이전트 값 그대로. 옛 에이전트·오래된 상태는 `null`), `stop_applied`(true\|false\|null, 서버의 마지막 STOP 을 에이전트가 적용했다고 보고했는가. `latched` 가 true 가 아니면 늘 `null` (풀린 뒤 옛 `stop_ref` 메아리를 적용으로 읽지 않음). 사람 STOP 확인은 true 일 때만) | 구독 로봇마다 10 Hz |
+| `lease` | `{robot, holder, lease_id(조종권자 연결에만), since, cause?}`. `cause:"admin_takeover"` 는 총괄에게 빼앗긴 앞 조종권자 연결에 가는 한 frame 에만 붙는다 | 바뀔 때 |
+| `lease.requested` | `{robot, request_id, requester:{display_name, role}, expires_at, route}`. `route`(`"OWNER"`\|`"ADMIN"`, 11/29 D11)는 이 화면이 왜 묻는가: `OWNER` 그 로봇 담당자, `ADMIN` 총괄(담당자 미접속, 총괄이 회수해 쥔 동안, 담당자가 총괄인 로봇). 같은 요청의 `lease.result` `route` 와 같다 | 그 로봇 담당자의 열린 화면에만. 담당자 화면이 없으면 같은 조직 총괄 화면에, 총괄이 회수해 쥔 동안은 그 총괄 화면에만 (요청자 연결 빼고). 받은 화면만 `lease.respond` 로 답한다 |
+| `lease.result` | `{robot, request_id, result: "ACCEPTED"\|"DECLINED"\|"TIMEOUT"\|"CANCELED", error?, route?}`. 정지 확인 실패([02 F-TO-04](02-FUNCTIONAL-SPEC.md#f-to-04-조종권-요청-sf-05sf-08--확정--제안-보완) 넘김 순서 4)는 `CANCELED` + `error:"STOP_CONFIRM_FAILED"`. `route`(`"OWNER"`\|`"ADMIN"`, 11/29 S10)는 누가 답했는가: `OWNER` 그 로봇 담당자, `ADMIN` 총괄(담당자 미접속, 총괄이 회수해 쥔 동안, 담당자가 총괄인 로봇. 총괄 권한이 담당보다 먼저다). 그 요청의 `lease.requested` `route` 와 같고 `ACCEPTED`·`DECLINED` 에만 온다. `TIMEOUT`·`CANCELED`(요청 취소, 회수로 거둔 요청, 정지 확인 실패)에는 답한 사람이 없어 빠진다. 없는 옛 frame 도 유효하다 | 요청자·조종권자에게 |
+| `run` | `{run_id, robot, status, progress, current_step, wait: null\|"FLOOR_CONFIRM"\|"OPERATOR_CONFIRM"}` | 바뀔 때 |
 | `event` | 사건 객체(§8) | 생길 때(권한 범위만) |
 | `notify` | 알림 | 생길 때 |
 | 이진 | `[1바이트 종류(1=rgb,2=depth,3=lidar)][16바이트 robot UUID][8바이트 시각 ms][내용]` | 구독 때 |
@@ -500,7 +579,7 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 | t | 본문 | 빈도 |
 |---|---|---|
 | `hello` | `{proto:"fh-agent/1", agent_version, robot_model, firmware, devices:[…], map_versions:[sha256…], last_floor_id, latched, stop_gen, lease_id, run:{run_id, status, step, wait_reason?}|null}` | 연결 직후 1회(3 s 안). 서버는 이것으로 실행·조종권을 맞춘다([04 §3.2](04-ARCHITECTURE.md#32-연결-끊김-처리) 재연결) |
-| `state` | `{pose:{floor_id,x,y,yaw,confidence}, speed, battery:{soc,voltage?}, latched, stop_gen, stop_ref, applied:[vx,vy,wz], mode:"USER"|"RUN"|"FREE", devices_changed?}`. 측정 전 값(pose 각 칸·speed·soc)은 `null`. `stop_ref` 는 §10.5 | 10 Hz, 그리고 `lease`·`stop`·`unlock` 을 적용한 직후 |
+| `state` | `{pose:{floor_id,x,y,yaw,confidence}, speed, battery:{soc,voltage?,minutes_left?}, latched, stop_gen, stop_ref, applied:[vx,vy,wz], mode:"USER"|"RUN"|"FREE", devices_changed?, field_gate?}`. `minutes_left` 는 남은 분 (정수 0~1440, 모름·잘못된 값은 `null`, 실기는 모형이 없어 `null`). `field_gate` 는 현장 승인 관문이 있는 실기 에이전트만 `OPEN`/`CLOSED`, 관문 없음·모름은 `null`. 측정 전 값(pose 각 칸·speed·soc)은 `null`. `stop_ref` 는 §10.5 | 10 Hz, 그리고 `lease`·`stop`·`unlock` 을 적용한 직후 |
 | `ping` | `{}` | 서버 `ping` 에는 `state` 또는 `ping` 으로 응답한다(10 Hz `state` 가 응답을 겸함) |
 | `event` | `{code, severity, robot_at|null, data}` (서버가 문장을 만든다) | 생길 때. 끊김 중 쌓은 것은 재연결 때 순서대로. 끊긴 동안의 재시도 사건은 하나로 묶는다(§10.3 규칙 11) |
 | `run.update` | `{run_id, status, step, progress, path_deviation_m?, fail_code?}` | 바뀔 때 |
@@ -521,7 +600,7 @@ P1-B의 `phone.revoke`/`phone.revoke.ack`는 현재 구현 프로토콜 `fh-agen
 | `phone.revoke` | `{seq:1..2^53-1,items:[{jtis:[UUID…],until:UTC초} 또는 {sub:UUID,device?:UUID,until:UTC초}]}`. seq는 영속·로봇별 멱등 식별자, items1~16·jtis1~64, 프레임4KiB 이하 | 출입증 무효화만(§13.7). 인증된 링크, 재접속 시 유효 목록 전부 재전송 |
 | `lease` | `{lease_id|null, holder_type:"USER"|"RUN:<run_id>"|null}` | 현재 조종권. `null` 이거나 값(lease_id·holder·run_id)이 바뀌면 받는 즉시 0 명령 + 입력 폐기, 그 뒤 옛 lease 의 cmd 거부. 형식은 §10.3 규칙 1 |
 | `ping` | `{t_server}` | 1 s 마다. 에이전트의 끊김 판정·유예 시계 기준([04 §3.2](04-ARCHITECTURE.md#32-연결-끊김-처리)) |
-| `cmd` | `{lease_id, seq, axes, t_server}` | 화면 입력 전달 |
+| `cmd` | `{lease_id, seq, axes, t_server}` (시뮬 로봇만 `user_id`, `display_name?` 더함) | 화면 입력 전달. 시뮬 (데모 Hub) 은 중계기가 서버 USER lease 주인으로 Hub 를 잡고 폰과 같은 Hub cmd 로 넣는다. 값은 화면 SI 그대로 (서버는 조직 `sim_max_vx` · `sim_max_vy` · `sim_max_wz` 상한으로 검사, 위 끝은 teleop `SIM_CEILING` vx ±1.5 · vy ±0.5 · wz ±1.2, Hub 는 `SIMULATION_LIMITS` 로 자르기만). 임무 실행 중 · 폰이 Hub 를 쥐면 버리고, seq 역행 · 형식 오류는 중계기 입력만 0 + 새 중립 (2026-11-29, ADR-002 §5.1) |
 | `stop` | `{by_user_id|null, stop_ref}` | 즉시 0 명령 + 잠금. `stop_ref` 는 로봇마다 1 씩 늘리는 정수(1~2^53-1), §10.5 |
 | `unlock` | `{lease_id, stop_gen}` | 잠금 해제 요청 |
 | `streams` | `{rgb:bool, depth:bool, lidar:bool, map:bool}` | 영상 켜기/끄기 |
@@ -565,6 +644,8 @@ P1-B의 `phone.revoke`/`phone.revoke.ack`는 현재 구현 프로토콜 `fh-agen
 4. `stop_ref` 가 상한 2^53-1 에 닿으면 그 값으로 확인된 조종권은 한 번 줄 수 있다. 그 뒤의 STOP 은 같은 상한값을 다시 실어 계속 보내되, 그 값으로 새 조종권은 주지 않는다(`lease.result` `CANCELED` + `error:"STOP_REF_EXHAUSTED"`). 다시 주려면 중재기를 새로 띄워야 한다.
 5. 서버와 에이전트는 이 계약을 함께 갱신한다. `stop_ref` 를 돌려주지 않는 옛 에이전트는 새 서버에서 정지 확인을 통과하지 못한다.
 - 여기서 확인하는 것은 메시지 사이의 인과(그 STOP 을 적용했다는 보고)다. 몸이 실제로 섰는지(속도 0·정지 거리)는 아니다.
+- `field_gate=CLOSED`이면 STOP이 로봇에 가지 않는다. `latched=true`에 `applied`가 비었거나 0이라는 것만으로 정지 출력을 뜻하지 않는다. 관문이 닫힌 에이전트는 STOP 을 받아도 로봇 출력(StopMove 포함)을 내지 않는다. 웹 문구: 조종 준비 「현장 승인이 닫혀 있어 앱 정지가 로봇에 가지 않습니다. 리모컨으로 멈추세요」, STOP 한 줄 「현장 승인이 닫혀 정지가 로봇에 가지 않음 · 리모컨으로 멈추세요」
+- 에이전트가 없을 때 누른 STOP 은 큐에 넣지 않는다. 에이전트가 다시 붙으면 서버가 연결 STOP (cause `agent_connected`, `stop_ref` +1) 을 보내고, 로봇은 잠긴 채 시작한다. 앞서 누른 STOP 이 나중에 전달되지는 않는다. 관문이 열린 채 붙으면 이 연결 STOP 이 같은 결과 (잠김 · 출력 0) 를 낸다. 관문이 닫힌 채 붙으면 연결 STOP 도 로봇 출력으로 이어지지 않고, 에이전트는 `stop_ref` 0 을 보고한다. 화면 상태에는 `stop_ref` 가 없으므로 화면은 `stop_applied` (서버가 보낸 마지막 `stop_ref` 를 에이전트가 적용했다고 보고하면 true, 관문 닫힘 등 다른 잠금이면 false) 와 `latched` · `field_gate` 로 이것을 안다. 사람 STOP 의 «로봇 정지 확인» 은 `stop_applied=true` 일 때만 보인다. `applied` 가 비어 있는 것은 `field_gate=OPEN` 일 때만 멈춤 출력으로 읽는다.
 
 ---
 
@@ -585,6 +666,15 @@ P1-B의 `phone.revoke`/`phone.revoke.ack`는 현재 구현 프로토콜 `fh-agen
 ## 12. 변경 이력
 | 판 | 날짜 | 내용 |
 |---|---|---|
+| 0.29 | 2026-11-29 | 지도 탭 표시 칸 (u7_1): 장소 `region` · `scan_plan` · `sort_order` (`/sites` 정렬), 판 `point_count` · `area_m2` · `origin_kind` · `label` · `captured_on` + `PATCH /map-versions/{id}/meta`, 실측 판 3D `PUT /map-versions/{id}/model` (§5, alembic 0042) |
+| 0.28 | 2026-11-28 | 팀장 22:22: 총괄 강제 가져오기 (`lease.take`, cause `admin_takeover`, 앞 조종권자 `lease.cause`), 총괄도 `lease.respond` 로 승인 · 거절, `lease.requested` 를 총괄 화면에도 (§9.2 · §9.3). 0.27 과 합치며 `admin_takeover` 도 `HOLD_CAUSES` (서기만, 잠금 풀지 않음) |
+| 0.27 | 2026-11-28 | 19:24 팀장: 정상 넘김 STOP 은 잠그지 않음 (`HOLD_CAUSES`, 계약 `AgentLockCause` 에 `scheduled_run` · `run_paused`), 넘김 확인은 잠김 대신 0 출력, 예약 미리 풀기 (`FH_SCHEDULE_PRE_UNLOCK`) 지움. `run.control` resume 에 `resume_from` (선택, 재개 지점 순번) · 사건 `RUN_WAYPOINT_SKIPPED` (`MANUAL_CONTROL` · `OPERATOR_SELECTED`), 건너뛴 단계는 SKIPPED. 자세한 것은 `apps/contracts/README.md` «일정» · PRD SF-02 · SF-07 |
+| 0.26 | 2026-11-28 | Codex 검토 (#537): `run.*` reply 는 보낸 뒤 · `RUN_NOT_DELIVERED`, 보내기 앞 배정 재확인, 데모 화면 끊김 즉시 회수, 늦은 unlock 의 `stop_gen` 확인 (§6.5) |
+| 0.25 | 2026-11-28 | 10:58: 실기 칸 예약 실행 안 함 (`REAL_ROBOT_SCHEDULE_DISABLED`, 설정 하나 기본 꺼짐), 시뮬은 확정한 사람이 잠금 해제를 미리 누른 것으로 봄 (조종권을 놓으며 생긴 잠금만, `SCHEDULE_PRE_UNLOCK`). 자세한 것은 `apps/contracts/README.md` «일정» |
+| 0.24 | 2026-11-28 | #542 R5: §6.5 일시정지 · RUN 이 쥔 run 은 담당 누구나 lease_id 없이 pause, USER 는 쥔 화면만, 모든 pause 사건 `RUN_PAUSE_REQUESTED`. 예약 실행은 잠긴 로봇을 풀지 않음 (`SKIPPED STOP_LATCHED`) |
+| 0.23 | 2026-11-28 | 일정 칸 예약 실행: CONFIRMED 칸 시각에 서버가 §6.5 `run.start` 를 같은 관문으로 보냄 (RUN holder lease · 칸 run_state · 한 번만). 자세한 것은 `apps/contracts/README.md` «일정» |
+| 0.22 | 2026-11-28 | 웹 시뮬 탭 요청: §13 PhoneState · LEASE_HELD reply 에 `holder_type` · `holder_name`, PhoneHello 선택 `display_name`, 에이전트 `unlock.display_name` |
+| 0.21 | 2026-11-28 | 팀장 05:09 · 05:14: §6.5 실행 명령을 화면 → 서버 → 에이전트 실시간 길 (`run.start` · `run.control`) 로, 데모도 같은 길, 서버 길 이어 가기 증명, 폰 직결은 서버 장애 때 정지 · 끝 길 |
 | 0.19 | 2026-10-25 | ADR-003 ⑤ 후속 계약(§13.10): 고정 시나리오 자료 참조·직결 run 프레임·단일 층·3초 감시 제안·같은 화면 재개·에이전트 보고/영속 기록·구현 분할. 현재 미구현과 제품 결정을 구분 |
 | 0.1 | 2026-10-19 | 최초 작성 |
 | 0.2 | 2026-10-19 | PR #3 검토 1·2차 반영 (deadman 현재 동작·감시 모드 분리·연결 끊김 기준·기록 범위·에이전트 REST·ID·판 충돌 범위 등) |
@@ -840,6 +930,7 @@ state는 §10과 같은 이름·뜻의 `battery:{soc,voltage?}`, `pose:{floor_id
 |---|---|
 | `robot`, `controller`, `controller_device` | 로봇·현재 조종자 사용자·기기 UUID. 예약 중에도 사용자/기기를 보이며 없으면 null |
 | `controller_connected`, `lease_id` | 살아 있는 조종자 연결 여부. lease_id는 그 연결에만 보이고 나머지는 null. 예약은 연결/lease가 아님 |
+| `holder_type`, `holder_name` | 누가 Hub 를 쥐었나 (11/28, 필수 · null 가능). `USER`: 폰 직결 조종자 (이름은 hello 의 선택 `display_name`) 또는 서버 중계 뒤의 사람 (이름은 서버 `unlock.display_name`). `RUN`: 예약 실행의 RUN lease, 이름 null. 아무도 없으면 둘 다 null, 이름을 모르면 null. `LEASE_HELD` 거절 reply 에도 같은 두 칸 |
 | `stop_ref` | **폰 state에 한해** Hub가 생성한 로컬 STOP 확인 카운터다. 폰의 요청 ID나 서버의 ref가 아니다. Observer가 서버에 보내는 §10.5 stop_ref는 서버의 마지막 유효 ref만 돌려주며 없거나 서버가 재접속하면 0이다 |
 | `stop_requested`, `posture:{z,tilt_deg,fallen,body_still}`, `velocity:[vx,vy,wz]` | 신선한 로컬 bridge 피드백. 오래되면 각 값 null |
 | `echo:{id,client_time_ms,agent_time_ms}|null` | 마지막 앱 ping의 ID·폰 시각·에이전트 수신 UTC ms. 폰이 수신 시 RTT를 계산하며 서로 다른 시계의 단방향 지연으로 추정하지 않음 |
@@ -920,8 +1011,8 @@ URL·쿠키·로그·감사 사건·DB에 토큰/서명을 넣지 않는다. 화
 
 - `surface` 기본값은 `phone`이다. PC 시뮬 화면은 반드시 `pc`를 요청한다.
   `pc`는 로봇의 서버 `simulation` 값이 정확히 `True`가 아니면 control·view 모두
-  403 `WEB_SIM_ONLY`다. PR #95 총괄 실기 출입증 403 `ADMIN_NO_REAL_CONTROL`은
-  기존 권한 검사에서 그대로 유지한다. 서버가 허용해도 에이전트는 서명된 `surface`와
+  403 `WEB_SIM_ONLY`다. 이 관문은 총괄에게도 같고, 총괄도 phone 실기 출입증을 받는다
+  (운영 결정 2026-11-28, PR #95의 총괄 실기 출입증 403 `ADMIN_NO_REAL_CONTROL`은 폐지). 서버가 허용해도 에이전트는 서명된 `surface`와
   **자기 기동 때 명시한 simulation 설정**을 다시 확인한다. PC는 hello·조종권·조종을
   거부하며 STOP·조종권 반납은 이 관문으로 막지 않는다. 직결 `run.*`는 아직 지원하지
   않아 실행되지 않는다(ADR-003 ⑤ 후속). PC도 같은 Session·deadman 0.3 s를 쓴다.
@@ -1138,6 +1229,9 @@ namespace, tf_prefix, command_topic, launcher, `expires_at`(UTC 기한, 옛 관�
 `remaining_s`(관리자 단조 시계 기준 남은 정수 초, 옛 관리자면 null)을 싣는다. `state=PREPARED,launcher=fake`는
 가짜 launcher의 계약 시험 결과이고 접속 가능한 로봇이 아니다. `RUNNING,native-single`은
 네이티브 에이전트 listener가 열린 결과이며 §13.6·ADR-002 §8 성능 통과를 뜻하지 않는다.
+`RUNNING,mujoco-local`은 로컬 전용 `FH_SIM_LOCAL_BACKEND=mujoco` 의 헤드리스 MuJoCo 에이전트가
+서버 에이전트 WS 인증 연결을 연 결과다. 이 에이전트는 폰 직결 listener 가 없어 `agent_address` 로는 붙지 않는다.
+자식이 끝나면 `ERROR` 로 바뀌며 DELETE 로 정리한다.
 
 시뮬 수명은 `FH_SIM_RUNTIME_SECONDS` 한 설정으로 기본1800초(30분), native는300..3600초,
 fake는5..3600초까지 허용한다. 월드 준비를 요청한 시점부터 계산하며 준비 시간도 포함한다.
@@ -1186,6 +1280,10 @@ timeout·본문/프로토콜 오류만으로 «관리자 꺼짐»이라고 단�
 `SIM_DISABLED` 설정 누락은 «시뮬 관리자 연결 설정이 없습니다. 관리자에게 설정을 요청하세요.»로 구별한다.
 슬롯 사용 중 안내는 남은 다른 슬롯이 있을 때만 «다른 슬롯»을 제안하며,
 STOP·기존 정리 동작·불확실한 슬롯의 소유 확인을 유지한다.
+`GET /simulation/worlds`의 `available_slots`는 출입증 키가 준비된 슬롯 중 아직 DB 행이 없거나,
+현재 조직에서 보관되지 않은 `IDLE` 시뮬 행이며 소유자가 없는 슬롯의 UUID 목록이다.
+기존 `slots`는 보관 슬롯을 뺀 설정 목록으로 유지한다. 화면은 `available_slots`를 시작 후보로 쓰고,
+목록이 비었으면 시작 요청을 보내지 않는다. 조회와 시작 사이의 선점과 관리자 수용 한도는 POST가 판정한다.
 
 서버는0014의 `robots.simulation`(기본false)을 중계 등록에서만true로 저장한다. 일반 로봇
 등록/수정 입력은 이 필드를 받지 않는다. offline·메타데이터 갱신·제거 뒤에도 로봇 요약에
@@ -1260,6 +1358,10 @@ SIM_GENERATION_STALE로 거부한다. 이 코드는 확실한 시작 전 거부 
 보낸 요청과 같아야 인정한다. 하나라도 다르거나 빠지면 SIM_RECOVERY_UNPROVEN으로
 owner·세대·hash를 보존한다. 같은 관리자의 부재는 기존 잠금 안에서 세대 취소 영수증을
 남겨 늦은 POST를 막은 경우이며, 기록 UUID 일치·startup_clean일 때만 해제한다(#51).
+만료 정리에서는 동일 관리자가 해당 슬롯·세대의 완료 기록을 보유하고 실패·종료 상태가
+아닐 때 영수증에 `deadline_clean=true`를 줄 수 있다. 서버는 목록의 만료 기록과 DB의
+소유자·세대가 일치하고 DELETE 영수증의 슬롯·세대·nonce·관리자 UUID가 일치할 때
+이 증명으로 해제한다. 시작 자원 경고로 `startup_clean=false`인 경우에도 적용된다.
 다른 관리자가 모르는
 슬롯은 **기록된 UUID와 다른 새 UUID + 시작 시 unit 0·domain93/DDS 0·자원 통과 +
 해당 슬롯 부재 + 이후 관리자 실패/종료 없음**을 모두 확인해야 IDLE로 해제한다.
@@ -1267,7 +1369,10 @@ owner·세대·hash를 보존한다. 같은 관리자의 부재는 기존 잠금
 
 목록 `SimRobotList.cleanup`은 DB에는 소유가 있으나 관리자 목록에서 같은 owner·generation을
 확인할 수 없는 슬롯(`robot_id,owner_id,generation,can_recover`)이다. 관리자 꺼짐·응답 오류에도
-현재 권한 범위의 DB 정리 대상을 반환하며 목록 조회 자체는 슬롯을 해제하지 않는다.
+현재 권한 범위의 DB 정리 대상을 반환한다. 목록에서 사라졌다는 사실만으로 슬롯을 해제하지 않는다.
+관리자 만료 완료 기록의 소유자와 세대가 일치하면 서버는 기존 DELETE 증명 경로로 해제한다.
+첫 응답을 확인하지 못한 `STOPPING` 슬롯은 같은 완료 기록이 남아 있는 동안 백그라운드 감시가
+새 nonce로 다시 증명을 요청한다. 완료 기록이 없으면 소유자 또는 총괄이 DELETE로 정리를 요청할 수 있다.
 `manager_error`는 정상 조회 시 null, 미설정이면 SIM_DISABLED, 연결·응답 오류면
 SIM_UNAVAILABLE이다. 오류 시 앱은 이전 시뮬 잔여로 단정하지 않고 관리자 꺼짐/설정·연결
 확인 안내와 «관리자가 내 시뮬 자리를 확인하지 못했습니다.»를 보이며 정리 버튼을 유지한다.
@@ -1507,8 +1612,8 @@ F-MS-06의 우선순위(STOP_LATCHED 등)를 유지한다.
   `run_cancel=true`를 검증한다. 서버는 발급 때 현재 조직·로봇 담당/총괄 권한을 확인한다.
   원 실행 화면은 기존 권한으로도 취소할 수 있다. 이 안전 축소 요청에는 lease 취득,
   screen_id·resume_token·unlock·중립을 요구하지 않으며 RUN_ACTIVE로 막지 않는다.
-  다른 화면의 pause/resume·조종권 획득은 허용하지 않는다. 실기의 PC 연결 금지와
-  총괄의 실기 조종 금지는 유지한다(실기 취소는 phone의 view+취소 권한으로만).
+  다른 화면의 pause/resume·조종권 획득은 허용하지 않는다. 실기의 PC 연결 금지는
+  총괄에게도 같게 유지한다(실기 취소는 phone의 view+취소 권한으로만). 총괄도 실기를 조종한다(운영 결정 2026-11-28).
   에이전트 적용 뒤 `CANCELED`, `fail_code=OPERATOR_ABORT`와 0·목표 취소·잠금 유지,
   RUN holder/활성 실행 해제·서버 기록을 한 종료 전이로 처리한다. 종료 후에는 RUN_ACTIVE로
   새 run_id를 막지 않지만 STOP 확인·명시 해제·중립 등 새 실행의 안전 관문은 필요하다.
@@ -1614,8 +1719,8 @@ F-MS-06의 우선순위(STOP_LATCHED 등)를 유지한다.
 ### 13.11 총괄 정지 요청과 상태 요약 (ADR-002, FIX-1029)
 
 전체 스위치가 꺼진 실기(`simulation != true`)의 서버 WS 조종권·명령·잠금 해제·STOP 및 REST
-`POST /robots/{id}/stop` 중계는 거부한다. §3.1의 전체 스위치·담당·연결을 갖춘 실기 수동 조종은 그 절의 예외를 따른다. 운영자는 `PHONE_DIRECT_REQUIRED`, 총괄은
-기존 `ADMIN_NO_REAL_CONTROL`을 받는다. 서버의 시작·끊김·기록 장애에 따른 내부 제어
+`POST /robots/{id}/stop` 중계는 거부한다. §3.1의 전체 스위치·담당·연결을 갖춘 실기 수동 조종은 그 절의 예외를 따른다. 운영자와 총괄 모두
+`PHONE_DIRECT_REQUIRED`를 받는다(운영 결정 2026-11-28, `ADMIN_NO_REAL_CONTROL` 폐지). 서버의 시작·끊김·기록 장애에 따른 내부 제어
 발신도 전체 스위치가 꺼진 실기로 보내지 않는다. 시뮬의 기존 중계 경로와 에이전트의 구형 수신 STOP 방어는 유지한다.
 
 총괄은 `POST /api/v1/robots/{robot_id}/stop-requests`에 `{request_id: UUID}`를 보낸다.
@@ -1652,6 +1757,8 @@ Core 잠금·출력 0을 확인한 때 `STOP_REQUEST_APPLIED` 사건을 서버�
 | 필드 | 뜻 |
 |---|---|
 | `last_state_received_at` | 이 서버가 마지막으로 유효한 로봇 state를 받은 UTC. 아직 못 받았거나 서버 재시작 후 모르면 null |
+| `status_since` | 서버가 지금 `status` 값을 이 에이전트 연결에서 처음 받은 UTC(서버 시계). 같은 status가 이어지면 그대로, 바뀌면 그 state를 받은 시각. 재연결 뒤에는 다시 붙은 뒤 첫 state부터 새로 센다(끊긴 동안은 채우지 않음). `status`가 비는 경우(state가 신선하지 않음·가려짐)는 null. 연결은 유지된 채 state만 3초 넘게 끊겼다가 같은 status로 돌아오면 끊기기 전 시각이 그대로 다시 나온다(그 사이 API 값은 null) |
+| `latch_reason` | 정지 잠금을 처음 건 까닭. 에이전트 state의 `latch_cause`(잠근 원인 이름, 소문자·숫자·`_` 64자 이하, 풀리면 null)를 서버가 `BOOT`·`USER_STOP`·`FALL`·`LINK_LOST`·`DEVICE_FAULT`·`POLICY`·`LEASE_END`·`OTHER` 로 바꾼다(표: `apps/server/fh_server/robots.py` `LATCH_REASONS`, 모르는 이름은 `OTHER`). 화면 소켓 `state` 에도 같은 값. `latched` 가 아니거나 옛 에이전트(이름 없음)·state가 신선하지 않음·가려짐은 null. 표시 전용이며 잠금·풀기 판정에 쓰지 않는다 |
 | `state_stale` | 연결이 없거나 마지막 state가 3초보다 오래됐으면 true. 요약만 허용된 다른 담당자의 로봇은 null |
 | `controller`, `controller_device`, `controller_connected` | 신선한 폰/에이전트 보고의 사용자·기기·연결 상태. 오래되거나 가려진 경우 null |
 | `lease` | 연결된 폰 조종자·시각을 사용. 자리 예약은 사용자·기기만 보이고 lease는 null. 폰 보고가 없는 시뮬만 옛 서버 조종권을 대체 근거로 사용 |

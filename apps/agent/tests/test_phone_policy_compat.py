@@ -6,6 +6,7 @@ import subprocess
 
 import pytest
 
+from apps.contracts import teleop
 from apps.contracts.models import PhoneLimits
 from test_phone import h, physical_h
 from foothold_agent.safety.core import Z
@@ -13,7 +14,16 @@ from foothold_agent.safety.core import Z
 
 @pytest.fixture(scope='module')
 def phone_transform():
-    source = (Path(__file__).resolve().parents[2] / 'web/src/phone.ts').read_text()
+    apps = Path(__file__).resolve().parents[2]
+    source = (apps / 'web/src/phone.ts').read_text()
+    # phone.ts imports stickVelocity from contracts/teleop.ts. Prepend the real teleop.ts from the same
+    # tree, with only its TS types removed by Node's own stripper: that is the shipped formula, not a stub.
+    shared = subprocess.check_output(['node', '--no-warnings', '-e',
+        "process.stdout.write(require('node:module').stripTypeScriptTypes("
+        "require('node:fs').readFileSync(process.argv[1], 'utf8')))", str(apps / 'contracts/teleop.ts')], text=True)
+    shared = re.sub(r'^import [^;]+;\n', '', shared, flags=re.MULTILINE).replace('export ', '')
+    # The one no-op: rt.ts bumpInputs only counts inputs for the screen; no value checked here reads it.
+    shared += '\nfunction bumpInputs() {}\n'
     constants = '\n'.join(re.findall(
         r'export const (?:DEAD|AXIS_LOCK|TURN_ON|NUDGE) = [^;]+;', source))
     # Include velocity's tuning dependencies; keep the shipped default state and
@@ -23,12 +33,13 @@ def phone_transform():
     # Remove only TS annotations/assertions from the extracted source.
     for annotation in (': Partial<Record<keyof typeof TUNE, number>>',
                        ': Partial<OrgSettings> | null', ': typeof tune', ': unknown',
-                       ': Axes', ': PhoneWelcome | null', ': PhoneWelcome', ': number',
+                       ': Axes', ': PhoneWelcome | null', ": PhoneWelcome['limits']", ': PhoneWelcome',
+                       ': TeleopCaps', ': number',
                        ' as const', ' as (keyof typeof TUNE)[]',
                        ' as keyof typeof REAL_CAPS', ' as Record<keyof typeof REAL_CAPS, number>',
                        '<() => void>'):
         functions = functions.replace(annotation, '')
-    script = (constants + '\n' + functions).replace('export ', '')
+    script = shared + (constants + '\n' + functions).replace('export ', '')
 
     def transform(welcome, axes, settings=None):
         program = script + '\nsimTune(' + json.dumps(settings) + ');'
@@ -38,14 +49,25 @@ def phone_transform():
     return transform
 
 
+def contract_full_press(settings, limits):
+    """11/29 single formula: full forward + full turn through contracts/teleop.py, then the robot limits.
+    A missing or invalid field falls back to that field's ceiling (per field), values above it are clipped."""
+    s = settings or {}
+    vx, vy, wz = teleop.stick_velocity([1, 0, 1], teleop.teleop_caps(s, simulation=True), teleop.deadzone(s))
+    clip = lambda v, lo, hi: max(min(0, lo), min(max(0, hi), v)) + 0
+    return dict(vx=clip(vx, limits['vx_min'], limits['vx_max']), vy=clip(vy, limits['vy_min'], limits['vy_max']),
+                wz=clip(wz, limits['wz_min'], limits['wz_max']))
+
+
 def test_actual_phone_transform_uses_validated_sim_tuning(h, phone_transform):
     welcome = h.connect()[2]
     axes = [1, 1, 0]
-    assert phone_transform(welcome, axes) == dict(vx=1.5, vy=0, wz=.5)
-    assert phone_transform(welcome, axes, dict(sim_max_vx=.4, sim_max_wz=.2)) == dict(vx=.4, vy=0, wz=.2)
-    # Invalid settings fall back to the agent limits, as in the shipped simTune.
-    assert phone_transform(welcome, axes, dict(sim_max_vx=-1, sim_max_wz=1)) == dict(vx=1.5, vy=0, wz=.5)
-    assert phone_transform(welcome, axes) == dict(vx=1.5, vy=0, wz=.5)
+    # Expected values come from the Python contract so the test and contracts/teleop.py cannot drift
+    # (11/29 single formula: no settings -> ceiling wz 1.2; bad sim_max_vx -> ceiling 1.5, sim_max_wz 1 kept).
+    for settings in (None, dict(sim_max_vx=.4, sim_max_wz=.2), dict(sim_max_vx=-1, sim_max_wz=1), None):
+        assert phone_transform(welcome, axes, settings) == contract_full_press(settings, welcome['limits'])
+    assert contract_full_press(None, welcome['limits']) == dict(vx=1.5, vy=0, wz=1.2)
+    assert contract_full_press(dict(sim_max_vx=-1, sim_max_wz=1), welcome['limits']) == dict(vx=1.5, vy=0, wz=1)
 
 
 @pytest.mark.parametrize('axes,expected', [([0, 0, 0], dict(vx=0, vy=0, wz=0)),
@@ -62,7 +84,7 @@ def test_actual_phone_physical_velocity_ignores_sim_tuning(physical_h, phone_tra
 
 @pytest.mark.parametrize('pressed', [[.05, 0, 0], [0, .1, 0], [0, 0, .05],
                                     [-.05, 0, 0], [0, -.1, 0], [0, 0, -.05]])
-def test_actual_phone_pressed_input_cannot_clear_deadman_neutral(h, phone_transform, pressed):
+def test_actual_phone_pressed_input_cannot_clear_unlock_neutral(h, phone_transform, pressed):
     owner, _, welcome = h.connect()
     assert h.take(owner)['ok']
     h.unlock(owner)
@@ -70,7 +92,15 @@ def test_actual_phone_pressed_input_cannot_clear_deadman_neutral(h, phone_transf
     assert h.cmd(owner, **phone_transform(welcome, [.5, 0, 0]))['applied'][0] > 0
     h.clock.t = .30001
     h.hub.tick()
+    # 12/06 NOLATCH4: 입력 공백으로 섰으면 중립 한 번 뒤에만
     assert h.outputs[-1].velocity == Z and h.hub.session.core.need_neutral
+    assert h.cmd(owner, **phone_transform(welcome, [.5, 0, 0]))['applied'][0] == 0
+    h.cmd(owner, **phone_transform(welcome, [0, 0, 0]))
+    assert h.cmd(owner, **phone_transform(welcome, [.5, 0, 0]))['applied'][0] > 0
+    # The neutral boundary that remains: STOP then unlock needs a real release.
+    h.send(owner, 'stop')
+    h.unlock(owner)
+    assert h.hub.session.core.need_neutral
 
     velocity = phone_transform(welcome, pressed)
     ack = h.cmd(owner, **velocity)
@@ -92,7 +122,9 @@ def test_legacy_input_envelope_and_additive_policy_range(h):
     legacy = dict(vx_mode='continuous', vx_min_moving=.2, vx_min=-.3, vx_max=1.,
                   vy_min=-.3, vy_max=.3, wz_min=-.5, wz_max=.5, commands=[],
                   experimental=['reverse', 'lateral', 'turn_in_place'])
-    assert {key: limits[key] for key in legacy} == {**legacy, 'vx_max': 1.5}
+    # 11/28 envelope opened to the org-settings ceiling (apps/contracts/teleop.py SIM_CEILING)
+    assert {key: limits[key] for key in legacy} == {**legacy, 'vx_min': -1.5, 'vx_max': 1.5,
+        'vy_min': -.5, 'vy_max': .5, 'wz_min': -1.2, 'wz_max': 1.2}
     parsed = PhoneLimits.model_validate(limits)
     assert parsed.policy_velocity_range is None  # no claim that experiments were trained
     assert parsed.requires_forward_motion is False

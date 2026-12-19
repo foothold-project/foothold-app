@@ -36,13 +36,14 @@ def test_authenticated_owner_posture_relay_and_measured_result(trial, seeded):
 
 
 @pytest.mark.parametrize('username', ['admin', 'two'])
-def test_non_owner_and_admin_cannot_send_posture(trial, seeded, username):
+def test_non_owner_denied_and_admin_passes_owner_gate_for_posture(trial, seeded, username):
+    # 운영 결정 2026-11-28: 총괄은 소유 관문을 지나고 다음 관문(연결 없음)에 걸린다.
     rid = seeded['robots']['mine']
     headers = app_token(trial, username)
     with screen(trial, headers) as ws:
         result = reply(ws, send(ws, 'posture', rid, lease_id=str(uuid4()), action='stand_up'))
         assert result['ok'] is False
-        assert result['error']['code'] in ('ADMIN_NO_REAL_CONTROL', 'NOT_ROBOT_OWNER')
+        assert result['error']['code'] == ('NOT_ROBOT_OWNER' if username == 'two' else 'ROBOT_OFFLINE'), result
 
 
 def prepare(relay):
@@ -58,22 +59,36 @@ def prepare(relay):
 
 
 @pytest.mark.parametrize('gate', ['other_connection', 'wrong_lease', 'approval', 'changed',
-    'simulation', 'switch', 'auth', 'owner', 'stale', 'applied', 'input'])
+    'switch', 'auth', 'owner', 'stale', 'applied', 'input'])
 def test_posture_rechecks_all_server_gates(relay, gate):
     realtime, rid, peer, actor, msg = prepare(relay)
     if gate == 'other_connection': actor = replace(actor, connection='other')
     if gate == 'wrong_lease': msg = msg.model_copy(update={'lease_id': uuid4()})
     if gate == 'approval': realtime.field_approved = lambda rid: False
     if gate == 'changed': realtime.robot_changes.add(rid)
-    if gate == 'simulation': peer.simulation = True
     if gate == 'switch': peer.server_drive = False
-    if gate == 'auth': peer.auth_checked = -1
+    if gate == 'auth': peer.auth_checked = realtime.clock() - 10   # 단추 문턱 (2 초) 보다 낡음
     if gate == 'owner': realtime.owner_uncertain = True
-    if gate == 'stale': peer.state_received_at = -1
+    if gate == 'stale': peer.state_received_at = -10   # BUTTON_STATE_MAX_S (2 s) 를 넘는 낡은 상태
     if gate == 'applied': peer.state['applied'] = [.1, 0, 0]
     if gate == 'input': peer.server_drive_axes = (1.5, 0, 0)
     with pytest.raises(LeaseError): realtime.send_posture(rid, actor, msg)
     assert peer.queue.empty()
+
+
+def test_simulation_posture_is_delivered_without_field_approval_or_switch(relay):
+    # 11/29: 시뮬 (MuJoCo) 로봇도 실기처럼 엎드리기 · 일어서기 (mujoco_bridge/posture.py). 걷기 모드와 같은 관문.
+    realtime, rid, peer, actor, msg = prepare(relay)
+    peer.simulation, peer.server_drive = True, False
+    realtime.field_approved = lambda rid: False
+    realtime.send_posture(rid, actor, msg)
+    assert peer.queue._queue[0] == dict(t='posture', request_id='request', lease_id=str(msg.lease_id), action='stand_up')
+    # 시뮬이라도 lease · 인증 · 주인 확인 · 움직임 관문은 그대로
+    realtime.owner_uncertain = True
+    assert realtime.blocked_agent_control(peer, peer.queue._queue[0])
+    realtime.owner_uncertain = False
+    peer.state['applied'] = [.1, 0, 0]
+    with pytest.raises(LeaseError): realtime.send_posture(rid, actor, msg)
 
 
 @pytest.mark.parametrize('transition', ['stop', 'release', 'approval', 'lease'])
@@ -94,3 +109,37 @@ def test_queued_posture_cannot_survive_stop_or_authority_change(relay, transitio
         assert not any(m.get('t') == 'posture' for m in peer.queue._queue)
     else:
         assert realtime.blocked_agent_control(peer, body)
+
+
+def test_lowlevel_simulation_may_stand_up_but_real_lowlevel_only_stands_down(relay):
+    # 11/29 mai 20:08: START 정책 시뮬은 control LOWLEVEL 로 시작한다. 시뮬은 StandDown 키 없이 일어서므로
+    # (mujoco_bridge/posture.py) stand_up 도 넘긴다. 실기 LOWLEVEL 은 지금처럼 엎드리기만.
+    realtime, rid, peer, actor, msg = prepare(relay)
+    peer.simulation, peer.server_drive = True, False
+    peer.state['control'] = 'LOWLEVEL'
+    realtime.send_posture(rid, actor, msg)
+    assert peer.queue.get_nowait()['action'] == 'stand_up'
+    peer.simulation, peer.server_drive = False, True
+    with pytest.raises(LeaseError) as e: realtime.send_posture(rid, actor, msg)
+    assert e.value.code == 'LOWLEVEL_UNSUPPORTED' and peer.queue.empty()
+    realtime.send_posture(rid, actor, msg.model_copy(update={'action': 'stand_down'}))
+    assert peer.queue.get_nowait()['action'] == 'stand_down'
+
+
+@pytest.mark.parametrize('control', ['LOWLEVEL', 'FACTORY'])
+def test_simulation_gates_do_not_depend_on_control(relay, control):
+    # 11/29 mai 20:29: START 시뮬이 LOWLEVEL 로 보고해도 임무 · 걷기 · 동작 관문 결과는 FACTORY 때와 같다.
+    realtime, rid, peer, actor, msg = prepare(relay)
+    peer.simulation, peer.server_drive = True, False
+    realtime.field_approved = lambda rid: False
+    peer.state.update(control=control, latched=False)
+    lease = str(msg.lease_id)
+    assert not realtime.blocked_agent_control(peer, {'t': 'run.start', 'lease_id': lease})
+    assert not realtime.blocked_agent_control(peer, {'t': 'run.control', 'lease_id': lease})
+    realtime.queue_audit = lambda effect: True
+    realtime.send_gait(rid, actor, C.ScreenGait(t='gait', id='g', robot=rid, lease_id=lease, gait='classic'))
+    assert peer.queue.get_nowait()['gait'] == 'classic'
+    for name in ('Sit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet'):
+        action = C.ScreenAction(t='action', id=name, robot=rid, lease_id=lease, action=name)
+        realtime.send_action(rid, actor, action)
+        assert peer.queue.get_nowait()['action'] == name

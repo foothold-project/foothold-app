@@ -1,4 +1,5 @@
 """Simulation pairs: public mutation guards, reversible trash, data repair."""
+import json
 from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
@@ -6,13 +7,14 @@ from uuid import UUID, uuid4
 
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 import pytest
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from apps.contracts.tests.test_terrain import SPEC
 from apps.server.fh_server.models import (Assignment, Building, Event, Floor, MapVersion,
-    Robot, Run, Scenario, ScenarioVersion, Site, Terrain, now)
+    Scenario, Site, Terrain, now)
 from apps.server.fh_server.terrains import identifier
 from .conftest import CONFIG
 from .legacy_approvals import pending_assignment
@@ -102,13 +104,39 @@ def test_used_terrain_pair_cannot_archive(maps, seeded, archive_by):
         engine.dispose()
 
 
+def one(conn, statement, **values):
+    """SQL only: the schema here is an old revision that the current ORM does not match."""
+    return conn.execute(text(statement), values).scalar()
+
+
+def place(conn, org, label, *, purpose='SIM', world=None, provenance='HUMAN', site=None):
+    site = site or one(conn, 'INSERT INTO sites (org_id, name, purpose) VALUES (:org, :name, :purpose) RETURNING id',
+        org=org, name=label, purpose=purpose)
+    building = one(conn, 'INSERT INTO buildings (org_id, site_id, name, sim_world_id) '
+        'VALUES (:org, :site, :name, :world) RETURNING id', org=org, site=site, name=label, world=world)
+    floor = one(conn, 'INSERT INTO floors (org_id, building_id, name, level, provenance) '
+        'VALUES (:org, :building, :name, 1, :provenance) RETURNING id',
+        org=org, building=building, name=label, provenance=provenance)
+    return site, building, floor
+
+
+def sim_site_of(conn, floor):
+    conn.execute(text("UPDATE sites SET purpose='SIM' WHERE id = (SELECT b.site_id FROM buildings b "
+        'JOIN floors f ON f.building_id = b.id WHERE f.id = :floor)'), {'floor': floor})
+
+
+def add_terrain(conn, org, terrain_id, spec):
+    conn.execute(text('INSERT INTO terrains (org_id, id, spec, version) VALUES (:org, :id, CAST(:spec AS jsonb), 1)'),
+        dict(org=org, id=terrain_id, spec=json.dumps(spec)))
+
+
 def test_0027_pairs_repair_archive_preserve_and_audit(maps, seeded, monkeypatch, capsys):
     http, headers, root = maps
     monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', seeded['urls']['migrate'])
     monkeypatch.setenv('FH_FILES_ROOT', str(root))
     config = Config(str(CONFIG))
-    command.downgrade(config, '0026')
-    engine = create_engine(seeded['urls']['migrate'])
+    # Map and scenario rows come from the current API, then the schema goes back to 0026
+    # and the 0026-shaped cases are written with SQL. 0027 then runs on the 0026 schema.
     # C: an uploaded/replaced map with no terrain or world.
     c_site, c_building, c_floor = tree(http, headers)
     c_image = upload(http, headers)
@@ -125,42 +153,41 @@ def test_0027_pairs_repair_archive_preserve_and_audit(maps, seeded, monkeypatch,
     e = put(http, headers, {**SPEC, 'id': 't-e'}).json()
     f = put(http, headers, {**SPEC, 'id': 't-f'}).json()
     paired = put(http, headers, {**SPEC, 'id': 't-paired'}).json()
+    engine = create_engine(seeded['urls']['migrate'])
     try:
-        with Session(engine) as db, db.begin():
+        command.downgrade(config, '0026')
+        with engine.begin() as conn:
             org = seeded['org']
             fixtures = {'C': tuple(UUID(k) for k in (c_site, c_building, c_floor))}
-            db.get(Site, UUID(c_site)).purpose = 'SIM'
+            conn.execute(text("UPDATE sites SET purpose='SIM' WHERE id=:id"), {'id': c_site})
             for label in ('A', 'B', 'H', 'I', 'robot', 'run', 'session', 'REAL'):
-                site = Site(org_id=org, name=label, purpose='REAL' if label == 'REAL' else 'SIM')
-                db.add(site); db.flush()
-                building = Building(org_id=org, site_id=site.id, name=label,
-                    sim_world_id='v5_building' if label == 'H' else 'unpaired-world' if label == 'I' else 'active-world' if label == 'session' else None)
-                db.add(building); db.flush()
-                floor = Floor(org_id=org, building_id=building.id, name=label, level=1,
+                fixtures[label] = place(conn, org, label, purpose='REAL' if label == 'REAL' else 'SIM',
+                    world='v5_building' if label == 'H' else 'unpaired-world' if label == 'I'
+                    else 'active-world' if label == 'session' else None,
                     provenance='SIMULATION' if label == 'H' else 'HUMAN')
-                db.add(floor); db.flush()
-                fixtures[label] = (site.id, building.id, floor.id)
             for fid in (scenario_floor, active_floor, pending_floor):
-                floor = db.get(Floor, UUID(fid))
-                site = db.get(Site, db.get(Building, floor.building_id).site_id)
-                site.purpose = 'SIM'
-            db.get(Floor, UUID(d1['floor_id'])).approved_version_id = UUID(d1['map_version_id'])
-            db.get(Terrain, ('t-e', org)).archived_at = now()
-            floor = db.get(Floor, UUID(f['floor_id']))
-            floor.archived_at = now()
-            db.get(Building, floor.building_id).archived_at = now()
-            db.add(Terrain(org_id=org, id='t-missing', spec={**SPEC, 'id': 't-missing'}, version=1))
-            db.add(Terrain(org_id=org, id='t-invalid', spec={}, version=1))
-            robot = db.get(Robot, seeded['robots']['mine'])
-            robot.last_floor_id, robot.last_floor_source = fixtures['robot'][2], 'HUMAN'
-            sim_robot = Robot(org_id=org, name='synthetic session', model='unitree_go2',
-                agent_token_hash=b'fake', simulation=True, sim_state='RUNNING', sim_world_id='active-world')
-            db.add(sim_robot); db.flush()
-            db.add(Run(id=uuid4(), org_id=org, robot_id=seeded['robots']['theirs'], simulation=True,
-                floor_id=fixtures['run'][2], started_by=seeded['users']['one'], device_id=uuid4(),
-                surface='pc', screen_id=uuid4(), agent_instance_id=uuid4(), status='PAUSED', plan={}))
-            scenario_ids = list(db.scalars(select(Scenario.id)))
-            map_ids = list(db.scalars(select(MapVersion.id)))
+                sim_site_of(conn, fid)
+            conn.execute(text('UPDATE floors SET approved_version_id=:v WHERE id=:f'),
+                dict(v=d1['map_version_id'], f=d1['floor_id']))
+            conn.execute(text("UPDATE terrains SET archived_at=now() WHERE id='t-e' AND org_id=:org"), {'org': org})
+            conn.execute(text('UPDATE floors SET archived_at=now() WHERE id=:f'), {'f': f['floor_id']})
+            conn.execute(text('UPDATE buildings SET archived_at=now() WHERE id=(SELECT building_id FROM floors WHERE id=:f)'),
+                {'f': f['floor_id']})
+            add_terrain(conn, org, 't-missing', {**SPEC, 'id': 't-missing'})
+            add_terrain(conn, org, 't-invalid', {})
+            conn.execute(text("UPDATE robots SET last_floor_id=:f, last_floor_source='HUMAN' WHERE id=:r"),
+                dict(f=fixtures['robot'][2], r=seeded['robots']['mine']))
+            conn.execute(text("INSERT INTO robots (org_id, name, model, agent_token_hash, simulation, sim_state, "
+                "sim_world_id) VALUES (:org, 'synthetic session', 'unitree_go2', 'fake', true, 'RUNNING', 'active-world')"),
+                {'org': org})
+            conn.execute(text("INSERT INTO runs (id, org_id, robot_id, simulation, floor_id, started_by, device_id, "
+                "surface, screen_id, agent_instance_id, status, plan) VALUES (:id, :org, :robot, true, :floor, :by, "
+                ":device, 'pc', :screen, :agent, 'PAUSED', '{}')"), dict(id=uuid4(), org=org,
+                robot=seeded['robots']['theirs'], floor=fixtures['run'][2], by=seeded['users']['one'],
+                device=uuid4(), screen=uuid4(), agent=uuid4()))
+            scenario_ids = set(conn.execute(text('SELECT id FROM scenarios')).scalars())
+            map_ids = set(conn.execute(text('SELECT id FROM map_versions')).scalars())
+        capsys.readouterr()
         command.upgrade(config, 'head')
         with Session(engine) as db:
             for label in ('A', 'B', 'C', 'I'):
@@ -179,8 +206,8 @@ def test_0027_pairs_repair_archive_preserve_and_audit(maps, seeded, monkeypatch,
             assert recovered.archived_at is None and recovered.approved_version_id
             assert (root / db.get(MapVersion, recovered.approved_version_id).image_path).is_file()
             assert db.get(Terrain, ('t-invalid', seeded['org'])).archived_at
-            assert set(db.scalars(select(Scenario.id))) == set(scenario_ids)
-            assert set(db.scalars(select(MapVersion.id))) >= set(map_ids)
+            assert set(db.scalars(select(Scenario.id))) == scenario_ids
+            assert set(db.scalars(select(MapVersion.id))) >= map_ids
             journal = list(db.scalars(select(Event).where(Event.code == 'SIM_PAIR_REPAIRED')))
             assert {e.data['kind'] for e in journal} == {'sites', 'buildings', 'floors', 'terrains'}
             assert all(e.data['migration'] == '0027' and 'before' in e.data and 'after' in e.data for e in journal)
@@ -203,32 +230,73 @@ def test_0027_pairs_repair_archive_preserve_and_audit(maps, seeded, monkeypatch,
             assert http.post(P + f'/trash/{kind}/{key}/restore', headers=headers).status_code == 204
         assert http.get(P + '/scenarios/' + plain_scenario['id'], headers=headers).status_code == 200
     finally:
+        command.upgrade(config, 'head')
         engine.dispose()
 
 
-def test_0027_failed_rebuild_archives_terrain_without_partial_hierarchy(maps, seeded, monkeypatch):
-    from apps.server.fh_server import terrains
-    _, _, root = maps
+def test_0027_failed_rebuild_archives_terrain_without_partial_hierarchy(maps, seeded, monkeypatch, tmp_path):
+    # A real storage failure: the files root is a regular file, so the map folder cannot be made.
+    blocked = tmp_path / 'not-a-directory'
+    blocked.write_text('')
     monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', seeded['urls']['migrate'])
-    monkeypatch.setenv('FH_FILES_ROOT', str(root))
+    monkeypatch.setenv('FH_FILES_ROOT', str(blocked))
     config = Config(str(CONFIG))
-    command.downgrade(config, '0026')
     engine = create_engine(seeded['urls']['migrate'])
     try:
-        with Session(engine) as db, db.begin():
-            db.add(Terrain(org_id=seeded['org'], id=SPEC['id'], spec=SPEC, version=1))
-        def storage_failure(*args, **kwargs):
-            raise OSError('synthetic storage failure')
-        monkeypatch.setattr(terrains, 'publish_terrain_map', storage_failure)
+        command.downgrade(config, '0026')
+        with engine.begin() as conn:
+            add_terrain(conn, seeded['org'], SPEC['id'], SPEC)
         command.upgrade(config, 'head')
         with Session(engine) as db:
             assert db.get(Terrain, (SPEC['id'], seeded['org'])).archived_at
             assert list(db.scalars(select(Site.id))) == []
             assert list(db.scalars(select(Building.id))) == []
             assert list(db.scalars(select(Floor.id))) == []
+            assert list(db.scalars(select(MapVersion.id))) == []
             journal = list(db.scalars(select(Event).where(Event.code == 'SIM_PAIR_REPAIRED')))
             assert len(journal) == 1 and journal[0].data['kind'] == 'terrains'
     finally:
+        command.upgrade(config, 'head')
+        engine.dispose()
+
+
+def test_0026_database_with_terrain_data_upgrades_to_head(maps, seeded, monkeypatch, capsys):
+    """S12 real impact: a 0026 database with terrain data must reach head. Before the freeze,
+    0027 used the current ORM and failed on 0042 sites.region."""
+    _, _, root = maps
+    monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', seeded['urls']['migrate'])
+    monkeypatch.setenv('FH_FILES_ROOT', str(root))
+    config = Config(str(CONFIG))
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        command.downgrade(config, '0026')
+        with engine.begin() as conn:
+            org = seeded['org']
+            add_terrain(conn, org, SPEC['id'], SPEC)  # terrain only: 0027 rebuilds site, building, floor, map
+            place(conn, org, 'old sim map')  # an unpaired SIM map: archived
+            place(conn, org, 'gone world', world='rubble-gone', provenance='SIMULATION')  # 0028 archives
+        capsys.readouterr()
+        command.upgrade(config, 'head')
+        with engine.connect() as conn:
+            assert one(conn, 'SELECT version_num FROM alembic_version') == ScriptDirectory.from_config(config).get_current_head()
+        with Session(engine) as db:
+            floor = db.scalar(select(Floor).where(Floor.org_id == seeded['org'], Floor.terrain_id == SPEC['id']))
+            assert floor.archived_at is None and floor.id == identifier(seeded['org'], SPEC['id'] + '/floor')
+            version = db.get(MapVersion, floor.approved_version_id)
+            assert (root / version.image_path).is_file() and version.provenance == 'SIMULATION'
+            site = db.get(Site, db.get(Building, floor.building_id).site_id)
+            assert site.id == identifier(seeded['org'], 'site') and site.archived_at is None
+            names = {f.name: f.archived_at for f in db.scalars(select(Floor))}
+            assert names['old sim map'] and names['gone world']
+            reasons = {(e.data['migration'], e.data['reason']) for e in
+                db.scalars(select(Event).where(Event.code == 'SIM_PAIR_REPAIRED'))}
+            assert ('0027', 'terrain_only_rebuild') in reasons and ('0027', 'map_only_no_live_pair') in reasons
+            assert ('0028', 'removed_world_no_live_pair') in reasons
+        output = capsys.readouterr().out
+        assert 'SIM_PAIR_0027 in_use_floors_preserved=0' in output
+        assert 'SIM_PAIR_0028 in_use_floors_preserved=0' in output
+    finally:
+        command.upgrade(config, 'head')
         engine.dispose()
 
 
@@ -239,13 +307,14 @@ def test_0027_empty_terrain_building_archived_and_new_save_restores_parents(maps
     monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', seeded['urls']['migrate'])
     monkeypatch.setenv('FH_FILES_ROOT', str(root))
     config = Config(str(CONFIG))
-    command.downgrade(config, '0026')
     engine = create_engine(seeded['urls']['migrate'])
     try:
-        with Session(engine) as db, db.begin():
+        command.downgrade(config, '0026')
+        with engine.begin() as conn:
             # E: archive the last live floor and its empty building, while
             # preserving the shared terrain site for the next save.
-            db.get(Terrain, (SPEC['id'], seeded['org'])).archived_at = now()
+            conn.execute(text('UPDATE terrains SET archived_at=now() WHERE id=:id AND org_id=:org'),
+                dict(id=SPEC['id'], org=seeded['org']))
         command.upgrade(config, 'head')
         with Session(engine) as db:
             floor = db.get(Floor, UUID(old['floor_id']))
@@ -277,6 +346,7 @@ def test_0027_empty_terrain_building_archived_and_new_save_restores_parents(maps
             assert db.get(Floor, UUID(old['floor_id'])).archived_at
             assert db.get(Terrain, (SPEC['id'], seeded['org'])).archived_at
     finally:
+        command.upgrade(config, 'head')
         engine.dispose()
 
 
@@ -333,3 +403,79 @@ def test_0027_ownership_errors_print_and_continue(tmp_path, monkeypatch, capsys)
     monkeypatch.setattr(Path, 'stat', root_failure)
     migration.match_files_owner(root, [png])
     assert 'synthetic root failure' in capsys.readouterr().out
+
+
+# --- reviewer 11/29 (07144548): mutations that survived ---
+
+# Old ORM 0027 (terrains.publish_terrain_map) on SPEC, measured in the one-off old/new comparison.
+SPEC_MAP_SHA256 = '8527df2ff9def66b9db3ef690e499cd09f25afa370b2f48c7211d649eb593228'
+
+
+def test_0027_rebuilt_terrain_map_is_pinned_to_old_bytes(maps, seeded, monkeypatch):
+    _, _, root = maps
+    monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', seeded['urls']['migrate'])
+    monkeypatch.setenv('FH_FILES_ROOT', str(root))
+    config = Config(str(CONFIG))
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        command.downgrade(config, '0026')
+        with engine.begin() as conn:
+            add_terrain(conn, seeded['org'], SPEC['id'], SPEC)
+        command.upgrade(config, 'head')
+        with Session(engine) as db:
+            floor = db.scalar(select(Floor).where(Floor.terrain_id == SPEC['id']))
+            version = db.get(MapVersion, floor.approved_version_id)
+            assert (version.resolution, version.width, version.height) == (.05, 160, 120)
+            assert (version.origin_x, version.origin_y, version.origin_yaw) == (-4, -3, 0)
+            assert version.image_sha256.hex() == SPEC_MAP_SHA256
+            assert __import__('hashlib').sha256((root / version.image_path).read_bytes()).hexdigest() == SPEC_MAP_SHA256
+    finally:
+        command.upgrade(config, 'head')
+        engine.dispose()
+
+
+def test_0027_connector_projection_keeps_mixed_active(maps, seeded, monkeypatch):
+    """Archiving a floor re-projects its building's connectors: matched pair active, kind mismatch inactive."""
+    http, headers, root = maps
+    monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', seeded['urls']['migrate'])
+    monkeypatch.setenv('FH_FILES_ROOT', str(root))
+    config = Config(str(CONFIG))
+    site, building, f1 = tree(http, headers)
+    v1 = save(http, headers, f1, upload(http, headers)).json()['id']
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        command.downgrade(config, '0026')
+        with engine.begin() as conn:
+            org = seeded['org']
+            conn.execute(text("UPDATE sites SET purpose='SIM' WHERE id=:id"), {'id': site})
+            f2, f3 = (one(conn, 'INSERT INTO floors (org_id, building_id, name, level) VALUES (:o, :b, :n, :l) RETURNING id',
+                o=org, b=building, n=n, l=l) for n, l in (('F2', 2), ('F3', 3)))
+            def link(cid, pair, kind, x):
+                return {'id': cid, 'kind': kind, 'pair_floor_id': str(pair), 'x': x, 'y': 2.0, 'yaw': .5}
+            for floor, connectors in ((f1, [link('c1', f2, 'STAIRS', 1.0), link('c2', f2, 'STAIRS', 1.5),
+                                            link('c3', f3, 'STAIRS', 2.0)]),
+                                      (f2, [link('c1', f1, 'STAIRS', 3.0), link('c2', f1, 'ELEVATOR', 3.5)])):
+                version = one(conn, 'INSERT INTO map_versions (org_id, floor_id, number, upload_id, status, image_path, '
+                    'image_sha256, width, height, resolution, origin_x, origin_y, origin_yaw, features, reason, source, '
+                    'created_by) SELECT org_id, :f, 50, upload_id, status, image_path, image_sha256, width, height, '
+                    'resolution, origin_x, origin_y, origin_yaw, CAST(:features AS jsonb), reason, source, created_by '
+                    'FROM map_versions WHERE id=:v RETURNING id', f=floor, v=v1, features=json.dumps(
+                    {'zones': [], 'waypoints': [], 'connectors': connectors, 'edits': []}))
+                conn.execute(text('UPDATE floors SET approved_version_id=:v WHERE id=:f'), dict(v=version, f=floor))
+            # F1 and F2 are in use (robots stand there) and stay; F3 is unused and gets archived.
+            for robot, floor in (('mine', f1), ('theirs', f2)):
+                conn.execute(text("UPDATE robots SET last_floor_id=:f, last_floor_source='HUMAN' WHERE id=:r"),
+                    dict(f=floor, r=seeded['robots'][robot]))
+        command.upgrade(config, 'head')
+        with engine.connect() as conn:
+            assert one(conn, 'SELECT archived_at IS NOT NULL FROM floors WHERE id=:f', f=f3)
+            rows = list(conn.execute(text('SELECT kind, floor_a_id, floor_b_id, a_pose, b_pose, active '
+                'FROM floor_connectors WHERE building_id=:b ORDER BY active'), {'b': building}))
+        assert [r.active for r in rows] == [False, True]
+        inactive, active = rows
+        assert {active.floor_a_id, active.floor_b_id} == {UUID(f1), f2} and active.kind == 'STAIRS'
+        assert {active.a_pose['x'], active.b_pose['x']} == {1.0, 3.0}
+        assert inactive.b_pose is None and f3 not in (inactive.floor_a_id, inactive.floor_b_id)
+    finally:
+        command.upgrade(config, 'head')
+        engine.dispose()

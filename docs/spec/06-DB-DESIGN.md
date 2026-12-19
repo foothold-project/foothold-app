@@ -80,7 +80,7 @@ erDiagram
 |---|---|---|
 | id | uuid PK | |
 | name | text | |
-| settings | jsonb | 기준값: `battery_low_pct`(20), `run_min_battery_pct`(30), `deviation_m`(1.5), `lease_request_timeout_s`(10), `link_loss_wait_s`(30). 읽기·고치기는 [05 `/org/settings`](05-API-SPEC.md#8-기록알림) |
+| settings | jsonb | 기준값: `battery_low_pct`(20), `run_min_battery_pct`(30), `deviation_m`(1.5), `lease_request_timeout_s`(10), `link_loss_wait_s`(30), `show_demo_label`(true), `busy_hours`([]), `dup_inspect_min`(240), `clip_retention_days`(30). 읽기·고치기는 [05 `/org/settings`](05-API-SPEC.md#8-기록알림) |
 | created_at | timestamptz | |
 
 **users**
@@ -164,6 +164,8 @@ erDiagram
 | expires_at | timestamptz | start 이후10분, 다음 start 때 만료 행 삭제 |
 | claimed_by, robot_id | uuid NULL | 같은 조직 사용자·로봇의 복합 FK, 행 잠금으로 claim·confirm·poll 직렬화. 같은 serial의 담당 본인 재연결이면 기존 robot_id를 참조하고 토큰 교체 |
 | consumed | bool | 자격을 한 번만 전달했는지 |
+
+**pairing_offers** (이관0038, u08 폰 QR): `id`, `org_id`, `created_by`(같은 조직 사용자 복합 FK), `code_hash bytea UNIQUE`(24자 code SHA-256, 원문 없음), `expires_at`(5분), `state`(`WAITING`·`READ`·`PAIRED`·`EXPIRED`·`FAILED` CHECK), `robot_serial NULL`, `pairing_id NULL`(pairings FK, 삭제 시 NULL), `robot_id NULL`. 비밀·키 열은 없다. 로봇이 읽으면 pairings 행을 따로 만들어 기존 confirm·poll로 키를 전달한다. 새 offer 때 하루 지난 행을 지운다. 앱 계정 SELECT/INSERT/UPDATE/DELETE, 읽기 계정 SELECT.
 
 **pairing_rates**: `(org_id,key_hash,window_start)` 복합 PK, `count integer`. 실제 연결 IP·사용자별 start/claim 시도를10분 창으로 집계한다. 원래 식별값은 저장하지 않고 실패 응답 전에도 카운터를 commit한다. 앱 DB 계정에 두 표의 SELECT/INSERT/UPDATE/DELETE, 읽기 계정에 SELECT만 부여한다. 로봇 승인 사건은 기존 append-only events를 쓴다.
 

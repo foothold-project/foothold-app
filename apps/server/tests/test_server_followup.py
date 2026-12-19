@@ -36,8 +36,9 @@ def test_requester_cancel_closes_both_dialogs_and_blocks_late_grant(client, seed
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
     rid = str(seeded['robots']['mine'])
-    own, admin = app_token(client), app_token(client, 'admin')
-    with agent(client, seeded) as ag, screen(client, own) as holder, screen(client, admin) as requester, screen(client, admin) as other_tab:
+    # 요청자는 비담당 운영자, 답하는 쪽은 총괄 (팀장 11/29 18:04). 총괄이 쥐면 그 총괄 화면에 묻는다.
+    own, other = app_token(client, 'admin'), app_token(client, 'two')
+    with agent(client, seeded) as ag, screen(client, own) as holder, screen(client, other) as requester, screen(client, other) as other_tab:
         lease = take(holder, ag, rid)
         assert reply(requester, send(requester, 'lease.request', rid))['ok']
         req = receive(holder, 'lease.requested')
@@ -78,8 +79,8 @@ def test_request_cancel_survives_archive_admission_closed(client, seeded, rt, mo
         db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
     rid = str(seeded['robots']['mine'])
-    with agent(client, seeded) as ag, screen(client, app_token(client, 'one')) as holder, \
-            screen(client, app_token(client, 'admin')) as requester:
+    with agent(client, seeded) as ag, screen(client, app_token(client, 'admin')) as holder, \
+            screen(client, app_token(client, 'two')) as requester:  # 답하는 쪽은 총괄 (11/29 18:04)
         lease = take(holder, ag, rid)
         assert reply(requester, send(requester, 'lease.request', rid))['ok']
         req = receive(holder, 'lease.requested')
@@ -241,8 +242,17 @@ def test_archived_robot_name_reuse_preserves_ids_history_and_active_uniqueness(c
     pending = client.post('/api/v1/pairing/start', json={
         'model': 'unitree_go2', 'robot_serial': '1-102'}).json()
     assert client.post('/api/v1/pairing/claim', headers=owner, json={'code': pending['code']}).status_code == 200
-    assert client.post('/api/v1/pairing/' + pending['pairing_id'] + '/confirm',
-        headers=owner, json={'name': 'reusable'}).status_code == 409
+    # 5ee8d9b2e (팀장 12/05 18:11): 활성 이름과 겹치는 등록은 막지 않고 꼬리 -<pairing id 앞 4> 를 붙인 새 로봇
+    third = client.post('/api/v1/pairing/' + pending['pairing_id'] + '/confirm',
+        headers=owner, json={'name': 'reusable'})
+    assert third.status_code == 200
+    third_id = third.json()['id']
+    assert third_id not in (old, new_id)
+    with DBSession(client.app.state.engine) as db:
+        assert db.get(Robot, UUID(third_id)).name == 'reusable-' + UUID(pending['pairing_id']).hex[:4]
+        assert db.get(Robot, UUID(new_id)).name == 'reusable'
+        active = db.scalars(select(Robot.id).where(Robot.name == 'reusable', Robot.archived_at.is_(None))).all()
+        assert [str(x) for x in active] == [new_id]
     assert client.patch(f"{path}/{seeded['robots']['mine']}", headers=headers, json={'name': 'reusable'}).status_code == 409
     with DBSession(client.app.state.engine) as db:
         assert db.get(Robot, UUID(old)).archived_at
@@ -389,7 +399,7 @@ def test_policy_freshness_and_loop_delay_under_real_clock_flood(client, seeded, 
 
 def test_screen_ping_bypasses_private_delivery_waiting_for_policy(client, seeded, rt, monkeypatch):
     from apps.server.fh_server.leases import Actor
-    from apps.server.fh_server.realtime import Peer, Policy
+    from apps.server.fh_server.realtime import Peer, Policy, SCREEN_READ_STALE_S
     from apps.server.fh_server.models import now
     from datetime import timedelta
     async def check():
@@ -402,7 +412,7 @@ def test_screen_ping_bypasses_private_delivery_waiting_for_policy(client, seeded
         rid = str(seeded['robots']['mine'])
         actor = Actor('one', 's', 'c')
         peer = Peer(Socket(), actor=actor)
-        peer.policy = Policy(rights={}, settings=C.OrgSettings(), checked=rt.clock() - 1,
+        peer.policy = Policy(rights={}, settings=C.OrgSettings(), checked=rt.clock() - SCREEN_READ_STALE_S - 1,
             expires_at=now() + timedelta(days=1))
         entered = asyncio.Event()
         async def blocked(peer):
@@ -483,7 +493,7 @@ def test_sub_refreshes_snapshot_after_robot_write_and_missing_keeps_connection(c
         elif change == 'assign':
             rid = other
             assert 'ROBOT_READ' not in next(iter(rt.screens.values())).policy.rights[rid]
-            assert client.patch('/api/v1/robots/' + rid, headers=app_token(client, 'two'),
+            assert client.patch('/api/v1/robots/' + rid, headers=app_token(client, 'admin'),  # 담당 바꾸기는 총괄만 (A9)
                 json={'owner_user_id': str(seeded['users']['one'])}).status_code == 200
         else:
             rid = other

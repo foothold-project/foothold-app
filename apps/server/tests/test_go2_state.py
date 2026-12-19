@@ -81,3 +81,52 @@ def test_go2_display_values_reach_rest_and_screen_ws_without_changing_safety(cli
             assert detail['robot_info'] == wanted
             assert detail['status'] == 'STOP_LATCHED' and detail['lease'] is None
             assert detail['phone_relay'] is None
+
+
+def test_start_map_state_reaches_screen_and_a_later_frame_clears_it(client, seeded, rt):
+    """START --mode auto 지도 켬/끔 (StartMapState · 보고만) 이 화면 state 로 간다. 없는 frame 은 지운다."""
+    rid = seeded['robots']['mine']
+    with DBSession(client.app.state.engine) as db:
+        db.get(Robot, rid).simulation = False
+        db.commit()
+    headers = app_token(client)
+    mapped = {'policy_map': 'off', 'depth_link': 'none', 'depth_gap_s': None, 'map_hold': False}
+    with agent(client, seeded, direct=True, robot_model='unitree_go2') as ag, screen(client, headers) as ws:
+        assert reply(ws, send(ws, 'sub', robots=[str(rid)], streams=['state']))['ok']
+        for value in (mapped, None):
+            frame = state()
+            if value is not None:
+                frame['policy_map'] = value
+            ag.send_text(json.dumps(frame))
+            receive(ws, 'state', predicate=lambda row: row.get('policy_map') == value)
+
+
+def test_qr_wait_reaches_the_screen(client, seeded, rt):
+    """음성 QR 등록 (OWNER-1859): 에이전트 상태 qr_wait 가 화면 state 의 qr_wait 로 그대로 간다."""
+    rid = seeded['robots']['mine']
+    headers = app_token(client)
+    waiting = {'state': 'WAITING', 'left_s': 120.0}
+    with agent(client, seeded) as ag, screen(client, headers) as ws:
+        assert reply(ws, send(ws, 'sub', robots=[str(rid)], streams=['state']))['ok']
+        for value in (waiting, None):
+            frame = state()
+            if value is not None:
+                frame['qr_wait'] = value
+            ag.send_text(json.dumps(frame))
+            receive(ws, 'state', predicate=lambda row: row.get('qr_wait') == value)
+
+
+def test_qr_wait_is_null_for_a_robot_without_a_live_link(client, seeded, rt):
+    """reviewer O12 (20:58): 연결이 닫히는 중 (closing) 이거나 끊긴 로봇의 qr_wait 는 null. 마지막으로 받은 대기를 남기지 않는다."""
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag:
+        frame = state()
+        frame['qr_wait'] = {'state': 'WAITING', 'left_s': 120.0}
+        ag.send_text(json.dumps(frame))
+        deadline = time.monotonic() + 2
+        while rt.screen_state(rid).get('qr_wait') is None and time.monotonic() < deadline:
+            time.sleep(.02)
+        assert rt.screen_state(rid).get('qr_wait') is not None
+        rt.agents[rid].closing = True
+        assert rt.screen_state(rid).get('qr_wait') is None
+    assert rt.screen_state(rid).get('qr_wait') is None

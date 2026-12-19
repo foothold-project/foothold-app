@@ -43,6 +43,17 @@ TS는 타입 선언이며 런타임 검증기가 아니다. bigint 사건 ID는 
 - 지금 서버: `mark-now` 는 실제 사건 행을 남기고 영상 상태는 `NOT_BUILT`. 영상 목록 · 영상 하나 · 관절 기록은
   501 `CLIP_PIPELINE_NOT_BUILT` · `JOINT_LOG_NOT_BUILT` 와 한 줄 글.
 
+## 폰 QR 페어링 (u08)
+
+경로는 API 명세 §3.1. 타입은 `PairingOffered` · `PairingOfferStatus` · `PairingOfferState` ·
+`PairingOfferClaim` · `PairingOfferClaimed`.
+
+- 폰(로그인한 운영)이 `PairingOffered.code` 를 QR `foothold-offer:<code>` 로 띄운다. 이 응답과
+  `PairingOfferStatus` 에는 poll_secret · 연결 키가 없다.
+- 로봇은 읽은 code 와 serial 로 `PairingOfferClaim` 을 보내고 `PairingOfferClaimed.poll_secret` 으로
+  기존 `PairingPollResult` 를 받는다. 키는 로봇 쪽에만 간다.
+- 상태는 `WAITING` → `READ` → `PAIRED`, 아니면 `EXPIRED` (시간 초과 · 새 QR) · `FAILED` (confirm 409).
+
 ## 에이전트 실시간 판 (W4-B 조정 결정)
 
 화면 `fh-rt/1`은 유지한다. agent hello는 `fh-agent/2`이며 state.stop_ref가 필수다.
@@ -52,8 +63,10 @@ AGENT_PROTOCOL_MISMATCH 사건을 남긴다. Client는 0·잠금 및 기존 대�
 이 동작은 이번 Client 갱신이 필요하며, 미갱신 옛 바이너리를 실행할 때 그 백오프를 서버만으로 바꿀 수는 없다.
 
 AgentState와 이를 상속하는 PhoneState의 선택 필드 `safety_reason`은
-`OUTPUT_STALLED | null`이다. publisher 지연으로 잠긴 동안 `OUTPUT_STALLED`를
+`OUTPUT_STALLED | NEED_NEUTRAL | null`이다. publisher 지연으로 잠긴 동안 `OUTPUT_STALLED`를
 보내며 신선한 STOP 피드백·새 unlock·해제 피드백 뒤 null이 된다.
+`NEED_NEUTRAL`은 잠기지 않은 채 입력 폐기(입력 끊김 0.3 s 등) 뒤 0 이 아닌 입력이 계속 올 때다.
+정확한 0 입력이 한 번 오기 전까지 명령은 0 이며, 보고만 할 뿐 규칙을 바꾸지 않는다.
 `stop_requested`·`latched` 피드백은 제어 쪽 확인(우리 출력이 멈춰 있음)이고, 물리 정지는
 에이전트 `GO2_STOP_HELD` 같은 측정 증거로만 말한다. 이 사유 필드는 어느 쪽도 대신하지 않는다.
 서버는 검증된 값을 로봇별 `ScreenState.safety_reason`으로 전달한다. 필드를 생략하는
@@ -64,11 +77,19 @@ AgentState와 이를 상속하는 PhoneState의 선택 필드 `safety_reason`은
 `delivered=true`는 그 순간 정지가 연결된 에이전트 대기열에 들어갔다는 뜻이다. 소켓으로 실제 보냈다는 보증은 아니다.
 `delivered=false`는 로봇이 멈췄다는 뜻도, 안 멈췄다는 뜻도 아니다. 에이전트 연결이 없거나
 막혀 서버가 지금 보낼 길이 없다는 뜻이다. 정지 감사 기록은 그대로 남는다.
-에이전트가 없을 때 누른 STOP은 큐에 넣지 않는다. 다시 붙으면 서버가 연결 STOP(cause `agent_connected`)을
-보내 잠긴 채 시작한다. 단 서버 조종 스위치가 꺼진 실기는 서버가 STOP을 보낼 수 없다(재연결 STOP도
-막힌다. 폰 직결·리모컨으로 멈춘다).
 `latched`는 제어 잠금(우리 출력이 멈춰 있음)일 뿐 물리 정지 확인이 아니다. 움직이던 기체가 실제로
 섰는지는 에이전트의 `GO2_STOP_HELD` 같은 측정 증거로만 말한다. `delivered`도 `latched`도 그 증거를 대신하지 않는다.
+
+AgentState·PhoneState·ScreenState의 선택 필드 `field_gate`는 `OPEN | CLOSED | null`이다.
+현장 승인 관문이 있는 실기 에이전트(GatedSession)만 `gate.allowed()`로 채우고, 관문이 없거나
+모르면 null이다. 서버는 받은 값을 `ScreenState.field_gate`로 그대로 넘기며, 필드를 생략하는
+옛 에이전트·오래된 상태·오프라인 로봇은 null이다.
+`ScreenState.stop_applied`는 `true | false | null`이다. 서버가 보낸 마지막 `stop_ref`를 에이전트가
+적용했다고 보고하면 true, 관문 닫힘처럼 다른 까닭의 잠금이면 false, 상태 없음·오래됨·보낸 STOP 없음은 null이다.
+`field_gate=CLOSED`이면 STOP이 로봇에 가지 않는다. `latched=true`에 `applied`가 비었거나 0이라는 것만으로 정지 출력을 뜻하지 않는다.
+관문이 닫힌 에이전트는 STOP을 operator_stop으로만 기억하고 로봇 출력(StopMove 포함)을 내지 않는다.
+웹 문구: 조종 준비 「현장 승인이 닫혀 있어 앱 정지가 로봇에 가지 않습니다. 리모컨으로 멈추세요」, STOP 한 줄 「현장 승인이 닫혀 정지가 로봇에 가지 않음 · 리모컨으로 멈추세요」
+에이전트가 없을 때 누른 STOP 은 큐에 넣지 않는다. 에이전트가 다시 붙으면 서버가 연결 STOP (cause `agent_connected`, `stop_ref` +1) 을 보내고, 로봇은 잠긴 채 시작한다. 앞서 누른 STOP 이 나중에 전달되지는 않는다. 단 서버 조종 스위치가 꺼진 실기는 서버가 STOP 을 보낼 수 없다 (재연결 STOP 도 막힌다. 폰 직결 · 리모컨으로 멈춘다). 관문이 열린 채 붙으면 이 연결 STOP 이 같은 결과 (잠김 · 출력 0) 를 낸다. 관문이 닫힌 채 붙으면 연결 STOP 도 로봇 출력으로 이어지지 않고, 에이전트는 `stop_ref` 0 을 보고한다. 화면 상태에는 `stop_ref` 가 없으므로 화면은 `stop_applied` (서버가 보낸 마지막 `stop_ref` 를 에이전트가 적용했다고 보고하면 true, 관문 닫힘 등 다른 잠금이면 false) 와 `latched` · `field_gate` 로 이것을 안다. 사람 STOP 의 «로봇 정지 확인» 은 `stop_applied=true` 일 때만 보인다. `applied` 가 비어 있는 것은 `field_gate=OPEN` 일 때만 멈춤 출력으로 읽는다.
 
 `AgentState`·`PhoneState`·`ScreenState`의 선택 `unlock_refused`는
 `{reason, at, axes}` 또는 null이다. `at`은 UTC 시각, `reason`은 `UnlockRefused`의
@@ -102,6 +123,44 @@ readiness와 동일하게 맞는 nonzero만 `level=ACCEPTED`,
 즉시 로컬 STOP·0·잠금과 lease 폐기를 적용하며 재연결이 자동 주행 재개를 뜻하지 않는다.
 상세 접수/복구·HTTP STOP 최초 인증 예외는 서버 README를 따른다.
 
+Go2 에이전트는 리모컨의 쥠·놓음을 `REMOTE_CONTROL_CHANGED` 사건의 `data.held`로
+기록하고, 최신 관측값은 hello와 state의 선택 필드 `remote_held`로 전달한다. 최초 관측
+전에는 생략하며, 쥠을 관측한 뒤에는 새 중립 관측이 들어올 때까지 쥠을 유지한다.
+서버는 인증된 현재 연결의 hello와 state로만 이 값을 갱신한다. 화면의 `state.remote_held`
+가 `true`면 화면에 「리모컨으로 조종 중입니다」를 표시하고, `false`면 리모컨을 놓은 상태다.
+`null` 또는 필드 생략은 관측 없음이다. 쥠 중 서버 앱 조종권 요청과 입력은 `REMOTE_HELD`로
+거절하며 기존 STOP 권한은 적용된다. 구버전 에이전트도 접속할 수 있도록 입력 필드를
+선택으로 두었다. 서버와 Go2 에이전트가 모두 갱신된 연결에 서버 관문이 적용된다.
+
+
+## 조종자 표시 (11/28 웹 시뮬 탭)
+
+`PhoneState.holder_type` (`USER` | `RUN` | null) · `holder_name` (string | null) 은 필수 칸이다. `PhoneReply` 의
+`LEASE_HELD` 거절에도 같은 두 칸이 실린다 (다른 reply 에는 없음). 폰 직결 조종자는 USER 와 `PhoneHello.display_name`
+(선택), 서버 중계는 그 뒤의 사람과 서버가 `AgentUnlock.display_name` 으로 내려 준 이름, 예약 실행의 RUN lease 는
+RUN 과 null. 이름은 표시용이며 권한 판단에 쓰지 않는다. 모르면 null.
+
+## 실행 일시정지 `ScreenRunControl` (11/28 #542 R5)
+
+`lease_id` 는 `op: "pause"` 일 때만 빼도 된다 (resume · abort 는 필수, 없으면 검증 실패).
+
+- 쥔 쪽 RUN: 로봇 담당 (O_OWN) 누구나 `{t:"run.control", id, robot, run_id, screen_id, op:"pause"}` 를 보낸다.
+  run_id 는 RUN lease 의 run 이어야 한다. 서버가 RUN lease 를 풀고 (속도 0 · 잠김) run 은 PAUSED.
+- 쥔 쪽 USER: 그 lease 를 쥔 화면만 `lease_id` 를 실어 pause 한다. 다른 화면은 `LEASE_MISMATCH`, 멈추려면 STOP 또는 `lease.request`.
+- STOP 잠금이 우선이다. pause · resume 은 잠금을 풀지 않는다.
+- 모든 pause 는 사건 `RUN_PAUSE_REQUESTED` (user_id = 보낸 사람, `data.run_id` · `data.holder_type` · `data.connection`).
+
+## 화면이 서버 WS 로 시작한 run 의 조종권 유지 (11/28 #640)
+
+서버 WS 로 `ScreenRunStart` 를 보낸 화면 (쥔 쪽 USER) 은 run 이 끝날 때까지 같은 `lease_id` 로 0 축 `cmd`
+(`axes: [0, 0, 0]`, `seq` 는 계속 증가) 를 15 s 안에 한 번 이상 계속 보낸다 (1 Hz 이면 충분). 서버는 `cmd` 로만
+lease 심장 박동을 늘리고 `ping` 으로는 늘리지 않는다. 15 s 동안 `cmd` 가 없으면 lease 가 EXPIRE 되고, 에이전트는
+서버 lease 가 바뀌거나 없어진 것으로 보고 run 을 `PAUSED` `LINK_LOST` 로 둔다. 0 축 `cmd` 는 Hub 로 가지 않으므로
+run 의 움직임에 끼어들지 않는다. 예약 실행 (RUN lease) 과 폰 직결 실행은 이 규칙 밖이다 (폰 직결은 1 s `ping`).
+
+`wait_reason` `SIM_SELF_STOP` 은 사람 STOP 이 아니라 시뮬 쪽이 스스로 STOP 한 일시정지다 (상태 끊김 · 형식 오류로
+다리가 잡은 STOP, 시뮬 리셋 · 에피소드 바뀜). `STOPPED_BY_USER` 는 사람 · 서버 STOP 에만 쓴다. 계획 수락 때 새 자세가
+없어 길 찾기가 준비되지 않았으면 `fail_code` 는 `MAP_VERSION_MISMATCH` 가 아니라 `NAV_UNAVAILABLE` 이다.
 
 ## 지도 (S3a)
 
@@ -244,7 +303,12 @@ user_id/device_id/surface/screen_id·simulation을 담으며 resume_token 등 �
 고정 시나리오/임무 판으로 재구성한다. 이 계약만으로 validator/DB 강제가 구현되지는 않는다.
 
 `ServerAgentMessage`는 계약에 정의된 서버→에이전트 lease/cmd/stop/unlock/ping/streams와
-phone.revoke, run.recorded, run.report_rejected를 묶는다. `AgentMessage`는 반대 방향 입력이며 수신 확인을
+phone.revoke, run.recorded, run.report_rejected를 묶는다. `sim.charge` (`AgentSimCharge`, S16) 는 데모 시뮬
+로봇의 BATTERY_SWAP 칸 동안 서버가 보내는 충전 신호다: `on=true` 면 칸 끝 `until` 이 필수 (놓친 off 가 충전을 늘리지
+않게), `on=false` 면 `until=null`. MuJoCo 에이전트만 쓰고 다른 에이전트는 모르는 `t` 로 무시한다. `map.align`
+(`AgentMapAlignment`, 11/30) 은 실기 에이전트에 가는 지도 위치 맞추기다: `anchor=true` 는 방금 찍은 자리 (받는 순간 odom 과
+짝지음), `anchor=false` 는 다시 붙을 때 다시 보냄 (같은 `alignment_id` 를 쥔 에이전트만 유지), `alignment=null` 은 지움
+(apps/server/RELOC-WEB-NOTE.md). `AgentMessage`는 반대 방향 입력이며 수신 확인을
 포함하지 않는다. 옛 서버 run.start/run.control 명령은 이 묶음으로 새로 계약화하지 않는다.
 
 `RunReportRejected`는 instance/seq/run_id(null 가능)에 묶인 거부이며 commit ACK가 아니다.
@@ -453,7 +517,9 @@ accepted state episode다(서버 sim DB ID와 혼용 금지). launch 바인딩�
 
 `RobotSummary.server_drive_blocked`는 선택·nullable 표시용 목록이다. 담당자와 총괄에게만
 실기의 `SWITCH_OFF`(서버 스위치), `NO_OWNER`(담당 없음), `NO_SERIAL`(기체번호 없음),
-`AGENT_OFFLINE`(기존 자동 연결 관문 불충족)을 전달한다. 허용이면 `[]`, 시뮬과 요약만
+`AGENT_OFFLINE`(기존 자동 연결 관문 불충족)을 전달한다. 서버 쪽 이유가 하나도 없는데 신선한
+에이전트 상태가 `field_gate=CLOSED`이면 `FIELD_GATE_CLOSED` 하나를 넣는다(이때 `server_drive_allowed`가
+참일 수 있다). 허용이면 `[]`, 시뮬과 요약만
 볼 수 있는 사용자에게는 `null`이다. 허용 판단은 기존 `server_drive_allowed`와 서버
 조종 관문을 그대로 쓰며, 옛 서버가 이유 필드를 생략하거나 `null`로 보내면 기존 안내를 쓴다.
 
@@ -486,6 +552,17 @@ accepted state episode다(서버 sim DB ID와 혼용 금지). launch 바인딩�
 | `PUT /api/v1/terrains/{id}` | 총괄만, `{spec, base_version}`; 신규 0, 수정은 읽은 번호. 충돌 409 |
 | `DELETE /api/v1/terrains/{id}` | 총괄만, 휴지통 이동 (204, 반복 가능) |
 | `POST /api/v1/terrains/{id}/restore` | 총괄만, 지형 복원 |
+| `POST /api/v1/terrains/{id}/simulate` | 시뮬을 띄울 수 있는 사람 (O), 본문 `TerrainSimStart` (`{}` 가능) → 201 `SimRobot` (아래) |
+
+**만든 지형 모의 실행 (12-03).** 서버 저장본 spec 을 정규 JSON (계약 모델 덤프 · 키 정렬 · 공백 없음, 64 KiB 이하) 으로
+`FH_SIM_TERRAIN_DIR/terrain-<sha256 앞 32>.json` 에 쓰고, 그 id 를 세계로 `POST /api/v1/simulation/robots` 와 같은 길로
+띄운다 (시작 자리 = spec `spawn`, 시간 만료 같음, 응답 · 오류 코드 · 끝내기 `DELETE /simulation/robots/{robot_id}` 같음).
+simmgr (MuJoCo 백엔드 + 같은 `FH_SIM_TERRAIN_DIR`) 가 파일 sha256 · 크기 · 심볼릭 링크를 확인하고 브라우저와 같은
+`buildTerrain` (`apps/simagent/terrain-world.mjs`) 으로 세계를 만든 뒤에만 로봇을 띄운다. 거절은 만들기 전
+`400 SIM_WORLD_INVALID` (설정 · 파일 없음은 `404 SIM_WORLD_NOT_FOUND`). 서버 쪽 오류: `404 NOT_FOUND` ·
+`409 RESOURCE_ARCHIVED` · `422 INVALID_TERRAIN` (본문 · 저장본 검증 · 크기) · `503 SIM_TERRAIN_DISABLED`
+(서버에 폴더 설정 없음) · `503 FILE_STORAGE_ERROR`. 승인 지도 연결 (`map_bindings`) 은 보내지 않아 지형 지도 위 위치 ·
+임무 실행 · 찍은 목표는 없다 (손 조종 · 영상 · 라이다는 됨).
 
 운영자는 읽기만 한다. 지형 휴지통은 생성된 지도·브라우저 사본을 지우지 않는다.
 저장은 원자적으로 지형 번호와 새 승인 지도 판을 만든다: «시뮬 지형» › 지형 이름 › 1층.
@@ -501,3 +578,73 @@ Upload/MapVersion 경로와 옛 판 관리 방식을 쓴다. 해상도 0.05 m·�
 화면 재진입 뒤에도 이 번호를 `base_version`으로 보내며, 서버 목록의 새 번호로 몰래 갱신하지 않는다.
 이 메타데이터는 `TerrainSpec` JSON에 넣지 않는다. 같은 id의 로컬 수정본을 서버 사본으로 덮을 때는 확인을 받는다.
 지형 편집 입구는 시뮬 탭에 두고 지도 탭의 «+ 지도 만들기»는 기존 장소·층·지도 파일 흐름을 유지한다.
+
+## 일정 · 가용 · 예상 (app-design-lx 11/28 합의)
+
+`ScheduleSlot`·`ScheduleSlotCreate`·`ScheduleSlotPatch`·`ScheduleDay`, `RobotAvailability(List)`,
+`EstimateRequest`·`Estimate`. 서버 경로는 `GET /api/v1/schedule?day=YYYY-MM-DD&tz=Asia/Seoul`,
+`POST /api/v1/schedule/slots` (201, `Idempotency-Key` 선택), `PATCH`·`DELETE /api/v1/schedule/slots/{id}` (204),
+`GET /api/v1/robots/availability?start=&end=`, `POST /api/v1/estimates` 다.
+
+- 구간은 `[start, end)` 반열린 구간이다. 끝과 시작이 맞닿으면 겹침이 아니다. 날 보기는 그 시간대의 하루와 겹치는 칸을 모두 준다.
+- 같은 로봇에 겹치면 409 `SCHEDULE_CONFLICT`, `detail.slot_ids` 에 겹친 칸 id. 종류와 관계없이 모든 칸이 겹침 대상이다.
+- 시나리오가 없는 칸은 `BATTERY_SWAP` 만 된다. 시나리오 id 와 판 번호는 함께 오거나 함께 빠진다.
+- PATCH 는 생략은 그대로, null 은 거부한다 (`gait` 를 지우는 길은 아직 없다). 합친 값으로 순서 · 시나리오 규칙을 다시 본다.
+  PATCH 로 바꿀 수 있는 것은 로봇 · 시각 · 종류 · 걷기 모드뿐이다. 시나리오 · 메모 · 배정을 바꾸려면 칸을 지우고 새로 넣는다 (의도, 바뀐 시나리오가 같은 칸 id 로 남지 않게).
+- `ame2` 처럼 준비 안 된 걷기 모드는 `CONFIRMED` 칸이 될 수 없다 (409 `GAIT_NOT_READY`). 초안은 된다.
+- 일정 사건 (`SCHEDULE_SLOT_*`) 의 갈래는 `RUN` (임무).
+- 가용 `state` 는 진행 중 실행이 먼저다 (팀장 12/04 18:43 K-15). 로봇 요약에 `current_run` 이 있으면 겹친 정비 · 교체 칸이 있어도 `BUSY` 이고,
+  `busy_slot_id` 는 그 실행의 칸 (없으면 정비 · 교체가 아닌 칸, 그것도 없으면 null · `busy_label` 은 시나리오 이름). 실행이 없을 때만
+  끝이 가장 늦은 겹친 칸으로 `MAINTENANCE` · `CHARGING` · `BUSY` 를 정한다. 웹 관제 · 로봇 탭도 같은 규칙 (`proto/u5` `availOnRun`).
+- 예약 실행 (11/28): `CONFIRMED` 칸의 시작 시각에 서버가 칸 만든 사람 이름으로 #537 과 같은 `run.start` 를 보낸다.
+  조종권은 기존 RUN holder lease (`holder_type` `RUN:<run_id>`, STOP 확인 뒤), 에이전트는 그 lease 로 그 run 하나만 시작한다.
+  `run_state`: null → `STARTING` → `STARTED` (`run_id`) → `DONE` | `FAILED`, 또는 `SKIPPED` | `MISSED`, 까닭은 `run_code`.
+  사람 USER lease · 요청 · 넘김이 있으면 기다리지 않고 `SKIPPED LEASE_HELD`. 실기 칸은 시작하지 않는다 (`SKIPPED REAL_ROBOT_SCHEDULE_DISABLED`, 여는 곳은 서버 설정 `FH_SCHEDULE_REAL_ROBOTS` 하나 · 기본 꺼짐 · 실기 STOP 확인 뒤). 끊긴 로봇은 `MISSED ROBOT_OFFLINE`.
+  한 칸은 한 번만 (run_state 가 비었을 때만 잡음 · `run_id` 유일). 실행이 걸린 칸은 PATCH · DELETE 409 `SCHEDULE_SLOT_RUN`.
+  다음 칸이 `BATTERY_SWAP` 이면 사건 `SCHEDULE_BATTERY_SWAP_NEXT` 만 남긴다 (시작하지 않음). 사건 `SCHEDULE_RUN_*`.
+  잠금은 사람만 푼다 (SF-02). 서버는 예약 실행에서 unlock 을 보내지 않는다 (11/28 19:24).
+  정상 넘김 STOP (원인 `lease_release` · `lease_take` · `lease_transfer` · `run_takeover` · `transfer_canceled` ·
+  `run_finished` · `scheduled_run` · `run_paused` · `admin_takeover`, 양쪽 `HOLD_CAUSES`) 은 에이전트가 잠그지 않고 0 으로 세우기만 하며,
+  서버는 `stop_ref` 맞춤 · `applied` 0 · 잠기지 않음으로 RUN lease 를 준다 (예전 «잠김 확인» 대신).
+  RUN lease 를 받은 뒤 새 state 가 `latched=false` · 0 이면 `run.start` 를 보내고, `latched=true` (사람 STOP ·
+  넘어짐 · 고장 · 연결 끊김 · 다시 붙음) 면 `SKIPPED STOP_LATCHED` 로 끝낸다. RUN lease 뒤에 온 폰 STOP 도 같다.
+  예전 «확정한 사람이 잠금 해제를 미리 누른 것으로 봄» (`FH_SCHEDULE_PRE_UNLOCK`) 은 지웠다. 사건 이름
+  `SCHEDULE_PRE_UNLOCK` 은 옛 기록 표시용으로만 남는다. 확정한 사람 권한이 없거나 확정한 사람이 없으면
+  `SKIPPED CONFIRMER_NOT_ALLOWED`. `ScheduleSlot.confirmed_by` 는 만들 때 CONFIRMED 면 만든 사람,
+  PATCH 로 종류가 CONFIRMED 가 되면 그 사람, CONFIRMED 가 아니게 되면 null 이다.
+  `STARTED` 칸은 `end_at` + 60 초가 지나도록 에이전트 보고가 없으면 `FAILED RUN_REPORT_LOST`. 늦게 온 보고는 `SCHEDULE_RUN_LATE_REPORT` 사건만 남기고 칸 상태는 그대로.
+- 권한은 배정과 같다. 조직 사용자는 모두 읽고, 바꾸기는 총괄 또는 그 로봇 담당만. 다른 로봇으로 옮기면 두 로봇 모두 권한이 있어야 한다.
+- 가용 `state`: 기간과 겹치는 칸이 있으면 `BUSY` (끝이 가장 늦은 칸을 `busy_*` 로), 없으면 연결이 끊긴 로봇은 `OFFLINE`, 그 외 `FREE`.
+  `CHARGING` 은 서버에 충전 신호가 없어 지금은 내지 않는다. `demo` 는 서버에 그런 로봇 필드가 없어 항상 false, `sim` 은 `Robot.simulation`.
+  연결 · 배터리 · 위치는 로봇 요약과 같은 가림 규칙이라 담당 아닌 운영자에게는 `battery_pct` · `location_label` 이 null 이고 연결을 몰라 `OFFLINE` 대신 `FREE` 로 보일 수 있다.
+- 예상 `length_m` 은 시나리오 저장 때 지점 순서로 잰 `est_distance_m` (직선 · 연결점 경유, Nav2 아님).
+  걷기 속도와 배터리 %/분은 `apps/server/fh_server/schedule.py` 의 미실측 추정 표 한 곳에 있고, 그래서 `estimate_source` 는 지금 항상 `TABLE_UNMEASURED` 다.
+  `task_s` 는 임무의 WAIT (지점 `wait_s` 가 덮음) · SENSOR_LOG 초, PHOTO · OPERATOR_CONFIRM 은 고정 표. `margin_s` 는 그 로봇에서 `start` 에 진행 중이거나 뒤에 오는 첫 칸 (`end > start`) 의 시작 빼기 `eta`, 없으면 null. 진행 중인 칸이 있으면 음수다. 이미 넣은 칸을 다시 예상할 때는 `exclude_slot_id` 로 그 칸을 뺀다.
+  `end_battery_pct` 는 지금 배터리를 볼 수 있을 때만 값이 있다.
+
+## 손 조종 한 식 (teleop · 11/28)
+
+`teleop.py` 가 정본, `teleop.ts` 가 같은 연산 순서의 TS 짝이다 (생성물 아님 · `tests/test_teleop.py` 가 node 로 불러 같은 표를 대조).
+키보드 · 화면 조이스틱 · 폰 손잡이 · 실기 START 리모컨이 같은 막대 값에 같은 속도를 낸다.
+
+- 막대 `[전후, 옆, 돌기]` -1..1 (+ = 전진 · 왼쪽 · 왼쪽으로 돌기). `|s| < stick_deadzone` 이면 0, 문턱 밖 값은 늘리지 않는다.
+- 전후 `s·|s| × 상한` (제곱 · 실기 `policy/lowlevel.py` · `runner_cpp/src/core.cpp` `remote_want` 와 같음), 옆 · 돌기 `s × 상한` (직선).
+- 상한 `teleopCaps(settings, simulation)`: 시뮬 전진 · 후진 `sim_max_vx`, 옆 `sim_max_vy`, 돌기 `sim_max_wz`. 실기 `real_max_vx` · `real_max_vx_back` · `real_max_vy` · `real_max_wz`.
+- 키보드 `keyStick(keys, caps, sim_key_vx)` → 막대 위치 (화면 조이스틱이 그 위치를 그린다) → `stickVelocity`. 키 배치 `KEYMAP`.
+
+## 서버 글 코드 (S8, 11/29)
+
+정본은 `messages.py` 한 곳이다. 타입은 `MessageCode` · `MessageParamsByCode` (코드마다 값 모양 하나).
+
+- `Event.message_code` · `message_params`, `Notification.title_code` · `message_code` · `message_params` 를 더했다.
+  모두 생략 가능하고 null 이 될 수 있다. 0046 이전 행은 null 이며, 그때 화면은 `message` · `title` · `body` 를 그대로 쓴다.
+- 한국어 글은 그대로 서버가 쓴다. code 와 params 로 같은 한국어 글이 다시 만들어진다 (서버 `render_ko`, 시험 `test_message_codes.py`).
+- `message_code` 는 사건 `code` 와 다를 수 있다. 같은 사건 코드라도 글이 다르면 코드가 다르다 (`APPROVAL_STALE_ASSIGNMENT` 등).
+  모르는 에이전트 사건은 `AGENT_EVENT` 이고 원래 코드는 `code` 값에 있다.
+- `time` 은 글 앞 HH:MM (서울 시각). 값이 null 이면 한국어 글은 기본말 (로봇 · 운영자 · 시나리오 · 결재 · 확인되지 않음) 을 쓴다.
+  조사 (이/가 · 과/와 · 을/를) 는 `robot` 에서 만든다. `approved` 는 true · false · null, `compensation` 은 `NOT_CREATED` · `REMOVED_OR_ABSENT` · null.
+- 숫자 값마다 `<이름>_text` 가 짝으로 붙는다. 글에 보이는 그대로의 글자다 (100.0 은 "100.0"). JSON.parse 는 100.0 을 100 으로 접으므로 글은 `_text` 로 만든다.
+- 결재 종류는 `approval_kind` (MAP_REVISION · MAP_ROLLBACK · SCENARIO_ASSIGNMENT · null) 로 보낸다. `kind` 는 그 종류의 한국어 이름과 다를 때만 글이 들어가고, 보통은 null.
+- 고정 글 사건 (SIM_PAIR_REPAIRED · SIM_MAP_REGISTERED · SIM_MODEL_REJECTED · SIM_MODEL_REJECTED_DETACHED) 은 값도 시각 머리도 없다.
+- 사건 CSV 내보내기 열은 바꾸지 않았다.
+- HTTP · WS 오류 본문 (`ErrorBody`) 은 이번에 바꾸지 않았다. 기존 `code` · `detail` 그대로다.

@@ -9,6 +9,17 @@
           "title": "Description",
           "type": "string"
         },
+        "env": {
+          "default": "site",
+          "enum": [
+            "site",
+            "empty",
+            "obstacles",
+            "course"
+          ],
+          "title": "Env",
+          "type": "string"
+        },
         "floors": {
           "items": {
             "$ref": "#/$defs/SimWorldFloor"
@@ -110,10 +121,25 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "available_slots": {
+      "description": "Unclaimed start candidates with a provisioned pass key. Snapshot only.",
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "title": "Available Slots",
+      "type": "array"
+    },
+    "dynamic_slots": {
+      "default": false,
+      "title": "Dynamic Slots",
+      "type": "boolean"
+    },
     "launcher": {
       "enum": [
         "fake",
-        "native-single"
+        "native-single",
+        "mujoco-local"
       ],
       "title": "Launcher",
       "type": "string"
@@ -132,7 +158,7 @@
       "title": "Manager Instance Id"
     },
     "max_robots": {
-      "maximum": 2,
+      "maximum": 19,
       "minimum": 1,
       "title": "Max Robots",
       "type": "integer"

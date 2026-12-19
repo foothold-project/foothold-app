@@ -1,168 +1,154 @@
-# foothold-app
+<!--
+분류: 공개 README (foothold-app · release/demo-1210)
+작성: Claude 작업자 (오흥재 지시, task_5ca367ec6f20) · 2026-12-19 20:3x
+근거: 최종 발표 덱 (12/10) 대본 · 시연 영상 demo-20e · apps/agent 코드 주석 (setup/runtime.py 66 줄 · voice/runner.py 418 줄 · installer) · deploy/README.md · 태그 demo-1210-*
+요지: 웹 관제 앱 · 관제 서버 · Jetson 에이전트로 실기 Go2 X 와 시뮬 로봇을 같은 화면에서 부리는 FOOTHOLD 서비스 저장소. 이 가지는 12/10 발표 판
+상태: 초안 · 이전 README 는 git 이력에 있음
+-->
 
-> **브랜치 운영 기준(2026-10-19):** `main`은 검증된 배포 기준, `dev`는 다음 버전 통합·검증용입니다. 기능 작업은 별도 브랜치에서 `dev`로, 검증한 후보는 PR로 `main`에 반영합니다. [작업 규칙](docs/GITHUB-WORKFLOW.md) · [최초 기준과 검증 한계](docs/BRANCH-BASELINE.md). GitHub 기본 브랜치·보호 규칙은 관리자 설정이 남아 있습니다. 아래 이전 기록의 «main 없음», «push 0» 등은 각 기록 당시의 상태입니다.
+# FOOTHOLD · App
 
-현재 앱은 `ui/`의 React 화면과 인증 관문(`sim/v2_gate.py`)·연결 서버(`sim/v2_link.py`)를 사용한다. 아래의 `web/` 시안과 초기 연결 기록은 이전 구현 자료다. 시안용 값과 실제 연결 상태를 구분하며, 실 Go2·다중 로봇 물리 리허설·자동 이동의 성공을 뜻하지 않는다.
+**사족보행 로봇에게 임무를 맡기고 지켜보는 관제 플랫폼**
 
-새 리허설 작업은 PC 전체 관제 `#/Fleet`, 지도 편집 `#/MapEditor`, 휴대폰 현장 `#/Field`를 추가한다. 빈 주소의 첫 입구만 PC/휴대폰에 맞추며 기존 `#/Main`·`#/MDrive` 등 명시한 화면과 제어 경로를 유지한다. 편집·저장·2D 기하 검토·세계/지도 묶음 생성은 로봇 명령이나 Gazebo 기동을 하지 않는다.
+Web fleet console, control server and Jetson on-robot agent for the FOOTHOLD Go2 project. One app drives the real Go2 X and simulated robots with the same policies.
 
-- 새 화면과 자료 보관·기능 범위, 리허설 API·JSON·상한 계약(옛 `docs/REHEARSAL.md`·`docs/CONTRACT-rehearsal.md`): 삭제됨(이력: git log)
+[![Live app](https://img.shields.io/badge/live%20app-app.foothold--project.dev-0e7a6e)](https://app.foothold-project.dev)
+[![Research log](https://img.shields.io/badge/research%20log-foothold--project.vercel.app-161c26)](https://foothold-project.vercel.app)
+[![Org](https://img.shields.io/badge/GitHub-foothold--project-161c26?logo=github)](https://github.com/foothold-project)
+![Release](https://img.shields.io/badge/release-demo--1210-4a5566)
 
-소스 변경, 운영 웹 반영, APK 빌드는 각각 별도로 검증한다. APK에 서버 코드가 들어가는 것은 아니며, 실제 휴대폰/WebView와 물리 실행의 미확인 사항을 구조 검사 결과로 대신하지 않는다.
+관제 · 로봇 · 임무 · 예행 · 보고서 · 기록 · 지도 스캔을 한 앱에 담았습니다. 2026-12-10 최종 발표에서는 이 앱으로 발표장의 실기 Go2 X 를 움직였고, 시뮬 로봇 16 대를 약 120 시간 이 플랫폼으로 돌려 검증했습니다.
 
-> **통합 브랜치 현재(2026-10-19)** — 최종 웹 `98242c7`(`8315433` 후속: 공통 STOP 고정과 상태 정리 · 임무 즉시 추가 · 기본 이름과 종료 방식 · 삭제 되돌리기 · 초안 보관과 선택 기억 · 지도 목록 정리 · 계획 출발점 좌표 S, 서버 쪽은 계획 출발점 계약 — `contracts/v1`·`server/runcas.py`·`sim/v2_link.py` 와 그 시험) + `mobile/` `a8c3da7`(versionCode 15 · `1.0.14-dev`, 직전 `59cf3b2` 대비 버전 두 줄만). APK15(`foothold-android-dev-20261019-ux-startpoint.apk`, versionCode 15 · `1.0.14-dev`, 7592582 bytes, sha256 `f09b0e8009aad2160ac0985cd3db2e0c7ffb377d1510fd46b05a8636e224c4a3`)는 통합 `aeec753` 을 입력으로 10-19 로컬 빌드 1회·APK 구조 대조 28항목 통과까지다(실행·실폰·WebView·실 로그인 미측정, 구조 대조 ≠ 실행 통과 — 함께 낸 BUILD-INFO·SHA256SUMS sha 는 출처 문서). GitHub push·tag·release 0. 직전 APK14(`foothold-android-dev-20261019-mission-create.apk`, sha256 `edf3c5524827211…`)·APK13(`dbece68e6f4d8204…`)은 위키 직접 다운로드로 공개됐고(GitHub release 없음) 그 원물은 그대로 보존한다. 새 임무 진행은 수동 기록이고 자동 이동·자동 촬영·자동 복귀·도착 판정은 미구현이다. 실 Go2 연결은 미구현이고 기존 단일 시뮬 제어 경로를 유지한다. 출처·검사: 통합 출처 문서 삭제됨(이력: git log)
+<p align="center">
+  <img src="docs/media/control-drive.gif" width="720" alt="관제 화면에서 16 대를 한 번에 보고, 로봇을 골라 로봇 화면과 조종 화면으로 들어가는 시연">
+  <br>
+  <sub>관제: 한 화면에서 여러 대를 보고, 로봇을 두 번 눌러 로봇 화면과 조종 화면으로 들어갑니다 (발표 시연 영상).</sub>
+</p>
 
-## 이전 통합 개발판 기록(2026-10-17 · APK10)
-
-> **현재 통합 개발판** — 브랜치 `less82/app-platform-integration` (2026-10-17)
-> - 구성: `ui/` React·TypeScript 19화면 · `mobile/` Capacitor Android 외피(iOS 는 프로젝트만) · `sim/` Python 관문(`v2_gate.py`·`app_auth.py`)과 링크(`v2_link.py`)
-> - 화면: 관제 4분할·큰 칸+작은 화면(PIP) · 지도 열기·저장 · GT 높이 레이어 · 가로 조종 화면 정리 · 3D·외부 카메라 빈칸에 이유 표시 · 연결 건물(1·2층 한 건물) 지도 열기(시작층만 고름) · 건물 전체 3D(GT 간략 기하)
-> - 이번 판 변경(UI `e0abe98`): 시뮬 시작을 지도 시작(SLAM) 확인 1회 → 요청 1회로 모음(메뉴 다시 열기·고른 지형 변경·STOP 이면 보내지 않음) · 결과 줄 «요청 수락(켜짐 확인은 따로)» / «수락 안 됨·결과 미확인» / «안 보냄 · 이유» 구분 · 평지 «시뮬 시작(30분)»과 저장 지도 시작 선택 제거 · 폰 주행 화면 안내 단추는 지도 화면 이동만 · (앞 판 `e825600` 그대로) 쉬운 화면 문구·STOP 뒤 비차단 안내·기록 심각도 선택·지형별 보기 선택·관제 시뮬 칸·임무 칸 상태 구분 (전체 기능 완료판 아님). 미포함: 저장 SLAM 이어 매핑/복구·센서(L1·D435i) 운영 결합·Nav2 자동 이동·계단·도착/촬영
-> - Android 개발 APK: `dev-20261017-slamstart`(통합 `c0f031e` 에서 빌드, APK sha256 `f10fbd34…`, 구조 대조 27/27 — 실행 동작은 대조 범위 밖) — versionCode 10 · `1.0.9-dev`, 디버그 서명, prerelease(latest 아님). APK 에는 frozen 화면 파일(UI `e0abe98`)과 native 만 들어간다(서버 코드 없음). 기존 공개 판 — 최신 `dev-20261016-simplify`(code 9, 통합 `120870a`, APK sha256 `a7c2eeb2…`)·`dev-20261015-viewfix`(8)·`dev-20261015-mapview`(6)·`dev-20261015-building`·`dev-20261014-drive`·`dev-20261014-center` 그대로 보존. 미공개 검수 빌드: code 7 `stability`(통합 `22ebf7c`, APK sha256 `328e9781…`)·code 5 `mapsfix`
-> - 이 판 UI 검수(10-16, UI 쪽 — 격리 시험 서버·가짜 응답, 웹 화면이지 APK 아님): UI `e0abe98` 코드 좁은 검토 지정 범위 통과 · Chrome PC 폭·폰 폭 390 화면 QA(시작 요청은 보내기 전 차단 — 실제 서버 시작 0): 시작 확인 3경로가 각각 요청 1건, 메뉴 다시 열기·지형 변경·STOP 은 보낸 것 0으로 취소, 확인창 8개 화면 안·겹침 0. 남은 관찰: 전체화면 중 확인창 미측정 · 폰 폭에서 결과 줄은 서랍을 내려야 보임 · 앞 판 관찰(PC «설정» 메뉴 아래로 밀림·큰 칸(PIP)·전체화면 누름 미측정) 그대로. 운영 서버 호환은 소스 읽기 대조(서버 쪽 폴더 트리가 운영 기준판 `5f39a23` 과 같고 송신 명령은 평지 시작 `sim_start` 한 줄만 빠짐 — 실제 응답은 미확인). 알려진 서버 결함(APK10 빌드 당시): 운영 서버 사진 저장 처리의 기존 오류로 사진 요청은 응답이 없을 수 있음(APK 로 해결 안 됨) → 이 통합에 서버 사진 저장 fix `0ae1245`(10-17, 부모 UI `e0abe98`): 사진 저장 처리의 미정의 변수 오류(NameError) 1줄 수정 + 회귀 시험. 서버 쪽 코드라 APK 와 무관 — APK10 `dev-20261017-slamstart` 은 이 fix 전 `e0abe98` 화면 파일로 빌드한 그대로이고, 사진 응답은 연결한 운영 서버 판에 따른다. 운영 반영은 10-17 서버 교체 뒤 운영 쪽 상태 점검 통과까지(실제 사진 촬영 동작 확인은 아님)
-> - 실제 Gazebo 조종 1회(10-15 16:32~33, UI 쪽 실행 — 직전 공개 APK 의 UI `53aba2f` 를 개발 관문 웹 화면으로 교체한 뒤 · 웹 화면이지 APK 아님): 임시 시험 계정으로 개발 연결에 로그인(실 사용자 계정 아님). PC Chrome(1280×800)과 휴대폰 화면 흉내(Chrome 의 iPhone 390×844 에뮬레이션 — 실폰·Android WebView 아님) 각 1회 — «조종 시작» 확인 1회 → 앞 누름(PC 0.368 s · 폰 0.430 s) 동안 서버 적용 속도 확인 → 놓은 뒤 출력 0 → STOP 잠금 → 조종권 반납, 넘어짐 0. RGB 수신 PC 3.65 · 폰 3.50 fps, 1 s 넘는 수신 공백 0. 같은 시간 시뮬 실시간 비율(RTF) 중앙 0.356 · 0.339(낮은 원인 미정). **STOP 잠금·출력 0·조종권 해제는 확인했지만 물리 정지는 별개다**: PC 회차는 놓은 뒤 STOP 전후 약 4 s 동안 계속 움직여 회차 전체 0.267 m(기울기 최대 19.1°), 그 뒤 약 25 s 사이 0.054 m 되돌아옴(원인 미확인) · 폰 회차 전체 약 0.05 m — 완전 정지 통과로 세지 않는다. 라이다 1 scan 화면은 이번 런이 누적 모드라 미확인, 층 전환 재주행 0
-> - 합성 화면 시험(10-15, 직전 미공개 빌드의 UI `a2f5c40` 기준 — 실 SLAM·실 Gazebo 아님): 합성 발행기가 격자 65장(큰 격자 4)으로 확장·경계 일정을 만들고 헤드리스 Chrome 두 화면에서 탐침 — 정상 확장 구간 지도 빈칸 0 · 3인칭·점군 끊김 0 · 진짜 경계 뒤 옛 그림 0 · STOP 가림 0 · 페이지 예외 0, 수정 되돌림 변이 6종 모두 검출. 비관 조건(격자 2.5 s·해독 지연 주입)의 «갱신 중» 표본 약 61%는 실제 비율이 아님(미측정). **실제 SLAM 주행 확장에서의 재현·해소는 미확인**
-> - 실제 Gazebo 검증(10-15, 앞 판 UI `4bcf014` 기준 · 외부 엔진·보행 정책 포함, 각 런 결과 따로 보존 — 합쳐서 «전체 통과»로 세지 않음):
->   - 1차·2차·3차 런은 전체 FAIL. 1차: RL 쪽 지도 저장 거부(SLAM 준비 안 됨) · 경사로 1→2층 통과 · 2→1층 뒤 층별 지도 복원 실패 · 리셋 직전 자동 저장 거부. 2차(복원 수정 뒤): 1층 방 주행 중 회전에서 넘어짐 → 경사로 단계는 시작하자마자 «넘어짐 상태»로 거부(경사로에서 넘어진 것 아님) · 리셋 직전 자동 저장 거부. 3차: 경사로 오르기·내리기 실주행과 2→1층 층별 지도 복원 통과, 앱 저장 응답 일치·리셋 직전 자동 저장은 실패(시뮬 엔진 시각 기록 결함)
->   - 4차(엔진 시각 결함 수정 뒤, 범위 = 시작·저장·리셋·정리만): 통과 — 앱 저장 응답 일치·리셋 직전 자동 저장·종료 정리. 센서·경사로·층별 복원은 이 런 범위 밖(3차 결과로만 근거)
->   - 리셋 뒤 다른 회차의 옛 지도를 자동으로 되살리지 않는 것은 설계대로다(실패 아님). 보행 정책은 넘어질 수 있다(2차) — 정책 안정성은 미완료
-> - Android 에뮬레이터(앞 판 APK `dev-20261015-mapview` 4cfb6abf — 이 판 APK 실행은 아직 안 함, 실측 센서 기록 재생, 화면 클릭은 DOM 처리 — 실손가락 아님): 3회차 rc 2 = FAIL 0 · 설치·화면 판·로그인·데이터 출처·건물별 지도 목록·건물 전체 3D·큰 칸+작은 화면 배치·작은 화면 카메라·외부 3인칭·점군 표시 통과, 현재층·3D 실시간 결속·저장은 재생이라 미확인. 1회차(디스크 부족, 판정 0)·2회차(시험 도구 입력 결함 FAIL)는 원물로 보존. 에뮬레이터는 정리 때 INT 뒤 종료코드 -6 으로 끝났고 남은 프로세스는 0(정상 종료와 구분)
-> - 확인 안 함: 이 판 APK 실행(에뮬 포함 — 디스크 여유 부족으로 이번 판 에뮬 실행 0) · 이 판 UI 의 실제 지도 시작(서버 수락·Gazebo/SLAM 기동)·실제 Gazebo 조종·실 로그인 · 큰 칸(PIP)·전체화면 누름 · 실 사용자 계정 로그인 · 실폰·Android WebView·실손가락 터치 · 라이다 1 scan 화면(실주행 화면은 누적 모드) · 리셋·층 전환 때 실제 생산자 3인칭 실행 키 결속 · 실제 층 전환 재주행·장시간 주행·실제 SLAM 확장 중 지도 연속 표시 · 현재층·실시간 결속·저장(APK) · iOS(IPA 없음) · Go2Direct 실제 연결(없음) · 실로봇 · 계단 내려가기·반복 · STOP 뒤 물리 정지(실주행 1회에서 정지 뒤 이동 관찰, 원인 미확인). 시뮬·합성·기록 재생 결과는 실기·실폰 근거가 아니고, STOP 송신은 물리 정지 보장이 아니다
-> - 실제로 돌리려면 이 저장소 밖의 것이 따로 필요하다: 외부 control-app 의 ROS·시뮬·SLAM 엔진(이 저장소에 없음 — 10-15 16:21 적용 판 `live_map.py` sha256 `d7171ae6…`·`points_view.py` `66b3431e…`·`connected.py` `645cc079…`, 앞 판 live_map `4f2acab2…`), 운영 관문 CA·계정(저장소에 없음). 개발 관문 웹 화면 교체는 저장소와 별도(10-15 UI `53aba2f` 기록 — 이후 판은 이 문서가 주장하지 않음)
-> - 문서: [GitHub 작업 방식](docs/GITHUB-WORKFLOW.md) · [Android 설치](mobile/docs/INSTALL-DEV.md)(절차는 같고 문서 속 APK 이름은 앞 판) · 구현 상태 문서 삭제됨(이력: git log)
->
-> 아래 «기존 웹 구현 기록»은 옛 HTML/JS 화면 시안(`web/`)의 설명이다. 지도·시뮬 끄기·React 등 현재 통합판 기능과 다르다.
-
-## 기존 웹 구현 기록
-
-현장에서 로봇을 조종하고, 임무를 맡기고, 결과를 기록하는 앱의 **화면 시안 구현**입니다.
-
-> **예시 데이터입니다. 실제 로봇 상태가 아닙니다.**
-> - 화면 속 로봇 이름·운영자 이름(«운영자 A»)·배터리·위치·가스 값은 모두 시안용 표본입니다.
-> - 판정 기준과 기준값은 «예시 기준 · 검증 전»입니다. 실제 적용 기준이나 법규 충족을 뜻하지 않습니다.
-> - ROS, 실제 로봇, 실제 임무와 연결되어 있지 않습니다.
-> - STOP 버튼은 모양만 있는 시안입니다. 아무것도 멈추지 않습니다.
-> - 사진 판독·AI·가스 측정·자동 후퇴·경보·법규 기준은 화면 예시입니다. 구현되거나 검증된 기능이 아닙니다.
-> - 로그인·지도·로봇 장비·설정·알림 화면도 모양만 있습니다. 로그인은 인증하지 않습니다. 정지 시험 «정상»·마지막 시험 시각·장비 상태·인증서 확인 표시는 실제 시험이나 확인 결과가 아닙니다.
-> - 목표 보내기·위치 맞추기·출입 금지 구역·온도 초과 시 자동 앉기 같은 동작은 실행되지 않습니다. 이후 기능을 만들 때 따로 검증할 대상입니다.
-
-> - 예외: 아래 «v2 시뮬 실연결»(`?live=v2`)로 연 화면만 Gazebo 시뮬(foothold-v2 시험)과 서버 공유 문서에 연결됩니다. 실제 로봇이 아닙니다.
-> - 이 저장소에 올린 코드와 지금 운영 중인 화면은 별개입니다. 운영 서버는 이전 판(`83b25ca`)을 그대로 서빙하며, 이 판의 운영 반영은 따로 정합니다.
-
-## 열기
-
-```bash
-python3 -m http.server 8000 --bind 127.0.0.1
-# 브라우저에서 http://127.0.0.1:8000/web/
-```
-
-- 글꼴(IBM Plex Sans KR · JetBrains Mono)은 Google Fonts에서 받습니다. 그래서 네트워크가 필요합니다.
-- 화면 상태는 주소 뒤에 붙여 바꿉니다(미리보기 전용). 예:
-  - `Main.dc.html?scenario=통신 끊김`
-  - `?theme=밝은`
-  - `MDrive.dc.html?stickLayout=왼쪽 회전 · 오른쪽 앞뒤`
-
-## v2 시뮬 실연결 (`?live=v2`)
-
-관제(`Main.dc.html?live=v2`)·조종(`MDrive.dc.html?live=v2`)은 시뮬 조종에, 그 밖의 PC·휴대폰 화면(`?live=v2`)은 아래 «임무·지도 화면» 표의 공유 문서 기능에 연결합니다. Gazebo·정책·RESET 은 RL 쪽 세션이 띄우고, 이 앱은 Gazebo 를 띄우지 않습니다. `?live` 가 없으면 시안 그대로입니다.
-
-```bash
-# 로컬 ROS PC, foothold-app 폴더에서 (RL 세션이 떠 있을 때)
-source /opt/ros/jazzy/setup.bash
-export ROS_DOMAIN_ID=61 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
-python3 sim/v2_link.py --port 8790          # 끝낼 때 Ctrl+C (끝나며 명령 0 한 번)
-# 브라우저: http://127.0.0.1:8790/MDrive.dc.html?live=v2  · http://127.0.0.1:8790/Main.dc.html?live=v2
-```
-
-- 계약 정본: `control-app/experiments/33-foothold-v2-gazebo-20261012/online-20261012/CONTRACT-v2_live.md`. 127.0.0.1 전용, 같은 출처(8790)의 페이지만 WebSocket 을 열 수 있습니다.
-- 안전 판단은 서버(`sim/v2_link.py`)가 합니다. 조종권은 한 기기만, 막대를 처음 누르면 조종권만 얻고 다시 눌러야 움직입니다.
-- 보내는 명령은 시험한 값뿐입니다: 0 · 앞 0.6 m/s · 앞 0.6 + 회전 ±0.5 rad/s. 후진·옆걸음·제자리 회전·저속은 «미검증»으로 표시하고 보내지 않습니다.
-- 손을 떼거나, 입력이 0.3 s 끊기거나, 화면을 숨기거나, 연결·시뮬 상태가 끊기면 명령은 0 입니다. 다시 이어져도 예전 입력을 되살리지 않습니다.
-- STOP 은 누구나 누를 수 있고 명령 0 을 잠급니다. 시뮬은 기동·리셋 뒤에도 STOP 상태입니다. «조종 시작»(확인 1회 = 조종권 받기 + STOP 해제, 10-15 N1) → 시뮬 확인 → 새로 누름 순서로만 다시 움직입니다. 확인창을 연 뒤 STOP·잠금이 한 번이라도 있었으면 서버가 해제를 거부합니다(잠금 세대 `stop_gen`). RESET 도 STOP 을 유지합니다.
-- 표시: 위치·속도·기울기·넘어짐은 Gazebo 정답값(GT)이고 지도가 아닙니다. 카메라는 Gazebo 렌더입니다. 배터리·지도·임무·AI·가스는 «미연결»입니다. 시험 문구 «Gazebo · foothold-v2 시험 · 낙상·정지 지연 미검증»과, 정지 뒤 1~2 s 안에 한 번 다시 움직일 수 있다는 주의를 함께 보입니다(시뮬 기록 최대 약 .33 m/s·28°).
-- 시험: `python3 sim/v2_link.py --selftest`(ROS 없이) · `tools/live_check.py`·`tools/live_ui_check.py`(가짜 발행기 domain 88 + 포트 8791 모의, 실제 근거 아님) · `tools/live_e2e.py`·`tools/live_probe.py`(이미 떠 있는 실연결 서버 대상).
-- 시험(두 기기): `tools/gate_check.py`(시험 계정·시험 인증서 임시 폴더 + 관문 8463/8464 모의, 실제 `.gate`·실아이폰 근거 아님).
-- 진입: `index.html` 맨 위 «v2 시뮬 실연결» 두 링크(8780 미리보기에서 열면 8790 주소로). `?live` 없이 열면 «시안 · 동작 안 함» 안내와 실연결 링크가 뜹니다.
-
-### 휴대폰·다른 PC 에서 열기 (보호 관문 `sim/v2_gate.py`, https 8453)
-
-```bash
-# 로컬 ROS PC, foothold-app 폴더에서 (v2_link 8790 이 떠 있을 때)
-python3 sim/v2_gate.py --bind 0.0.0.0 --port 8453
-# PC: https://<PC 주소>:8453/  · 휴대폰: 같은 주소(휴대폰이면 조종 화면) · 안내: https://<PC 주소>:8453/start.html
-```
-
-- v2_link 를 다른 포트로 띄웠다면 관문에 `--upstream 127.0.0.1:<그 포트>` 를 줍니다(기본 8790).
-- 8790 은 계속 127.0.0.1 전용입니다. 관문만 밖에 열리고, 로그인한 세션만 화면·사진·기록·WebSocket 을 8790 으로 중계합니다.
-- 계정·인증서는 운영 앱(8443) 관문의 `control-app/.gate` 를 **읽기만** 합니다(새로 만들지 않음, 없으면 기동 거부). 쿠키 이름은 `fh2_s`·`fh2_dev` 라 운영 로그인과 섞이지 않습니다.
-- 관문이 «계정 · 기기 이름»을 붙여 v2_link 에 넘깁니다(화면이 고칠 수 없음). 로그아웃·12 h 만료·탭 닫힘 → 조종권 해제 · 명령 0 · STOP 잠금.
-- 홈 화면 웹 앱: `start.html` 의 안내대로 인증서 신뢰 → 홈 화면에 추가(가로·주소창 없음). 실제 iPhone 확인은 아직입니다.
-- «시뮬 시작(30분)»: `--sim-start <RL request_session.sh>` 로 v2_link 를 띄웠을 때만. 시뮬이 꺼져 있을 때만 보이고, 확인 창 → RL 래퍼 1회(120 s 쿨다운·동시 1건·재시도·연장 없음). 결과는 기록에 남고, 상태·영상이 들어오는지는 화면 표시로 판단합니다(안전 준비 판정 아님). 남은 시간은 RL `session_status.sh` 원값.
-
-### 붙은 기능
-
-| 화면 | 기능 |
-|---|---|
-| 관제(PC) | 조종 시작(확인 1회)·조종권 반납 · 시뮬 리셋 · 누르는 동안 이동 버튼(앞 0.6 · 왼쪽/오른쪽 아크) · ↑←→ 키 · 스페이스 STOP |
-| 관제(PC) | 영상 크게 보기: 영상 상자(STOP·이동 버튼·상태 포함)를 전체화면으로, 막히면 화면 안 확대. Esc·닫기·진입·창 떠남마다 누름 폐기 |
-| 관제(PC)·조종(📷) | 사진 찍기: 서버가 가진 1 s 안의 프레임을 서버에 저장(PC·휴대폰 공통), PC 는 바로 내려받기도. 리셋 중·episode 바뀐 직후 1 s·상태 1 s 넘게 없음이면 거부. 위치는 저장 요청 때 최신 GT(프레임 동기 아님) |
-| 관제(PC) | GT 궤적: 확대·축소·로봇 따라가기·궤적 숨김(지도·SLAM 아님) · 상태 상세(서버 원값) 펼침 |
-| 관제(PC) | 메뉴 «기록»=서버 보관 사진(미리보기·원본)·서버 사건 + 이 브라우저 조작 기록(JSON·CSV) · «로봇»=실제 시뮬 상태 · «설정»=테마·지도 기본값 저장 + 미지원 목록 |
-| 조종(휴대폰 가로) | 조종 시작 버튼(막대 첫 누름도 같음, 그 누름은 움직이지 않음) · 반납 · 마우스·터치 막대(기본 «왼쪽 회전 · 오른쪽 앞뒤», 설정에서 바꿈) · 전체화면(⛶, 안 되면 홈 화면 웹 앱 안내) · 안전 영역·주소창 높이 맞춤 · 안내·설정(ⓘ: 로그아웃·판) |
-| 공통 | 화면 판 표시 · 새 판이 반영되면 «새로고침» 알림(조종 중에는 거부) · «시뮬 시작(30분)» |
-
-저장: 사진·사건은 서버 `runs/app-media/`(photos/·photos.jsonl·events.jsonl, 예시 데이터와 따로). 조작 기록·설정은 이 브라우저 localStorage(형식이 틀린 예전 기록은 지우지 않고 새 키로 시작).
-
-### 임무·지도 화면 (서버 공유 문서, 모의 시험만)
-
-원본 시안 화면을 그대로 두고 실데이터를 채웁니다. 저장은 서버 공유 문서(판 번호 · 다른 기기와 충돌하면 409, 내 초안은 화면에 남음)이고 로그인만 필요합니다(조종권과 무관).
-
-| 구분 | 내용 |
-|---|---|
-| 구현 | 수동 임무 양식(PcMissions) · 계획: 지도를 눌러 지점 추가·저장(PcPlan) · 수동 진행: 방문 확인·미방문 사유·지점 사진·운영자 확인/보류/제외(Main·MHome) · 관찰 사진 분류: 확인·보류·제외 + 메모(MFinding·PcReview) · 기록·CSV(PcHistory·MHistory) · 보고서(Report) · 구역 그리기·저장·공유(PcMap, 표시만) · 지도는 북쪽 위·로봇 중심 기본 |
-| 미연결 | SLAM 지도·위치 맞추기 · Nav2 목표 이동·자동 복귀 · 구역의 실제 주행 제한(표시·공유만) · 실기 Go2 · AI 판독 · 가스 측정 |
-| 검증 | 가짜 발행기(domain 88)·포트 8791 모의 + headless Chrome 시험만. 실제 iPhone·현장 미확인 |
-
-- 수동 임무는 자동으로 이동하거나 자동으로 끝나지 않습니다. 지점 도착은 운영자가 «방문 확인»으로 기록합니다.
-- 위치는 Gazebo 정답값(GT)이며 SLAM 위치가 아닙니다.
-- STOP 은 명령 0 요청 + 잠금입니다. 몸 정지는 별도이며, 시뮬에서 STOP 뒤 약 3.6 s 동안 0.32 m 더 움직인 관측이 있습니다(원인 미확인).
-
-### 안 되는 기능 (누르면 이유가 뜸)
-
-| 기능 | 이유 |
-|---|---|
-| 자동 임무 실행·자동 복귀 | 수동 진행만(운영자 방문 기록) — 자동 이동 미연결 |
-| 목표 보내기·자동 이동(NAV) | Nav2 미연결 |
-| SLAM 지도·위치 맞추기 | 지도 없음 — Gazebo GT 궤적과 1 m 격자만 |
-| AI 탐지·발견물 판독 | 판독 모델 미연결 |
-| 뎁스 영상·3D 점군 | v2 시뮬은 RGB 압축 영상만 |
-| 측정값·가스·통신 품질 | 해당 센서·기능 없음 |
-| 금지·감속 구역의 실제 주행 제한 | 구역은 표시·공유만 — 서버가 주행을 막지 않음 |
-| 배터리 | 시뮬 상태에 값 없음 |
-| 후진·제자리 회전·옆걸음·저속·자세 | 시뮬 검증 안 됨 — 서버가 0으로 막음 |
-| 실기 Go2 | 연결 안 함(시뮬 전용) |
-| 8790 주소로 다른 기기 접속 | 로그인 없는 127.0.0.1 전용 — 다른 기기는 관문(8453)으로 |
-| 앱 설치 파일(APK·IPA) | 개발용 debug APK 만 있음(최종 배포판 아님, 실폰 미검증) · IPA 없음(Mac 없음) |
-| 시뮬 끄기·연장 | 30분 뒤 RL 쪽이 정상 종료 · 연장 없음 |
-| 임무 실행·Nav2 연결 | 지도/위치추정·TF·장애물 관측→costmap·Nav2→cmd_vel 연결 미구현 |
+<p align="center">
+  <img src="docs/media/mission-report.gif" width="720" alt="임무를 일정에 넣고, 다음 날 일을 시뮬로 먼저 돌려 예행 보고서를 받는 화면">
+  <br>
+  <sub>임무와 예행: 일정에 넣은 일을 시뮬로 먼저 돌려 보고, 예행 보고서로 받습니다.</sub>
+</p>
 
 ## 구조
 
-| 경로 | 내용 |
-|---|---|
-| `web/*.dc.html` | 디자인 시안 원본 마크업을 그대로 둔 화면입니다(19개). 원본과 다른 곳은 실행기 교체(스크립트 줄), 승인된 STOP 배치·예시 문구, 화면 사이 링크 연결입니다. 하나하나를 적은 `docs/PROGRESS-ui-reference.md`는 삭제됨(이력: git log). |
-| `web/live.js` | `?live=v2` 일 때만 화면을 v2 시뮬·서버 공유 문서에 잇는 화면 층입니다. 원본 마크업을 그 자리에서 채웁니다. 없으면 아무것도 하지 않습니다. |
-| `sim/v2_link.py` | v2 시뮬 연결 서버(ROS 2 ↔ WebSocket, 127.0.0.1:8790). 조종권·STOP·명령 제한을 판단하고, 공유 문서(`/api/docs`: 구역·임무 양식·계획·수동 진행·사진 분류)를 판 번호로 저장합니다. |
-| `tools/fake_v2_live.py` | 시험 전용 가짜 v2 발행기(domain 61 거부). |
-| `web/dc.js` | 시안 마크업을 그리는 작은 실행기입니다. React나 외부 런타임 없이 동작합니다. |
-| `web/index.html` | 화면 목록입니다. |
-| `tools/compare.py` | 원본 시안과 구현을 같은 크기로 캡처해 RGB 차이가 16을 넘는 픽셀 수를 셉니다. |
-| `tools/nav_check.py` | 화면 열림, 화면 사이 링크, 임무 양식 조작이 원본과 같은지 확인합니다. 화면 이름을 붙이면 그 화면만 봅니다. |
+```mermaid
+flowchart LR
+  W["웹 앱<br/>apps/web<br/>관제 · 조종 · 임무 · 음성"] -- "HTTPS · WebSocket" --> S["관제 서버<br/>apps/server<br/>(발표 운영 포트 8830)"]
+  S -- "fh-agent/2 · WSS" --> J["Jetson 에이전트<br/>apps/agent<br/>모드 관리자 · 안전 Core · 음성"]
+  J -- "ONNX 실행기 (runner_cpp)<br/>LowCmd 12 관절" --> G["Go2 X"]
+  S -- "같은 정책 파일" --> M["시뮬 로봇<br/>apps/simmgr · simagent<br/>(MuJoCo)"]
+```
 
-검사 도구는 원본 시안(`reference/`, 저장소에는 없음)과 headless Chrome, Pillow, python3-tornado가 있어야 돌아갑니다.
+| 모드 | 무엇으로 걷나 | 정책 |
+|---|---|---|
+| Classic | Unitree 순정 제어기 | 없음 |
+| Sports | Unitree 순정 제어기 (빠른 걸음) | 없음 |
+| START | 우리 강화학습 정책 · 명령대로 걷기 | START m20500 (Gamp3s2 m250 · 누적 20,900) · 지도 켬 · 끔 둘 |
+| AME-2 | 우리 강화학습 정책 · 지형을 보고 넘기 | 서버 시뮬 로봇은 m30001 (브라우저 시뮬은 앞 판 m14999). 실기 보행 검증은 START 로만 했습니다 |
 
-## 라이선스 메모
+정책 학습은 [foothold-lab](https://github.com/foothold-project/foothold-lab), 정책 묶음과 실기 이식 계약은 [foothold-go2](https://github.com/foothold-project/foothold-go2) 에 있습니다. 걸음 계산은 로봇 안 Jetson 에서만 돌고, 서버와 웹은 명령과 상태만 주고받습니다.
 
-- 글꼴: SIL Open Font License, Google Fonts에서 받습니다.
-- 시안 도구의 원본 실행기(`support.js`)는 라이선스를 확인하지 못했습니다. 그래서 저장소에 넣지 않고 쓰지도 않습니다.
-- 저장소 라이선스: 미정.
+## 주요 결정
+
+### 명령 주인은 하나, STOP 은 언제나 먼저
+
+- **문제.** 앱 · 조이스틱 · 음성 · 임무가 같은 로봇에 동시에 명령을 낼 수 있었다.
+- **판단.** 어디서 온 명령이든 에이전트의 모드 관리자 하나로만 보내고, 조종권은 한 기기만 갖게 했다. STOP 은 모든 명령보다 먼저 처리한다.
+- **결과.** 앱 단추 · 조이스틱 · 음성 · 임무가 모두 같은 길로 들어가고, 서로 다른 입력이 한 로봇을 두고 다투지 않는다.
+- **의미.** 입력 길을 늘려도 안전 판단은 한 곳에서 한다.
+
+### 잠금 없이, 멈춤은 STOP 단추로
+
+- **문제.** 실기에서 몸 상태 신호가 한 번 231 ms 늦자 에이전트가 조종권을 거두고 잠갔다. 운영자는 조종을 처음부터 다시 잡아야 했다.
+- **판단.** 신호가 잠깐 늦거나 끊길 때는 그 순간 출력만 거두고 조종권과 승인은 그대로 둔다. 확인이 돌아오면 사람 손 없이 이어 간다 (팀장 12/09 결정). 다른 기체 증거 · 승인 만료 · 서버 회수는 지금처럼 거둔다.
+- **결과.** 짧은 끊김이 조종 중단으로 번지지 않는다. 로봇을 세우는 일은 운영자가 STOP 으로 한다.
+- **의미.** 자동 잠금이 오히려 현장 운용을 막는 경우를 줄였다.
+
+### 음성 인식은 빠른 SenseVoice, 못 쓰면 Whisper
+
+- **문제.** 「헤이 풋홀드」 로 깨우고 「일어나」 같은 짧은 명령을 1 초 안에 알아들어야 했다 (팀장 12/06). 받아쓰기는 로봇 안 Jetson CPU 에서 돈다.
+- **판단.** sherpa-onnx SenseVoice (int8) 로 빠르게 받아쓰고, 못 쓰는 환경에서는 faster-whisper small 로 되돌린다. SenseVoice 가 「풋홀드」 를 「프톨드 · 푸톨드」 처럼 적는 꼴은 녹음 시험으로 모아 깨움 별칭으로 더했다.
+- **결과.** 별칭을 더한 뒤 깨움 아닌 말 13 개에서 헛깨움은 0 이었다 (12/07 시험).
+- **의미.** 모델을 바꾸기보다 우리 낱말에 맞춘 보정이 더 컸다.
+
+### 정책 파일은 브라우저 · 서버 시뮬 · Jetson 에서 같은 것
+
+- **문제.** 시뮬 로봇과 실기가 다른 판 정책으로 걸으면 시뮬 예행이 실기를 대신하지 못한다.
+- **판단.** 정책은 foothold-go2 의 ONNX 묶음 형식으로만 받고, 자리마다 sha256 으로 대조한다.
+- **결과.** 브라우저 시뮬 · 서버 시뮬 · Jetson 의 START 파일 sha 가 모두 같다 (12/08 대조, Jetson 은 12/05 설치 기록 기준).
+- **의미.** 앱에서 본 걸음이 실기 걸음과 같은 정책이다.
+
+## 빠른 시작
+
+### 웹 앱 (개발 서버)
+
+```bash
+git clone -b release/demo-1210 https://github.com/foothold-project/foothold-app
+cd foothold-app/apps/web
+npm ci
+npm run dev
+```
+
+### 관제 서버
+
+Python 3.12 · PostgreSQL 16 이 필요합니다. DB 역할 · 환경 변수는 [apps/server/README.md](apps/server/README.md) 를 따릅니다.
+
+```bash
+python3 -m venv apps/server/.venv && . apps/server/.venv/bin/activate
+pip install -r apps/server/requirements-test.txt
+uvicorn apps.server.fh_server.main:app --host 127.0.0.1 --port 8810 --ws-max-size 4096 --workers 1
+```
+
+저장소 기본 포트는 8810 이고, 발표 운영 판은 같은 서버를 8830 으로 띄웠습니다. 배포 구성 (Caddy · systemd) 은 [deploy/README.md](deploy/README.md) 에 있습니다.
+
+### 에이전트 시험
+
+```bash
+python3 -m pip install -e './apps/agent[test,link]'
+python3 -m pytest apps/agent -q
+```
+
+### 실기 연결
+
+Jetson 설치 순서는 [apps/agent/installer/INSTALL-KO.md](apps/agent/installer/INSTALL-KO.md), 설치 묶음 설명은 [JETSON-README.md](apps/agent/installer/JETSON-README.md) 입니다. 설치가 끝나면 에이전트가 자동으로 서버에 붙고, 등록 전이면 앞 카메라로 등록 QR 을 기다립니다. 저수준 정책 실행기는 [apps/agent/POLICY-RUNTIME.md](apps/agent/POLICY-RUNTIME.md) 를 봅니다. 실기 송신 전 안전 관문은 [foothold-go2 AGENTS.md](https://github.com/foothold-project/foothold-go2/blob/main/AGENTS.md) 5a 절입니다.
+
+## 발표 판 태그
+
+이 가지 (`release/demo-1210`) 는 2026-12-10 최종 발표 때 돌던 판입니다.
+
+| 태그 | 커밋 | 무엇 |
+|---|---|---|
+| `demo-1210-agent` | `80327b23d` | 발표 때 Jetson 에 깔린 에이전트 |
+| `demo-1210-server` | `645d474aa` | 발표 때 관제 서버 |
+| `demo-1210-web` | `a3e4b4fa5` | 발표 때 공개 웹 |
+
+## 코드 속 `/home/jay` 경로
+
+개발 PC 의 기본 경로가 코드에 남아 있습니다. 다른 환경에서는 아래 환경 변수나 인자로 바꿔 씁니다.
+
+| 코드 속 기본값 | 바꾸는 법 | 무엇 |
+|---|---|---|
+| `/home/jay/data/models/faster-whisper-small` | `FH_VOICE_MODEL` (서버) · `FOOTHOLD_VOICE_WAKE_MODEL` (에이전트) | Whisper small 받아쓰기 모델 |
+| `/home/jay/data/models/sherpa/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17` | `FOOTHOLD_VOICE_SENSE_MODEL` | SenseVoice 받아쓰기 모델 |
+| `/home/jay/data/foothold/hipan-e5750-onnx` | `FH_HIPAN_MODEL` | HiPAN 주행 정책 (시뮬) |
+| `/home/jay/data/foothold/owner-0124/renders-2330/web` | `FH_MAP_RENDERS` | 지도 탭 렌더 그림 |
+| `/home/jay/data/foothold/sim_worlds/...` | `--out` 인자 · `FH_SIM_MAPS_DIR` | 저장소 밖 시뮬 지형 |
+| `/home/jay/data/foothold-sim-assets` | `deploy/build_app_installers.py --sim-assets` | 설치본에 넣는 시뮬 자산 |
+| `/home/jay/data/foothold/app_freeze_F_1126/start-F-Gamp3s2-m250-app` | `FH_START_F_SRC` (시험) · `FH_SIM_POLICY_DIR` (시뮬) | START 정책 묶음 |
+| `~/foothold-policy/ame2/ame2-student.onnx` | `FH_AME2_MODEL` | AME-2 정책 (시뮬) |
+
+이 밖의 `/home/jay/...` 는 시험 자료 위치이거나 주석 속 근거 기록이라 실행에 쓰이지 않습니다. 시험 자료가 없으면 그 시험은 건너뜁니다.
+
+## 산출물
+
+- [최종 발표 (12/10)](https://foothold-project.vercel.app/deliverable-final-presentation.html) · [최종 보고서](https://foothold-project.vercel.app/deliverable-final-report.html) · [전체 산출물](https://foothold-project.vercel.app/deliverables.html)
+- 이전 README (개발 기록) 는 git 이력에 있습니다.
+
+## 감사
+
+- [Unitree Robotics](https://github.com/unitreerobotics): Go2 와 SDK
+- [MuJoCo](https://github.com/google-deepmind/mujoco) · [onnxruntime](https://github.com/microsoft/onnxruntime): 시뮬과 정책 실행
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (SenseVoice) · [faster-whisper](https://github.com/SYSTRAN/faster-whisper): 음성 인식
+- 인공지능사관학교 7 기 운영진과 멘토

@@ -1,0 +1,58 @@
+{
+  "$id": "fh-app/1/ScreenLeaseOffered",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "받는 사람 연결에만: 쥔 사람 (giver) 이 넘겨줍니다. expires_at 까지 lease.give.respond 로 답한다 (7 초).",
+  "properties": {
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "giver": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Giver",
+      "type": "object"
+    },
+    "offer_id": {
+      "format": "uuid",
+      "title": "Offer Id",
+      "type": "string"
+    },
+    "robot": {
+      "format": "uuid",
+      "title": "Robot",
+      "type": "string"
+    },
+    "robot_name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Robot Name"
+    },
+    "t": {
+      "const": "lease.offered",
+      "default": "lease.offered",
+      "title": "T",
+      "type": "string"
+    }
+  },
+  "required": [
+    "t",
+    "robot",
+    "offer_id",
+    "giver",
+    "robot_name",
+    "expires_at"
+  ],
+  "title": "ScreenLeaseOffered",
+  "type": "object"
+}

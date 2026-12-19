@@ -1,0 +1,21 @@
+{
+  "$id": "fh-app/1/GaitSwitchParams",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "걷기 모드 바꾸기 노드 (임무 설계 3 차 12/02): 서서 바꾸고 다음 구간을 그 모드로 걷는다. 출발은 늘 START,\n계단 앞 START -> AME-2, 지난 뒤 AME-2 -> START. 실기 · 시뮬 모두 GaitRequest 와 같은 규칙 (서서 · 멈춤)",
+  "properties": {
+    "gait": {
+      "default": "ame2",
+      "enum": [
+        "classic",
+        "sport",
+        "start",
+        "ame2"
+      ],
+      "title": "Gait",
+      "type": "string"
+    }
+  },
+  "title": "GaitSwitchParams",
+  "type": "object"
+}

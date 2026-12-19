@@ -1,6 +1,7 @@
 """Private PostgreSQL + fake manager: permission, provenance and PR43 pass path."""
+from datetime import datetime, timezone
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -38,7 +39,7 @@ def test_simulation_relay_auth_provenance_pass_and_removal(client,seeded,usernam
         headers = csrf(client,username)
         catalog = client.get('/api/v1/simulation/worlds').json()
         assert catalog['slots'] == [rid]
-        assert catalog['worlds'] == [dict(id='test', name='연습장', description='빈 공간', map_id=None, floors=[], spawn_floor_ids=[])]
+        assert catalog['worlds'] == [dict(id='test', name='연습장', description='빈 공간', map_id=None, floors=[], spawn_floor_ids=[], env='site')]
         assert client.post('/api/v1/simulation/robots',json=dict(world_id='test',robot_id=rid)).status_code == 403
         start = client.post('/api/v1/simulation/robots',json=dict(world_id='test',robot_id=rid),headers=headers)
         assert start.status_code == 201, start.text
@@ -134,6 +135,23 @@ def start_slot(context,username='one'):
     return result,headers
 
 
+def test_sim_automatic_name_uses_archived_names_and_is_stable_on_retry(simulation_context, seeded):
+    client, _, _, rid, _ = simulation_context
+    with DBSession(client.app.state.engine) as db:
+        archived = db.get(Robot, seeded['robots']['mine'])
+        archived.simulation, archived.name = True, 'K-08'
+        archived.archived_at = datetime.now(timezone.utc)
+        db.get(Robot, seeded['robots']['foreign']).name = 'K-99'
+        db.commit()
+    headers = csrf(client, 'one')
+    request = dict(world_id='test', robot_id=rid, auto_name=True)
+    for _ in range(2):
+        result = client.post('/api/v1/simulation/robots', headers=headers, json=request)
+        assert result.status_code == 201, result.text
+    with DBSession(client.app.state.engine) as db:
+        assert db.get(Robot, UUID(rid)).name == 'K-09'
+
+
 def test_released_slot_can_change_owner_and_revokes_live_passes(simulation_context,seeded):
     client,sim,cfg,rid,launcher=simulation_context
     result,headers=start_slot(simulation_context)
@@ -183,6 +201,45 @@ def test_existing_real_robot_cannot_be_adopted(simulation_context,seeded):
         db.commit()
     result,_=start_slot(simulation_context)
     assert result.status_code==404 and not sim.app.state.manager.robots
+
+
+@pytest.mark.parametrize('listing', ['items', 'cleanup'], ids=['active', 'cleanup-pending'])
+def test_operator_gets_busy_for_another_operators_slot(simulation_context, listing):
+    client, sim, cfg, rid, _ = simulation_context
+    free, unkeyed = str(uuid4()), str(uuid4())
+    for extra, port in ((free, 9434), (unkeyed, 9435)):
+        cfg.slots[extra] = Slot(extra, cfg.slots[rid].org_id, 'unused', 'unused.sqlite', port)
+    issuer = client.app.state.phone_pass_issuer
+    issuer.keys[free] = issuer.keys[rid]
+    started, _ = start_slot(simulation_context, 'one')
+    assert started.status_code == 201, started.text
+    if listing == 'cleanup':
+        sim.portal.call(sim.app.state.manager.remove, rid, started.json()['generation'])
+    slots = client.get('/api/v1/simulation/robots')
+    assert slots.status_code == 200, slots.text
+    assert [slot['robot_id'] for slot in slots.json()[listing]] == [rid]
+
+    result, other = start_slot(simulation_context, 'two')
+    assert result.status_code == 409, result.text
+    error = result.json()['error']
+    assert error['code'] == 'SIM_SLOT_BUSY'
+    assert error['detail']['reason'] == 'slot_busy'
+    slots = client.get('/api/v1/simulation/robots')
+    assert slots.status_code == 200, slots.text
+    assert slots.json()[listing] == []
+    catalog = client.get('/api/v1/simulation/worlds')
+    assert catalog.status_code == 200, catalog.text
+    assert catalog.json()['slots'] == [rid, free, unkeyed]
+    assert catalog.json()['available_slots'] == [free]
+    manager_catalog = client.app.state.simmgr.request('GET', f'/v1/worlds?org_id={cfg.slots[rid].org_id}')
+    assert 'available_slots' not in manager_catalog
+    second = client.post('/api/v1/simulation/robots', headers=other, json=dict(world_id='test', robot_id=free))
+    assert second.status_code == 201, second.text
+    assert client.get('/api/v1/simulation/worlds').json()['available_slots'] == []
+
+    owner = csrf(client, 'one')
+    assert client.delete(f'/api/v1/simulation/robots/{rid}', headers=owner).status_code == 204
+    assert client.get('/api/v1/simulation/worlds').json()['available_slots'] == [rid]
 
 
 def test_admin_cannot_steal_owned_slot_even_when_manager_is_empty(simulation_context,seeded):

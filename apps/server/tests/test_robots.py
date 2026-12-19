@@ -27,8 +27,10 @@ def test_robot_crud_roles_owner_validation_one_time_token_and_audit(client, seed
     created, credential, _ = paired(client, operator, name='새 로봇')
     path = P + '/robots/' + created['id']
     raw = credential['agent_token']
+    # 담당 바꾸기는 총괄만 (A9): 담당 운영자 403, 총괄의 잘못된 대상 400.
+    assert client.patch(path, headers=operator, json={'owner_user_id': str(seeded['users']['two'])}).status_code == 403
     for owner in ['admin', 'foreign', 'locked']:
-        assert client.patch(path, headers=operator, json={
+        assert client.patch(path, headers=admin, json={
             'owner_user_id': str(seeded['users'][owner])}).status_code == 400
     for response in [client.get(path, headers=admin), client.get(P + '/robots?scope=all', headers=admin),
                      client.patch(path, headers=operator, json={'name': '바꾼 이름'})]:
@@ -40,14 +42,19 @@ def test_robot_crud_roles_owner_validation_one_time_token_and_audit(client, seed
         assert {e.code for e in changes} == {'ROBOT_CREATED', 'ROBOT_UPDATED'}
         assert raw not in repr([e.data for e in changes])
     assert client.patch(path, headers=operator, json={'name': None}).status_code == 400
-    assert client.patch(path, headers=operator, json={'owner_user_id': None}).status_code == 400
-    assert client.delete(path, headers=admin).status_code == 403
-    assert client.delete(path, headers=operator).status_code == 204
-    assert client.get(path, headers=admin).status_code == 404
+    # RobotPatch: 담당 바꾸기는 총괄만 (운영자 403) · null 은 허용하지 않는다 (총괄도 400).
+    assert client.patch(path, headers=operator, json={'owner_user_id': None}).status_code == 403
+    assert client.patch(path, headers=admin, json={'owner_user_id': None}).status_code == 400
+    assert client.delete(path, headers=app_token(client, 'two')).status_code == 403
+    # 운영 결정 2026-11-28: 총괄은 남이 담당하는 실기도 지운다. 기록에는 총괄과 원래 담당이 남는다.
+    assert client.delete(path, headers=admin).status_code == 204
+    assert client.get(path, headers=operator).status_code == 404
     with DBSession(client.app.state.engine) as db:
         row = db.get(Robot, UUID(created['id']))
         assert row.archived_at and row.agent_token_hash != digest(raw)
-        assert db.scalar(select(Event).where(Event.robot_id == row.id, Event.code == 'ROBOT_ARCHIVED'))
+        archived = db.scalar(select(Event).where(Event.robot_id == row.id, Event.code == 'ROBOT_ARCHIVED'))
+        assert archived.user_id == seeded['users']['admin']
+        assert archived.data['owner_user_id'] == str(seeded['users']['one'])
     with pytest.raises(WebSocketDisconnect) as error:
         with client.websocket_connect('wss://testserver/api/v1/agent/ws',
                 headers={'authorization': 'Bearer ' + raw}):
@@ -120,7 +127,7 @@ def test_assignment_recalls_phone_access_and_keeps_other_subscription(client, se
         db.commit()
     with agent(client, seeded, direct=True) as ag, screen(client, own) as ws:
         assert reply(ws, send(ws, 'sub', robots=[str(rid), second], streams=['state']))['ok']
-        result = client.patch(P + '/robots/' + str(rid), headers=own,
+        result = client.patch(P + '/robots/' + str(rid), headers=app_token(client, 'admin'),  # 담당 바꾸기는 총괄만 (A9)
             json={'owner_user_id': str(seeded['users'][owner]) if owner else None})
         assert result.status_code == 200, result.text
         packet = receive(ag, 'phone.revoke')
@@ -150,7 +157,7 @@ def test_delete_running_conflict_then_closes_agent_and_preserves_history(client,
         assert reply(ws, send(ws, 'sub', robots=[rid], streams=['state']))['ok']
         rt.runs[rid] = {'status': 'PAUSED'}
         assert client.delete(P + '/robots/' + rid, headers=owner).status_code == 409
-        rt.runs[rid] = {'status': 'COMPLETED'}
+        rt.runs[rid] = {'status': 'CANCELED'}  # 취소한 임무도 끝난 것 (보관 막지 않음)
         assert client.delete(P + '/robots/' + rid, headers=owner).status_code == 204
         assert receive(ws, 'subscription.revoked')['reason'] == 'ROBOT_DELETED'
         assert reply(ws, send(ws, 'ping'))['ok']
@@ -169,14 +176,39 @@ def test_assignment_recalls_disconnected_phone_without_server_lease(client, seed
             device=uuid4(), purpose='control', jti=jti, iat=int(time.time()), exp=int(time.time())+600))
         db.commit()
     with agent(client, seeded, direct=True) as ag:
-        result = client.patch(P + '/robots/' + str(rid), headers=own, json={'owner_user_id': str(seeded['users']['two'])})
+        result = client.patch(P + '/robots/' + str(rid), headers=app_token(client, 'admin'),  # 담당 바꾸기는 총괄만 (A9)
+                              json={'owner_user_id': str(seeded['users']['two'])})
         assert result.status_code == 200
         assert rt.arbiter.robot(str(rid)).holder is None
         packet = receive(ag, 'phone.revoke')
         assert str(jti) in [j for item in packet['items'] for j in item['jtis']]
 
 
-def test_assignment_change_preserves_admin_subscription_but_denies_real_control(client, seeded, rt):
+@pytest.mark.parametrize('actor', ['admin'])  # 담당 바꾸기는 총괄만 (A9). 운영자 403 은 test_a9_persist
+def test_assignment_recalls_admin_phone_control_pass_too(client, seeded, rt, actor):
+    # #544 검토 H1: 총괄도 실기 출입증을 받으므로 담당 변경은 옛 담당뿐 아니라 총괄의 조종 출입증도 회수한다.
+    rid, now_s = seeded['robots']['mine'], int(time.time())
+    passes = {user: uuid4() for user in ('one', 'admin')}
+    with DBSession(client.app.state.engine) as db:
+        db.get(Robot, rid).simulation = False
+        for user, jti in passes.items():
+            db.add(PhonePass(org_id=seeded['org'], user_id=seeded['users'][user], robot_id=rid,
+                device=uuid4(), purpose='control', jti=jti, iat=now_s, exp=now_s + 600))
+        db.commit()
+    with agent(client, seeded, direct=True) as ag:
+        result = client.patch(P + '/robots/' + str(rid), headers=app_token(client, actor),
+                              json={'owner_user_id': str(seeded['users']['two'])})
+        assert result.status_code == 200, result.text
+        wanted, sent = {str(j) for j in passes.values()}, set()
+        for _ in range(3):  # 회수 묶음은 사람·목적별로 나뉠 수 있다
+            packet = receive(ag, 'phone.revoke')
+            sent |= {j for item in packet['items'] for j in item['jtis']}
+            if wanted <= sent:
+                break
+        assert wanted <= sent
+
+
+def test_assignment_change_preserves_admin_subscription_and_phone_direct_gate(client, seeded, rt):
     admin = app_token(client, 'admin')
     rid = seeded['robots']['mine']
     with DBSession(client.app.state.engine) as db:
@@ -185,12 +217,12 @@ def test_assignment_change_preserves_admin_subscription_but_denies_real_control(
     with agent(client, seeded, direct=True) as ag, screen(client, admin) as ws:
         assert reply(ws, send(ws, 'sub', robots=[str(rid)], streams=['state']))['ok']
         denied = reply(ws, send(ws, 'lease.take', rid))
-        assert denied['error']['code'] == 'ADMIN_NO_REAL_CONTROL'
-        assert client.patch(P + '/robots/' + str(rid), headers=app_token(client),
+        assert denied['error']['code'] == 'PHONE_DIRECT_REQUIRED'  # 총괄도 같은 안전 관문
+        assert client.patch(P + '/robots/' + str(rid), headers=app_token(client, 'admin'),
             json={'owner_user_id': str(seeded['users']['two'])}).status_code == 200
         # Let both policy and delivery watchers pass the changed row boundary.
         assert receive(ws, 'state')['robot'] == str(rid)
         denied = reply(ws, send(ws, 'cmd', rid, lease_id=str(uuid4()), seq=0, axes=[0, 0, 0]))
-        assert denied['error']['code'] == 'ADMIN_NO_REAL_CONTROL'
+        assert denied['error']['code'] == 'PHONE_DIRECT_REQUIRED'
         assert rt.arbiter.robot(str(rid)).holder is None
         assert all(str(rid) in peer.subscriptions for peer in rt.screens.values())

@@ -17,7 +17,7 @@ from foothold_agent.go2_direct.config import Config
 from foothold_agent.go2_direct.runtime import run
 from foothold_agent.phone.server import Server
 from test_go2_runtime_config import env
-from test_go2_feedback import low, sport
+from test_go2_feedback import STAND_Q, low, sport
 from test_phone import signed
 
 
@@ -145,7 +145,10 @@ def test_authenticated_ws_move_stop_feedback_resume_and_outages(env, monkeypatch
                 PhoneState.model_validate(display)
                 assert display['battery']['soc'] == 75 and display['robot_serial'] == '1234-5678'
                 assert display['sensor_age_ms'] <= 200
-                assert display['robot_info'] == dict(source='GO2_DDS', attitude=dict(roll=0., pitch=0.),
+                info = dict(display['robot_info'])
+                # The fake LowState carries realistic stand joint angles (posture needs them).
+                assert info.pop('joints')['positions'] == list(STAND_Q)
+                assert info == dict(source='GO2_DDS', attitude=dict(roll=0., pitch=0.),
                     error_code=0, fallen=False, fallen_source='imu_tilt_estimate')
                 lease = hub.session.lease_id
                 async def unlock():
@@ -158,7 +161,8 @@ def test_authenticated_ws_move_stop_feedback_resume_and_outages(env, monkeypatch
                     nonlocal seq
                     seq += 1
                     return await request('cmd', lease_id=lease, seq=seq, vx=vx, vy=0, wz=0)
-                await unlock()
+                # 12/06 08:10 켜짐은 잠그지 않음: 「조종 시작」 (unlock) 없이 조종권만으로, 손 뗌 한 번 뒤 움직인다
+                assert not hub.session.core.latch and not sink.latched
                 assert (await cmd(1.5))['applied'] == [0., 0., 0.]  # new neutral required
                 await cmd(0)
                 assert (await cmd(1.5))['applied'] == [1.5, 0., 0.]
@@ -182,7 +186,23 @@ def test_authenticated_ws_move_stop_feedback_resume_and_outages(env, monkeypatch
                     dds.enabled = False
                 # No more phone commands. Ticks and feedback must NOT feed the
                 # original input's independent 0.30 s watchdog.
-                await until(lambda: sink.latched and hub.session.core.latch, task, timeout=1.)
+                if outage == 'input':
+                    # 입력 끊김 (팀장 11/30 23:29): 잠그지 않고 그 자리에 선다 (정상 길 Move(0) 만, StopMove 없음 ·
+                    # 걸음 모드 유지 · mai 12/01 03:30)
+                    mark = len(dds.clients[0].calls)
+                    await until(lambda: sink.pending == (0., 0., 0.) and (
+                        'Move', (0., 0., 0.)) in dds.clients[0].calls[mark:], task, timeout=1.)
+                    await asyncio.sleep(.4)
+                    assert not sink.latched and not hub.session.core.latch
+                    assert sink.pending == (0., 0., 0.)
+                    assert all(v == (0., 0., 0.) for k, v in dds.clients[0].calls[mark:][-3:] if k == 'Move')
+                    assert not any(k == 'StopMove' for k, _ in dds.clients[0].calls[mark:])
+                elif outage == 'disconnect':
+                    # 12/06 NOLATCH3 폰 소켓 끊김은 잠그지 않고 서기만: 조종권 놓음 · 출력 0 (앱 STOP 잠금은 위에서 풀림)
+                    await until(lambda: sink.pending == (0., 0., 0.) and hub.owner is None, task, timeout=1.)
+                    assert not hub.session.core.latch and hub.session.core.need_neutral
+                else:
+                    await until(lambda: sink.latched and hub.session.core.latch, task, timeout=1.)
                 assert sink.pending == (0., 0., 0.)
                 assert dds.initializations == [(0, 'fake0')]
                 assert len(dds.clients) == 2

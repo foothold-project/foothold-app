@@ -66,6 +66,8 @@ def test_initially_unbound_media_updates_without_reconnect_and_stop_is_immediate
                     h.clock.t = .30001
                     h.hub.tick()
                     assert h.outputs[-1].velocity == Z and h.hub.session.core.need_neutral
+                    h.cmd(owner, 0); h.cmd(owner)  # 12/06 NOLATCH4: 입력 공백으로 섰으면 중립 한 번 뒤에만
+                    assert h.outputs[-1].velocity != Z
                     began = time.monotonic()
                     await ws.send(json.dumps(dict(t='stop', id='3', robot=h.robot)))
                     assert (await receive(ws, 'reply'))['ok']

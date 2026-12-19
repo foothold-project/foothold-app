@@ -70,6 +70,26 @@ def test_existing_agent_state_schema_accepts_physical_measurements_and_unknown_p
         h.verifier.close()
 
 
+def test_voice_output_only_changes_where_replies_are_sent():
+    h = Harness(simulation=False)
+    try:
+        observer = ReadOnlyObserver(h.hub, populated(h.clock, h.clock.wall))
+        observer.voice_reply_routing = True
+        assert observer.connect().messages[0]['voice_reply_routing'] is True
+        observer.queue_voice_reply('wake')
+        assert not any(e['t'] == 'voice.reply' for e in observer.tick().messages)
+        assert not observer.receive({'t': 'voice.routing', 'output': 'app'}).motion
+        observer.queue_voice_reply('wake')
+        assert observer.tick().messages[-1] == {'t': 'voice.reply', 'cue': 'wake'}
+        assert not any(e['t'] == 'voice.reply' for e in observer.tick().messages)
+        observer.queue_voice_reply('done')
+        observer.disconnect()
+        assert not any(e['t'] == 'voice.reply' for e in observer.tick().messages)
+    finally:
+        h.hub.close()
+        h.verifier.close()
+
+
 def test_server_motion_stop_and_run_frames_cannot_touch_phone_core_or_sink():
     h = Harness(simulation=False)
     try:
@@ -178,6 +198,35 @@ def test_real_client_bearer_hello_state_while_remote_stop_is_ignored():
                 await asyncio.gather(task, return_exceptions=True)
     try:
         asyncio.run(scenario())
+    finally:
+        h.hub.close()
+        h.verifier.close()
+
+
+def test_person_stop_from_server_latches_phone_core_without_motion():
+    # mai 11/29 19:34: an app/web STOP (server cause user_stop) reaches the phone-owned Go2 too.
+    # Only the existing Hub STOP path runs; lease/cmd/unlock and housekeeping STOPs stay ignored.
+    h = Harness(simulation=False)
+    try:
+        h.moving()
+        feedback = populated(h.clock, h.clock.wall)
+        observer = ReadOnlyObserver(h.hub, feedback)
+        observer.connect()
+        before = (h.hub.session.lease_id, h.hub.session.core.stop_gen, list(h.outputs))
+        for cause in ('agent_connected', 'screen_disconnected', 'lease_release', None):
+            observer.receive({'t': 'stop', 'stop_ref': 5, **({'cause': cause} if cause else {})})
+        assert before == (h.hub.session.lease_id, h.hub.session.core.stop_gen, h.outputs)
+        assert not h.hub.session.core.latch
+        observer.receive({'t': 'stop', 'stop_ref': 7, 'by_user_id': None, 'cause': 'user_stop'})
+        core = h.hub.session.core
+        assert core.latch and core.stop_gen > before[1]
+        assert core.intent == (0., 0., 0.)
+        new = h.outputs[len(before[2]):]
+        assert new and all(c.kind == 'stop' or not any(c.velocity or ()) for c in new)
+        assert observer.server_stop_ref == 7
+        observer.receive({'t': 'cmd', 'lease_id': 'remote', 'seq': 9, 'axes': [1, 0, 0]})
+        observer.receive({'t': 'unlock', 'lease_id': 'remote', 'stop_gen': core.stop_gen})
+        assert core.latch and core.intent == (0., 0., 0.)
     finally:
         h.hub.close()
         h.verifier.close()

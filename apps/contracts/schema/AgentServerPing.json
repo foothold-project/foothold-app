@@ -3,6 +3,27 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "features": {
+      "anyOf": [
+        {
+          "items": {
+            "enum": [
+              "metrics",
+              "gait_message",
+              "goal_nav"
+            ],
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Features"
+    },
     "ping_id": {
       "anyOf": [
         {

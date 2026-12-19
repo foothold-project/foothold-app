@@ -5,6 +5,7 @@ import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MapVersion, RobotSummary, SiteTree, User } from '../../../contracts/ts';
 import { Root } from '../session';
+import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서: screens.tsx BODY 가 화면을 모듈 평가 때 잡는다)
 import { kept } from '../screens/mapedit';
 import { clearPlans } from '../screens/missions';
 import * as THREE from 'three';
@@ -80,6 +81,7 @@ async function open(pick = true) {
   await flush();
   const b = box.querySelector<HTMLButtonElement>('[aria-label="지도 고르기"] [data-building]');
   if (pick && b) { act(() => b.click()); await flush(); }
+  if (pick) { const o = box.querySelector<HTMLButtonElement>('[data-open-map]'); if (o) { act(() => o.click()); await flush(); } }   // 시안 u7_1: 건물 = 고르기, «지도 열기»로 연다
 }
 afterEach(() => { fake.on = false; fake.scene = null; fake.drawn = null; act(() => root?.unmount()); root = null; box?.remove(); kept.d = null; kept.job = null; clearPlans(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); resetModels(); });
 
@@ -126,7 +128,7 @@ describe('3D 에 얹는 로봇 거르기', () => {
   });
 });
 
-describe('지도 탭 층 지도판 «2D / 3D»', () => {
+describe('지도 탭 층 지도판 2D / 3D', () => {
   it('model_sha256 이 없으면 3D 단추 없음', async () => {
     serve(signedIn(KIM, 'v1')); await open();
     expect($('[data-map]')).toBeTruthy();
@@ -135,7 +137,7 @@ describe('지도 탭 층 지도판 «2D / 3D»', () => {
   it('있으면 단추 · 누르면 /model 한 번, 2D 로 갔다 다시 3D 여도 같은 sha 면 다시 받지 않음', async () => {
     serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': { status: 200, body: {} } })); await open();
     expect(pick('2D')!.getAttribute('aria-pressed')).toBe('true');
-    expect(models()).toHaveLength(0);
+    expect(models()).toHaveLength(1);   // 지도 탭 첫 화면 미리 보기(시안 u7_1 · 실제 현장 = 서버 모형)가 이미 받음 · 층 화면 3D 는 같은 sha 라 다시 받지 않음
     await click(pick('3D'));
     expect(pick('3D')!.getAttribute('aria-pressed')).toBe('true');
     expect($('[data-map3d]')).toBeTruthy();
@@ -153,7 +155,7 @@ describe('지도 탭 층 지도판 «2D / 3D»', () => {
     expect($('[data-map3d]')).toBeNull();
     expect(models()).toHaveLength(0);
   });
-  it('404 MODEL_NOT_FOUND → 2D 로 돌아가고 서버가 준 까닭 한 줄 + «2D 지도로 봅니다»', async () => {
+  it('404 MODEL_NOT_FOUND → 2D 로 돌아가고 서버가 준 까닭 한 줄 + 2D 지도로 봅니다', async () => {
     serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': err(404, 'MODEL_NOT_FOUND', '이 층은 3D 모형이 없습니다.') })); await open();
     await click(pick('3D'));
     expect($('[data-map3d]')).toBeNull();
@@ -162,7 +164,7 @@ describe('지도 탭 층 지도판 «2D / 3D»', () => {
     const line = [...box.querySelectorAll('.mx-over .fh-msg')].map((e) => e.textContent);
     expect(line).toEqual(['이 층은 3D 모형이 없습니다. 2D 지도로 봅니다.']);
   });
-  it('404 다른 까닭(판이 없음 · 다른 조직) → 그 까닭을 한 줄로(«모형이 없습니다» 로 바꿔 말하지 않음)', async () => {
+  it('404 다른 까닭(판이 없음 · 다른 조직) → 그 까닭을 한 줄로(모형이 없습니다로 바꿔 말하지 않음)', async () => {
     serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': err(404, 'NOT_FOUND', '장소·지도 자료를 찾을 수 없습니다.') })); await open();
     await click(pick('3D'));
     expect($('[data-map3d]')).toBeNull();
@@ -211,8 +213,9 @@ describe('3D 모형 받기 · 실패 경로', () => {
     expect($('[data-map3d-bad]')!.textContent).toContain('3D 모형을 불러오지 못했습니다');
     expect($('[data-map3d-bad]')!.textContent).toContain('서버 오류입니다');
     expect($('[data-map3d-wait]')).toBeNull();
+    const n = models().length;   // 미리 보기 한 번 + 층 화면 한 번(실패는 기억하지 않음)
     await click([...box.querySelectorAll('[data-map3d-bad] button')].find((b) => b.textContent === '다시 불러오기')!);
-    expect(models()).toHaveLength(2);
+    expect(models()).toHaveLength(n + 1);
   });
   it('네트워크 끊김 → 연결 문구(500 과 다른 문구) · 2D 로 돌아가면 받던 요청을 거둠', async () => {
     serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': () => { throw new TypeError('down'); } })); await open();
@@ -225,17 +228,48 @@ describe('3D 모형 받기 · 실패 경로', () => {
     await click(pick('2D'));
     expect(sig.aborted).toBe(true);
   });
-  it('받은 본문이 GLB 가 아니면(읽기 예외) 실패 문구, «불러오는 중» 에 멈추지 않음', async () => {
+  it('받은 본문이 GLB 가 아니면(읽기 예외) 실패 문구, 불러오는 중에 멈추지 않음', async () => {
     serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': { status: 200, body: { not: 'glb' } } })); await open();
     await click(pick('3D'));
     await flush();
     expect($('[data-map3d-wait]')).toBeNull();
     expect($('[data-map3d-bad]')).toBeTruthy();
   });
-  it('401 → 로그인 화면으로(세션 만료 처리, «네트워크 확인» 아님)', async () => {
-    serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': err(401, 'UNAUTHENTICATED', '로그인이 필요합니다.') })); await open();
-    await click(pick('3D'));
+  it('401 → 로그인 화면으로(세션 만료 처리, 네트워크 확인 아님)', async () => {
+    serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': err(401, 'UNAUTHENTICATED', '로그인이 필요합니다.') })); await open(false);   // 미리 보기 3D 가 받다 401
     expect(box.querySelector('input[type="password"]')).toBeTruthy();
+  });
+  it('실제 현장 미리 보기(시안 u7_1 「3D 보기 · 미리 보기」) = 서버 모형 · still: 시점 단추 · 범례 없음, 층 화면 3D 는 그대로 있음', async () => {
+    fake.on = true; fake.scene = new THREE.Group();
+    serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': { status: 200, body: {} } })); await open(false);
+    const pv = box.querySelector('[aria-label="미리 보기"]')!;
+    expect(pv.querySelector('[data-map3d]')).not.toBeNull(); expect(pv.querySelector('canvas')).not.toBeNull();
+    expect([pv.querySelector('[data-home]'), pv.querySelector('[data-map3d-legend]')]).toEqual([null, null]);
+    expect(pv.querySelector('[data-tag3d]')!.textContent).toBe('3D 보기 · 미리 보기');
+    await click($('[data-open-map]')); await click(pick('3D'));
+    expect($('[data-map3d] [data-home]')).not.toBeNull(); expect($('[data-map3d]')!.textContent).not.toContain('비스듬히'); expect($('[data-map3d-legend]')).not.toBeNull();   // 시점 단추 = 관제와 같은 「전체 보기」 칩 하나(팀장 12/03 22:30)
+  });
+  it('다듬기 판 GLB 에 점 · 메시 두 덩어리(slam_points · slam_mesh) → 미리 보기 · 3D 보기 모두 칩 하나, 처음은 메시, 누르면 점만 보임(final5: 9c7cd968e 미리 보기 칩 · 0329f6ed0 메시 먼저)', async () => {
+    const g = new THREE.Group(), pts = new THREE.Points(new THREE.BufferGeometry()), mesh = new THREE.Mesh(new THREE.BoxGeometry(4, 0.1, 3));
+    pts.name = 'slam_points'; mesh.name = 'slam_mesh'; g.add(pts, mesh);
+    fake.on = true; fake.scene = g;
+    serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': { status: 200, body: {} } })); await open(false);
+    const pv = box.querySelector('[aria-label="미리 보기"]')!;
+    const chip = pv.querySelector<HTMLElement>('[data-map3d-form]')!;
+    expect(chip.getAttribute('data-map3d-form')).toBe('mesh'); expect(chip.textContent).toBe('점으로 보기'); expect([pts.visible, mesh.visible]).toEqual([false, true]);
+    expect([chip.style.left, chip.style.top]).toEqual(['20px', '66px']);   // 미리 보기 = 「3D 보기」 이름표 아래(겹치면 못 누름)
+    await click(chip);
+    expect(chip.getAttribute('data-map3d-form')).toBe('points'); expect(chip.textContent).toBe('메시로 보기'); expect([pts.visible, mesh.visible]).toEqual([true, false]);
+  });
+  it('점만 든 모형(지금까지의 판)은 점 · 면 고르기가 없음', async () => {
+    fake.on = true; fake.scene = new THREE.Group();
+    serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': { status: 200, body: {} } })); await open(false);
+    expect(box.querySelector('[data-map3d-form]')).toBeNull();
+  });
+  it('미리 보기 서버 모형이 404 면 그 판은 2D 그림', async () => {
+    serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': err(404, 'MODEL_NOT_FOUND', '모형이 없습니다.') })); await open(false);
+    const pv = box.querySelector('[aria-label="미리 보기"]')!;
+    expect(pv.querySelector('[data-map3d]')).toBeNull(); expect(pv.querySelector('[data-clay]')).not.toBeNull();   // 모형이 없으면 판 2D 그림을 세운 점토(시안 u7_1 · 팀장 22:37)
   });
   it('3D 칸은 키 안내를 가진 보기(화살표로 옮기기)', async () => {
     serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': { status: 200, body: {} } })); await open();

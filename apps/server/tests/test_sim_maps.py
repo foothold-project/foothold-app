@@ -135,7 +135,7 @@ def test_removed_world_keeps_registered_maps_but_cannot_start(maps, seeded, worl
 def test_import_approved_idempotent_image_replacement_and_snapshots(maps, seeded, world_folder):
     http, admin, files = maps
     http.headers.update(admin)
-    assert http.get(P + '/sites').json()['items'] == []  # Opt-in, no startup import.
+    assert http.get(P + '/sites').json()['items'] == []  # No manager configured on this fixture.
     changed = sync(http, seeded, world_folder, files)
     assert len(changed) == 1
     assert http.get(P + '/sites').json()['items'][0]['purpose'] == 'SIM'
@@ -216,7 +216,8 @@ def test_group_world_floors_and_catalog_links_are_tenant_scoped(maps, seeded, wo
     app.state.engine.dispose()
 
 
-def test_simulation_place_rejects_assignment_to_real_and_sim_robots(maps, seeded, world_folder):
+def test_simulation_place_assigns_only_to_sim_robots(maps, seeded, world_folder):
+    """local demo-day 11/28 (app-lx (가)): SIM place scenario -> sim robot is ACTIVE at once, no approval; real robot still refused."""
     http, admin, files = maps
     http.headers.update(admin)
     sync(http, seeded, world_folder, files)
@@ -224,15 +225,19 @@ def test_simulation_place_rejects_assignment_to_real_and_sim_robots(maps, seeded
     body = dict(scenario_id=scenario['id'], scenario_version=1, robot_id=str(seeded['robots']['mine']), memo='시험')
     engine = create_engine(seeded['urls']['migrate'])
     try:
-        for simulation in (False, True):
-            with engine.begin() as conn:
-                conn.execute(text('UPDATE robots SET simulation=:sim WHERE id=:id'),
-                             {'sim': simulation, 'id': seeded['robots']['mine']})
-            for headers in (admin, auth(http, 'one')):
-                denied = http.post(P + '/assignments', headers=headers, json=body)
-                assert denied.status_code == 409, denied.text
-                assert denied.json()['error']['code'] == 'SIM_SCENARIO_NO_ASSIGN'
+        with engine.begin() as conn:
+            conn.execute(text('UPDATE robots SET simulation=false WHERE id=:id'), {'id': seeded['robots']['mine']})
+        for headers in (admin, auth(http, 'one')):
+            denied = http.post(P + '/assignments', headers=headers, json=body)
+            assert denied.status_code == 409, denied.text
+            assert denied.json()['error']['code'] == 'SIM_SCENARIO_NO_ASSIGN'
         assert http.get(P + '/assignments').json()['items'] == []
+        with engine.begin() as conn:
+            conn.execute(text('UPDATE robots SET simulation=true WHERE id=:id'), {'id': seeded['robots']['mine']})
+        allowed = http.post(P + '/assignments', headers=auth(http, 'one'), json=body)
+        assert allowed.status_code == 201, allowed.text
+        assert allowed.json()['status'] == 'ACTIVE' and allowed.json().get('approval_id') is None
+        assert [a['id'] for a in http.get(P + '/assignments').json()['items']] == [allowed.json()['id']]
         assert http.get(P + '/approvals').json()['items'] == []
     finally:
         engine.dispose()
@@ -332,7 +337,7 @@ def test_sim_upload_yaml_copy_and_rollback_keep_snapshot_provenance(maps, seeded
     assert edited.status_code == 201 and edited.json()['provenance'] == 'SIMULATION'
 
 
-def test_explicit_management_command_is_the_only_trigger(maps, seeded, world_folder):
+def test_explicit_management_command_imports_when_manager_is_disabled(maps, seeded, world_folder):
     http, _, files = maps
     args = [sys.executable, '-m', 'apps.server.fh_server.sim_maps', '--worlds-dir', str(world_folder),
         '--org-id', str(seeded['org']), '--actor-id', str(seeded['users']['admin']), '--files-root', str(files)]

@@ -11,6 +11,8 @@ from uuid import uuid4
 import numpy as np
 import pytest
 
+from foothold_agent.safety.core import Z
+
 from foothold_agent.go2_direct.media import Source
 from foothold_agent.mapping.core import Accumulator
 from foothold_agent.mapping.poses import Poses
@@ -67,11 +69,14 @@ def test_media_odom_pose_raw_timeout_and_recovery(fallback):
     MediaPointCloudHeader.model_validate(header).validate_payload(payload)
     assert struct.unpack_from('<fff', payload) == (3., 2., 1.)
     assert len(recorded) == 1 and recorded[0][-1] == 'utlidar_lidar'
-    # Source switches retain the common two-Hz cap.
-    clock.t = .1
+    # 10 Hz 문 (64706802c): 0.05 초 뒤 판은 기다리고, 0.1 초 뒤 판은 나간다.
+    clock.t = .05
     msg.header.stamp.nanosec += 1
     source.deskewed(msg); source.publish_clouds()
     assert source.latest['lidar'][1]['seq'] == 1
+    clock.t = .1
+    source.publish_clouds()
+    assert source.latest['lidar'][1]['seq'] == 2
     clock.t = 2.99
     raw = cloud(); raw.header.stamp.nanosec = 2
     source.cloud(raw); source.publish_clouds()
@@ -110,11 +115,12 @@ def test_odom_accumulator_never_rotates_translates_or_applies_mount():
     q = [math.cos(math.pi/4), 0., 0., math.sin(math.pi/4)]
     points = [[1.1, 0., 0.], [3., 2., 1.], [0., 0., 0.]]
     core.add(points, [1., 0., 0.], q, stamp=1, frame='odom')
-    values = set(core.cells.values())
-    assert values == {(3., 2., 1.), (0., 0., 0.)}  # body exclusion is robot-relative
+    # 장착 · 자세를 다시 곱하지 않는다. 스캔 첫 자세 (1, 0, 90°) 원점으로만 옮긴다 (core.py anchor)
+    values = [v for cell in sorted(core.cells.values()) for v in cell]
+    assert values == pytest.approx([0., 1., 0., 2., -2., 1.])  # body exclusion is robot-relative
     core.add(points, [1.5, 0., 0.], q, stamp=2, frame='odom')
-    assert core.distance == .5 and core.robot == pytest.approx([1.5, 0., math.pi/2])
-    assert len(core.path) == 2 and (3., 2., 1.) in core.cells.values()
+    assert core.distance == pytest.approx(.5) and core.robot == pytest.approx([0., -.5, 0.])
+    assert len(core.path) == 2 and any(c == pytest.approx((2., -2., 1.)) for c in core.cells.values())
 
 
 @pytest.mark.parametrize('fallback', [False, True])
@@ -130,8 +136,11 @@ def test_mapping_runtime_accumulates_deskewed_in_odom(tmp_path, fallback):
             runtime.odom(odom())
         runtime.cloud(scan([[3., 2., 1.], [1.1, 0., 0.]])); runtime.step()
         assert runtime.core.status == 'RUNNING' and runtime.core.cells
-        assert set(runtime.core.cells.values()) == {(3., 2., 1.)}
-        assert runtime.core.robot == pytest.approx([1., 0., 0. if fallback else math.pi/2])
+        # 스캔 첫 자세 (1, 0, 0° · odom 이면 90°) 가 원점 (core.py anchor): odom 점 (3, 2, 1) 은 몸 기준 (2, 2) · (2, -2)
+        (cell,) = runtime.core.cells.values()
+        assert cell == pytest.approx((2., 2., 1.) if fallback else (2., -2., 1.))
+        assert runtime.core.anchor == pytest.approx((1., 0., 0. if fallback else math.pi/2))
+        assert runtime.core.robot == pytest.approx([0., 0., 0.])
     finally:
         runtime.close(); runtime.io.shutdown(wait=True)
 
@@ -226,7 +235,9 @@ def test_installed_setup_slam_start_progress_save_and_approval_lifetime(tmp_path
                 await until(lambda: mapper.core.error_code == 'LINK_LOST', task)
                 assert not mapper.stopping.is_set() and mapper.core.pcd() == retained
                 assert mapper.core.session_id == start['session_id']
-                assert session.core.latch and client.sink.active is None
+                # 12/06 08:10 연결 바뀜 (소켓 끊김) 은 잠그지 않음: 출력 0 · 승인 걷힘만 (팀장 12/01 · 12/04)
+                # 승인 거둠 (revoke) 도 잠그지 않음 (Codex 12/06 4 차 막음 2). 피드백 끊김은 잠금 그대로
+                assert session.core.latch is (end == 'feedback') and session.core.out == Z and client.sink.active is None
                 assert not uploads and len(maps) == 1
                 channel.callbacks[ODOM_TOPIC](odom(stamp=2))
                 channel.callbacks[DEFAULT_TOPIC](scan([[9., 8., 1.]], stamp=2))

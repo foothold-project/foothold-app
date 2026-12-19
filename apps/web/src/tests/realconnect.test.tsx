@@ -4,10 +4,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import { ROBOTS, USERS } from './fixtures';
+import { ROBOTS, USERS, phoneList } from './fixtures';
 import { FakeWS, state, type Msg } from './fakeWs';
 import { NO_RELAY_MS, sim } from '../phone';
 import { rt } from '../rt';
+import { setLang, syncLang } from '../lang';
 import { realTarget, type Found } from '../nearby';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -71,6 +72,7 @@ async function pick() {
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} />); });
   await flush();
+  phoneList(box); await flush();   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
   await click(btn('+ 로봇 연결하기'));
   await click(btn('주변 로봇 찾기'));
   const seq = $('[data-nearby-scan]')!.getAttribute('data-nearby-scan');
@@ -122,9 +124,9 @@ describe('실기 연결 흐름', () => {
     expect($('[data-real-range]')?.textContent).toContain('후진 없음');
     expect($('[data-stop]')).toBeTruthy();   // STOP 늘 보임
     act(() => a.recv(st())); await flush();
-    await click(btn('조종 시작'));
+    await click(btn('조종'));
     act(() => a.recv(st({ lease_id: LEASE, controller: 'u-lee', controller_connected: true }))); await flush();
-    await click(btn('잠금 해제'));
+    await click(btn('다시 시작')); await click($('[data-restart-go]'));
     act(() => a.recv(st({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: false }))); await flush();
     // 회전만(제자리) = wz 0, 앞 끝까지 = 1.5
     sim.axes([0, 1]); await wait(120);
@@ -147,7 +149,7 @@ describe('실기 연결 흐름', () => {
     expect(calls.filter((c) => c.startsWith('DELETE'))).toEqual([]);
   });
 
-  it('출입증 404(미등록·담당 아님) → 쉬운 말 + «상태만 보기»(상태 전용 화면, 중계 닫힘)', async () => {
+  it('출입증 404(미등록·담당 아님) → 쉬운 말 + 상태만 보기(상태 전용 화면, 중계 닫힘)', async () => {
     serve(err(404, 'NOT_FOUND'));
     await pick();
     await relay({ port: 40123 });
@@ -169,9 +171,14 @@ describe('실기 연결 흐름', () => {
     await pick();
     await relay({ port: 40123 });
     expect($('[data-real-why]')?.textContent).toContain('출입증 열쇠');
+    act(() => root?.unmount()); root = null; box.remove(); sim.clear();
+    serve({ status: 429, body: { error: { code: 'PASS_RATE_LIMIT', message: '요청이 많습니다.', detail: { retry_after: 30 } } } });   // 429 = retry_after 초 안내
+    await pick();
+    await relay({ port: 40123 });
+    expect($('[data-real-why]')?.textContent).toBe('요청이 많습니다. 30초 뒤 다시 연결하세요.');
   });
 
-  it('앱이 Wi-Fi 문제를 알리면 그 이유, 연결 전 STOP 은 «보낼 길 없음»(정리 DELETE 0)', async () => {
+  it('앱이 Wi-Fi 문제를 알리면 그 이유, 연결 전 STOP 은 보낼 길 없음(정리 DELETE 0)', async () => {
     serve();
     await pick();
     await relay({ why: 'wifi-off' });
@@ -189,7 +196,7 @@ describe('실기 연결 흐름', () => {
     expect($('[data-real-why]')?.textContent).toContain('이 앱 판은 실기 직접 연결을 지원하지 않습니다');
   }, 10_000);
 
-  it('앱 복귀 뒤 다시 열린 중계(늦은 포트)는 버리고, «다시 연결»은 새 포트·nonce 를 받아서만', async () => {
+  it('앱 복귀 뒤 다시 열린 중계(늦은 포트)는 버리고, 다시 연결은 새 포트·nonce 를 받아서만', async () => {
     serve();
     const a = await connected();
     const seq = link()!.seq;
@@ -267,7 +274,7 @@ describe('실기 연결 흐름', () => {
     expect(sim.get().link?.cam).toBe('off');
   });
 
-  it('조종 중 앱이 Wi-Fi 끊김을 알리면 이유 표시, «다시 연결»은 중계부터 새로(새 seq)', async () => {
+  it('조종 중 앱이 Wi-Fi 끊김을 알리면 이유 표시, 다시 연결은 중계부터 새로(새 seq)', async () => {
     serve();
     const a = await connected();
     const seq = link()!.seq;
@@ -297,9 +304,9 @@ describe('실기 직결 조종 — 새로 누른 입력만', () => {
     serve();
     const a = await connected();
     act(() => a.recv(st())); await flush();
-    await click(btn('조종 시작'));
+    await click(btn('조종'));
     act(() => a.recv(st(ST))); await flush();
-    await click(btn('잠금 해제'));
+    await click(btn('다시 시작')); await click($('[data-restart-go]'));
     act(() => a.recv(st({ ...ST, latched: false }))); await flush();
     return a;
   }
@@ -345,7 +352,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
   const server = () => FakeWS.all.filter((w) => !w.url.startsWith('ws://127.0.0.1:40123/'));
   /** 서버 실시간을 열었다가 끊음(연결 끊김 띠까지) */
   const cut = async () => { for (const w of server()) { act(() => w.open()); } await flush(); for (const w of server()) act(() => w.drop(1006)); await flush();
-    expect($('[data-link-band]')).toBeTruthy(); };
+    expect($('[data-link-band]') ?? $('[data-u1-down]')).toBeTruthy(); };   // 폰 실기 조종(u1)은 위 줄 띠 「서버 연결 안 됨 · 점검」(시안 u1_8 · W88)
   const greyStops = () => [...box.querySelectorAll<HTMLButtonElement>('.fh-stop')].filter((b) => b.disabled);
   /** 직결 없이 폰 로봇 연결 화면 */
   async function home(robots = ROBOTS, hash = '#/drive') {
@@ -355,6 +362,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={robots} />); });
     await flush();
+    if (hash === '#/drive') { phoneList(box); await flush(); }   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
   }
 
   it('서버 끊김 + 실기 직결 있음 → STOP 은 직결 {t:stop} 한 번(via agent), 띠는 직결로 보냈다고 알림', async () => {
@@ -372,7 +380,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     expect(calls.filter((c) => c.includes('/stop'))).toEqual([]);
   });
 
-  it('서버 끊김 + 직결 없음 + 정지할 로봇도 없음 → STOP 은 눌리고(회색 아님) «로봇에 닿을 길 없음 · 현장에서 멈추세요» 한 줄, 성공 문구 없음', async () => {
+  it('서버 끊김 + 직결 없음 + 정지할 로봇도 없음 → STOP 은 눌리고(회색 아님) 로봇에 닿을 길 없음 · 현장에서 멈추세요 한 줄, 성공 문구 없음', async () => {
     serve();
     await home([]);
     await cut();
@@ -383,10 +391,11 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     const line = $('[data-stop-none]');
     expect(line?.textContent).toContain('로봇에 닿을 길 없음');
     expect(line?.textContent).toContain('현장에서 멈추세요');
+    expect(line!.hasAttribute('data-persist')).toBe(true); expect(line!.closest('.irow')?.hasAttribute('data-hold') ?? true).toBe(true);   // 알림 자리에 풀릴 때까지 남김(App 이 단 data-persist · PC 면 카드 data-hold · reviewer 15:03)
     expect(box.textContent).not.toMatch(/보냈습니다|정지 요청됨|정지 잠금/);
   });
 
-  it('서버 전체가 꺼짐(WS · HTTP 모두) + 대상 없음 → 로봇마다 정지를 시도하고 결과는 로봇마다 «현장에서 … 멈추세요» 한 줄, 성공 문구 없음', async () => {
+  it('서버 전체가 꺼짐(WS · HTTP 모두) + 대상 없음 → 로봇마다 정지를 시도하고 결과는 끊김 띠 한 곳(W168), 성공 문구 없음', async () => {
     serve();
     await home();
     await cut();
@@ -394,15 +403,14 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     await click($('[data-stop]'));
     await wait(50);
     expect(calls.filter((c) => /^POST \/robots\/[^/]+\/stop$/.test(c)).sort()).toEqual(['POST /robots/r1/stop', 'POST /robots/r3/stop']);
-    // 폰 말풍선 줄이기: 같은 결과는 로봇 이름만 나열해 한 줄
-    const bands = [...box.querySelectorAll('[data-stop-band]')].map((x) => x.textContent ?? '');
-    // 사유가 같으면 한 번만 짧게 뒤에
-    expect(bands).toHaveLength(1);
-    expect(bands[0]).toMatch(/^▲ Go2-3 · Go2-1 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다\. 현장에서 직접 멈추세요\. 사유: [^·]+$/);
+    // W168: 끊김 중 접수 확인 못 함은 따로 띠 없이 끊김 띠 글 하나(「다시 연결」 을 덮지 않음 · 「서버에 연결하지 못했습니다」 되풀이 없음)
+    expect([...box.querySelectorAll('[data-stop-band]')]).toHaveLength(0);
+    expect($('[data-link-band]')!.textContent).toContain('정지 시도함 · 접수 확인 못 함 · 정지는 리모컨으로');
+    expect(box.textContent).not.toContain('서버에 연결하지 못했습니다');
     expect(box.textContent).not.toMatch(/서버가 받았습니다|정지 잠금|정지 요청됨/);
   });
 
-  it('서버 끊김 + 대상 없음, 한 대만 HTTP 로 접수 → 접수 안 된 로봇들은 한 줄, 접수된 로봇은 따로 짧게', async () => {
+  it('서버 끊김 + 대상 없음, 한 대만 HTTP 로 접수 → 접수 안 된 로봇은 끊김 띠 글(W168), 접수된 로봇은 따로 짧게', async () => {
     serve();
     await home();
     await cut();
@@ -410,15 +418,15 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     await click($('[data-stop]'));
     await wait(50);
     const bands = [...box.querySelectorAll('[data-stop-band]')].map((x) => x.textContent ?? '');
-    expect(bands).toHaveLength(2);
-    expect(bands.some((t) => t.startsWith('▲ Go2-1 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다. 현장에서 직접 멈추세요.'))).toBe(true);
+    expect(bands).toHaveLength(1);
+    expect($('[data-link-band]')!.textContent).toContain('정지 시도함 · 접수 확인 못 함 · 정지는 리모컨으로');   // W168: 접수 확인 못 한 Go2-1 = 끊김 띠 한 곳
     // 접수된 Go2-3 은 따로 짧게. 서버가 끊겨 보낼 때 상태를 모르던 로봇이라 관제와 같은 «상태 모름 · 정지가 닿지 않을 수 있음»
     const ok = bands.find((t) => t.includes('Go2-3'))!;
     expect(ok).toBe('▲ Go2-3 서버 접수 · 로봇 상태 모름 · 정지가 닿지 않을 수 있음 · 현장에서 확인하세요.');
     expect(ok).not.toContain('Go2-1');
   });
 
-  it('S1: 서버 끊김 + 대체 경로 거절(403) → «보내지 못했습니다 · 현장에서 직접 멈추세요» 묶음 줄(failed), 사유가 로봇마다 다르면 로봇별로 짧게', async () => {
+  it('S1: 서버 끊김 + 대체 경로 거절(403) → 보내지 못했습니다 · 현장에서 직접 멈추세요 묶음 줄(failed), 사유가 로봇마다 다르면 로봇별로 짧게', async () => {
     serve();
     await home();
     await cut();
@@ -427,20 +435,36 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     await wait(50);
     const g = $('[data-stop-group="failed"]')!;
     expect(g.textContent).toBe('▲ Go2-3 · Go2-1 정지 요청을 보내지 못했습니다. 현장에서 직접 멈추세요. 사유: Go2-3 권한 없음 · Go2-1 로봇 없음');
+    expect(g!.hasAttribute('data-persist')).toBe(true); expect(g!.closest('.irow')?.hasAttribute('data-hold') ?? true).toBe(true);   // 알림 자리에 풀릴 때까지 남김(App 이 단 data-persist · PC 면 카드 data-hold · reviewer 15:03)
     expect([...box.querySelectorAll('[data-stop-band]')]).toHaveLength(1);
   });
 
-  it('보내는 중(대체 경로 답 전) → «■ Go2-3 · Go2-1 정지 요청을 보내는 중입니다.» 한 줄', async () => {
+  it('영어판 묶음 실패 줄: 이름(빈칸 · 「 · 」 · 사전 글이 든 이름도)은 그대로, 알려진 사유만 영어로 · 모르는 사유는 그대로(Codex 4 차 P2)', async () => {
+    serve();
+    const named = ROBOTS.map((r) => (r.id === 'r3' ? { ...r, name: '고르지 않음 · K-01' } : r.id === 'r1' ? { ...r, name: 'Site Robot' } : r));
+    await home(named);
+    const off = syncLang(box); act(() => setLang('en'));
+    try {
+      await cut();
+      stopReply = { r3: { status: 403, message: '이 로봇을 조종할 권한이 없습니다. 총괄 운영 관리자에게 문의하세요.' }, r1: { status: 404, message: '알 수 없는 서버 글' } };
+      await click($('[data-stop]'));
+      await wait(50);
+      expect($('[data-stop-group="failed"]')!.textContent).toBe('▲ Could not send stop to 고르지 않음 · K-01 · Site Robot. Stop it on site directly. Reason: 고르지 않음 · K-01 You do not have permission to drive this robot. Ask an admin. · Site Robot 알 수 없는 서버 글');
+    } finally { act(() => setLang('ko')); off(); }
+  });
+
+  it('보내는 중(대체 경로 답 전) → 따로 띠 없이 끊김 띠 글(W168)', async () => {
     serve();
     await home();
     await cut();
     stopReply = { r3: 'hang', r1: 'hang' };
     await click($('[data-stop]'));
-    expect($('[data-stop-group="sending"]')!.textContent).toBe('■ Go2-3 · Go2-1 정지 요청을 보내는 중입니다.');
-    expect([...box.querySelectorAll('[data-stop-band]')]).toHaveLength(1);
+    expect($('[data-stop-group="sending"]')).toBeNull();
+    expect([...box.querySelectorAll('[data-stop-band]')]).toHaveLength(0);
+    expect($('[data-link-band]')!.textContent).toContain('정지 시도함 · 접수 확인 못 함 · 정지는 리모컨으로');
   });
 
-  it('Sonnet 중간 1: 보낼 때 끊겨 있던 로봇이 대체 경로로 접수되면 «대체 경로» 대신 관제와 같은 «아직 닿지 않음» 줄, 긴 줄표 없음', async () => {
+  it('Sonnet 중간 1: 보낼 때 끊겨 있던 로봇이 대체 경로로 접수되면 대체 경로 대신 관제와 같은 아직 닿지 않음 줄, 긴 줄표 없음', async () => {
     serve();
     await home();
     await cut();
@@ -471,16 +495,17 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     return [...box.querySelectorAll('[data-stop-band]')].map((x) => x.textContent ?? '');
   }
 
-  it('보낼 때 끊겨 있던 로봇 · 접수 전에 «연결 끊김»(lost) 으로 확인된 로봇과 상태를 모르는 로봇은 줄을 따로, 글 전체', async () => {
+  it('보낼 때 끊겨 있던 로봇 · 접수 전에 연결 끊김(lost) 으로 확인된 로봇과 상태를 모르는 로봇은 줄을 따로, 글 전체', async () => {
     const bands = await acceptAfterReconnect([['r1', { connection: 'OFFLINE', status: 'STOP_LATCHED' }]]);   // r3 은 state 없음(wait)
     expect($('[data-stop-group="lost"]')!.getAttribute('data-stop-lost')).toBe('r1');
+    expect($('[data-stop-group="lost"]')!.hasAttribute('data-persist')).toBe(true); expect($('[data-stop-group="lost"]')!.closest('.irow')?.hasAttribute('data-hold') ?? true).toBe(true);   // 알림 자리에 풀릴 때까지 남김(App 이 단 data-persist · PC 면 카드 data-hold · reviewer 15:03)
     expect($('[data-stop-group="lost"]')!.textContent).toBe('▲ Go2-1 연결이 끊겨 정지를 보내지 못했습니다. 다시 연결되면 로봇은 잠긴 상태로 시작합니다. 지금 멈춰야 하면 리모컨이나 현장에서 멈추세요.');
     expect($('[data-stop-group="unknown"]')!.getAttribute('data-stop-unsure')).toBe('r3');
     expect($('[data-stop-group="unknown"]')!.textContent).toBe('▲ Go2-3 서버 접수 · 로봇 상태 모름 · 정지가 닿지 않을 수 있음 · 현장에서 확인하세요.');
     expect(bands).toHaveLength(2);
   });
 
-  it('접수 전에 다시 연결돼 온라인으로 확인된 로봇은 «정지 요청됨(대체 경로)» 줄(fbOk), 긴 줄표 없음', async () => {
+  it('접수 전에 다시 연결돼 온라인으로 확인된 로봇은 정지 요청됨(대체 경로) 줄(fbOk), 긴 줄표 없음', async () => {
     const bands = await acceptAfterReconnect([['r3', { connection: 'ONLINE', status: 'RUNNING' }]]);   // r1 은 state 없음
     expect($('[data-stop-group="fallback"]')!.textContent).toBe('■ Go2-3 정지 요청됨(대체 경로) · 다시 연결됨 · 로봇의 정지 확인을 기다리는 중. 현장을 확인하세요.');
     expect($('[data-stop-group="unknown"]')!.textContent).toBe('▲ Go2-1 서버 접수 · 로봇 상태 모름 · 정지가 닿지 않을 수 있음 · 현장에서 확인하세요.');
@@ -532,7 +557,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     expect(simStop).toHaveBeenCalledTimes(1);
   });
 
-  it('S2: 0 대에서 «닿을 길 없음» 뒤 로봇이 생겨 STOP 하면 그 줄은 없어진다', async () => {
+  it('S2: 0 대에서 닿을 길 없음 뒤 로봇이 생겨 STOP 하면 그 줄은 없어진다', async () => {
     serve();
     await home([]);
     await cut();
@@ -540,26 +565,28 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     expect($('[data-stop-none]')).toBeTruthy();
     act(() => { root!.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} />); });
     await flush();
+    phoneList(box); await flush();   // 로봇이 생기면 폰 첫 화면(W78)은 내 로봇 화면 · 목록 머리 STOP(정지 가능한 로봇 모두)은 메뉴 「로봇 연결」 에서
     await click($('[data-stop]'));
     await wait(50);
     expect($('[data-stop-none]')).toBeNull();
     expect(calls.filter((c) => /^POST \/robots\/[^/]+\/stop$/.test(c)).length).toBe(2);
   });
 
-  it('M6: 총괄 폰 · 남의 시뮬이 섞인 목록 → 서버 끊김 STOP 은 정지 가능한(내) 로봇에만', async () => {
+  it('M6: 총괄 폰 · 남의 시뮬이 섞인 목록 → 서버 끊김 STOP 은 정지 가능한 로봇에(조정 17:18 뒤 남의 시뮬도)', async () => {
     serve();
     const mine = { id: 'sa', name: '시뮬 A', owner: 'u-kim', ownerName: '김OO', battery: null, online: true, seenAt: '', status: 'IDLE', sim: true } as unknown as (typeof ROBOTS)[number];
-    const other = { ...mine, id: 'sb', name: '시뮬 B', owner: 'u-lee', ownerName: '이OO' };
+    const other = { ...mine, id: 'sb', name: '시뮬 B', owner: 'u-lee', ownerName: '이OO', demo: false };   // 사용자 시뮬(데모 아님 · 22:04)
     window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; wv) FootholdApp/1.2.5-dev');
     location.hash = '#/drive';
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={[mine, other]} />); });
     await flush();
+    phoneList(box); await flush();   // 폰 첫 화면 = 내 로봇 화면(W78) · 목록 머리 STOP 은 메뉴 「로봇 연결」 에서
     await cut();
     await click($('[data-stop]'));
     await wait(50);
-    expect(calls.filter((c) => /^POST \/robots\/[^/]+\/stop$/.test(c))).toEqual(['POST /robots/sa/stop']);
+    expect(calls.filter((c) => /^POST \/robots\/[^/]+\/stop$/.test(c)).sort()).toEqual(['POST /robots/sa/stop', 'POST /robots/sb/stop']);
   });
 
   it('Q1: 폰에서 내 시뮬이 떠 있고 서버가 끊긴 채 대상 없이 STOP → 내 시뮬(sim.stop)과 정지 가능한 실기(대체 경로) 둘 다', async () => {
@@ -615,7 +642,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     expect(css).toMatch(/\.fh\.phone \.fh-head\[data-bare\] ~ \.fh-band\{[^}]*padding-right/);
   });
 
-  it('B2 · B3: 닿을 길 없음 뒤 서버가 다시 붙으면 «보내지 못했음» 으로 바꿔 닫을 때까지 두고, 직결 정지를 보내면 그 줄을 거둔다', async () => {
+  it('B2 · B3: 닿을 길 없음 뒤 서버가 다시 붙으면 보내지 못했음으로 바꿔 닫을 때까지 두고, 직결 정지를 보내면 그 줄을 거둔다', async () => {
     serve();
     await home([]);
     await cut();
@@ -628,6 +655,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     expect($('[data-link-band]')).toBeNull();
     const back = $('[data-stop-none]')!;
     expect(back.textContent).toContain('서버 다시 연결됨 · 앞선 정지는 보내지 못했음 · 로봇 상태를 확인하세요');
+    expect(back.hasAttribute('data-stop-none-back')).toBe(true); expect(back.hasAttribute('data-persist')).toBe(true);   // 닫을 때까지 남김(reviewer 15:18)
     await click(back.querySelector('button'));
     expect($('[data-stop-none]')).toBeNull();
   });
@@ -638,8 +666,8 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     await cut();
     await click($('[data-stop]'));
     expect($('[data-stop-none]')).toBeTruthy();
-    // 같은 화면에서 주변 로봇 직결
-    await click(btn('+ 로봇 연결하기'));
+    // 같은 화면에서 주변 로봇 직결(로봇 0대 폰 = 시안 u13_4 «로봇 연결», 같은 data-robot-connect · 같은 길)
+    await click($('[data-robot-connect]'));
     await click(btn('주변 로봇 찾기'));
     const seq = $('[data-nearby-scan]')!.getAttribute('data-nearby-scan');
     act(() => { window.dispatchEvent(new CustomEvent('fh-nearby', { detail: { seq, scanning: false, items: [found], problems: [] } })); });
@@ -655,7 +683,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     expect($('[data-stop-none]')).toBeNull();
   });
 
-  it('실시간(WS)만 끊기고 HTTP 는 살아 있음 + 대상 없음 → 정지 가능한 로봇마다 HTTP 대체 정지(api.stop), «닿을 길 없음» 은 쓰지 않음(B1)', async () => {
+  it('실시간(WS)만 끊기고 HTTP 는 살아 있음 + 대상 없음 → 정지 가능한 로봇마다 HTTP 대체 정지(api.stop), 닿을 길 없음은 쓰지 않음(B1)', async () => {
     serve();
     await home();
     await cut();

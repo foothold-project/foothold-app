@@ -42,10 +42,12 @@ def frame(raw, robot):
     optional = {'proto'}
     if kind == 'stop':
         optional.add('request_id')
+    if kind == 'hello':
+        optional.add('display_name')  # display only (11/28)
     if kind == 'run.start':
-        optional.add('assignment_id')
+        optional |= {'assignment_id', 'start_from', 'start_reason', 'unattended'}
     if kind == 'run.control':
-        optional |= {'lease_id', 'screen_id', 'resume_token'}
+        optional |= {'lease_id', 'screen_id', 'resume_token', 'resume_from'}
     if not required <= value.keys() or value.keys() - required - optional:
         raise ValueError('VALIDATION')
     if not isinstance(value['id'], str) or not 1 <= len(value['id']) <= 128 or '\x00' in value['id']:
@@ -56,6 +58,9 @@ def frame(raw, robot):
         raise ValueError('PROTOCOL_MISMATCH')
     if kind == 'hello' and (not isinstance(value['ticket'], str) or not 1 <= len(value['ticket']) <= 2048):
         raise ValueError('VALIDATION')
+    if kind == 'hello' and 'display_name' in value and (
+            not isinstance(value['display_name'], str) or not 1 <= len(value['display_name']) <= 64):
+        raise ValueError('VALIDATION')
     for key in ('device', 'request_id', 'run_id', 'screen_id', 'scenario_id', 'floor_id', 'map_version_id', 'assignment_id', 'lease_id'):
         if key in value and value[key] != uuid(value[key]):
             raise ValueError('VALIDATION')
@@ -63,14 +68,25 @@ def frame(raw, robot):
         raise ValueError('VALIDATION')
     if kind == 'run.start' and (type(value['scenario_version']) is not int or value['scenario_version'] < 1):
         raise ValueError('VALIDATION')
+    if kind == 'run.start' and 'start_from' in value and (type(value['start_from']) is not int
+                                                          or not 0 <= value['start_from'] <= 200):
+        raise ValueError('VALIDATION')
+    if kind == 'run.start' and 'unattended' in value and value['unattended'] is not True:
+        raise ValueError('VALIDATION')
+    if kind == 'run.start' and 'start_reason' in value and (
+            value['start_reason'] != 'ROUTE_RECOVERY' or 'start_from' not in value):
+        raise ValueError('VALIDATION')
     if kind == 'run.control':
-        if value['op'] not in ('pause', 'resume', 'abort', 'return'):
+        if value['op'] not in ('pause', 'resume', 'abort', 'return', 'finish'):  # finish: 서버 예약기만 (ScenarioRun)
             raise ValueError('VALIDATION')
-        if value['op'] in ('pause', 'resume') and not {'lease_id', 'screen_id'} <= value.keys():
+        if value['op'] in ('pause', 'resume', 'return', 'finish') and not {'lease_id', 'screen_id'} <= value.keys():
             raise ValueError('VALIDATION')
         if 'resume_token' in value and (not isinstance(value['resume_token'], str) or not value['resume_token']):
             raise ValueError('VALIDATION')
         if value['op'] == 'resume' and 'resume_token' not in value:
+            raise ValueError('VALIDATION')
+        if 'resume_from' in value and (value['op'] != 'resume' or type(value['resume_from']) is not int
+                                       or not 0 <= value['resume_from'] <= 200):
             raise ValueError('VALIDATION')
     if kind == 'run.confirm' and (value['kind'] not in ('FLOOR', 'OPERATOR') or not isinstance(value['data'], dict)):
         raise ValueError('VALIDATION')
@@ -126,10 +142,12 @@ LIMITS = {'vx_min': 0.0, 'vx_max': 1.5, 'vy_min': 0.0, 'vy_max': 0.0,
           'commands': [[0.0, 0.0, 0.0]] + [[step / 10, 0.0, wz]
               for step in range(3, 16) for wz in (0., -.5, .5, -MAX_TURN_RATE, MAX_TURN_RATE)]}
 
-# Explicit simulation input envelope; the learned policy ranges remain unchanged.
-# These experimental commands are accepted, not validated walking capabilities.
+# Explicit simulation input envelope = organization setting ceilings (apps/contracts/teleop.py
+# SIM_CEILING: back -sim_max_vx, side ±sim_max_vy, turn ±sim_max_wz; test_teleop_sim checks it).
+# 팀장 11/28 23:08: reverse/side/turn are open; a policy that never learned a direction is the
+# policy's limit, not the app's. 'experimental' is a display mark only and gates nothing here.
 SIMULATION_LIMITS = {**LIMITS, 'vx_mode': 'continuous', 'vx_min_moving': .2,
-                     'vx_min': -.3, 'vx_max': 1.5, 'vy_min': -.3, 'vy_max': .3,
-                     'wz_min': -.5, 'wz_max': .5, 'commands': [], 'experimental': ['reverse', 'lateral', 'turn_in_place'],
+                     'vx_min': -1.5, 'vx_max': 1.5, 'vy_min': -.5, 'vy_max': .5,
+                     'wz_min': -1.2, 'wz_max': 1.2, 'commands': [], 'experimental': ['reverse', 'lateral', 'turn_in_place'],
                      'policy_adapter_id': 'simulation-experimental-si/1',
                      'requires_forward_motion': False}

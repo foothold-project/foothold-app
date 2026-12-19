@@ -13,6 +13,7 @@
       "additionalProperties": {
         "type": "boolean"
       },
+      "maxProperties": 30,
       "title": "Notify Prefs",
       "type": "object"
     }

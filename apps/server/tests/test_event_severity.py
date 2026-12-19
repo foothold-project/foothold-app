@@ -33,6 +33,7 @@ def test_stop_confirm_failed_audit_effect_carries_error():
     owner, other = Actor('a', 'sa', 'ca'), Actor('b', 'sb', 'cb')
     arbiter.take('r', owner)
     arbiter.state('r', True, [0, 0, 0], 1, stop_ref=1)
+    arbiter.state('r', False, [0, 0, 0], 1)  # 잠기지 않은 넘김만 시간 넘김 취소 (잠긴 채면 조종권은 잠긴 채 넘어감 · 12/03 22:43)
     arbiter.request('r', other)
     arbiter.respond('r', owner, arbiter.robot('r').request.id, True)
     clock.at = 2

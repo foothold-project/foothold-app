@@ -152,6 +152,8 @@ def test_authenticated_atomic_receipt_replay_and_download(scenario):
     events = [e for e in stored(s, Event) if e.code == 'PHOTO_STORED']
     assert len(events) == 1 and events[0].data['photo_id'] == str(receipt.photo_id)
     assert 'jpeg' not in json.dumps(events[0].data) and events[0].run_id == meta.run_id
+    # History shows robot time (capture) and the plan's mission for this step (historyu8 fileStep).
+    assert events[0].robot_at == meta.captured_at and 'mission_id' in events[0].data
     # Exact replay remains stable after run termination, but other payloads do not.
     save(s, update(s, seq=3, status='CANCELED'))
     assert upload(s, meta).json() == first.json()

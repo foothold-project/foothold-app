@@ -19,7 +19,8 @@
       "default": "map_version",
       "enum": [
         "map_version",
-        "assignment"
+        "assignment",
+        "robot"
       ],
       "title": "Type",
       "type": "string"

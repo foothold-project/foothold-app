@@ -1,0 +1,90 @@
+{
+  "$defs": {
+    "Person": {
+      "additionalProperties": false,
+      "properties": {
+        "display_name": {
+          "title": "Display Name",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "display_name"
+      ],
+      "title": "Person",
+      "type": "object"
+    }
+  },
+  "$id": "fh-app/1/ArchivedRobot",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "보관한 로봇 (로봇 설정 「삭제」, 11/29 D22). 지우지 않고 archived_at 만 찍는다. 되살리기는 POST /robots/{id}/restore.",
+  "properties": {
+    "archived_at": {
+      "format": "date-time",
+      "title": "Archived At",
+      "type": "string"
+    },
+    "demo": {
+      "title": "Demo",
+      "type": "boolean"
+    },
+    "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+    },
+    "model": {
+      "title": "Model",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "owner": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Person"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "보관 때 담당. 그 사람이 잠겼거나 보관됐으면 null."
+    },
+    "robot_serial": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Robot Serial"
+    },
+    "simulation": {
+      "title": "Simulation",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "model",
+    "simulation",
+    "demo",
+    "robot_serial",
+    "owner",
+    "archived_at"
+  ],
+  "title": "ArchivedRobot",
+  "type": "object"
+}

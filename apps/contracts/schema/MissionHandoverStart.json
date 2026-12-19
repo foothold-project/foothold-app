@@ -1,0 +1,18 @@
+{
+  "$id": "fh-app/1/MissionHandoverStart",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "POST /robots/{robot_id}/mission/handover/{handover_id}/start (MS51): 실기 예비 로봇이 넘겨받은 남은 임무를 사람이 「시작」.\nlease_id: 넘긴 로봇의 지금 USER 조종권 (넘기기 요청과 같은 값). 202 본문은 MissionHandover, 그 뒤는 PENDING 과 같다.\n거절: 404 HANDOVER_UNKNOWN · 403 HANDOVER_FORBIDDEN · 409 HANDOVER_NOT_WAITING (시작 대기가 아님, detail.state) ·\n409 HANDOVER_NOT_CONTROLLER · 받는 로봇 관문은 넘기기 요청과 같은 코드 (HANDOVER_TARGET_OFFLINE · _BUSY · _BATTERY · _MAP).",
+  "properties": {
+    "lease_id": {
+      "format": "uuid",
+      "title": "Lease Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "lease_id"
+  ],
+  "title": "MissionHandoverStart",
+  "type": "object"
+}

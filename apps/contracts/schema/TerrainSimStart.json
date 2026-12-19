@@ -1,0 +1,45 @@
+{
+  "$id": "fh-app/1/TerrainSimStart",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "POST /api/v1/terrains/{id}/simulate: 저장된 지형으로 시뮬 로봇 한 대를 띄운다 (응답 SimRobot, 세계 id terrain-<sha256 32>).\n시작 자리는 지형 spec 의 spawn. 모두 생략 가능 (본문 {} = 새 동적 시뮬 로봇).",
+  "properties": {
+    "auto_name": {
+      "default": false,
+      "description": "조직의 다음 K-번호. name 과 함께 쓸 수 없다.",
+      "title": "Auto Name",
+      "type": "boolean"
+    },
+    "name": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "로봇 이름 (SimStartRequest.name 과 같은 규칙).",
+      "title": "Name"
+    },
+    "robot_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "생략 = 새 동적 시뮬 로봇. 슬롯 고정 시뮬 관리자면 띄울 슬롯.",
+      "title": "Robot Id"
+    }
+  },
+  "title": "TerrainSimStart",
+  "type": "object"
+}

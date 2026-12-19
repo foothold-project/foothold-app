@@ -6,7 +6,7 @@ from typing import get_args
 
 import pytest
 from apps.contracts import models as C
-from apps.server.fh_server.leases import Actor, Arbiter
+from apps.server.fh_server.leases import GATE_ONLY_CAUSES, Actor, Arbiter
 from apps.server.fh_server.realtime import Realtime
 
 
@@ -30,12 +30,21 @@ def relay(effects):
 @pytest.mark.parametrize('cause', get_args(C.AgentLockCause))
 def test_revoke_enqueues_same_cause_in_order_and_clears_pending_motion(cause):
     arbiter = Arbiter(lambda: 100.)
+    before = arbiter.robot('fake').stop_ref
     frames = relay(arbiter.revoke('fake', cause=cause))
-    assert [f['t'] for f in frames] == ['lease', 'stop']
+    # 사람 입력 없는 관문 닫힘 (기록 차단 · 현장 승인 회수) 은 lease null 만, STOP 0 건 · stop_ref 그대로 (de578aa6f · Codex ROBOT3J 3).
+    gate_only = cause in GATE_ONLY_CAUSES
+    assert [f['t'] for f in frames] == (['lease'] if gate_only else ['lease', 'stop'])
+    assert arbiter.robot('fake').stop_ref == (before if gate_only else before + 1)
     assert all(f['cause'] == cause for f in frames)
     for f in frames:
         C.AgentLease.model_validate(f) if f['t']=='lease' else C.AgentStop.model_validate(f)
     assert arbiter.robot('fake').holder is None
+
+
+def test_gate_only_causes_are_contract_causes():
+    assert GATE_ONLY_CAUSES == {'archive_blocked', 'field_approval_revoked'}
+    assert GATE_ONLY_CAUSES <= set(get_args(C.AgentLockCause))
 
 
 def rig():

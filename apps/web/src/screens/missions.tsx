@@ -2,17 +2,19 @@
 // 목록 [임무 | 시나리오](보관 제외 기본·보관 보기·더 보기) + 편집 칸. 저장할 때마다 새 판(PUT If-Match = 받은 본체 version), 옛 판은 읽기 전용(덮어쓰기 단추 없음).
 // 시나리오 지도 그리기·좌표 변환은 지도 탭 함수(screens/maps·mapedit) 그대로. 시나리오는 시뮬 탭에서만 고치고(RB-MAP-NO-SCEN 11-18 — 배정 화면 없음), 실기 조종 화면은 이 층 시나리오를 고른다(ScenarioPick).
 // STOP 은 App 머리줄 — 이 화면은 창 키·포인터를 잡지 않는다(지도 svg 포인터만).
+import { loginResets } from '../session';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Action, MapFloor, MapVersion, Terrain, Mission, MissionStep, MissionWrite, Scenario, ScenarioPoint, ScenarioPreview, ScenarioWaypoint, ScenarioWrite } from '../../../contracts/ts';
 import { ApiFail, api, type MapUpdate, type Plan } from '../api';
 import { idleSim, type Robot, type User } from '../fake';
-import { KIND as DEVICE, soon, type Ctx } from '../screens';
+import { KIND as DEVICE, type Ctx } from '../screens';
+import { RunCtl, useAssign } from './missionrun';
 import { rt, useRt } from '../rt';
 import { MapFrame, MapImage } from '../mapframe';
 import { Note, RUN, Shapes, canon, floorsOf, isVersion, purposeOf, reasonBad, shape, toPixel, useFit, useTree, type Msg, type Place, type Run } from './maps';
 import { DelX, fromScreen, inside, nameBad } from './mapedit';
-import { crosses, inPolygon, loadNoGo, loadWalls, noGoAt, routeSoon, type Cells } from './zoneroute';
+import { crosses, inPolygon, loadNoGo, loadOcc, noGoAt, routeSoon, type Cells } from './zoneroute';
 import { TrashLink, trashFail } from './trash';
 import { Float, Hint, Menu, Pane, shut } from './mapscen';
 import { ScenNodes, useBig, type StepKind } from './scennode';
@@ -20,14 +22,16 @@ import { saveSim, scenarioTree, simId } from './btedit';
 import { keyOf, terrainUrl } from './terrain';
 import { openUrl, realOnly, simAt, twinOf } from '../simstart';
 import { simWin } from '../simwin';
+import { kindLabel } from './missionkinds';
 
 type P = [number, number];
 type AnyPlan = Mission | Scenario;
 type AnyWrite = MissionWrite | ScenarioWrite;
 const WHAT: Record<Plan, string> = { missions: '임무', scenarios: '시나리오' };
-const ACT: Record<MissionStep['action'], string> = { PHOTO: '사진 찍기', WAIT: '대기', OPERATOR_CONFIRM: '운영자 확인', SENSOR_LOG: '센서 값 기록' };   // 카탈로그를 못 받았을 때 이름
-const VALUE: Record<string, string> = { rgb: '카메라', depth: '뎁스 카메라', lidar: '라이다', battery: '배터리' };
-const FINISH = { STAY: '마지막 지점에서 대기', RETURN_TO_START: '시작 지점으로 복귀', GO_TO: '지정 지점으로 이동' } as const;
+export const ACT: Record<MissionStep['action'], string> = { PHOTO: '사진 찍기', WAIT: '대기', OPERATOR_CONFIRM: kindLabel('OPERATOR_CONFIRM'), SENSOR_LOG: '센서 값 기록',
+  GAIT_SWITCH: kindLabel('GAIT_SWITCH'), GAS_MEASURE: kindLabel('GAS_MEASURE') };   // 카탈로그를 못 받았을 때 이름
+const VALUE: Record<string, string> = { rgb: '카메라', depth: '깊이 카메라', lidar: '라이다', battery: '배터리' };
+export const FINISH = { STAY: '마지막 지점에서 대기', RETURN_TO_START: '시작 지점으로 복귀', GO_TO: '지정 지점으로 이동' } as const;
 /** 장치 종류 이름(서버 이유 문구의 CAMERA_RGB 같은 말도 바꿈 — U5) */
 const devName = (k: string) => DEVICE[k as keyof typeof DEVICE] ?? k;
 const plain = (s: string | null) => (s ?? '').replace(/CAMERA_RGB|CAMERA_DEPTH|LIDAR|BATTERY/g, devName);
@@ -35,14 +39,14 @@ const devices = (l: string[]) => (l.length ? l.map(devName).join(', ') : '없음
 
 // 받은 값 모양 검사 — 어긋난 응답은 오류 한 줄로(지도 탭 shape 와 같은 방식)
 const str = (v: unknown) => typeof v === 'string', int = Number.isInteger, arr = Array.isArray;
-const isPlan = (x: AnyPlan) => !!x && str(x.id) && str(x.name) && int(x.version) && int(x.number) && int(x.latest_version) && str(x.created_by)
+export const isPlan = (x: AnyPlan) => !!x && str(x.id) && str(x.name) && int(x.version) && int(x.number) && int(x.latest_version) && str(x.created_by)
   && ('steps' in x ? arr(x.steps) : arr(x.waypoints) && !!x.finish && arr(x.floor_ids) && arr(x.required_devices));
 const isActs = (l: Action[]) => arr(l) && l.every((a) => !!a && str(a.key) && str(a.label) && typeof a.available === 'boolean' && arr(a.options) && !!a.params);
 const isPreview = (r: ScenarioPreview) => !!r && typeof r.reachable === 'boolean' && arr(r.points) && arr(r.segments) && Number.isFinite(r.est_distance_m) && arr(r.required_devices);
 const fit = <T,>(ok: (x: T) => boolean) => (x: T) => { if (!ok(x)) throw new ApiFail(0, 'BAD_SHAPE', '받은 임무·시나리오 형식이 맞지 않습니다. 잠시 뒤 다시 시도하세요.'); return x; };
 
 /** 편집 칸이 다루는 본문(저장 요청 모양) */
-function bodyOf(x: AnyPlan): AnyWrite {
+export function bodyOf(x: AnyPlan): AnyWrite {
   if ('steps' in x) return { name: x.name, steps: x.steps.map((s) => ({ action: s.action, params: { ...s.params } })) };
   return { name: x.name, waypoints: x.waypoints.map((w) => ({ ...w })), finish: { mode: x.finish?.mode ?? 'STAY', target: x.finish?.target ?? null }, notes: x.notes ?? '' };
 }
@@ -70,6 +74,7 @@ type Adopt = 'all' | 'base' | 'none';
 export const keptPlan: { kind: Plan; sel: string | null; drafts: Record<string, Draft>; now: boolean; floor: string; find: boolean } = { kind: 'scenarios', sel: null, drafts: {}, now: false, floor: '', find: false };
 /** 로그아웃 때 비운다(session.tsx) */
 export const clearPlans = () => { keptPlan.kind = 'scenarios'; keptPlan.sel = null; keptPlan.drafts = {}; keptPlan.now = false; keptPlan.floor = ''; keptPlan.find = false; pane.robot = ''; };
+loginResets.push(clearPlans);   // 로그인 화면이 되면 비움(session.tsx · 11-29 App 이 이 화면 없이 뜨게)
 addEventListener('beforeunload', (e) => { if (keptPlan.now || Object.keys(keptPlan.drafts).length) { e.preventDefault(); e.returnValue = ''; } });
 
 /** 목록(오래된 것 먼저) + cursor 로 더 받기. 종류·보관 보기·거르기를 바꾸면 처음부터 — 앞 요청의 늦은 답은 버린다(결재 탭 useList 와 같다) */
@@ -92,12 +97,31 @@ function useList(kind: Plan, archived: boolean, only: { mine: boolean; floor: st
 export const useScenarios = (floor: string, mine: boolean, cancel?: AbortSignal) => useList('scenarios', false, { mine, floor }, cancel);
 export type ScenarioList = ReturnType<typeof useScenarios>;
 
+/** 시뮬 층(twin) → 서버가 쌍둥이로 확인한 원본 실기 층 id 들. 실기 층마다 승인 판의 simulation-twin 을 묻고 simulation_floor_id 가 이 층인 것만(404 · 실패 = 아님) */
+function useTwinSource(twin: string | undefined, real: ReturnType<typeof floorsOf>, cancel?: AbortSignal) {
+  const ask = twin ? real.filter((p) => p.floor.approved_version_id).map((p) => [p.floor.id, p.floor.approved_version_id!] as const) : [];
+  const key = ask.map((x) => x.join(':')).join(','), [src, setSrc] = useState<string[]>([]);
+  useEffect(() => {
+    setSrc([]);
+    if (!twin || !ask.length) return;
+    let live = true;
+    Promise.all(ask.map(([f, v]) => api.simTwin(v, cancel).then((t) => (t?.simulation_floor_id === twin ? f : null), () => null)))
+      .then((ids) => { if (live) setSrc(ids.filter((x): x is string => !!x)); });
+    return () => { live = false; };
+  }, [twin, key]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return src;
+}
 /** 폰 조종 화면 «시나리오» 시트(RB-MAP-NO-SCEN 11-18 — 배정 대신 조종할 때 고름): 이 로봇이 있는 층의 실기 시나리오(실기 장소 층, 휴지통 제외).
  *  층을 모르거나 실기 장소 층이 아니면 실기 장소 시나리오 전체 + 안내 한 줄. 실행은 실기 실행기 전이라 «준비 중» 비활성(고르기만) */
-export function ScenarioPick({ robot, cancel }: Pick<Ctx, 'robot' | 'cancel'>) {
+export function ScenarioPick({ robot, cancel, user }: Pick<Ctx, 'robot' | 'cancel'> & { user?: Ctx['user'] }) {
   useRt();
   const s = robot.unknown ? null : rt.get(robot.id).state, at = (s ? s.location : robot.location)?.floor_id;
-  const t = useTree(cancel), real = floorsOf(t.tree).filter((p) => purposeOf(p.site) === 'REAL'), here = real.find((p) => p.floor.id === at);
+  // 내가 띄운 시뮬(데모 아님)은 시뮬 장소 층의 시나리오(시뮬 = 실기 · 서버 경유 조종 화면에서도 리허설 시나리오를 고름 · Codex c5c42222 P2). 실기 · 데모는 실기 장소 그대로
+  const simPlace = !!robot.sim && robot.demo !== true;
+  const t = useTree(cancel), real = floorsOf(t.tree).filter((p) => purposeOf(p.site) === (simPlace ? 'SIM' : 'REAL')), here = real.find((p) => p.floor.id === at);
+  // 시뮬 층이 실기 층의 3D 쌍둥이면, 서버가 그 쌍둥이를 확인해 준 원본 실기 층(simulation-twin 의 simulation_floor_id = 이 층)의 시나리오도 고른다.
+  // 서버가 그 시나리오 지점을 쌍둥이 위로 옮겨 돌린다(test_voxel_annotations). 확인 안 된 실기 층 시나리오는 넣지 않음(Codex 788d28ed P2)
+  const src = useTwinSource(simPlace ? here?.floor.id : undefined, floorsOf(t.tree).filter((p) => purposeOf(p.site) === 'REAL'), cancel);
   const [all, setAll] = useState<Scenario[] | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0), [pick, setPick] = useState('');
   useEffect(() => {
     let live = true;
@@ -106,16 +130,17 @@ export function ScenarioPick({ robot, cancel }: Pick<Ctx, 'robot' | 'cancel'>) {
     return () => { live = false; };
   }, [n]);
   const where = (x: Scenario) => real.find((p) => x.floor_ids.includes(p.floor.id));
-  const list = t.tree && all ? all.filter((x) => (here ? x.floor_ids.includes(here.floor.id) : !!where(x))) : null, chosen = list?.find((x) => x.id === pick);
+  const list = t.tree && all ? all.filter((x) => (here ? x.floor_ids.includes(here.floor.id) || x.floor_ids.some((f) => src.includes(f)) : !!where(x))) : null, chosen = list?.find((x) => x.id === pick);
+  const assign = useAssign(robot.id, chosen?.id, cancel);
   return <>
     <h2>시나리오 고르기</h2>
-    {t.tree && <p className="lv-note" data-scen-where>{here ? `${here.site.name} › ${here.building.name} › ${here.floor.name}의 시나리오입니다.` : '로봇이 있는 층을 아직 모릅니다 — 실기 장소의 시나리오를 모두 보여 줍니다. 로봇이 있는 층의 시나리오를 고르세요.'}</p>}
+    {t.tree && <p className="lv-note" data-scen-where>{here ? `${here.site.name} › ${here.building.name} › ${here.floor.name}의 시나리오입니다.` : simPlace ? '로봇이 있는 층을 아직 모릅니다 · 시뮬 장소의 시나리오를 모두 보여 줍니다. 로봇이 있는 층의 시나리오를 고르세요.' : '로봇이 있는 층을 아직 모릅니다 · 실기 장소의 시나리오를 모두 보여 줍니다. 로봇이 있는 층의 시나리오를 고르세요.'}</p>}
     {list && !!list.length && <ul className="fh-list" aria-label="시나리오 목록">{list.map((x) => { const w = here ? null : where(x);
       return <li key={x.id}><button type="button" aria-pressed={pick === x.id} data-scen-pick={x.id} onClick={() => setPick(x.id)}>
         <b>{x.name}</b><span className="fh-grow" /><span className="lbl">{w ? `${w.building.name} ${w.floor.name} · ` : ''}지점 {x.waypoints.length}</span></button></li>; })}</ul>}
-    {list && !list.length && <p className="lv-note">{here ? '이 층에는 시나리오가 없습니다.' : '실기 장소에 시나리오가 없습니다.'} 시나리오는 PC «시뮬» 탭에서 만듭니다.</p>}
-    <div className="fh-row"><button type="button" className="btn pri" aria-label={`${chosen ? chosen.name : '고른 시나리오'} 실행(준비 중)`} {...soon}>▶ 실행(준비 중)</button></div>
-    <p className="lv-note">실기 시나리오 실행은 준비 중입니다. 지금은 고르기만 됩니다.</p>
+    {list && !list.length && <p className="lv-note">{here ? '이 층에는 시나리오가 없습니다.' : simPlace ? '시뮬 장소에 시나리오가 없습니다.' : '실기 장소에 시나리오가 없습니다.'} 시나리오는 PC 시뮬 탭에서 만듭니다.</p>}
+    {/* 실행 · 일시정지 · 이어 가기 · 취소(05 §6.5 서버 길). 이 시트는 조종 화면 안이라 조종권은 조종 화면 것을 그대로 쓴다(watch 안 함) */}
+    {chosen ? <RunCtl robot={robot} scen={chosen} assign={assign} user={user} /> : list && !!list.length && <p className="lv-note" data-run-pick>시나리오를 고르면 실행할 수 있습니다.</p>}
     {!list && !err && !t.err && <p className="lv-note" role="status">시나리오를 불러오는 중…</p>}
     {(err || t.err) && <div className="fh-row"><p className="fh-msg" role="alert">시나리오를 받지 못했습니다. {err || t.err}</p>
       <button type="button" className="btn" onClick={() => { if (err) setN((x) => x + 1); if (t.err) t.again(); }}>다시 시도</button></div>}
@@ -163,7 +188,7 @@ export function ScenList({ run, l, mine, setMine, floor, approved, open, hover, 
         </button>
       </li>; })}</ul>
     <div className="mx-in">
-      {!l.busy && !l.err && !items.length && <p className="lv-note">{mine ? '이 지도에 내 시나리오가 없습니다. «내 것만»을 끄면 다른 사람 것도 봅니다.' : '이 지도에는 시나리오가 없습니다. «+ 이 지도에 새 시나리오»로 지도에 지점을 찍어 만드세요.'}</p>}
+      {!l.busy && !l.err && !items.length && <p className="lv-note">{mine ? '이 지도에 내 시나리오가 없습니다. 내 것만을 끄면 다른 사람 것도 봅니다.' : '이 지도에는 시나리오가 없습니다. + 이 지도에 새 시나리오로 지도에 지점을 찍어 만드세요.'}</p>}
       {l.err && <p className="fh-msg" role="alert">시나리오 목록을 받지 못했습니다. {l.err}</p>}
       {l.busy && <p className="lv-note" role="status">목록을 불러오는 중…</p>}
       {!l.busy && (l.next || l.err) && <div className="fh-row"><button type="button" className="btn" onClick={l.err && !l.items.length ? l.again : l.more}>{l.err ? '다시 시도' : '더 보기'}</button></div>}
@@ -194,7 +219,7 @@ export function MissionAdmin(c: Pick<Ctx, 'user' | 'cancel' | 'robots'> & { back
         <b>{x.name}</b><span className="fh-grow" /><span className="lbl">{'steps' in x ? `작업 ${x.steps.length}` : ''}</span>
         {x.archived_at && <span className="lbl">보관됨</span>}{keptPlan.drafts[`missions:${x.id}`] && <span className="lbl">저장 안 한 편집</span>}
       </button></li>)}</ul>
-    {!l.busy && !l.err && !l.items.length && <p className="lv-note">임무가 없습니다. «새 임무»로 사진·대기 같은 작업을 묶으세요.</p>}
+    {!l.busy && !l.err && !l.items.length && <p className="lv-note">임무가 없습니다. 새 임무로 사진·대기 같은 작업을 묶으세요.</p>}
     {l.err && <p className="fh-msg" role="alert">임무 목록을 받지 못했습니다. {l.err}</p>}
     {l.busy && <p className="lv-note" role="status">목록을 불러오는 중…</p>}
     {!l.busy && (l.next || l.err) && <div className="fh-row"><button type="button" className="btn" onClick={l.err && !l.items.length ? l.again : l.more}>{l.err ? '다시 시도' : '더 보기'}</button></div>}
@@ -204,24 +229,23 @@ export function MissionAdmin(c: Pick<Ctx, 'user' | 'cancel' | 'robots'> & { back
   return <section className="mx" aria-label="임무 편집">
     <div className="mx-bar"><button type="button" className="btn" onClick={() => { keptPlan.kind = 'scenarios'; keptPlan.sel = null; c.back(); }}>‹ 지도·시나리오</button>{menu}<span ref={setSlot} style={{ display: 'contents' }} /></div>
     {sel == null ? <div className="mx-body"><div className="mx-map"><div className="mx-over">{msg && <Note m={msg} />}</div>
-        <div className="mx-center"><p className="lv-note">위 «{label}»에서 임무를 고르거나 «새 임무»를 누르세요.</p></div></div></div>
+        <div className="mx-center"><p className="lv-note">{`위 ${label}에서 임무를 고르거나 새 임무를 누르세요.`}</p></div></div></div>
       : <Edit key={`missions-${sel}-${sel ? '' : n}`} kind="missions" id={sel} user={c.user} robots={c.robots} cancel={c.cancel} places={places} treeAgain={tree.again} slot={slot} top={msg && <Note m={msg} />}
           done={(x, m) => { l.again(); setMsg(m); if (x && x.id !== sel) setSel(x.id); }} />}
   </section>;
 }
 
-const NOT_YET = '저장이 아직 확인되지 않았습니다. 서버가 처리하는 중일 수 있습니다. 잠시 뒤 «저장 확인»을 다시 누르세요.';
+const NOT_YET = '저장이 아직 확인되지 않았습니다. 서버가 처리하는 중일 수 있습니다. 잠시 뒤 저장 확인을 다시 누르세요.';
 const MANY = '같은 내용의 새 항목이 여러 개 보여 이번 저장을 정할 수 없습니다. 목록에서 확인하세요.';
-const CONFLICT = '다른 사람이 먼저 저장했습니다. 입력은 그대로 있습니다. «최신 내용 받기»를 누른 뒤 다시 저장하면 내 입력이 그다음 저장이 됩니다.';
-const STALE = '지도가 바뀌었습니다. 지점은 그대로 두었습니다. «새 지도로 다시 확인»을 누르면 지금 승인된 지도로 다시 확인합니다.';
+const CONFLICT = '다른 사람이 먼저 저장했습니다. 입력은 그대로 있습니다. 최신 내용 받기를 누른 뒤 다시 저장하면 내 입력이 그다음 저장이 됩니다.';
+const STALE = '지도가 바뀌었습니다. 지점은 그대로 두었습니다. 새 지도로 다시 확인을 누르면 지금 승인된 지도로 다시 확인합니다.';
 /** 작업·지점 줄 목록 — .fh-list 는 줄 전체가 단추인 목록 모양이라 안의 작은 단추까지 늘어난다 */
 const LIST = { listStyle: 'none', margin: 0, padding: 0 } as const;
 const day = (at: string) => new Date(at).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
 
-/** 편집 칸 하나. id '' = 새로 만들기. 최신 판을 받아 편집하고, 판 목록에서 옛 판을 고르면 읽기 전용으로 보인다.
- *  done(x, m) = 저장(x)·보관(null) 뒤 목록 다시 받기 + 안내 */
-function Edit({ kind, sim, id, user, robots, cancel, places, treeAgain, done, slot, pick, top, floor, close }: { kind: Plan; sim?: boolean; id: string; user: User; robots: Robot[]; cancel?: AbortSignal; places: Place[]; treeAgain: () => void; done: (x: AnyPlan | null, m: Msg) => void;
-  slot?: HTMLElement | null; pick?: ReactNode; top?: ReactNode; floor?: string; close?: () => void }) {
+/** 편집 칸의 상태 · 손잡이(받기 · 저장 · 저장 확인 · 충돌 · 보관 · 되돌리기 · 판 고르기). 지도 탭 편집 칸(Edit)과 임무 탭 시안 편집기(missionsu6edit)가 같이 쓴다.
+ *  id '' = 새로 만들기. done(x, m) = 저장(x) · 보관(null) 뒤 */
+export function usePlanEdit(kind: Plan, id: string, user: User, cancel: AbortSignal | undefined, done: (x: AnyPlan | null, m: Msg) => void) {
   const key = `${kind}:${id}`, [kd] = useState(() => keptPlan.drafts[key] ?? null);
   const [latest, setLatest] = useState<AnyPlan | null>(null), [base, setBase] = useState<AnyPlan | null>(kd?.base ?? null), [body, setBody] = useState<AnyWrite | null>(kd?.body ?? (id ? null : empty(kind)));
   const [view, setView] = useState<AnyPlan | null>(null), [err, setErr] = useState<{ text: string; adopt: Adopt } | null>(null), [msg, setMsg] = useState<Msg>(kd ? { text: '저장하지 않은 편집을 이어서 씁니다.', ok: true } : null);
@@ -237,7 +261,7 @@ function Edit({ kind, sim, id, user, robots, cancel, places, treeAgain, done, sl
     if (!live.current) return;
     setLatest(x); setErr(null);
     if (adopt === 'all') { setBase(x); setBody(bodyOf(x)); }
-    if (adopt === 'base') { setBase(x); setConflict(false); setMsg({ text: '최신 내용을 받았습니다. 입력은 그대로입니다 — 저장하면 그다음 저장이 됩니다. 최신 내용은 «저장 기록»에서 고르면 볼 수 있습니다.', ok: true }); }
+    if (adopt === 'base') { setBase(x); setConflict(false); setMsg({ text: '최신 내용을 받았습니다. 입력은 그대로입니다 · 저장하면 그다음 저장이 됩니다. 최신 내용은 저장 기록에서 고르면 볼 수 있습니다.', ok: true }); }
     if (adopt === 'none' && kd?.base && kd.base.version !== x.version) { setConflict(true); setMsg({ text: CONFLICT }); }
   }, (e: ApiFail) => { if (live.current && e.code !== 'CANCELED') setErr({ text: e.status === 404 ? `이 ${what}를 찾을 수 없습니다. 목록을 다시 받으세요.` : `${what}를 받지 못했습니다. ${e.message}`, adopt }); });
   useEffect(() => { live.current = true; if (id) load(kd ? 'none' : 'all'); if (kd?.unsure) check(kd.unsure); return () => { live.current = false; }; }, []);
@@ -271,7 +295,7 @@ function Edit({ kind, sim, id, user, robots, cancel, places, treeAgain, done, sl
       if (!live.current) return;
       setChecking(false);
       saved(x, `저장된 것을 확인했습니다.${x.number !== h[0].number ? ' 그 뒤 다른 저장이 있어 최신 내용을 보입니다.' : ''}`);
-    }).catch((e: ApiFail) => { if (!live.current || e.code === 'CANCELED') return; setChecking(false); setMsg({ text: `저장됐는지 확인하지 못했습니다. ${e.message} «저장 확인»을 다시 누르세요.` }); });
+    }).catch((e: ApiFail) => { if (!live.current || e.code === 'CANCELED') return; setChecking(false); setMsg({ text: `저장됐는지 확인하지 못했습니다. ${e.message} 저장 확인을 다시 누르세요.` }); });
   };
   /** 저장 실패(응답을 받음) = 무엇이 + 어떻게 */
   const failed = (e: ApiFail, b: AnyWrite) => {
@@ -323,7 +347,7 @@ function Edit({ kind, sim, id, user, robots, cancel, places, treeAgain, done, sl
   const archive = () => {
     setBusy(true); setMsg(null);
     api.archivePlan(kind, id, cancel).then(() => load('all').then(() => { if (!live.current) return; setBusy(false); snap.current = null; delete keptPlan.drafts[key];
-      done(null, scen ? { text: '휴지통으로 옮겼습니다.', ok: true, act: { label: '되돌리기', run: restore } } : { text: '보관했습니다. «보관된 것도 보기»에서 저장 기록을 계속 볼 수 있습니다.', ok: true }); }),
+      done(null, scen ? { text: '휴지통으로 옮겼습니다.', ok: true, act: { label: '되돌리기', run: restore } } : { text: '보관했습니다. 보관된 것도 보기에서 저장 기록을 계속 볼 수 있습니다.', ok: true }); }),
       (e: ApiFail) => { if (!live.current || e.code === 'CANCELED') return; setBusy(false); setMsg({ text: e.status === 0 ? `${drop} 응답을 받지 못했습니다. 목록을 다시 받아 확인하세요.` : `${drop}하지 못했습니다. ${scen ? trashFail(e) : e.message}` }); if (e.status === 0) done(null, null); });
   };
   /** 휴지통에서 꺼내기(시나리오) — 서버가 본체 version 을 올리므로 최신 판을 다시 받는다 */
@@ -337,6 +361,14 @@ function Edit({ kind, sim, id, user, robots, cancel, places, treeAgain, done, sl
     api.plan(kind, id, n, cancel).then(fit(isPlan)).then((x) => live.current && setView(x), (e: ApiFail) => { if (live.current && e.code !== 'CANCELED') setMsg({ text: `${n}번째 저장 내용을 받지 못했습니다. ${e.message}` }); });
   };
 
+  return { again, archive, archived, ask, bad, base, block, body, busy, check, checking, conflict, dirty, drop, editable, err, failed, kd, keep, key, latest, live, load, lock, msg, pickVersion, recheck, restore, save, saved, scen, send, sending, setAgain, setAsk, setBad, setBase, setBlock, setBody, setBusy, setChecking, setConflict, setErr, setLatest, setMsg, setRecheck, setSrv, setUnsure, setView, snap, srv, unsure, view, what };
+}
+
+/** 편집 칸 하나. id '' = 새로 만들기. 최신 판을 받아 편집하고, 판 목록에서 옛 판을 고르면 읽기 전용으로 보인다.
+ *  done(x, m) = 저장(x)·보관(null) 뒤 목록 다시 받기 + 안내 */
+function Edit({ kind, sim, id, user, robots, cancel, places, treeAgain, done, slot, pick, top, floor, close }: { kind: Plan; sim?: boolean; id: string; user: User; robots: Robot[]; cancel?: AbortSignal; places: Place[]; treeAgain: () => void; done: (x: AnyPlan | null, m: Msg) => void;
+  slot?: HTMLElement | null; pick?: ReactNode; top?: ReactNode; floor?: string; close?: () => void }) {
+  const { again, archive, archived, ask, bad, base, block, body, busy, check, checking, conflict, dirty, drop, editable, err, failed, kd, keep, key, latest, live, load, lock, msg, pickVersion, recheck, restore, save, saved, scen, send, sending, setAgain, setAsk, setBad, setBase, setBlock, setBody, setBusy, setChecking, setConflict, setErr, setLatest, setMsg, setRecheck, setSrv, setUnsure, setView, snap, srv, unsure, view, what } = usePlanEdit(kind, id, user, cancel, done);
   const retry = err && <div className="fh-row"><p className="fh-msg" role="alert">{err.text}</p><button type="button" className="btn" onClick={() => { setErr(null); load(err.adopt); }}>다시 받기</button></div>;
   const [moreSlot, setMoreSlot] = useState<HTMLElement | null>(null);
   if (!body) return <div className="mx-body"><div className="mx-map"><div className="mx-over">{top}{retry}</div>{!retry && <div className="mx-center"><p className="lv-note" role="status">불러오는 중…</p></div>}</div></div>;
@@ -364,12 +396,12 @@ function Edit({ kind, sim, id, user, robots, cancel, places, treeAgain, done, sl
   // 알림 띠(생길 때만) — 시나리오는 지도 위 왼쪽 위, 임무는 칸 맨 위
   const notices = <>
     {top}{retry}
-    {view && <p className="lv-note" role="status" data-old>옛 기록({view.number}번째 저장)을 보는 중입니다(읽기 전용, {day(view.version_created_at)} 저장). 고치려면 «저장 기록»에서 최신을 고르세요.</p>}
-    {!view && archived && (scen ? <div className="fh-row"><p className="lv-note fh-grow" data-readonly>휴지통에 있는 시나리오입니다. 고칠 수 없고 저장 기록은 볼 수 있습니다 — 복원하면 다시 고칩니다.</p>
+    {view && <p className="lv-note" role="status" data-old>옛 기록({view.number}번째 저장)을 보는 중입니다(읽기 전용, {day(view.version_created_at)} 저장). 고치려면 저장 기록에서 최신을 고르세요.</p>}
+    {!view && archived && (scen ? <div className="fh-row"><p className="lv-note fh-grow" data-readonly>휴지통에 있는 시나리오입니다. 고칠 수 없고 저장 기록은 볼 수 있습니다 · 복원하면 다시 고칩니다.</p>
         <button type="button" className="btn" disabled={busy} onClick={restore}>복원</button></div>
       : <p className="lv-note" data-readonly>보관된 {what}입니다. 고칠 수 없고 저장 기록은 볼 수 있습니다.</p>)}
     {!ro && ask && <div className="fh-row" role="group" aria-label={`${drop} 확인`}><span>{scen ? '이 시나리오를 휴지통으로 옮길까요? 목록에서 빠지고, 휴지통에서 복원하거나 완전 삭제할 수 있습니다.'
-        : `이 ${what}를 보관할까요? 보관하면 되돌릴 수 없습니다 — 목록에서 빠지고 더는 고칠 수 없습니다. 저장 기록은 «보관된 것도 보기»에서 볼 수 있습니다.`}</span>
+        : `이 ${what}를 보관할까요? 보관하면 되돌릴 수 없습니다 · 목록에서 빠지고 더는 고칠 수 없습니다. 저장 기록은 보관된 것도 보기에서 볼 수 있습니다.`}</span>
       <button type="button" className="btn pri" disabled={lock} onClick={() => { setAsk(false); archive(); }}>{scen ? '휴지통으로' : '보관하기'}</button>
       <button type="button" className="btn" onClick={() => setAsk(false)}>취소</button></div>}
     {busy && <p className="lv-note" role="status">저장하는 중…</p>}
@@ -378,7 +410,7 @@ function Edit({ kind, sim, id, user, robots, cancel, places, treeAgain, done, sl
     {unsure && <div className="fh-row"><button type="button" className="btn" disabled={checking} onClick={() => check(unsure)}>저장 확인</button>
       <button type="button" className="btn" disabled={checking || again} onClick={() => setAgain(true)}>다시 저장</button>
       {checking && <span className="lv-note" role="status">저장됐는지 확인하는 중…</span>}</div>}
-    {unsure && again && <div className="fh-row" role="group" aria-label="다시 저장 확인"><span>이미 저장됐을 수 있습니다. 다시 보내면 같은 {what}가 두 번 생길 수 있어요 — 목록에서 먼저 확인하세요.</span>
+    {unsure && again && <div className="fh-row" role="group" aria-label="다시 저장 확인"><span>이미 저장됐을 수 있습니다. 다시 보내면 같은 {what}가 두 번 생길 수 있어요 · 목록에서 먼저 확인하세요.</span>
       <button type="button" className="btn pri" onClick={() => { const u = unsure; setUnsure(null); setAgain(false); send(u.body); }}>그래도 다시 저장</button>
       <button type="button" className="btn" onClick={() => setAgain(false)}>닫기</button></div>}
   </>;
@@ -401,65 +433,9 @@ function Edit({ kind, sim, id, user, robots, cancel, places, treeAgain, done, sl
 }
 
 // ── 시뮬에서 실행(SIM-REAL-SPLIT 11-09) ──────────────────
-/** 시뮬 사슬: 저장한 시나리오 → bt.js 나무(scenarioTree·validateTree) → 이 브라우저 fh.btMission.<id> → 시뮬 ?bt=<id>(시뮬 쪽 그대로). 이동은 simNav.go(시험이 바꿔 끼움) */
-export const simNav = { go: (url: string) => simWin.go(url) };   // PC 웹 = 앱 안 시뮬 창(simwin.tsx), 폰 틀·앱 안 = 페이지 이동
-/** 지형 층: 서버 지도 판 격자 = 지형 크기로 만든 시뮬 격자(서버 terrain_grid·mobile/sim/terrain buildTerrain — 해상도 0.05, 원점 −가로/2·−세로/2)인지 */
-const terrainFits = (t: Terrain, v: MapVersion) => { const [sx, sy] = t.spec.size, r = 0.05;
-  return v.resolution === r && v.origin[0] === -sx / 2 && v.origin[1] === -sy / 2 && v.origin[2] === 0 && v.width === Math.ceil(sx / r) && v.height === Math.ceil(sy / r); };
-/** 실기 3D 지도 판(10 cm) = 그 지형 바닥 크기·가운데 원점(서버 쌍둥이 검사 terrain_size = 가로·세로 × 해상도, 원점 −크기/2) */
-const voxelFits = (t: Terrain, v: MapVersion) => { const [sx, sy] = t.spec.size, eq = (a: number, b: number) => Math.abs(a - b) < 1e-6;
-  return v.origin[2] === 0 && eq(v.origin[0], -sx / 2) && eq(v.origin[1], -sy / 2) && eq(v.width * v.resolution, sx) && eq(v.height * v.resolution, sy); };
-const differs = (raw: string, spec: unknown) => { try { return canon(JSON.parse(raw)) !== canon(spec); } catch { return true; } };
-const readLocal = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
-/** 층(승인 판) → 시뮬 열 곳 + 지형 확인 — SimRun «시뮬에서 실행»·층 화면 «시뮬 열기»가 같은 규칙을 쓴다.
- *  at = simAt(문자열이면 못 여는 이유), terWhy = 지형 층 확인 이유('' = 됨), url = 열 주소(?bt 없이), prep() = 누르는 순간 지형 사본 쓰기 → 실패 이유 또는 '' */
-export function useSimAt(f?: MapFloor, v?: MapVersion, cancel?: AbortSignal) {
-  const at = f && v ? simAt(f, v) : null, tid = at && typeof at !== 'string' ? at.terrain : undefined;
-  const [ter, setTer] = useState<Terrain | string | null>(null);
-  useEffect(() => { setTer(null); if (!tid) return; let live = true;
-    api.terrain(tid, cancel).then((t) => { if (live) setTer(t); }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') setTer(`지형을 받지 못했습니다. ${e.message}`); });
-    return () => { live = false; }; }, [tid]);
-  const local = tid ? readLocal(keyOf(tid)) : null, vox = !!twinOf(v);
-  // RB-ZONE-WEB: 3D 지도의 시뮬에는 구역을 넘긴다 — &zones=<시뮬 쪽 판 id>(시뮬이 그 id 로 구역 칸을 직접 받는다).
-  // 그 판은 3D 지도를 올릴 때 고정된 지형 판이고 여는 지형은 최신 Terrain.spec 이라, 지형을 그 뒤 고쳤으면 장애물과 구역이 서로 다른 판이 된다(ZONES.md «정확한 쌍둥이 찾기»).
-  // pin = 고정 판(id·그 판의 지형 spec·구역 있나) | 'none' = 이어진 판 없음(구역 안 붙임) | 'fail' = 확인 못 함 | null = 확인 중. 구역이 있는데 지형이 다르면 열지 않는다
-  type Pin = { id: string; spec: unknown; zoned: boolean } | 'none' | 'fail';
-  const [pin, setPin] = useState<Pin | null>(null), [pinN, setPinN] = useState(0);
-  useEffect(() => {
-    setPin(null);
-    if (!vox || !v) return;
-    let live = true;
-    api.simTwin(v.id, cancel).then((t): Pin | Promise<Pin> => {
-      const id = t?.simulation_map_version_id;
-      if (typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return 'none' as const;
-      return api.version(id, cancel).then((sv) => (sv?.id === id && sv.features && Array.isArray(sv.features.zones) ? { id, spec: sv.terrain_spec ?? null, zoned: sv.features.zones.length > 0 } : 'fail'), (): Pin => 'fail');
-    }, (e: ApiFail): Pin => (e.status === 404 ? 'none' : 'fail')).then((x) => { if (live) setPin(x); });
-    return () => { live = false; };
-  }, [vox && v?.id, pinN]);
-  const zoneWhy = !vox ? '' : pin == null ? '시뮬 쪽 구역을 확인하는 중입니다.' : pin === 'fail' ? '시뮬 쪽 구역을 확인하지 못해 열지 않습니다 — 잠시 뒤 다시 시도하세요.'
-    : pin !== 'none' && pin.zoned && ter && typeof ter !== 'string' && canon(pin.spec) !== canon(ter.spec) ? '3D 지도를 올린 뒤 시뮬 지형을 고쳐, 지도의 구역과 지금 지형이 서로 맞지 않습니다 — 어긋난 채로는 열지 않습니다. 3D 지도 파일을 다시 올려 맞추세요.'
-    : '';
-  const terWhy = !v || !tid ? '' : !ter ? '지형을 받는 중입니다.' : typeof ter === 'string' ? ter
-    : vox && !voxelFits(ter, v) ? '시뮬 지형과 이 실기 지도의 크기·원점이 다릅니다 — 3D 지도 파일을 다시 올리세요.'
-    : !vox && ter.map_version_id !== v.id ? '이 지형의 서버 지도는 지금 판이 아닙니다(지형 저장 뒤 다른 판이 올라옴) — 지도 탭의 «지형 만들기»에서 다시 저장하세요.'
-    : !vox && !terrainFits(ter, v) ? '지형과 지도 좌표가 다릅니다(지형을 바꾼 뒤 지도를 다시 만들지 않음) — 지도 탭의 «지형 만들기»에서 다시 저장하세요.'
-    : local != null && differs(local, ter.spec) ? '이 브라우저에 이 지형의 다른 편집본이 있어 덮지 않습니다 — 지도 탭의 «지형 만들기»에서 저장하거나 서버 판을 연 뒤 다시 누르세요.'
-    : zoneWhy;
-  const prep = () => {
-    if (!ter || typeof ter === 'string') return '';
-    // 누르는 순간 다시 읽는다(렌더 뒤 다른 탭이 편집본·:base 를 만들었을 수 있음 — #303 보호): 둘 다 없을 때만 서버 판을 쓰고,
-    // 편집본이 서버와 같으면 아무것도 안 쓰고, 그 밖(다른 편집본·편집본 없이 :base 만)은 쓰지도 옮기지도 않는다
-    const k = keyOf(ter.spec.id), now = readLocal(k), base = readLocal(`${k}:base`);
-    if (now == null ? base != null : differs(now, ter.spec)) return '방금 이 브라우저에 이 지형의 다른 편집본이 생겼습니다 — 덮지 않고 멈췄습니다. 지도 탭의 «지형 만들기»에서 저장하거나 서버 판을 연 뒤 다시 누르세요.';
-    if (now == null) try { localStorage.setItem(k, JSON.stringify(ter.spec)); localStorage.setItem(`${k}:base`, String(ter.version)); }
-    catch { return '이 브라우저 저장소에 지형을 쓰지 못했습니다(사생활 창일 수 있음).'; }
-    return '';
-  };
-  const url = !at || typeof at === 'string' ? '' : tid ? terrainUrl(tid) : openUrl(at.map, at.floor, null);
-  /** 시뮬 열기(extra = &bt=… 등) — 확인된 구역 판 id 를 붙인다(terWhy 가 비었을 때만 부른다) */
-  const go = (extra = '') => simNav.go(`${url}${extra}${pin && typeof pin !== 'string' ? `&zones=${pin.id}` : ''}`);
-  return { at, terWhy, prep, url, go, again: pin === 'fail' ? () => setPinN((x) => x + 1) : undefined };
-}
+/** 시뮬 열기 규칙(simNav · useSimAt)은 simat.ts(11-29 가볍게: 관제 · 로봇 탭이 임무 화면 없이 쓰게) */
+import { simNav, useSimAt } from './simat';
+export { simNav, useSimAt };
 function SimRun({ value, saved, dirty, place, v, missions, cancel, applied }: { value: ScenarioWrite; saved: Scenario | null; dirty: boolean; place?: Place; v?: MapVersion; missions: Mission[] | null; cancel?: AbortSignal; applied?: (x: Scenario) => void }) {
   const f = place?.floor, o = useSimAt(f, v, cancel), at = o.at, [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   // RB-ZONE-WEB: 최신 지도 따라가기 — 자동 반영(auto)이면 누를 때 먼저 서버에 반영하고 그 저장으로 열고, 수정 필요면 막고 이유
@@ -468,10 +444,10 @@ function SimRun({ value, saved, dirty, place, v, missions, cancel, applied }: { 
   const tree = missions ? scenarioTree(value, missions) : '임무 목록을 받는 중입니다.';
   // 실기 장소 = 3D 지도로 만든 그 판일 때만(«실기·시뮬»), 아니면 «실기만» 이유 하나 — 판정은 서버 값(장소 종류·voxel_map)만
   const real = !!place && purposeOf(place.site) === 'REAL', only = real && (!place!.floor.approved_version_id ? realOnly(null) : v ? realOnly(v) : '');
-  const why = only ? only : !saved ? '저장한 시나리오만 시뮬에서 실행합니다 — 먼저 «저장»을 누르세요.' : dirty ? '저장하지 않은 편집이 있습니다 — 저장한 뒤 실행하세요.'
+  const why = only ? only : !saved ? '저장한 시나리오만 시뮬에서 실행합니다 · 먼저 저장을 누르세요.' : dirty ? '저장하지 않은 편집이 있습니다 · 저장한 뒤 실행하세요.'
     : !pts.length ? '지점이 없습니다.' : !f ? '층을 찾지 못했습니다.' : pts.some((p) => p.floor_id !== f.id) ? '여러 층 시나리오는 시뮬에서 실행할 수 없습니다.'
-    : mu?.status === 'NEEDS_EDIT' ? `수정 필요 — ${muWhy(mu)} 시나리오를 고쳐 저장하세요.`
-    : !v ? '지도를 불러오는 중입니다.' : !auto && pts.some((p) => p.map_version_id !== v.id) ? '지도가 바뀌었습니다 — 지금 지도로 다시 저장한 뒤 실행하세요.'
+    : mu?.status === 'NEEDS_EDIT' ? `수정 필요 · ${muWhy(mu)} 시나리오를 고쳐 저장하세요.`
+    : !v ? '지도를 불러오는 중입니다.' : !auto && pts.some((p) => p.map_version_id !== v.id) ? '지도가 바뀌었습니다 · 지금 지도로 다시 저장한 뒤 실행하세요.'
     : typeof at === 'string' ? at : typeof tree === 'string' ? tree : o.terWhy;
   const run = async () => {
     if (why || busy || !saved || !at || typeof at === 'string' || typeof tree === 'string') return;
@@ -485,7 +461,7 @@ function SimRun({ value, saved, dirty, place, v, missions, cancel, applied }: { 
       } catch (e) {
         const x = e as ApiFail, m = x.detail?.map_update as MapUpdate | undefined;
         setBusy(false);
-        if (x.code !== 'CANCELED') setErr(x.status === 409 && m?.status === 'NEEDS_EDIT' && Array.isArray(m.reasons) ? `수정 필요 — ${muWhy(m)} 시나리오를 고쳐 저장하세요.` : `최신 지도를 반영하지 못해 열지 않았습니다. ${x.message}`);
+        if (x.code !== 'CANCELED') setErr(x.status === 409 && m?.status === 'NEEDS_EDIT' && Array.isArray(m.reasons) ? `수정 필요 · ${muWhy(m)} 시나리오를 고쳐 저장하세요.` : `최신 지도를 반영하지 못해 열지 않았습니다. ${x.message}`);
         return;
       }
       setBusy(false);
@@ -503,7 +479,7 @@ function SimRun({ value, saved, dirty, place, v, missions, cancel, applied }: { 
       <span className="lv-note fh-grow">배정·결재 없이 이 브라우저 시뮬에서 엽니다.</span></div>
     {why && <p id="sim-run-why" className="fh-why" data-sim-run-why title={why}>{why}</p>}
     {why && o.again && <button type="button" className="btn" data-zone-again onClick={o.again}>다시 확인</button>}
-    {!why && auto && <p className="lv-note" data-map-update="AUTO_APPLICABLE">지도가 바뀌었습니다 — 누르면 최신 지도를 반영한 뒤 엽니다.</p>}
+    {!why && auto && <p className="lv-note" data-map-update="AUTO_APPLICABLE">지도가 바뀌었습니다 · 누르면 최신 지도를 반영한 뒤 엽니다.</p>}
     {busy && <p className="lv-note" role="status">최신 지도를 반영하는 중…</p>}
     {err && <p className="fh-msg" role="alert">{err}</p>}
   </div>;
@@ -541,7 +517,7 @@ function missionBad(v: MissionWrite): Bad[] {
 }
 /** 작업 한 줄 요약(읽기 전용·옛 판) */
 const stepText = (s: MissionStep) => { const p = s.params ?? {};
-  return [p.camera ?? p.device, p.seconds, p.prompt].filter((x) => x != null).map((x) => (typeof x === 'number' ? `${x}초` : VALUE[String(x)] ?? `«${x}»`)).join(' · '); };
+  return [p.camera ?? p.device, p.seconds, p.prompt].filter((x) => x != null).map((x) => (typeof x === 'number' ? `${x}초` : VALUE[String(x)] ?? `${x}`)).join(' · '); };
 
 /** 장치·실행 확인에 고를 수 있는 로봇 — 담당 밖 로봇은 서버가 404, 끝낸 시뮬 슬롯은 고르지 않음 */
 const pickable = (robots: Robot[], user: User) => robots.filter((r) => !idleSim(r) && (user.role === 'ORG_ADMIN' || r.owner === user.id));
@@ -575,7 +551,7 @@ function MissionForm({ value, set, bad, robots, user, cancel }: { value: Mission
   return <>
     <h3>작업 단계</h3>
     {set && <label className="fh-field"><span>장치 확인할 로봇(고르면 그 로봇이 못 하는 작업은 회색)</span>
-      <select className="inp" value={robot} onChange={(e) => setRobot(e.target.value)}><option value="">고르지 않음</option>{mineRobots.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>}
+      <select className="inp" value={robot} onChange={(e) => setRobot(e.target.value)}><option value="">고르지 않음</option>{mineRobots.map((r) => <option key={r.id} value={r.id} translate="no">{r.name}</option>)}</select></label>}
     {err && <div className="fh-row"><p className="fh-msg" role="alert">작업 목록을 받지 못했습니다. {err} 받기 전에는 작업을 추가하거나 장치를 고를 수 없습니다.</p><button type="button" className="btn" onClick={again}>다시 받기</button></div>}
     <ol className="fh-form" style={LIST} aria-label="작업 단계">{steps.map((s, i) => {
       const a = actOf(s.action), p = s.params ?? {}, opt = a?.options.find((o) => o.value === p[o.param]), sb = bad.filter((b) => b.at === `steps.${i}`);
@@ -589,7 +565,7 @@ function MissionForm({ value, set, bad, robots, user, cancel }: { value: Mission
             return <label className="fh-field"><span>{s.action === 'PHOTO' ? '카메라' : '장치'}</span>
               <select className="inp" value={String(p[param] ?? '')} disabled={!acts} onChange={(e) => swap(i, { ...s, params: { ...p, [param]: e.target.value } })}>
                 {(opts ?? (s.action === 'PHOTO' ? ['rgb', 'depth'] : ['rgb', 'depth', 'lidar', 'battery']).map((value) => ({ value, available: true }))).map((o) =>
-                  <option key={o.value} value={o.value} disabled={!o.available}>{VALUE[o.value]}{o.available ? '' : ' — 할 수 없음'}</option>)}</select></label>; })()}
+                  <option key={o.value} value={o.value} disabled={!o.available}>{VALUE[o.value]}{o.available ? '' : ' · 할 수 없음'}</option>)}</select></label>; })()}
           {'seconds' in p && <label className="fh-field"><span>{s.action === 'WAIT' ? '기다릴 시간(초, 1~3600)' : '기록 시간(초, 1~3600)'}</span>
             <input className="inp" type="number" min={1} max={3600} step={1} inputMode="numeric" value={Number.isFinite(p.seconds as number) ? String(p.seconds) : ''} onChange={(e) => swap(i, { ...s, params: { ...p, seconds: num(e.target.value) } })} /></label>}
           {s.action === 'OPERATOR_CONFIRM' && <label className="fh-field" style={{ flex: 1 }}><span>확인 문구(운영자에게 보일 질문)</span>
@@ -623,7 +599,7 @@ const waitWhy = (n?: number | null) => (n == null || (int(n) && n >= 1 && n <= 3
 const pointWhy = (v: ScenarioWrite) => { for (const [i, w] of v.waypoints.entries()) { const t = nameWhy(w.name) || waitWhy(w.wait_s); if (t) return `${i + 1}번 지점: ${t}`; } return null; };
 /** 임무의 첫 대기 단계 초(대기 단계가 없으면 null) — 지점 대기 칸의 «기본 N초», 서버는 지점 wait_s 로 대기 단계를 모두 덮는다 */
 const waitDflt = (m?: Mission) => { const s = m?.steps.find((x) => x.action === 'WAIT'); return s ? Number(s.params?.seconds) : null; };
-const NAME_WHY = '시나리오 이름을 넣으세요(«목록» 보기의 «이름» 칸).';
+const NAME_WHY = '시나리오 이름을 넣으세요(목록 보기의 이름 칸).';
 /** 미리보기 422: 이름이 걸렸으면 이름 안내, 그 밖은 임무 안내(11-11 — 이름 빈칸에 «임무를 다시 고르세요»가 뜨던 것) */
 const why422 = (e: ApiFail) => (elementsOf(e).includes('name') ? NAME_WHY : '고른 임무를 쓸 수 없습니다(보관됐을 수 있음). 표시한 지점의 임무를 다시 고르세요.');
 const MISSING = (v: ScenarioWrite) => (!v.waypoints.length ? '지도를 눌러 지점을 하나 이상 찍으세요.' : v.waypoints.some((w) => !w.mission_id) ? '모든 지점에 할 일을 고르세요.'
@@ -633,12 +609,12 @@ const TAP = 8;   // 화면 px — MapFrame SLOP 과 같다. 찍힌 지점을 누
 const pane = { open: true, robot: '' };
 /** 지점 할 일(11-04): 이동·사진 찍기·대기 셋. 이동 = 단계 없는 임무(멈추지 않고 지나감). 깊이 사진은 저장 형식이 없어 내지 않는다 */
 const quickSteps = (k: string, seconds = 30): MissionStep[] => (k === 'MOVE' ? [] : k === 'PHOTO' ? [{ action: 'PHOTO', params: { camera: 'rgb' } }] : [{ action: 'WAIT', params: { seconds } }]);
-const quickName = (s?: MissionStep) => (!s ? '이동' : s.action === 'PHOTO' ? '사진 찍기(RGB)' : `대기 ${s.params?.seconds}초`);
+const quickName = (s?: MissionStep) => (!s ? '이동' : s.action === 'PHOTO' ? '사진 찍기' : `대기 ${s.params?.seconds}초`);
 const isMove = (m: Mission) => !m.steps.length;
 /** 임무가 셋 중 무엇인지. 그 밖(여러 단계·보관됨·내용 모르는 옛 판) = OTHER */
 const kindOf = (m?: Mission) => (!m || m.archived_at ? 'OTHER' : isMove(m) ? 'MOVE' : m.steps.length === 1 && m.steps[0].action === 'PHOTO' && m.steps[0].params?.camera === 'rgb' ? 'PHOTO' : waitOf(m) ? 'WAIT' : 'OTHER');
 /** 임무가 하는 일 짧게(지점 카드): «이동», «사진», «대기 30초» */
-const doText = (m: Mission) => (isMove(m) ? '이동 — 멈추지 않고 지나감' : '') + m.steps.map((s) => (s.action === 'PHOTO' ? (s.params?.camera === 'depth' ? '뎁스 사진' : '사진') : s.action === 'WAIT' ? `대기 ${s.params?.seconds}초` : ACT[s.action] ?? s.action)).join(' → ');
+const doText = (m: Mission) => (isMove(m) ? '이동 · 멈추지 않고 지나감' : '') + m.steps.map((s) => (s.action === 'PHOTO' ? (s.params?.camera === 'depth' ? '깊이 사진' : '사진') : s.action === 'WAIT' ? `대기 ${s.params?.seconds}초` : ACT[s.action] ?? s.action)).join(' → ');
 /** 한 단계 대기 임무면 그 초 */
 const waitOf = (m?: Mission) => (m && m.steps.length === 1 && m.steps[0].action === 'WAIT' && int(m.steps[0].params?.seconds) ? m.steps[0].params!.seconds as number : null);
 /** 대기 초 바꾸기 — «적용»을 눌러야 그 초의 임무를 찾거나 만든다(글자마다 임무를 만들지 않게) */
@@ -690,7 +666,8 @@ function ScenarioForm({ value, set, lock, bad, places, treeAgain, cancel, setBlo
     if (!v || !hasNoGo) return;
     let live = true;
     loadNoGo(v, cancel).then((no) => { if (live) setZg({ id: v.id, no }); }, (e: ApiFail) => { if (live && e?.code !== 'CANCELED') setZgErr(v.id); });
-    loadWalls(api.imageUrl(v.id), v.width, v.height).then((wall) => { if (live) setWalls({ id: v.id, wall }); });
+    // 막힌 칸 = 목표점과 같은 서버 판정(loadOcc: 짝 시뮬 점유판, 없으면 그림 .196 · Codex 재검증 02:34 20)
+    loadOcc(v, places, cancel).then((wall) => { if (live) setWalls({ id: v.id, wall }); });
     return () => { live = false; };
   }, [v?.id, hasNoGo, zgN]);
   /** 구역 칸을 못 받음 — 알리고(다시 시도) 지점 사이 길을 그리지 않는다. 지점 거절은 구역 모양으로 계속 */
@@ -820,7 +797,7 @@ function ScenarioForm({ value, set, lock, bad, places, treeAgain, cancel, setBlo
     setMaking(true); grab.current = null;   // 만드는 동안 끌기 막음 — 잡은 줄도 비운다
     api.createPlan('missions', { name: quickName(steps[0]), steps }, cancel).then(fit(isPlan)).then((m) => { setMissions((l) => [...(l ?? []), m as Mission]); setMaking(false); link(m as Mission); },
       (e: ApiFail) => { if (e.code === 'CANCELED') return; setMaking(false);
-        if (e.status === 0) { setUnsure('checking'); setMN((x) => x + 1); setQMsg('임무를 만들었는지 확인하지 못했습니다. 임무 목록을 다시 받습니다 — 다시 고르면 같은 내용의 임무가 있으면 그것을 씁니다.'); }
+        if (e.status === 0) { setUnsure('checking'); setMN((x) => x + 1); setQMsg('임무를 만들었는지 확인하지 못했습니다. 임무 목록을 다시 받습니다 · 다시 고르면 같은 내용의 임무가 있으면 그것을 씁니다.'); }
         else setQMsg(!steps.length ? (e.status === 422 ? '이동 임무를 만들지 못했습니다' : `이동 임무를 만들지 못했습니다. ${e.message}`) : `사진·대기 임무를 만들지 못했습니다. ${e.message}`); });
   };
   // 할 일이 빈 지점 = 이동으로 잇는다. 만들다 실패하면(qMsg) «다시 시도»를 누를 때까지 또 보내지 않는다 — 단, 확인 뒤 이동 임무가 보이면 그것을 잇는다
@@ -890,12 +867,12 @@ function ScenarioForm({ value, set, lock, bad, places, treeAgain, cancel, setBlo
   const mapPick = many && <label className="fh-field"><span>층(여러 층 시나리오)</span><select className="fh-user fh-sel" aria-label="지도" disabled={fence} value={cur} onChange={(e) => { setCur(e.target.value); shut(e); }}>
     {places.map((p) => { const c = pts.filter((w) => w.floor_id === p.floor.id).length;
       return <option key={p.floor.id} value={p.floor.id} disabled={!p.floor.approved_version_id && (!!set || !c)}>
-        {`${p.site.name} › ${p.building.name} › ${p.floor.name}${c ? ` (지점 ${c})` : ''}${p.floor.approved_version_id ? '' : ' — 승인된 지도 없음'}`}</option>; })}</select></label>;
+        {`${p.site.name} › ${p.building.name} › ${p.floor.name}${c ? ` (지점 ${c})` : ''}${p.floor.approved_version_id ? '' : ' · 승인된 지도 없음'}`}</option>; })}</select></label>;
   const morePick = moreSlot && mapPick && createPortal(<>{mapPick}<hr /></>, moreSlot);
   // 실행 확인할 로봇(고르면 그 로봇이 못 하는 지점에 ⚠ — 화면 상태만, 저장 안 됨)
   const robotField = set && <label className="fh-field"><span>실행 확인할 로봇</span><select className="inp" value={robot} onChange={(ev) => { pane.robot = ev.target.value; setRobot(ev.target.value); }}>
-    <option value="">고르지 않음</option>{mineRobots.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>;
-  const where = (p: ScenarioPoint) => `${p.floor_id === cur ? '' : `${floorName(p.floor_id)} · `}${p.waypoint_ref ? `«${refName(p)}»` : `(${p.x.toFixed(1)}, ${p.y.toFixed(1)}) m`}`;
+    <option value="">고르지 않음</option>{mineRobots.map((x) => <option key={x.id} value={x.id} translate="no">{x.name}</option>)}</select></label>;
+  const where = (p: ScenarioPoint) => `${p.floor_id === cur ? '' : `${floorName(p.floor_id)} · `}${p.waypoint_ref ? `${refName(p)}` : `(${p.x.toFixed(1)}, ${p.y.toFixed(1)}) m`}`;
   // SCEN-LIFECYCLE-EDITOR: 시뮬 탭이면 지점마다 scenarioTree 로 한 번 더 — 거절(운영자 확인·센서 기록·120 s 넘는 대기·옛 판)이면 그 이유를 노드에 «시뮬에서 실행 못 함»
   const noSim = (p: ScenarioWaypoint) => { if (!web || !missions) return undefined; const r = scenarioTree({ ...value, waypoints: [p], finish: undefined }, missions);
     return typeof r === 'string' ? r.replace(/^1번 지점: /, '') : undefined; };
@@ -934,10 +911,10 @@ function ScenarioForm({ value, set, lock, bad, places, treeAgain, cancel, setBlo
       {(d != null || p.wait_s != null) && <label className="fh-field"><span>대기 시간(초)</span>
         <input className="inp" type="number" min={1} max={3600} step={1} inputMode="numeric" data-edit-wait aria-label={`편집 창 ${i + 1}번 지점 대기 초`} aria-invalid={!!ww || undefined}
           placeholder={d != null ? `기본 ${d}초` : ''} value={p.wait_s ?? ''} onChange={(ev) => setPt(i, 'wait_s', ev.target.value.trim() === '' ? null : Number(ev.target.value))} />
-        {ww && <span className="fh-why" role="alert">{ww}</span>}{d == null && <span className="fh-why">이 할 일에는 대기 단계가 없습니다 — 비우세요.</span>}{why(i, 'wait_s')}</label>}
+        {ww && <span className="fh-why" role="alert">{ww}</span>}{d == null && <span className="fh-why">이 할 일에는 대기 단계가 없습니다 · 비우세요.</span>}{why(i, 'wait_s')}</label>}
       <div className="sn-xy"><Coord label="X(m)" i={i} val={p.x} apply={(n) => moveXY(i, n, p.y)} /><Coord label="Y(m)" i={i} val={p.y} apply={(n) => moveXY(i, p.x, n)} /></div>
-      {p.waypoint_ref && <span className="lbl">지도 지점 «{refName(p)}»에 붙어 있음 — 좌표를 바꾸면 떨어집니다.</span>}
-      {no && <p className="fh-why">저장은 되지만 지금은 실행 불가 — {no}</p>}
+      {p.waypoint_ref && <span className="lbl">{`지도 지점 ${refName(p)}에 붙어 있음 · 좌표를 바꾸면 떨어집니다.`}</span>}
+      {no && <p className="fh-why">저장은 되지만 지금은 실행 불가 · {no}</p>}
       {pr && !pr.reachable && <p className="fh-msg" role="alert">갈 수 없음: {pr.reasons.join(' ')}</p>}
       <div className="fh-row" style={{ flexWrap: 'wrap' }}><button type="button" className="btn" data-edit-up disabled={!i} onClick={() => shift(i, -1)}>앞으로</button>
         <button type="button" className="btn" data-edit-down disabled={i === pts.length - 1} onClick={() => shift(i, 1)}>뒤로</button>
@@ -953,7 +930,7 @@ function ScenarioForm({ value, set, lock, bad, places, treeAgain, cancel, setBlo
         {set && mErr && <div className="fh-row"><p className="fh-msg" role="alert">임무 목록을 받지 못했습니다. {mErr}</p><button type="button" className="btn" onClick={() => setMN((x) => x + 1)}>다시 받기</button></div>}
         {qMsg && <div className="fh-row"><p className="fh-msg" role="alert">{qMsg}</p>{pts.some((w) => !w.mission_id) && <button type="button" className="btn" onClick={() => setQMsg('')}>다시 시도</button>}</div>}
         {making && <p className="lv-note" role="status">임무를 만드는 중…</p>}
-        {set && unsure && <div className="fh-row" role="status" data-unsure><span className="lv-note fh-grow">{unsure === 'failed' ? '임무를 만들었는지 아직 확인하지 못했습니다' : '임무를 만들었는지 확인하는 중…'} — 확인될 때까지 임무를 새로 만들지 않습니다.</span>
+        {set && unsure && <div className="fh-row" role="status" data-unsure><span className="lv-note fh-grow">{unsure === 'failed' ? '임무를 만들었는지 아직 확인하지 못했습니다' : '임무를 만들었는지 확인하는 중…'} · 확인될 때까지 임무를 새로 만들지 않습니다.</span>
           {unsure === 'failed' && <button type="button" className="btn" onClick={() => { setUnsure('checking'); setMN((x) => x + 1); }}>다시 확인</button>}</div>}
         {zoneFail && <div className="fh-row" data-zone-fail><p className="fh-msg" role="alert">구역을 불러오지 못했습니다. 접근 금지 구역을 지나는지 알 수 없어 지점 사이 길을 그리지 않습니다.</p><button type="button" className="btn" onClick={() => setZgN((x) => x + 1)}>다시 시도</button></div>}
         {mapErr && <div className="fh-row"><p className="fh-msg" role="alert">지도를 받지 못했습니다. {mapErr}</p><button type="button" className="btn" onClick={() => { setMapErr(''); setMapN((x) => x + 1); }}>다시 받기</button></div>}
@@ -1025,10 +1002,10 @@ function ScenarioForm({ value, set, lock, bad, places, treeAgain, cancel, setBlo
             onDragOver={(ev) => { if (grab.current != null && !still) ev.preventDefault(); }} onDrop={(ev) => { ev.preventDefault(); const f = grab.current; grab.current = null; if (f != null && f !== i && !still) moveTo(f, i); }}>
             <div className="mx-row">
               {set && one == null && <span className="mx-grip" role="img" draggable={!still} aria-label={`${i + 1}번 단계 끌어 옮기기`} aria-disabled={still || undefined}
-                title="끌어서 순서 바꾸기 — 키보드는 단계를 눌러 «더 보기»의 ↑↓"
+                title="끌어서 순서 바꾸기 · 키보드는 단계를 눌러 더 보기의 ↑↓"
                 onDragStart={(ev) => { if (still) { ev.preventDefault(); grab.current = null; return; } grab.current = i; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', String(i)); }} onDragEnd={() => { grab.current = null; }}><span aria-hidden="true">⋮⋮</span></span>}
               <button type="button" className="mx-name" aria-pressed={sel === i} onClick={() => go(i)}><span className="mx-num">{i + 1}</span><b>{p.name ?? where(p)}</b>
-                <small>{p.name ? `${where(p)} · ` : ''}{m ? m.name : p.mission_id ? unknown : '이동'}{waitNote(p, fresh)}</small>{warn && <span className="mx-warn" title={no ? `실행 불가 — ${no}` : '확인할 것이 있습니다'}>⚠</span>}</button>
+                <small>{p.name ? `${where(p)} · ` : ''}{m ? m.name : p.mission_id ? unknown : '이동'}{waitNote(p, fresh)}</small>{warn && <span className="mx-warn" title={no ? `실행 불가 · ${no}` : '확인할 것이 있습니다'}>⚠</span>}</button>
               {set && <button type="button" className="mx-x" aria-label={`${i + 1}번 지점 지우기`} title="지우기" onClick={() => drop(i)}>✕</button>}
             </div>
             <div className="mx-in" hidden={sel !== i}>
@@ -1041,11 +1018,11 @@ function ScenarioForm({ value, set, lock, bad, places, treeAgain, cancel, setBlo
               {fresh && <span className="lbl" data-do>할 일: {doText(fresh)}</span>}
               {/* R5: 지점 대기(wait_s)가 있으면 그 값 — 목록 «적용»은 그 초 임무를 잇고 지점 대기를 뗀다(지금 값 하나) */}
               {sec != null && <WaitSecs i={i} sec={p.wait_s ?? sec} apply={(n) => quick(i, quickSteps('WAIT', n), true)} />}
-              {no && <p className="fh-why" data-cannot>저장은 되지만 지금은 실행 불가 — {no}</p>}
+              {no && <p className="fh-why" data-cannot>저장은 되지만 지금은 실행 불가 · {no}</p>}
               {pr && !pr.reachable && <p className="fh-msg" role="alert">갈 수 없음: {pr.reasons.join(' ')}</p>}
               {bad.filter((x) => x.at === e || x.at.startsWith(`${e}.`)).map((x, j) => <p key={j} className="fh-msg" role="alert">{x.text}</p>)}
               <details className="fh-fold"><summary>더 보기</summary>
-                <p className="lbl">자리: {floorName(p.floor_id)} · {p.waypoint_ref ? `«${refName(p)}»` : `(${p.x.toFixed(1)}, ${p.y.toFixed(1)}) m`}</p>
+                <p className="lbl">자리: {floorName(p.floor_id)} · {p.waypoint_ref ? `${refName(p)}` : `(${p.x.toFixed(1)}, ${p.y.toFixed(1)}) m`}</p>
                 {set && <div className="fh-row" style={{ flexWrap: 'wrap' }}><button type="button" className="btn" aria-label={`${i + 1}번 지점 위로`} disabled={!i} onClick={() => shift(i, -1)}>↑</button>
                   <button type="button" className="btn" aria-label={`${i + 1}번 지점 아래로`} disabled={i === pts.length - 1} onClick={() => shift(i, 1)}>↓</button>
                   <button type="button" className="btn" onClick={() => drop(i)}>이 지점 지우기</button></div>}
@@ -1059,7 +1036,7 @@ function ScenarioForm({ value, set, lock, bad, places, treeAgain, cancel, setBlo
           <label className="fh-field"><span>끝나면</span><select className="inp" value={finish.mode ?? 'STAY'} disabled={!set} onChange={(ev) => { const mode = ev.target.value as keyof typeof FINISH; put(pts, { mode, target: mode === 'GO_TO' ? target : null }); if (mode === 'GO_TO' && !target) setPlacing('target'); else setPlacing('point'); }}>
             {(Object.keys(FINISH) as (keyof typeof FINISH)[]).map((m) => <option key={m} value={m}>{FINISH[m]}</option>)}</select></label>
           {finish.mode === 'GO_TO' && <div className="fh-row" style={{ flexWrap: 'wrap' }} data-finish data-bad={marks.has('finish.target') ? '' : undefined}>
-            {target ? <button type="button" className="btn" aria-pressed={sel === 'T'} onClick={() => go('T')}>끝 지점: {floorName(target.floor_id)} · {target.waypoint_ref ? `«${refName(target)}»` : `(${target.x.toFixed(1)}, ${target.y.toFixed(1)}) m`}</button>
+            {target ? <button type="button" className="btn" aria-pressed={sel === 'T'} onClick={() => go('T')}>끝 지점: {floorName(target.floor_id)} · {target.waypoint_ref ? `${refName(target)}` : `(${target.x.toFixed(1)}, ${target.y.toFixed(1)}) m`}</button>
               : <span className="lv-note">끝나고 갈 지점을 아직 찍지 않았습니다.</span>}
             {set && <button type="button" className="btn" aria-pressed={placing === 'target'} onClick={() => setPlacing(placing === 'target' ? 'point' : 'target')}>{placing === 'target' ? '지점 찍기로 돌아가기' : '끝 지점 찍기'}</button>}
             {res['finish.target'] && !res['finish.target'].reachable && <p className="fh-msg" role="alert">끝 지점에 갈 수 없음: {res['finish.target'].reasons.join(' ')}</p>}

@@ -1,0 +1,62 @@
+/* 임무·기록의 목록은 로봇 탭과 같은 Pick 동작과 색을 사용한다. */
+.proto:is(.u6,.u8) .pick {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.proto:is(.u6,.u8) .pick > .fld {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 40px;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255,255,255,.04);
+  color: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.proto.light:is(.u6,.u8) .pick > .fld { background: #fff; }
+.proto:is(.u6,.u8) .pick > .fld:disabled { cursor: default; }
+.proto:is(.u6,.u8) .pick > .fld[aria-expanded="true"] { border-color: var(--pr); }
+.proto:is(.u6,.u8) .pick-list {
+  position: absolute;
+  z-index: 20;
+  inset: auto 0 calc(100% + 6px);
+  max-height: 222px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--mu2) transparent;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: 0 14px 34px rgba(0,0,0,.35);
+}
+.proto.light:is(.u6,.u8) .pick-list {
+  background: #fff;
+  box-shadow: 0 14px 34px rgba(0,0,0,.18);
+}
+.proto:is(.u6,.u8) .pick-list [role="option"] {
+  padding: 10px 12px;
+  min-height: 40px;
+  border-radius: 8px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.proto:is(.u6,.u8) .pick-list [role="option"]:hover,
+.proto:is(.u6,.u8) .pick-list [role="option"]:focus-visible {
+  outline: 1px solid var(--pr);
+  outline-offset: -1px;
+  background: rgba(0,195,137,.09);
+}
+.proto:is(.u6,.u8) .pick-list [aria-selected="true"] { color: var(--pr3); }
+.u6 [data-fix-picker] { flex: 1; }
+.u8 [data-history-robot] { margin: 0 6px; }

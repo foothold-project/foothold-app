@@ -147,7 +147,9 @@ def test_audit_capacity_evicts_only_ordinary_and_retains_fifo_and_safety():
     asyncio.run(check())
 
 
-@pytest.mark.parametrize('viewers,delay', [(6, .3), (6, .45), (20, .45)])
+# 11/29: at most ReadAhead.INFLIGHT_CAP (2) reads overlap, so 0.45 s reads cannot stay under the 0.5 s
+# motion rule any more (fresh only up to ~0.33 s); see test_realtime_followup and test_readahead_cap.
+@pytest.mark.parametrize('viewers,delay', [(6, .25), (20, .25)])
 def test_batched_reads_reserve_control_and_agent_capacity_under_viewer_load(client, seeded, rt, viewers, delay):
     rid = str(seeded['robots']['mine'])
     counts = {'view': 0, 'control': 0, 'agent': 0}
@@ -449,7 +451,9 @@ def test_live_rows_still_control_memoized_rights_and_session_validity(client, se
         db.get(User, seeded['users']['one']).role = 'ORG_ADMIN'
         db.commit()
     promoted = run(client, snapshot).rights[rid]
-    assert 'O_OWN' not in promoted and 'ADMIN_NO_REAL_CONTROL' in promoted
+    # 운영 결정 2026-11-28: 총괄 승격이 실기 조종을 막지 않는다. 서버 조종 꺼진 실기는 현장 폰 관문만 남는다.
+    assert 'ADMIN_NO_REAL_CONTROL' not in promoted and 'PHONE_DIRECT_REQUIRED' in promoted
+    assert 'O_OWN' not in promoted
     assert 'ROBOT_READ' in promoted
     with DBSession(client.app.state.engine) as db:
         db.get(DBUserSession, actor.session).revoked_at = now()

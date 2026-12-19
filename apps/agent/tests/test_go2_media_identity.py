@@ -253,3 +253,202 @@ def test_cancelled_upload_worker_eventually_closes_response():
         release.set()
         publisher.executor.shutdown(wait=True)
     assert closed.is_set()
+
+
+@pytest.mark.parametrize('expires', [None, 'past'])
+def test_view_media_uploads_without_field_approval(monkeypatch, expires):
+    """승인 값이 없거나 지난 뒤에도 연결 세션 · 몸 확인만으로 rgb · lidar 를 서버에 올린다."""
+    import foothold_agent.go2_direct.media as media
+    inputs = Inputs()
+    inputs.lowstate(low(1, sn=(0, 0)))
+    rows = [dict(dst='192.168.123.161', lladdr=MAC, state=['REACHABLE'])]
+    identity = inputs.mac_identity = MacIdentity(NIC_VALUE.name, MAC, inputs,
+        query=lambda nic: neighbor_identity(nic, entries=rows))
+    identity.check()
+    creds = replace(credentials(), robot_serial=identity.serial, robot_mac=MAC,
+                    identity_source='mac', mounted_binding=mounted_binding(NIC_VALUE, MAC, computer=lambda:'a'*64))
+    subscriptions = Subscriptions(inputs, NIC_VALUE.name)
+    subscriptions._started = True
+    class Subscription:
+        def Close(self): pass
+    def subscribe(topic, callback):
+        callback(cloud())
+        return Subscription()
+    subscriptions.cloud = subscribe
+    subscriptions.odometry = lambda _: Subscription()
+    class Camera:
+        def SetTimeout(self, _): pass
+        def Init(self): pass
+        def GetImageSample(self): return 0, b'fake-jpeg'
+    original = builtins.__import__
+    def fake_import(name, *args, **kwargs):
+        if name == 'unitree_sdk2py.go2.video.video_client': return NS(VideoClient=Camera)
+        assert not name.startswith(('unitree_sdk2py', 'cyclonedds'))
+        return original(name, *args, **kwargs)
+    monkeypatch.setattr(builtins, '__import__', fake_import)
+    monkeypatch.setattr(socket, 'if_nameindex', lambda: [(7, NIC_VALUE.name)])
+    monkeypatch.setattr(media, 'video', lambda _: (dict(t='media.video'), None))
+    expiry = float('-inf') if expires is None else time.time()-1
+    session = [True]
+    publisher = approved_publisher(creds, Approval(NIC_VALUE.name, identity.serial, expiry),
+                                   subscriptions, recorder(), lambda: session[0])
+    uploads = []
+    publisher.upload = lambda channel, header, payload, attempt=None: uploads.append((channel, header['t']))
+    source = publisher.source
+    source.last_odom_points = float('-inf')
+
+    async def scenario():
+        task = asyncio.create_task(publisher.run())
+        async with asyncio.timeout(3):
+            while not ({('rgb', 'media.video'), ('lidar', 'media.points')} <= set(uploads)):
+                assert not task.done()
+                await asyncio.sleep(.01)
+        # 연결 세션이 끊기면 몸 확인 전에 막힌다.
+        session[0] = False
+        with pytest.raises(PermissionError): source.factory({}, subscriptions, identity.serial)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    try:
+        asyncio.run(scenario())
+    finally:
+        source.close()
+        for thread in source.threads: thread.join(timeout=.5)
+        publisher.executor.shutdown(wait=True)
+
+
+def test_pre_approval_lidar_scan_never_reaches_recording():
+    """승인 전에 받은 lidar 스캔은 승인이 그 사이 켜져도 디스크 기록으로 가지 않는다 (Codex P2)."""
+    from foothold_agent.setup.runtime import ApprovedRecording
+    saved, approval = [], [None]
+    shared = NS(start=lambda: None, rgb=lambda _: None, lidar=saved.append)
+    publisher = approved_publisher(credentials(), Approval(NIC_VALUE.name, 'fake', float('-inf')),
+                                   NS(state=NS(mac_identity=None)),
+                                   ApprovedRecording(shared, lambda: approval[0]), lambda: True)
+    source = publisher.source
+    source.last_odom_points = float('-inf')
+    def scan(n):
+        message = cloud()
+        message.header.stamp.nanosec = n  # each scan is a new sensor sample
+        source.next_cloud = source.next_lidar_publish = float('-inf')
+        source.cloud(message)
+    try:
+        scan(1)                        # 승인 전 수신
+        approval[0] = object()         # 수신과 꺼내기 사이에 승인
+        source.publish_clouds()
+        assert saved == [] and source.sample('lidar') is not None  # 보기는 그대로
+        scan(2)                        # 승인 중 수신
+        source.publish_clouds()
+        assert len(saved) == 1
+        scan(3)                        # 이 승인 중 수신
+        approval[0] = object()         # 다른 승인으로 바뀜
+        source.publish_clouds()
+        assert len(saved) == 1
+    finally:
+        source.close()
+        publisher.executor.shutdown(wait=True)
+
+
+@pytest.mark.parametrize('stall', ['blocked_call', 'no_sample'])
+def test_approved_camera_stall_builds_a_new_video_client_and_is_bounded(monkeypatch, caplog, stall):
+    """Codex 5 차 1: 승인 경로 factory 가 channel.video_client 를 다시 주어, 재열기 4 회에도 막힌 VideoClient 하나만 썼다."""
+    import foothold_agent.go2_direct.media as media
+    monkeypatch.setattr(media, 'MEDIA_IDLE_S', .3, raising=False)
+    inputs = Inputs()
+    inputs.lowstate(low(1, sn=(0, 0)))
+    rows = [dict(dst='192.168.123.161', lladdr=MAC, state=['REACHABLE'])]
+    identity = inputs.mac_identity = MacIdentity(NIC_VALUE.name, MAC, inputs,
+        query=lambda nic: neighbor_identity(nic, entries=rows))
+    identity.check()
+    creds = replace(credentials(), robot_serial=identity.serial, robot_mac=MAC,
+                    identity_source='mac', mounted_binding=mounted_binding(NIC_VALUE, MAC, computer=lambda:'a'*64))
+    subscriptions = Subscriptions(inputs, NIC_VALUE.name)
+    subscriptions._started = True
+    release, cameras, started = threading.Event(), [], time.monotonic()
+    class Camera:
+        def __init__(self):
+            self.index = len(cameras)
+            cameras.append(self)
+        def SetTimeout(self, _): pass
+        def Init(self): pass
+        def GetImageSample(self):
+            if self.index == 0 and time.monotonic()-started > .4:
+                if stall == 'no_sample':
+                    return 3104, None                               # 같은 객체가 예외 없이 계속 실패
+                release.wait()                                      # 같은 객체 안에서 영영 막힘
+            return 0, b'fake-jpeg'
+    original = builtins.__import__
+    def fake_import(name, *args, **kwargs):
+        if name == 'unitree_sdk2py.go2.video.video_client': return NS(VideoClient=Camera)
+        assert not name.startswith(('unitree_sdk2py', 'cyclonedds'))
+        return original(name, *args, **kwargs)
+    monkeypatch.setattr(builtins, '__import__', fake_import)
+    monkeypatch.setattr(socket, 'if_nameindex', lambda: [(7, NIC_VALUE.name)])
+    monkeypatch.setattr(media, 'video', lambda _: (dict(t='media.video'), None))
+    source = approved_publisher(creds, Approval(NIC_VALUE.name, identity.serial, time.time()+60),
+                                subscriptions, recorder(), lambda: True).source
+    def fresh():                                                    # setup 이 하듯 몸 증거를 늘 새로
+        n = 1
+        while not release.is_set():
+            n += 1
+            inputs.lowstate(low(n, sn=(0, 0)))
+            identity.check()
+            time.sleep(.05)
+    current = getattr(source, 'camera_current', lambda generation: (lambda: True))
+    threads = [threading.Thread(target=fresh, daemon=True),
+               threading.Thread(target=source.observe, args=('rgb', source.camera, current(0)), daemon=True),
+               threading.Thread(target=getattr(source, 'watch_camera', lambda: None), daemon=True)]
+    for thread in threads:
+        thread.start()
+    try:
+        end = time.monotonic()+5
+        while time.monotonic() < end and not ((source.latest.get('rgb') or (0,))[0] > started+1.2):
+            time.sleep(.05)
+        assert (source.latest.get('rgb') or (0,))[0] > started+1.2, f'camera never came back ({len(cameras)} VideoClient)'
+        assert len(cameras) == 2 and subscriptions.video_client is cameras[1]
+    finally:
+        release.set()
+        source.close()
+
+
+def test_camera_stays_within_the_client_bound_and_keeps_retrying_until_a_stuck_call_returns(monkeypatch, caplog):
+    """Codex 5 차 2 · 6 차 1: 영구 막힘이면 SDK 객체가 쌓였고 (5 차), 상한 네 번을 다 쓴 뒤에는 오래 기다려도
+    다시 열지 않았다 (6 차). 객체는 상한까지만 만들고, 막혔던 호출이 돌아오면 그 객체로 회복한다."""
+    import foothold_agent.go2_direct.media as media
+    monkeypatch.setattr(media, 'MEDIA_IDLE_S', .1, raising=False)
+    monkeypatch.setattr(media, 'MEDIA_IDLE_MAX_S', .2, raising=False)
+    clients, seen = [], []
+    def factory(env, channel, serial):
+        release = threading.Event()
+        def sample():
+            if not release.is_set():
+                release.wait()                                      # 만든 객체마다 막힘 (풀릴 때까지)
+            return 0, b'jpeg'
+        clients.append(NS(GetImageSample=sample, release=release))
+        return clients[-1]
+    source = Source(NS(robot='r', approval=NS(robot_serial='fake')), {}, NS(), factory=factory,
+                    include_depth=False, recorder=NS(lidar=lambda raw: None, rgb=lambda data: None),
+                    authorize=lambda *a: None)
+    source.convert_camera = lambda received, data, record, fence=None: seen.append(received)
+    current = getattr(source, 'camera_current', lambda generation: (lambda: True))
+    for target, args in ((source.observe, ('rgb', source.camera, current(0))), (getattr(source, 'watch_camera', lambda: None), ())):
+        threading.Thread(target=target, args=args, daemon=True).start()
+    limit = getattr(media, 'CAMERA_REOPEN_MAX', 4)
+    try:
+        end = time.monotonic()+12
+        while time.monotonic() < end and len(clients) <= limit and 'reopen_wait' not in caplog.text and 'reopen_limit' not in caplog.text:
+            time.sleep(.05)
+        time.sleep(2.5)                                             # 다 쓴 뒤에도 더 만들지 않는다
+        assert len(clients) <= limit, f'{len(clients)} VideoClient'
+        assert caplog.text.count('GO2_MEDIA unresponsive channel=rgb action=restart_agent') == 1   # 8 차: 한 번 알림
+        assert 'restart the agent' in getattr(source, 'stalled', {}).get('rgb', '')
+        clients[0].release.set()                                    # 첫 객체의 막힌 호출이 돌아옴
+        end = time.monotonic()+6
+        while time.monotonic() < end and not seen:
+            time.sleep(.05)
+        assert seen, 'camera never retried after the bound'
+        assert len(clients) <= limit
+        assert 'rgb' not in source.stalled and 'GO2_MEDIA responsive channel=rgb' in caplog.text
+    finally:
+        for client in clients:
+            client.release.set()
+        source.close()

@@ -12,7 +12,28 @@ SERVER_CAUSES = frozenset({
     'agent_connected', 'agent_disconnected', 'agent_silent', 'field_approval_revoked',
     'audit_unavailable', 'run_finished', 'transfer_access_lost', 'archive_blocked',
     'drive_command_rejected', 'drive_frame_invalid', 'drive_settings_changed',
+    'scheduled_run', 'run_paused', 'admin_takeover', 'remote_takeover',
 })
+# Normal handovers (owner 11/28 19:24): zero and stand, never latch. A latch is only for a STOP button,
+# a fall, a fault or a lost link; those stay until a person unlocks. A handover never clears one.
+HOLD_CAUSES = frozenset({
+    'lease_release', 'lease_take', 'lease_transfer', 'run_takeover', 'transfer_canceled',
+    'run_finished', 'scheduled_run', 'run_paused',
+    'admin_takeover',  # ORG_ADMIN force take (owner 11/28): the admin drives at once, still never unlocks
+})
+# 서버 스스로의 권한 확인 늦음 (과부하 · DB 읽기 늦음, mai 12/01 01:10): 사람 STOP 도 조종권 빼앗김도 아니다.
+# 시뮬 · 실기 모두 0 으로 서기만 하고 잠그지 않는다. 서버는 조종권을 두므로 확인이 돌아오면 「조종 시작」 없이 이어 간다.
+STALE_CAUSES = frozenset({'agent_policy_stale', 'screen_policy_stale'})
+# 사람이 조종권을 가져간 서버 회수 (담당 변경 · 삭제 · 권한 거둠, mai 12/01 02:15 「시뮬도 빼앗김이면 잠금」).
+# 실기는 원래 잠근다. 시뮬 폰 허브 길 (phone.observer) 도 이 이름과 user_stop 은 잠근다.
+# 화면 거부 (4403) 도 서버가 access_revoked 로 보낸다 (mai 12/01 02:20).
+TAKEN_CAUSES = frozenset({'robot_changed', 'access_revoked'})
+# 화면이 닫혀 거둔 것 (로그인 만료 4401 · 과부하 닫기 1013 · 형식 오류, mai 12/01 02:20): 사람이 가져간 것이 아니다.
+# 시뮬 · 실기 모두 0 으로 서기만 한다. 거부 (4403) 는 서버가 access_revoked 로 따로 보낸다 (TAKEN_CAUSES, 잠금).
+SCREEN_END_CAUSES = frozenset({'screen_auth_revoked'})
+# 서버가 에이전트 연결이 바뀌어 (새 연결 · 끊김 · 조용함) 거둔 것 (mai 12/01 01:36): 사람 STOP · 빼앗김이 아니다.
+# 12/06 Codex NOLATCH3 2 · 팀장 12/04 「STOP 은 앱 · 음성 둘뿐」: 시뮬 · 실기 모두 0 으로 서기만 (다음 움직임은 손 뗌 뒤).
+SERVER_LINK_CAUSES = frozenset({'agent_connected', 'agent_disconnected', 'agent_silent'})
 AGENT_CAUSES = frozenset({
     'startup', 'connection_changed', 'link_grace_expired', 'output_stalled',
     'generation_exhausted', 'protocol_mismatch', 'history_blocked', 'history_unavailable',
@@ -44,6 +65,10 @@ STOP_CAUSES = {
     'outside server-drive command table': 'command_outside_table',
     'server lease': 'lease_changed', 'field approval unavailable': 'approval_revoked',
 }
+
+
+# 연결 쪽 잠금 원인 (mai 12/01 03:51): 읽는 사람이 사람 STOP · 빼앗김 잠금으로 오해하지 않게 GO2_LOCK 줄에 표지
+LINK_CAUSES = frozenset({'link_lost', 'transport_closed', 'connection_changed'})
 
 
 def server_cause(frame):
@@ -85,6 +110,9 @@ class LockLog:
                         suffix = snapshot.suffix(stamp, cause)
                     except Exception:
                         pass  # Always emit the original lock record on a diagnostic fault.
+            if cause in LINK_CAUSES:
+                # 연결 쪽 원인은 사람 잠금이 아니다: 화면에 잠금으로 알리지 않고 같은 조종권자 재연결이면 스스로 이어 간다
+                suffix = ' internal=1 auto_resume=same_holder' + suffix
             logging.getLogger('foothold_agent.lock').warning(
                 'GO2_LOCK kind=%s cause=%s source=%s held_ms=%d%s', kind, cause, source, held_ms, suffix)
         except Exception:

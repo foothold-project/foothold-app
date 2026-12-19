@@ -120,6 +120,20 @@
     },
     "AgentBattery": {
       "properties": {
+        "minutes_left": {
+          "anyOf": [
+            {
+              "maximum": 1440,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Minutes Left"
+        },
         "soc": {
           "anyOf": [
             {
@@ -486,7 +500,19 @@
           "enum": [
             "v5_building",
             "plant_a",
-            "warehouse"
+            "warehouse",
+            "factory_site",
+            "sim_empty",
+            "sim_obstacles",
+            "terrain_course",
+            "obstacle_arena",
+            "site_factory_f2",
+            "site_factory_roof",
+            "site_tunnel_a",
+            "site_tunnel_b",
+            "site_overseas_ground",
+            "site_overseas_pipes",
+            "collapsed_house_v2"
           ],
           "title": "World Id",
           "type": "string"
@@ -512,6 +538,118 @@
         "confirmed_sim_t"
       ],
       "title": "FloorContext",
+      "type": "object"
+    },
+    "GaitResult": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "title": "Code",
+          "type": "string"
+        },
+        "gait": {
+          "enum": [
+            "classic",
+            "sport",
+            "start",
+            "ame2"
+          ],
+          "title": "Gait",
+          "type": "string"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message"
+        },
+        "request_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Request Id",
+          "type": "string"
+        },
+        "sdk_code": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sdk Code"
+        },
+        "status": {
+          "enum": [
+            "RUNNING",
+            "SUCCEEDED",
+            "REJECTED",
+            "FAILED"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "gait",
+        "status",
+        "code",
+        "sdk_code"
+      ],
+      "title": "GaitResult",
+      "type": "object"
+    },
+    "GaitState": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "description": "지금 고를 수 있는 모드. 겹치지 않고 GAIT_ORDER 순서. ame2 는 로봇에 student 모델이 있고 꼴이 맞을 때만 들어 있다. 없으면 골라도 GAIT_NOT_READY 로 거절되고 문구는 「AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.」",
+          "items": {
+            "enum": [
+              "classic",
+              "sport",
+              "start",
+              "ame2"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Available",
+          "type": "array"
+        },
+        "gait": {
+          "anyOf": [
+            {
+              "enum": [
+                "classic",
+                "sport",
+                "start",
+                "ame2"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Gait"
+        }
+      },
+      "required": [
+        "gait",
+        "available"
+      ],
+      "title": "GaitState",
       "type": "object"
     },
     "Go2Attitude": {
@@ -554,6 +692,7 @@
     },
     "Go2Joints": {
       "additionalProperties": false,
+      "description": "Display-only measured joint angles (LowState motor_state[i].q or the MuJoCo sim's qpos), rad, in names order.\nSenders use the SDK motor order FR · FL · RR · RL × hip · thigh · calf. A bad sample becomes null (Go2RobotInfo).",
       "properties": {
         "age_s": {
           "minimum": 0,
@@ -585,6 +724,8 @@
         },
         "positions": {
           "items": {
+            "maximum": 6.283185307179586,
+            "minimum": -6.283185307179586,
             "type": "number"
           },
           "maxItems": 12,
@@ -745,6 +886,30 @@
           ],
           "default": null
         },
+        "sim_body_height_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sim Body Height M"
+        },
+        "sim_heat_rest": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sim Heat Rest"
+        },
         "source": {
           "const": "GO2_DDS",
           "title": "Source",
@@ -856,6 +1021,187 @@
         "age_s"
       ],
       "title": "Go2Temperature",
+      "type": "object"
+    },
+    "LiveMetrics": {
+      "additionalProperties": false,
+      "description": "D6 실시간 지표, 보기 전용. 어떤 관문 (STOP · 조종권 · 잠금 풀기) 도 읽지 않는다.\n\n모든 칸은 선택이고, 재지 못한 값은 null 이다 (0 을 지어내지 않는다). 범위 · 형이 틀린 값도 null 로\n떨어뜨린다 (거절하지 않음): 이 칸 하나로 latched · stop_gen 이 든 상태가 버려지면 안 된다.\nrtt_ms 는 서버가 잰 왕복 (ScreenState.latency_ms 와 같은 값) 이며 에이전트가 보낸 값은 쓰지 않는다.\n에이전트는 서버 ping 의 features 에 'metrics' 가 있는 연결에서만 보낸다 (옛 서버는 모르는 칸을 거절).",
+      "properties": {
+        "body_temp_c": {
+          "anyOf": [
+            {
+              "maximum": 150,
+              "minimum": -40,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body Temp C"
+        },
+        "cam_fps": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "앱이 받아 온 그림 횟수 (앞 카메라 GetImageSample 성공 · 초당, 지금 읽기 주기로 최대 약 5). 센서 fps 가 아니다.",
+          "title": "Cam Fps"
+        },
+        "cam_latency_ms": {
+          "anyOf": [
+            {
+              "maximum": 600000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cam Latency Ms"
+        },
+        "depth_fps": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "D435i 깊이 프레임 도착 주기. 지금 에이전트는 미리보기 샘플러 뒤에서만 받아 재지 않는다 (null).",
+          "title": "Depth Fps"
+        },
+        "gait_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "classic",
+                "sport",
+                "start",
+                "ame2"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gait Mode"
+        },
+        "imu_hz": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Imu Hz"
+        },
+        "lidar_hz": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lidar Hz"
+        },
+        "link": {
+          "anyOf": [
+            {
+              "enum": [
+                "wifi",
+                "lte",
+                "wired"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Link"
+        },
+        "policy_hz": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy Hz"
+        },
+        "rtt_ms": {
+          "anyOf": [
+            {
+              "maximum": 600000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rtt Ms"
+        }
+      },
+      "required": [],
+      "title": "LiveMetrics",
+      "type": "object"
+    },
+    "PairingQrWait": {
+      "additionalProperties": false,
+      "description": "음성 「QR 등록」 (OWNER-1859): QR 등록 대기를 켠 상태. left_s 는 남은 초 (끝나면 칸이 null).\nQR 은 앱의 로봇 추가 화면에서 읽는다: 화면은 대기를 켰다고만 알리고 로봇 추가 화면으로 보낸다.",
+      "properties": {
+        "left_s": {
+          "maximum": 600,
+          "minimum": 0,
+          "title": "Left S",
+          "type": "number"
+        },
+        "state": {
+          "const": "WAITING",
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "left_s"
+      ],
+      "title": "PairingQrWait",
       "type": "object"
     },
     "PhoneEcho": {
@@ -1096,6 +1442,56 @@
       "title": "RobotResponseHealth",
       "type": "object"
     },
+    "RunCommandResult": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "title": "Code",
+          "type": "string"
+        },
+        "op": {
+          "enum": [
+            "start",
+            "pause",
+            "resume",
+            "abort",
+            "return",
+            "finish"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "request_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Request Id",
+          "type": "string"
+        },
+        "run_id": {
+          "format": "uuid",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "SUCCEEDED",
+            "REJECTED"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "op",
+        "run_id",
+        "status",
+        "code"
+      ],
+      "title": "RunCommandResult",
+      "type": "object"
+    },
     "RunSnapshot": {
       "additionalProperties": false,
       "properties": {
@@ -1112,6 +1508,32 @@
         },
         "progress": {
           "$ref": "#/$defs/Progress"
+        },
+        "remaining_m": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "남은 경로 거리 (m). 서버가 화면 상태 (ScreenState.run) 에 싣는다. 에이전트 · 서버에 계획 경로 점이 없어 지금 위치 → 다음 경유점 (progress.done 번째) → … → 끝 경유점 꺾은선 길이다 (장애물을 돌아가는 실제 길보다 짧을 수 있다). 끝난 뒤 돌아가기 (finish) 는 넣지 않는다. COMPLETED 는 0. 위치를 모르거나 다른 층 · 지도판이거나 경로 · 진행이 어긋나거나 FAILED · CANCELED 면 null. 에이전트가 보낸 값은 쓰지 않는다.",
+          "title": "Remaining M"
+        },
+        "returning": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Returning"
         },
         "run_id": {
           "format": "uuid",
@@ -1146,7 +1568,8 @@
               "enum": [
                 "LINK_LOST",
                 "STOPPED_BY_USER",
-                "RECORDING_UNAVAILABLE"
+                "RECORDING_UNAVAILABLE",
+                "SIM_SELF_STOP"
               ],
               "type": "string"
             },
@@ -1166,6 +1589,58 @@
         "fail_code"
       ],
       "title": "RunSnapshot",
+      "type": "object"
+    },
+    "StartMapState": {
+      "additionalProperties": false,
+      "description": "Display only (START 실행기 --mode auto 보고): 지도 켬/끔과 D435i 깊이 연결. STOP · 임대 · 준비 판단에 쓰지 않는다.",
+      "properties": {
+        "depth_gap_s": {
+          "anyOf": [
+            {
+              "maximum": 86400,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "마지막 깊이 프레임부터 지금까지 초. 받은 적 없으면 null",
+          "title": "Depth Gap S"
+        },
+        "depth_link": {
+          "description": "D435i USB 연결 (sysfs 속도). none = 장치 없음",
+          "enum": [
+            "usb3",
+            "usb2",
+            "none"
+          ],
+          "title": "Depth Link",
+          "type": "string"
+        },
+        "map_hold": {
+          "description": "좁은 지형 표시: 켬/끔 전환을 멈춤",
+          "title": "Map Hold",
+          "type": "boolean"
+        },
+        "policy_map": {
+          "description": "on = map_on (복원 지도로 걷기) · off = map_off (고유수용감각만)",
+          "enum": [
+            "on",
+            "off"
+          ],
+          "title": "Policy Map",
+          "type": "string"
+        }
+      },
+      "required": [
+        "policy_map",
+        "depth_link",
+        "depth_gap_s",
+        "map_hold"
+      ],
+      "title": "StartMapState",
       "type": "object"
     },
     "UnlockAxis": {
@@ -1297,6 +1772,21 @@
     "battery": {
       "$ref": "#/$defs/AgentBattery"
     },
+    "body_age_s": {
+      "anyOf": [
+        {
+          "maximum": 86400,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Go2 본체 상태 (lowstate) 를 마지막으로 받은 뒤 지난 초 (보고만). 한 번도 못 받았거나 옛 에이전트면 없음.",
+      "title": "Body Age S"
+    },
     "control": {
       "anyOf": [
         {
@@ -1379,6 +1869,101 @@
         }
       ]
     },
+    "field_gate": {
+      "anyOf": [
+        {
+          "enum": [
+            "OPEN",
+            "CLOSED"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Field Gate"
+    },
+    "field_gate_cause": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "현장 관문이 닫힌 지금 까닭 이름 (보고만). 열렸거나 옛 에이전트면 없음.",
+      "title": "Field Gate Cause"
+    },
+    "gait": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GaitState"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "gait_result": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GaitResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "holder_name": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Holder Name"
+    },
+    "holder_type": {
+      "anyOf": [
+        {
+          "enum": [
+            "USER",
+            "RUN"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Holder Type"
+    },
+    "latch_cause": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "지금 잠금을 처음 건 원인 이름(lock_log). 풀렸으면 null. 보고만 하며 서버가 latch_reason 으로 바꾼다.",
+      "title": "Latch Cause"
+    },
     "latched": {
       "title": "Latched",
       "type": "boolean"
@@ -1395,10 +1980,32 @@
       ],
       "title": "Lease Id"
     },
+    "metrics": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LiveMetrics"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "mode": {
       "maxLength": 64,
       "title": "Mode",
       "type": "string"
+    },
+    "policy_map": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StartMapState"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "pose": {
       "$ref": "#/$defs/AgentPose"
@@ -1416,6 +2023,21 @@
         }
       ],
       "default": null
+    },
+    "qr_wait": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PairingQrWait"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "remote_held": {
+      "title": "Remote Held",
+      "type": "boolean"
     },
     "reported_run": {
       "anyOf": [
@@ -1481,10 +2103,25 @@
       ],
       "default": null
     },
+    "run_result": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RunCommandResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "safety_reason": {
       "anyOf": [
         {
-          "const": "OUTPUT_STALLED",
+          "enum": [
+            "OUTPUT_STALLED",
+            "NEED_NEUTRAL",
+            "INPUT_GAP"
+          ],
           "type": "string"
         },
         {
@@ -1650,7 +2287,9 @@
     "wall_time_ms",
     "sim_time_s",
     "sim_wall_delta_s",
-    "simulation"
+    "simulation",
+    "holder_type",
+    "holder_name"
   ],
   "title": "PhoneState",
   "type": "object"

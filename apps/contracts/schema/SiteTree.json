@@ -16,6 +16,11 @@
           "default": null,
           "title": "Archived At"
         },
+        "demo": {
+          "default": false,
+          "title": "Demo",
+          "type": "boolean"
+        },
         "floors": {
           "items": {
             "$ref": "#/$defs/MapFloor"
@@ -54,7 +59,8 @@
         "id",
         "site_id",
         "name",
-        "floors"
+        "floors",
+        "demo"
       ],
       "title": "MapBuilding",
       "type": "object"
@@ -178,6 +184,11 @@
           "title": "Buildings",
           "type": "array"
         },
+        "demo": {
+          "default": false,
+          "title": "Demo",
+          "type": "boolean"
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
@@ -194,13 +205,55 @@
           ],
           "title": "Purpose",
           "type": "string"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "enum": [
+                "DOMESTIC",
+                "OVERSEAS",
+                "TEST"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Region"
+        },
+        "scan_plan": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scan Plan"
+        },
+        "sort_order": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sort Order"
         }
       },
       "required": [
         "id",
         "name",
         "purpose",
-        "buildings"
+        "buildings",
+        "demo"
       ],
       "title": "MapSite",
       "type": "object"

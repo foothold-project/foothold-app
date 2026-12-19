@@ -43,7 +43,10 @@ def verify_pass(issuer, db, user, robot, compact, fail):
         if (not isinstance(header, dict) or set(header) != {'alg', 'typ', 'kid'} or
                 header['alg'] != 'HS256' or header['typ'] != 'JWT'):
             raise ValueError('invalid header')
-        _, keys = issuer.keys[str(robot.id)]
+        entry = issuer.key_for(robot.id, sim_org=robot.org_id if robot.simulation is True else None)
+        if entry is None:
+            raise ValueError('missing robot phone key')
+        _, keys = entry
         signature = hmac.digest(keys[header['kid']], (header_part+'.'+payload_part).encode('ascii'), 'sha256')
         if not hmac.compare_digest(signature, decode(signature_part)):
             raise ValueError('invalid signature')
@@ -87,7 +90,7 @@ class PhoneTelemetry:
         # Readouts never update arbiter, STOP references, agent ownership or runs.
         state = dict(speed=data['speed'], source='PHONE',
                      robot_info=data.get('robot_info'),
-                     battery=(C.Battery(soc=body.state.battery.soc, updated_at=now()).model_dump(mode='json')
+                     battery=(C.Battery(soc=body.state.battery.soc, updated_at=now(), minutes_left=body.state.battery.minutes_left).model_dump(mode='json')
                               if body.state.battery.soc is not None else None),
                      devices=data.get('devices_changed') or [])
         with self._lock:

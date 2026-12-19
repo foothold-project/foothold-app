@@ -1,0 +1,46 @@
+// lockstep.mjs (S4 기록 시뮬): 벽시계 없이 n 걸음 · 상태 한 줄. FH_SIM_SRC 필요. 서버 · 실기 없음.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createInterface } from 'node:readline';
+
+const skip = process.env.FH_SIM_SRC ? false : 'FH_SIM_SRC 없음';
+const here = fileURLToPath(new URL('../', import.meta.url));
+
+function start(args) {
+  const p = spawn(process.execPath, ['lockstep.mjs', ...args], { cwd: here, env: { ...process.env }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const queue = [], waiters = [];
+  createInterface({ input: p.stdout }).on('line', (l) => { const s = JSON.parse(l); const w = waiters.shift(); if (w) w(s); else queue.push(s); });
+  const next = () => (queue.length ? Promise.resolve(queue.shift()) : new Promise((r) => waiters.push(r)));
+  const send = (o) => p.stdin.write((typeof o === 'string' ? o : JSON.stringify(o)) + '\n');
+  const exited = new Promise((r) => p.on('exit', (code) => r(code)));
+  return { next, send, exited };
+}
+
+test('명령대로 걷고 시뮬 시각 · 배터리가 물리로 바뀐다 (벽시계보다 빠름)', { skip, timeout: 120000 }, async () => {
+  const c = start(['--map', 'factory-site', '--seed', '3', '--spawn', '350,-260,0', '--battery-start', '50']);
+  const first = await c.next();
+  assert.equal(first.sim_t, 0);
+  assert.equal(first.joint_q.length, 12);
+  const t0 = performance.now();
+  let s;
+  for (let i = 0; i < 4; i++) { c.send({ t: 'step', v: [0.5, 0, 0], n: 50 }); s = await c.next(); }
+  const wall = (performance.now() - t0) / 1000;
+  assert.ok(Math.abs(s.sim_t - 4) < 1e-6, `sim_t ${s.sim_t}`);
+  assert.ok(s.x - first.x > 0.8, `앞으로 ${s.x - first.x} m`);
+  assert.ok(s.battery_soc < 50, `배터리 ${s.battery_soc}`);
+  assert.equal(s.fallen, false);
+  assert.ok(wall < 4, `4 시뮬 초가 벽시계 ${wall} s`);
+  c.send({ t: 'end' });
+  assert.equal(await c.exited, 0);
+});
+
+test('범위 밖 명령 · 걸음 수는 종료 코드 2', { skip, timeout: 60000 }, async () => {
+  for (const bad of [{ t: 'step', v: [9, 0, 0], n: 1 }, { t: 'step', v: [0, 0, 0], n: 501 }, 'not json']) {
+    const c = start(['--map', 'factory-site']);
+    await c.next();
+    c.send(bad);
+    assert.equal(await c.exited, 2);
+  }
+});

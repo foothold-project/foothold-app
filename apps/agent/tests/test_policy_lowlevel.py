@@ -77,7 +77,8 @@ def test_remote_bytes_and_command_caps():
     ((.2, 0., .9), (0., 0., .9), 'gap'),           # 틈: 제자리 회전
     ((.29, 0., 0.), (.29, 0., 0.), 'none'),        # 전진만은 틈 아님
     ((.31, .8, 0.), (.31, .5, 0.), 'clip'),        # 0.3 위 옆 0.5
-    ((.45, .1, 0.), (.45, .1, 0.), 'interp'),      # 안쪽 보간 구간 표시만
+    ((.45, .1, 0.), (.45, .15, 0.), 'clip'),       # 옆 0.15 미만은 0.15 로 (lead-lx 11/29)
+    ((.45, .18, 0.), (.45, .18, 0.), 'interp'),    # 안쪽 보간 구간 표시만
     ((.59, .8, 0.), (.59, .5, 0.), 'clip'),
     ((.61, .8, 0.), (.6, .5, 0.), 'clip'),         # 빠른 대각선: 전진을 0.6 으로 줄이고 옆 0.5
     ((1.4, .6, 0.), (.6, .5, 0.), 'clip'),         # 막대 끝 비스듬히
@@ -380,6 +381,24 @@ def test_trace_stops_at_disk_cap_without_deleting(tmp_path):
     assert len(list(tmp_path.glob('start-*.jsonl'))) >= 2                # 파일 나눔
 
 
+def test_trace_resumes_after_backup_moves_files(tmp_path):
+    from foothold_agent.policy.trace import TraceWriter
+    old = tmp_path / 'old.jsonl'
+    old.write_bytes(b'x' * 995)
+    now, full = [0.], []
+    tw = TraceWriter(tmp_path, 'start', max_total_bytes=1000, on_full=lambda: full.append(1), recheck_s=60, clock=lambda: now[0])
+    assert tw.write({'i': 0}) is False and full == [1]                 # 켤 때부터 참
+    (tmp_path / 'archive').mkdir()
+    old.rename(tmp_path / 'archive' / 'old.jsonl')                      # PC 백업이 옮김
+    now[0] = 30.
+    assert tw.write({'i': 1}) is False                                  # 다시 재기 전
+    now[0] = 61.
+    assert tw.write({'i': 2}) is True and tw.write({'i': 3}) is True   # 다시 잰 뒤 이어 씀
+    tw.close()
+    rows = [l for p in tmp_path.glob('start-*.jsonl') for l in p.read_text().splitlines()]
+    assert rows == ['{"i":2}', '{"i":3}'] and tw.total < 1000
+
+
 def test_shutdown_sits_down_before_factory(rig):
     clock, sdk = rig
     run = LowLevelRunner(sdk, FakePolicy(), live=True, clock=clock)
@@ -552,9 +571,9 @@ def test_command_skips_untrained_small_band(rig):
     orig = sdk.low_state
     sdk.low_state = lambda: orig()[:5] + (side,)
     run.tick()
-    assert np.isclose(run.cmd[1], .1)                                     # 첫 틱에 학습 띠 끝 (0.1) 으로
+    assert np.isclose(run.cmd[1], lowlevel.LATERAL_MIN)                   # 첫 틱에 옆 최소 (0.15) 로
     run.tick()
-    assert np.isclose(run.cmd[1], .1 + lowlevel.SLEW_UP[1] / 50)          # 그 뒤는 가속 상한대로
+    assert np.isclose(run.cmd[1], lowlevel.LATERAL_MIN + lowlevel.SLEW_UP[1] / 50)          # 그 뒤는 가속 상한대로
     sdk.low_state = orig
     for _ in range(20): run.tick()
     assert run.cmd[1] == 0.                                               # 멈출 때 띠 안에 머물지 않음
