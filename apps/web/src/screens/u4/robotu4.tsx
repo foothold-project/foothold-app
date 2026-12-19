@@ -587,6 +587,29 @@ export const SrcTag = ({ v }: { v: 'lidar' | 'depth' | 'rgb' }) => <span classNa
  *  누적은 robotu4 useLidarAccum(로봇 단위 · lidaracc) 하나를 두 칸이 같이 쓴다 */
 /** 작은 칸 크기(u4.css .views .small 248 × 150) — 큰 칸이 이 칸과 같은 그림이 되게(lidar3d likeView) */
 export const SMALL_PANE = [248, 150] as const;
+/** 칸 하나 화면 가득(팀장 12/06 04:32 왼쪽 3D 칸 · 12/09 02:08 스캔 화면 3D 칸도 같은 동작): 두 번 누름 · Esc · 「돌아가기」 로 돌아옴.
+ *  커지고 줄 때 그 자리에서 날아옴(컷 없음 · 280 ms). 3D 조작 · 보던 시점은 칸 안 그대로(확대만). 단추 · 링크 위 두 번 누름은 넘김 */
+export function useBigView() {
+  const el = useRef<HTMLDivElement>(null), from = useRef<DOMRect | null>(null), [big, setBig] = useState(false);
+  const set = (on: boolean) => { if (el.current) from.current = el.current.getBoundingClientRect(); setBig(on); };
+  useLayoutEffect(() => {
+    const e = el.current, a = from.current; from.current = null;
+    if (!e || !a || typeof e.animate !== 'function' || matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+    const b = e.getBoundingClientRect(); if (!b.width || !b.height) return;
+    e.animate([{ transformOrigin: '0 0', transform: `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width},${a.height / b.height})` }, { transformOrigin: '0 0', transform: 'none' }],
+      { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }, [big]);
+  useEffect(() => {
+    if (!big) return;
+    const esc = (e: KeyboardEvent) => { if ((e.key === 'Escape' || e.code === 'Escape') && !field(e.target)) set(false); };
+    addEventListener('keydown', esc); return () => removeEventListener('keydown', esc);
+  }, [big]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const dbl = (e: { target: EventTarget | null }) => { if ((e.target as Element | null)?.closest?.('[role="button"], button, a, input, select')) return; set(!big); };
+  return { el, big, set, setBig, dbl };
+}
+/** 화면 가득 칸 왼쪽 위 「돌아가기 Esc」(u4.css .zback · 로봇 탭 3D 칸 · 스캔 3D 칸 같은 자리) */
+export const ZBack = ({ go, mark }: { go: () => void; mark: string }) => <div className="g dk zback" role="button" tabIndex={0} {...{ [mark]: '' }} onClick={go} onKeyDown={(e) => { if (e.key === 'Enter') go(); }}>
+  <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>;
 /** JPEG 카메라 첫 판이 이만큼 안 오면 WebRTC 신호를 그냥 연다 */
 export const RTC_WAIT_MS = 3000;
 /** goal = 우클릭 · 길게 누름 목표점(팀장 12/03 18:56 · 19:13 「앱 안 3D 공간 조작은 모두 같게」 · 큰 칸 · 작은 칸 둘 다). 시점은 뒤 2 m 하나(앞 / 뒤 단추 없음) */
@@ -1556,22 +1579,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   }, [zoom]);
   const zoomDbl = (e: { target: EventTarget | null }) => { if ((e.target as Element | null)?.closest?.('[role="button"], button, a, input, select')) return; flip(!zoom); };
   // 왼쪽 3D 칸 전체 화면(팀장 12/06 04:32 · 발표용): 오른쪽 칸 큰 보기(flip · zoomDbl)와 같은 길. 두 번 누름 · Esc · 「돌아가기」 로 돌아옴. 3D 조작 · 보던 시점은 Stage 그대로(확대만)
-  const stageEl = useRef<HTMLDivElement>(null), stageFrom = useRef<DOMRect | null>(null), [stageBig, setStageBig] = useState(false);
-  const bigStage = (on: boolean) => { if (stageEl.current) stageFrom.current = stageEl.current.getBoundingClientRect(); setStageBig(on); };
-  useLayoutEffect(() => {
-    const el = stageEl.current, a = stageFrom.current; stageFrom.current = null;
-    if (!el || !a || typeof el.animate !== 'function' || matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
-    const b = el.getBoundingClientRect(); if (!b.width || !b.height) return;
-    el.animate([{ transformOrigin: '0 0', transform: `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width},${a.height / b.height})` }, { transformOrigin: '0 0', transform: 'none' }],
-      { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' });
-  }, [stageBig]);
-  useEffect(() => { if (zoom || tab !== 'drive') setStageBig(false); }, [zoom, tab]);
-  useEffect(() => {
-    if (!stageBig) return;
-    const esc = (e: KeyboardEvent) => { if ((e.key === 'Escape' || e.code === 'Escape') && !field(e.target)) bigStage(false); };
-    addEventListener('keydown', esc); return () => removeEventListener('keydown', esc);
-  }, [stageBig]);
-  const stageDbl = (e: { target: EventTarget | null }) => { if ((e.target as Element | null)?.closest?.('[role="button"], button, a, input, select')) return; bigStage(!stageBig); };
+  const { el: stageEl, big: stageBig, set: bigStage, setBig: setStageBig, dbl: stageDbl } = useBigView();
+  useEffect(() => { if (zoom || tab !== 'drive') setStageBig(false); }, [zoom, tab]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 숫자 = 보기 단추 차례(1 카메라 · 2 라이다 · 3 깊이 · 4 지도 · 고정 · W114). Shift+1~4 는 걷기 모드라 수정 키 없을 때만 · 글 입력칸이면 무시
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -2354,7 +2363,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       at={mapPose(online && !stale ? onMap(s?.location) : null)} atAt={online ? s?.location?.updated_at ?? null : null} view={stageView}
       tracks={tracks} />
       <RobotDemoIncident robotId={r.id} />
-      {stageBig && <div className="g dk zback" role="button" tabIndex={0} data-u4-stageback onClick={() => bigStage(false)} onKeyDown={(e) => { if (e.key === 'Enter') bigStage(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
+      {stageBig && <ZBack go={() => bigStage(false)} mark="data-u4-stageback" />}
       {/* 오른쪽 위(시안 u4_1 「끌어서 돌려 보기」 안내 자리) · 시점 바꾸기는 점 없는 단추(화살 + 바뀔 시점 · GUARD 5d890ced 1 · W98): 점 칩은 지금 시점 표지로 읽혔음 */}
       {/* 왼쪽 위 줄 칸(STOP 상태 → 잠금 안내 → 실시간 정보): 흐름으로 쌓고 줄바꿈 · 폭은 말풍선(left 58%) 앞에서 끝나 겹치지 않음(Codex a93b9c18 P2 · K5) */}
       {!zoom && tab === 'drive' && <div className="leftcol" style={{ top: `${tagTop + (stageBig ? 56 : 0)}px` }} data-u4-leftcol>

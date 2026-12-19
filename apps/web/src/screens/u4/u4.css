@@ -190,6 +190,9 @@
 .u4 .right[data-u4-zoom] ~ .veil{z-index:8}.u4 .right[data-u4-zoom] ~ .modal{z-index:9}
 .u4 .right[data-u4-zoom] .views{position:fixed;left:0;top:64px;width:1920px;height:1016px;border-radius:0;border:0;z-index:6}   /* 머리줄(모두 정지)은 그대로 보이게 그 아래 */
 .u4 .stage3d[data-u4-stagebig]{position:fixed;left:0;top:64px;width:1920px;height:1016px;bottom:auto;border-radius:0;border:0;z-index:6}   /* 왼쪽 3D 칸 전체 화면(12/06 04:32): 오른쪽 큰 보기 .views 와 같은 자리 · 머리줄(모두 정지)은 그대로 */
+/* 스캔 화면 3D 칸 화면 가득(12/09 02:08 「다른 3D 뷰와 같은 동작」): 로봇 탭 3D 칸과 같은 바탕 · 자리는 scan.tsx BIG_3D(인라인 · 같은 1920 × 1016) */
+.u7 .u7-scan3d[data-scan-3d-big]{background:radial-gradient(520px 420px at 50% 42%,#111312,#000000 75%)}
+.proto.light.u7 .u7-scan3d[data-scan-3d-big]{background:radial-gradient(520px 420px at 50% 42%,#FFFFFF,#F6F7F6 75%)}
 .u4 .right[data-u4-over]{pointer-events:none}.u4 .right[data-u4-over] .views{visibility:hidden}.u4 .right[data-u4-over] .views .zdock{visibility:visible;pointer-events:auto}   /* 큰 정지 · 말하기(.zdock)는 남김 · 왼쪽 화면 가득 동안 조종 단추(.ctl · .deck)는 오른쪽 큰 보기와 같은 자리로 위에 뜸 · 빈 곳은 3D 로 (Codex 05:40 막음 5) */
 /* 위 칸 top 88 = 머리줄 64 아래 24(확대 칸은 64 부터). 확대 = 폰 시안 u1_2 자리(팀장 11-28 23:48): 위 가운데 조종 · 「이동」 키 그림, 아래 양끝 손잡이 · 가운데 동작(판 바탕 없음), 오른쪽 아래 정지 · 그 위 말하기 */
 .u4 .right[data-u4-zoom] .ctl{position:fixed;left:16px;right:16px;top:140px;bottom:auto;justify-content:center;pointer-events:none}
@@ -203,8 +206,8 @@
 .u4 .right[data-u4-zoom] .deck .act{left:210px;right:360px}
 .u4 .right[data-u4-zoom] .vsel{left:172px;top:24px}
 .u4 .right[data-u4-zoom] .small{right:40px;top:24px;width:320px;height:194px}
-.u4 .zback{position:absolute;left:24px;top:24px;z-index:3;height:40px;padding:0 14px 0 10px;border-radius:12px;display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:700;cursor:pointer}
-.u4 .zback small{font-size:11px;font-weight:600;opacity:.6;margin-left:4px}
+:is(.u4,.u7) .zback{position:absolute;left:24px;top:24px;z-index:3;height:40px;padding:0 14px 0 10px;border-radius:12px;display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:700;cursor:pointer}
+:is(.u4,.u7) .zback small{font-size:11px;font-weight:600;opacity:.6;margin-left:4px}
 /* 조종 큰 보기 배열(팀장 11/30 00:53 · 01:06 그림): 왼쪽 위 = 돌아가기 · 보기 줄 → 로봇 이름 · 종류 → 지도 이름표 → 임무 카드.
    조종 시작 · 조종권 단추 = 오른쪽 아래 말하기 · 정지 바로 위 두 칸(세로). 키 안내 = 위 줄 아래 가운데(단추와 겹치지 않음) */
 .u4 .zname{position:absolute;left:24px;top:76px;z-index:3;height:40px;padding:0 14px;border-radius:12px;display:flex;align-items:center;gap:8px;font-size:15px}
