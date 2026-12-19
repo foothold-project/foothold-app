@@ -71,7 +71,7 @@ flowchart LR
 - **문제.** 「헤이 풋홀드」 로 깨우고 「일어나」 같은 짧은 명령을 1 초 안에 알아들어야 했다 (팀장 12/06). 받아쓰기는 로봇 안 Jetson CPU 에서 돈다.
 - **판단.** sherpa-onnx SenseVoice (int8) 로 빠르게 받아쓰고, 못 쓰는 환경에서는 faster-whisper small 로 되돌린다. SenseVoice 가 「풋홀드」 를 「프톨드 · 푸톨드」 처럼 적는 꼴은 녹음 시험으로 모아 깨움 별칭으로 더했다.
 - **결과.** 별칭을 더한 뒤 깨움 아닌 말 13 개에서 헛깨움은 0 이었다 (12/07 시험).
-- **의미.** 모델을 바꾸기보다 우리 낱말에 맞춘 보정이 더 컸다.
+- **의미.** 「풋홀드」 처럼 사전에 없는 말은 모델이 늘 비슷한 꼴로 틀리게 적어서, 그 꼴을 녹음으로 모으면 고칠 수 있었다.
 
 ### 정책 파일은 브라우저 · 서버 시뮬 · Jetson 에서 같은 것
 
@@ -143,7 +143,7 @@ Jetson 설치 순서는 [apps/agent/installer/INSTALL-KO.md](apps/agent/installe
 
 ## 산출물
 
-- [최종 발표 (12/10)](https://foothold-project.vercel.app/deliverable-final-presentation.html) · [최종 보고서](https://foothold-project.vercel.app/deliverable-final-report.html) · [전체 산출물](https://foothold-project.vercel.app/deliverables.html)
+- 최종 발표 (12/10): [발표 덱 html](https://foothold-project.vercel.app/assets/final-deck-1210/deck.html) · [안내 쪽](https://foothold-project.vercel.app/deliverable-final-presentation.html) · [최종 보고서](https://foothold-project.vercel.app/deliverable-final-report.html) · [전체 산출물](https://foothold-project.vercel.app/deliverables.html)
 - 이전 README (개발 기록) 는 git 이력에 있습니다.
 
 ## 감사
