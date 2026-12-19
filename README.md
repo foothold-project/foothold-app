@@ -33,20 +33,16 @@ Web fleet console, control server and Jetson on-robot agent for the FOOTHOLD Go2
 
 ## 구조
 
-```mermaid
-flowchart LR
-  W["웹 앱<br/>apps/web<br/>관제 · 조종 · 임무 · 음성"] -- "HTTPS · WebSocket" --> S["관제 서버<br/>apps/server<br/>(발표 운영 포트 8830)"]
-  S -- "fh-agent/2 · WSS" --> J["Jetson 에이전트<br/>apps/agent<br/>모드 관리자 · 안전 Core · 음성"]
-  J -- "ONNX 실행기 (runner_cpp)<br/>LowCmd 12 관절" --> G["Go2 X"]
-  S -- "같은 정책 파일" --> M["시뮬 로봇<br/>apps/simmgr · simagent<br/>(MuJoCo)"]
-```
+<p align="center">
+  <img src="docs/media/app-arch.png" width="820" alt="웹 앱이 관제 서버 (8830) 를 거쳐 Jetson 에이전트로 명령을 보내고, 에이전트의 ONNX 실행기가 Go2 X 의 12 관절에 LowCmd 를 보낸다. 관제 서버는 같은 정책 파일로 MuJoCo 시뮬 로봇도 돌린다">
+</p>
 
 | 모드 | 무엇으로 걷나 | 정책 |
 |---|---|---|
 | Classic | Unitree 순정 제어기 | 없음 |
 | Sports | Unitree 순정 제어기 (빠른 걸음) | 없음 |
 | START | 우리 강화학습 정책 · 명령대로 걷기 | 정본 START m20500 (Gamp3s2 m250 · 누적 20,900) · 지도 켬 · 끔 둘. 실기 Go2 X 보행 검증 |
-| AME-2 | 우리 강화학습 정책 · 지형을 보고 넘기 | 정본 AME-2 m30001 은 서버 시뮬 로봇이 씀 (브라우저 시뮬은 앞 저장본 m14999). 실기에서는 걷지 않음 |
+| AME-2 | 우리 강화학습 정책 · 지형을 보고 넘기 | 정본 AME-2 m30001 은 서버 시뮬 로봇이 씀 (브라우저 시뮬은 앞 저장본 m14999). 실기에는 student · mapper ONNX 까지 Jetson 에 올려 깊이 처리를 돌렸고, START 에서 AME-2 로 넘어가는 연결과 실기 보행 검증은 못 함. 발표 때는 이 모드를 꺼 둠 |
 
 정책 학습은 [foothold-lab](https://github.com/foothold-project/foothold-lab), 정책 묶음과 실기 이식 계약은 [foothold-go2](https://github.com/foothold-project/foothold-go2) 에 있습니다. 걸음 계산은 로봇 안 Jetson 에서만 돌고, 서버와 웹은 명령과 상태만 주고받습니다.
 
