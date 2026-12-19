@@ -6,46 +6,121 @@ from sqlalchemy import func, or_, select, tuple_, update
 from apps.contracts import models as C
 from .events_api import cursor_decode, cursor_encode
 from .models import Notification, Robot, User, now
+from .web_push import enqueue
 
-# F-COM-03; emergency execution is connected by its S7 owner.
-KINDS = {
-    'APPROVAL_REQUESTED': ('APPROVAL_REQUESTED', '결재 요청'),
-    'APPROVAL_DECIDED': ('APPROVAL_DECIDED', '결재 결과'),
-    'APPROVAL_CANCELED': ('APPROVAL_DECIDED', '결재 취소'),
-    'APPROVAL_STALE': ('APPROVAL_DECIDED', '지도 변경으로 승인 불가'),
-    'REQUEST': ('LEASE_REQUESTED', '조종권 요청'),
-    'AGENT_DISCONNECTED': ('LINK_LOST', '연결 끊김'),
-    'LINK_LOST': ('LINK_LOST', '연결 끊김'),
-    'SERVER_LINK_LOST': ('LINK_LOST', '연결 끊김'),
-    'BATTERY_LOW': ('BATTERY_LOW', '배터리 부족'),
-    'ROUTE_DEVIATION': ('ROUTE_DEVIATION', '경로 이탈'),
-    'RUN_FAILED': ('RUN_FAILED', '실행 실패'),
-    'RUN_COMPLETED': ('RUN_COMPLETED', '실행 완료'),
+# Notice title code -> Korean title (S8). Codes live in apps/contracts/messages.py.
+TITLES = {
+    'NOTICE_DEMO_TEMP_CAUTION': '관절 온도 주의',
+    'NOTICE_DEMO_TEMP_WARNING': '관절 온도 경고',
+    'NOTICE_DEMO_PERSON_STOP': '사람 감지 정지',
+    'NOTICE_JOINT_TEMP_SPIKE': '관절 온도 급상승',
+    'NOTICE_JOINT_TEMP_OUTLIER': '한 관절만 뜨거움',
+    'NOTICE_STOP_REQUESTED': '정지 요청',
+    'NOTICE_STOP_CONFIRMED': '정지 확인',
+    'NOTICE_STOP_LATCHED': '정지 잠금',
+    'NOTICE_APPROVAL_REQUESTED': '결재 요청',
+    'NOTICE_APPROVAL_DECIDED': '결재 결과',
+    'NOTICE_APPROVAL_CANCELED': '결재 취소',
+    'NOTICE_APPROVAL_STALE': '지도 변경으로 승인 불가',
+    'NOTICE_ASSIGNMENT_STALE': '배정 대상 변경으로 승인 불가',
+    'NOTICE_LEASE_REQUESTED': '조종권 요청',
+    'NOTICE_LEASE_PERIOD_END': '조종권 기간 끝',
+    'NOTICE_LEASE_OWNER_CHANGED': '담당 바뀜',
+    'NOTICE_LINK_LOST': '연결 끊김',
+    'NOTICE_BATTERY_LOW': '배터리 부족',
+    'NOTICE_ROUTE_DEVIATION': '경로 이탈',
+    'NOTICE_RUN_FAILED': '실행 실패',
+    'NOTICE_ROBOT_FALL_OBSERVED': '넘어짐 감지',
+    'NOTICE_RUN_COMPLETED': '실행 완료',
 }
 
+# F-COM-03; emergency execution is connected by its S7 owner. event code -> (kind, title code)
+KINDS = {
+    'DEMO_TEMP_CAUTION': ('DEMO_TEMP_CAUTION', 'NOTICE_DEMO_TEMP_CAUTION'),
+    'DEMO_TEMP_WARNING': ('DEMO_TEMP_WARNING', 'NOTICE_DEMO_TEMP_WARNING'),
+    'DEMO_PERSON_STOP': ('DEMO_PERSON_STOP', 'NOTICE_DEMO_PERSON_STOP'),
+    'JOINT_TEMP_SPIKE': ('JOINT_TEMP_SPIKE', 'NOTICE_JOINT_TEMP_SPIKE'),
+    'JOINT_TEMP_OUTLIER': ('JOINT_TEMP_OUTLIER', 'NOTICE_JOINT_TEMP_OUTLIER'),
+    'STOP_REQUESTED': ('STOP_REQUESTED', 'NOTICE_STOP_REQUESTED'),
+    'STOP_REQUEST_CONFIRMED': ('STOP_REQUEST_CONFIRMED', 'NOTICE_STOP_CONFIRMED'),
+    'STOP': ('STOP_LATCHED', 'NOTICE_STOP_LATCHED'),  # a person's STOP (leases.stop): admin · owner (5195 12/01)
+    'APPROVAL_REQUESTED': ('APPROVAL_REQUESTED', 'NOTICE_APPROVAL_REQUESTED'),
+    'APPROVAL_DECIDED': ('APPROVAL_DECIDED', 'NOTICE_APPROVAL_DECIDED'),
+    'APPROVAL_CANCELED': ('APPROVAL_DECIDED', 'NOTICE_APPROVAL_CANCELED'),
+    'APPROVAL_STALE': ('APPROVAL_DECIDED', 'NOTICE_APPROVAL_STALE'),
+    'REQUEST': ('LEASE_REQUESTED', 'NOTICE_LEASE_REQUESTED'),
+    'LEASE_PERIOD_END': ('LEASE_PERIOD_END', 'NOTICE_LEASE_PERIOD_END'),  # 총괄 · 담당 (아래 기본 갈래)
+    'LEASE_OWNER_CHANGED': ('LEASE_OWNER_CHANGED', 'NOTICE_LEASE_OWNER_CHANGED'),
+    'AGENT_DISCONNECTED': ('LINK_LOST', 'NOTICE_LINK_LOST'),
+    'LINK_LOST': ('LINK_LOST', 'NOTICE_LINK_LOST'),
+    'SERVER_LINK_LOST': ('LINK_LOST', 'NOTICE_LINK_LOST'),
+    'BATTERY_LOW': ('BATTERY_LOW', 'NOTICE_BATTERY_LOW'),
+    'ROUTE_DEVIATION': ('ROUTE_DEVIATION', 'NOTICE_ROUTE_DEVIATION'),
+    'RUN_FAILED': ('RUN_FAILED', 'NOTICE_RUN_FAILED'),
+    'ROBOT_FALL_OBSERVED': ('ROBOT_FALL_OBSERVED', 'NOTICE_ROBOT_FALL_OBSERVED'),
+    'RUN_COMPLETED': ('RUN_COMPLETED', 'NOTICE_RUN_COMPLETED'),
+}
+# 정지 알림은 끄는 설정이 없다 (STOP_REQUEST · 정지 잠금 mai 12/01).
+ALWAYS_KINDS = frozenset(kind for kind, _ in KINDS.values() if kind.startswith('STOP_REQUEST')) | {'STOP_LATCHED'}
+CONFIGURABLE_KINDS = frozenset(kind for kind, _ in KINDS.values() if kind not in ALWAYS_KINDS)
 
-def append_for_event(db, event, *, other_user_id=None):
+
+def save_preferences(user, values, fail):
+    if not values.keys() <= CONFIGURABLE_KINDS:
+        fail(400, 'VALIDATION', '변경할 수 있는 알림 종류를 확인하세요.')
+    user.notify_prefs = {**user.notify_prefs, **values}
+
+
+def append_for_event(db, event, *, other_user_id=None, before_insert=None):
     definition = KINDS.get(event.code)
     if definition is None:
-        return
-    kind, title = definition
-    if event.code == 'APPROVAL_REQUESTED':
+        return 0
+    kind, title_code = definition
+    if event.code == 'APPROVAL_STALE' and event.data.get('approval_kind') == 'SCENARIO_ASSIGNMENT':
+        title_code = 'NOTICE_ASSIGNMENT_STALE'
+    title = TITLES[title_code]
+    if kind in ('STOP_REQUESTED', 'STOP_REQUEST_CONFIRMED'):
+        recipients = select(User).where(User.id.in_([UUID(v) for v in event.data['recipients']]))
+    elif event.code == 'APPROVAL_REQUESTED':
         recipients = select(User).where(User.role == 'ORG_ADMIN')
     elif kind == 'APPROVAL_DECIDED':
         recipients = select(User).where(User.id == UUID(event.data['requester_id']), User.id != event.user_id)
+    elif kind == 'LEASE_OWNER_CHANGED':
+        # 아예 수락 (A4 #643): 옛 담당과 새 담당.
+        people = [UUID(v) for v in (event.data.get('old_owner_user_id'), event.data.get('owner_user_id')) if v]
+        recipients = select(User).where(User.id.in_(people))
     elif kind == 'LEASE_REQUESTED':
-        recipients = select(User).where(User.id == UUID(str(other_user_id))) if other_user_id else select(User).where(False)
+        site = select(Robot.lease_site).where(Robot.org_id == event.org_id,
+            Robot.id == event.robot_id, Robot.simulation.is_(True),
+            Robot.archived_at.is_(None)).scalar_subquery()
+        scoped = User.lease_site == site if event.data.get('duration') != 'PERMANENT' else False
+        recipients = select(User).where(or_(User.role == 'ORG_ADMIN', scoped), User.id != event.user_id)
     else:
         owner = select(Robot.owner_user_id).where(Robot.org_id == event.org_id,
             Robot.id == event.robot_id, Robot.archived_at.is_(None)).scalar_subquery()
         recipients = select(User).where(or_(User.role == 'ORG_ADMIN', User.id == owner))
     recipients = recipients.where(User.org_id == event.org_id, User.locked.is_(False), User.archived_at.is_(None))
+    users = [user for user in db.scalars(recipients)
+             if kind in ALWAYS_KINDS or user.notify_prefs.get(kind, True) is not False]
+    if before_insert is not None:
+        before_insert(sorted(user.display_name for user in users))
     db.flush()  # event ID is allocated inside the same audit transaction
-    for user in db.scalars(recipients):
-        if user.notify_prefs.get(kind, True) is False:
-            continue
-        db.add(Notification(org_id=event.org_id, user_id=user.id, event_id=event.id,
-            kind=kind, title=title, body=event.message, link=f'#/approvals?approval_id={event.approval_id}' if event.approval_id else f'#/history?event_id={event.id}'))
+    # Only real values: an explicit None would still name the column (JSONB None is JSON null).
+    codes = {key: getattr(event, key) for key in ('message_code', 'message_params')
+             if getattr(event, key, None) is not None}
+    if kind == 'STOP_LATCHED':  # 두 값만 · 문장은 웹 (body 는 사건 문장 그대로)
+        params = event.message_params or {}
+        codes = dict(message_code='STOP_LATCHED',
+                     message_params={'robot': params.get('robot'), 'actor': params.get('person')})
+    notes = []
+    for user in users:
+        notes.append(Notification(org_id=event.org_id, user_id=user.id, event_id=event.id,
+            kind=kind, title=title, body=event.message, title_code=title_code, **codes, link=(f'#/drive?robot_id={event.robot_id}&stop_request_id={event.data["request_id"]}'
+                if kind.startswith('STOP_REQUEST') else f'#/approvals?approval_id={event.approval_id}'
+                if event.approval_id else f'#/history?event_id={event.id}')))
+    db.add_all(notes)
+    enqueue(db, notes)
+    return len(notes)
 
 
 def notification_object(row):

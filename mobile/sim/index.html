@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ko" data-drive>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<!-- 앱 안 번들만 읽는다(connect-src 'self'). wasm 컴파일 'wasm-unsafe-eval', mujoco.js(embind)의 new Function 때문에 'unsafe-eval' -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'">
+<title>FOOTHOLD</title>
+<link rel="stylesheet" href="../brand/tokens/foothold.tokens.css">
+<style>
+  /* 조종 버튼은 기존 아이콘, 시나리오는 메뉴 안에서 이름·진행 표시 */
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #14171c; color: #e6e8eb;
+    touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  canvas { display: block; touch-action: none; }
+  :root { --stick: clamp(110px, 38vmin, 160px); --edge: 16px; --t: calc(8px + env(safe-area-inset-top)); --stopc: #d32f2f; }
+  button { display: grid; place-items: center; padding: 0; width: 52px; height: 52px; border-radius: 12px; color: #e6e8eb;
+    background: rgb(20 23 28 / .72); border: 1px solid rgb(255 255 255 / .28); touch-action: manipulation; }
+  button svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  button:disabled { opacity: .4; }
+  #topCenter[aria-pressed="true"] { border-color: #ffd54f; background: #604b13; }
+  #home { position: fixed; top: var(--t); left: calc(8px + env(safe-area-inset-left)); }
+  /* STOP: 늘 보이는 빨간 팔각형, 오른쪽 위 맨 위 층 */
+  #stop { position: fixed; z-index: 100; top: var(--t); right: calc(8px + env(safe-area-inset-right)); width: 72px; height: 72px; border: 0; background: none; color: #fff; }
+  #stop svg { width: 72px; height: 72px; stroke-width: 0; }
+  #stop .oct { fill: var(--stopc); stroke: #fff; stroke-width: 3; }
+  #stop .bar { fill: #fff; }
+  #stop[aria-pressed="true"] .oct { fill: #7f1d1d; stroke: #ff8a80; }
+  #go { position: fixed; z-index: 99; top: calc(var(--t) + 4px); right: calc(92px + env(safe-area-inset-right)); width: 64px; height: 64px; background: #1b5e20; border-color: #81c784; }
+  #go svg { width: 34px; height: 34px; fill: currentColor; stroke: none; }
+  #btns { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--edge) + var(--stick) + 20px + env(safe-area-inset-bottom)); display: flex; gap: 10px; }
+  @media (orientation: landscape) { #btns { bottom: calc(var(--edge) + env(safe-area-inset-bottom)); } }
+  #scenarioMenu, #wpClear { width: auto; min-width: 72px; padding: 0 8px; font: inherit; font-size: 13px; }
+  #scenarioPanel { position: fixed; z-index: 90; top: calc(var(--t) + 82px); left: 50%; transform: translateX(-50%); width: min(360px, calc(100vw - 32px)); max-height: calc(100dvh - var(--t) - 82px - var(--stick) - 80px - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; box-sizing: border-box;
+    border: 1px solid rgb(255 255 255 / .28); border-radius: 12px; padding: 12px; background: rgb(20 23 28 / .94); font: 14px system-ui; }
+  #scenarioPanel select { width: 100%; background: #14171c; color: #e6e8eb; border: 1px solid rgb(255 255 255 / .28); border-radius: 8px; padding: 10px; font: inherit; }
+  @media (orientation: landscape) {
+    #scenarioPanel { max-height: calc(100dvh - var(--t) - 82px - 80px - env(safe-area-inset-bottom)); }
+    #scenarioPanel select { padding: 6px 10px; }
+    #scenarioPanel #policyReason { margin: 4px 0; font-size: 12px; line-height: 1.2; }
+  }
+  #scenarioActions { display: flex; gap: 8px; margin-top: 10px; }
+  #scenarioActions button { flex: 1; font: inherit; }
+  #scenarioStatus { display: block; margin-top: 10px; }
+  #scenarioHint, #goalHint { margin: 8px 0 0; color: #b9c0ca; font-size: 12px; }
+  /* BT 패널: 지금 상태·판단 단추는 위에 붙여 두고, 나무는 진행 중 갈래만 펼침. 세로 폰은 화면 절반 이하 */
+  @media (orientation: portrait) { #scenarioPanel:has(> #btPanel:not([hidden])) { max-height: min(50dvh, calc(100dvh - var(--t) - 82px - var(--stick) - 80px - env(safe-area-inset-bottom))); } }
+  #btHead { position: sticky; top: -12px; z-index: 1; margin: -12px -12px 4px; padding: 6px 12px; background: #14171c; border-bottom: 1px solid rgb(255 255 255 / .28); }
+  #btNow { display: block; font: 600 16px system-ui; overflow-wrap: anywhere; }
+  @media (orientation: landscape) { #btNow { font-size: 14px; } }
+  #btNodes { list-style: none; padding: 0; margin: 6px 0; font-size: 12px; }
+  #btNodes li { padding-top: 3px; padding-bottom: 3px; overflow-wrap: anywhere; }
+  #btNodes .btActive { background: #235c3a; border-left: 3px solid #81c784; }
+  #btNodes button { display: inline; width: auto; height: auto; padding: 0; border: 0; background: none; font: inherit; text-align: left; }
+  #btNodes small, #btLog summary { color: #b9c0ca; }
+  #btMocks, #btReview { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
+  #btMocks button, #btReview button { width: auto; height: auto; min-height: 36px; padding: 6px; font: 12px system-ui; }
+  #btReview { margin-bottom: 0; }
+  #btMocks button[aria-pressed="true"] { background: #80451a; }
+  #btEvents, #btEventsAll { margin: 4px 0; white-space: pre-wrap; font: 11px system-ui; }
+  #btEventsAll { max-height: 140px; overflow: auto; }
+  #btLog summary { font-size: 12px; }
+  #btReport, #btPoints, #btDisclaimer { display: block; font-size: 12px; overflow-wrap: anywhere; }
+  /* 찍은 곳 가기 진행·거절 한 줄: 위 가운데(STOP·시작 단추 자리 비움), 누름은 아래 화면으로 */
+  #modeCaps { position: fixed; z-index: 80; top: calc(var(--t) + 110px); left: 8px; right: 8px; margin: 0; padding: 4px 6px; background: rgb(20 23 28 / .82); color: #e6e8eb; font: clamp(8px, 2.5vw, 10px) system-ui; white-space: nowrap; pointer-events: none; }
+  #goalNote { position: fixed; z-index: 80; top: calc(var(--t) + 60px); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 180px); box-sizing: border-box; margin: 0;
+    padding: 6px 10px; border-radius: 8px; background: rgb(20 23 28 / .82); border: 1px solid #ffd54f; color: #e6e8eb; font: 13px system-ui; text-align: center; pointer-events: none; }
+  /* 구역 안내(접근 금지·감속·구역 정보 없음): 찍은 곳 안내 아래 한 줄 */
+  #zoneNote { position: fixed; z-index: 80; top: calc(var(--t) + 134px); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; margin: 0;
+    padding: 6px 10px; border-radius: 8px; background: rgb(20 23 28 / .9); border: 1px solid #ff5252; color: #e6e8eb; font: 13px system-ui; text-align: center; pointer-events: none; }
+  /* 여러 층 지도: 위에서 보기 왼쪽 «전체 · 1층 · 2층» (main.js 가 만듦, 왼쪽 띠 = 층 색 범례) */
+  #floorBar { position: fixed; z-index: 85; top: calc(var(--t) + 64px); left: calc(8px + env(safe-area-inset-left)); display: flex; flex-wrap: wrap; gap: 6px; }
+  #floorBar button { width: auto; min-width: 52px; height: 40px; padding: 0 10px; font: 13px system-ui; }
+  #floorBar button[aria-pressed="true"] { border-color: #ffd54f; background: rgb(60 52 20 / .9); }
+  .stick { position: fixed; bottom: calc(var(--edge) + env(safe-area-inset-bottom)); width: var(--stick); height: var(--stick); border-radius: 50%;
+    background: rgb(255 255 255 / .08); border: 2px solid rgb(255 255 255 / .25); touch-action: none; }
+  .stick.out { border-color: #ffb74d; }   /* 학습 범위 밖 명령(뒤·옆 걸음 등) */
+  #keys.out { box-shadow: inset 0 0 0 2px #ffb74d; }   /* 컴퓨터(막대 숨김)도 같은 알림 */
+  .stick svg { position: absolute; inset: 18%; width: 64%; height: 64%; fill: none; stroke: rgb(255 255 255 / .22); stroke-width: 2; pointer-events: none; }
+  #stickL { left: calc(var(--edge) + env(safe-area-inset-left)); } #stickR { right: calc(var(--edge) + env(safe-area-inset-right)); }
+  .stick b { position: absolute; left: 32%; top: 32%; width: 36%; height: 36%; border-radius: 50%; background: rgb(255 255 255 / .45); pointer-events: none; }
+  body.stopped .stick { opacity: .3; }
+  #busy { position: fixed; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%; border: 4px solid rgb(255 255 255 / .2); border-top-color: #e6e8eb; animation: spin 1s linear infinite; pointer-events: none; }
+  @keyframes spin { to { transform: rotate(1turn); } }
+  #fail { position: fixed; left: 50%; top: 50%; width: 72px; height: 72px; margin: -36px; fill: none; stroke: var(--stopc); stroke-width: 3; pointer-events: none; }
+  /* 컴퓨터(마우스·키보드 기기)는 조이스틱 대신 키 — 웹 시뮬 조종(apps/web drive.css)과 같은 기준 */
+  #keys { display: none; position: fixed; top: calc(var(--t) + 20px); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 340px); text-align: center; margin: 0; padding: 6px 10px; border-radius: 8px;
+    background: rgb(20 23 28 / .72); color: #b9c0ca; font: 13px system-ui; pointer-events: none; }
+  @media (hover: hover) and (pointer: fine) {
+    .stick { display: none; }
+    #btns { bottom: calc(var(--edge) + env(safe-area-inset-bottom)); }
+    #keys { display: block; }
+  }
+  /* 실기 보기(보기 전용): 위쪽 안내·맞추기 칸 — STOP·시작 단추가 없는 자리. 찍은 곳 안내는 아래로 */
+  #replayPanel { position: fixed; z-index: 90; top: var(--t); left: calc(68px + env(safe-area-inset-left)); right: calc(8px + env(safe-area-inset-right)); max-width: 460px; box-sizing: border-box;
+    border: 1px solid rgb(255 255 255 / .28); border-radius: 12px; padding: 8px 10px; background: rgb(20 23 28 / .9); font: 13px system-ui; }
+  #replayPanel p { margin: 0 0 6px; overflow-wrap: anywhere; }
+  #replayWhere[data-aligned="false"] { color: #ffd54f; }
+  #replayPanel .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #replayPanel button { width: auto; height: auto; min-height: 40px; padding: 6px 10px; font: inherit; }
+  #replayPanel label { display: inline-flex; gap: 4px; align-items: center; }
+  #replayPanel input { width: 5em; background: #14171c; color: #e6e8eb; border: 1px solid rgb(255 255 255 / .28); border-radius: 8px; padding: 6px; font: inherit; -webkit-user-select: text; user-select: text; }
+  #replayEdit { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgb(255 255 255 / .18); }
+  body:has(#replayPanel:not([hidden])) #goalNote { top: auto; bottom: calc(var(--edge) + 80px + env(safe-area-inset-bottom)); }
+  body:has(#replayPanel:not([hidden])) #modeCaps { display: none; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body class="stopped">
+<output id="policyEngine" role="status" style="position:fixed;bottom:4px;left:8px;z-index:20;max-width:90vw;background:#182028;color:#fff;padding:3px 7px;font:12px sans-serif;pointer-events:none"></output>
+<output id="simSlow" role="status" hidden style="position:fixed;bottom:28px;left:8px;z-index:20;background:#182028;color:#ffd54f;padding:3px 7px;font:12px sans-serif;pointer-events:none"></output>
+<button id="home" type="button" aria-label="시작 화면"><svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8M5.5 9.5V21h13V9.5"/></svg></button>
+<button id="stop" type="button" aria-label="정지" aria-pressed="true"><svg viewBox="0 0 72 72"><path class="oct" d="M23 3h26l20 20v26L49 69H23L3 49V23z"/><rect class="bar" x="17" y="31" width="38" height="10" rx="2"/></svg></button>
+<button id="go" type="button" aria-label="다시 시작" hidden><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></svg></button>
+<div id="stickL" class="stick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg><b></b></div>
+<div id="stickR" class="stick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 9a8 8 0 0 1 14 0M19 9V4.5M19 9h-4.5M5 9V4.5M5 9h4.5"/></svg><b></b></div>
+<p id="keys">↑↓·WS 앞·뒤 · ←→ 옆걸음 · AD 제자리 회전 · Esc·Space 정지 · ▶ 로 시작 · 바닥 클릭 = 그곳으로 이동</p>
+<output id="modeCaps" role="status"></output>
+<output id="goalNote" role="status" hidden></output>
+<output id="zoneNote" role="status" hidden></output>
+<div id="floorBar" role="group" aria-label="층" hidden></div>
+<div id="btns">
+  <button id="cam" type="button" aria-label="위에서 보기" aria-pressed="false" disabled><svg viewBox="0 0 24 24"><path d="M12 3 3 7.5 12 12l9-4.5zM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></svg></button>
+  <button id="topCenter" type="button" aria-label="여기서 다시 시작" title="여기서 다시 시작" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/></svg></button>
+  <button id="reset" type="button" aria-label="다시 세우기" disabled><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5"/></svg></button>
+  <button id="wpClear" type="button" hidden>점 지우기</button>
+  <button id="scenarioMenu" type="button" aria-expanded="false" aria-controls="scenarioPanel">시나리오</button>
+</div>
+<section id="scenarioPanel" aria-label="시나리오" hidden>
+  <!-- BT 상태·판단 단추: 패널 맨 위 고정(스크롤 위치와 무관하게 보임) -->
+  <div id="btHead" hidden><output id="btNow" role="status" aria-label="지금 상태"></output><output id="btReport" aria-label="모의 보고서"></output>
+    <div id="btReview" aria-label="운영자 판단" hidden><button id="btReview-clear" disabled>이상 없음</button><button id="btReview-minor" disabled>사소함</button><button id="btReview-danger" disabled>위험</button></div></div>
+  <label for="policySelect">시뮬 정책</label>
+  <select id="policySelect" aria-label="시뮬 정책"></select>
+  <label id="startMapLabel" for="startMapSelect" hidden>start 지도</label>
+  <select id="startMapSelect" aria-label="start 지도" hidden><option value="gt">정답</option><option value="reconstruction">복원</option><option value="off">끔</option></select>
+  <p id="policyReason" role="status"></p>
+  <select id="scenarioSelect" aria-label="시나리오 선택"></select>
+  <div id="scenarioActions"><button id="scenarioRun" type="button" disabled>실행</button><button id="scenarioHalt" type="button" disabled>멈춤</button></div>
+  <output id="scenarioStatus" role="status">대기</output>
+  <p id="scenarioHint">다시 시작 버튼으로 잠금을 푼 뒤 실행하세요.</p>
+  <div id="btPanel" hidden>
+    <p id="btDisclaimer">브라우저 모의 순찰: 사진은 1초 정지와 기록(저장 없음), 알림은 패널 기록(서버 전송 없음), 지도 표시는 이 화면에만, 보고서는 패널 요약입니다. 배터리는 모의 단추만 사용합니다. 다음 이동 실패는 한 지점의 재시도까지 실패시킵니다. 시간은 시뮬 시간입니다.</p>
+    <div id="btMocks" aria-label="모의 입력"><button id="btFall" aria-pressed="false">모의 넘어짐</button><button id="btBattery" aria-pressed="false">모의 배터리 부족</button><button id="btPhotoFail" aria-pressed="false">모의 다음 사진 실패</button><button id="btMoveFail" aria-pressed="false">모의 다음 이동 실패</button></div>
+    <p id="btPoints"></p><ul id="btNodes" aria-label="읽기 전용 행동 나무"></ul>
+    <pre id="btEvents" aria-label="최근 사건 3줄"></pre>
+    <details id="btLog"><summary>기록 전체</summary><pre id="btEventsAll" aria-label="사건 기록"></pre></details>
+  </div>
+  <p id="goalHint">화면 바닥을 짧게 누르면 바로 그곳으로 갑니다(장애물은 A* 로 돌아감 · 가는 중에 누르면 끝에 줄 세워 도착하면 바로 다음으로 · 막히면 한 번 다시 찾고 또 막히면 멈춤 · 막대·키·정지로 끊기면 남은 목적지는 지움).</p>
+</section>
+<section id="replayPanel" aria-label="실기 보기" hidden>
+  <p id="replayMap"></p>
+  <p id="replayWhere" role="status"></p>
+  <div class="row"><button id="replayAlign" type="button">로봇 지금 여기 맞추기</button><button id="replayClear" type="button" hidden>맞춤 지우기</button></div>
+  <div id="replayEdit" hidden>
+    <p id="replayStep" role="status"></p>
+    <div class="row"><label>방향(도)<input id="replayYaw" type="number" step="5" inputmode="decimal"></label><label>바닥 높이(m)<input id="replayFloor" type="number" step="0.05" inputmode="decimal"></label></div>
+    <div class="row" style="margin-top:6px"><button id="replaySave" type="button" disabled>맞춤 저장</button><button id="replayCancel" type="button">취소</button></div>
+    <p style="margin:6px 0 0;color:#b9c0ca;font-size:12px">이 브라우저에만 저장합니다(로봇에 보내지 않음).</p>
+  </div>
+</section>
+<div id="busy"></div>
+<svg id="fail" viewBox="0 0 24 24" hidden><circle cx="12" cy="12" r="9"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg>
+<script type="module" src="main.js"></script>
+</body>
+</html>

@@ -25,6 +25,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "driving": {
+      "default": false,
+      "description": "조종권 보유자의 움직이는 조종 입력 (0 이 아닌 cmd) 이 2 초 안에 서버를 지났으면 true. 조종권만 쥔 채 입력이 없거나 0 입력뿐이면 false. 폰 직결처럼 서버를 지나지 않는 조종은 늘 false",
+      "title": "Driving",
+      "type": "boolean"
+    },
     "holder_type": {
       "enum": [
         "USER",
@@ -52,7 +58,8 @@
   "required": [
     "holder_type",
     "user",
-    "since"
+    "since",
+    "driving"
   ],
   "title": "Lease",
   "type": "object"

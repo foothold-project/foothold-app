@@ -23,7 +23,7 @@ Session/Core의 기존 .3초 규칙·잠금·조종권·neutral·stop_gen·sink 
 D22에 따라 곡선은 기본 비활성이고 `yaw_zero_threshold_rps=.04` 이하의 작은 omega만
 **0으로 줄인다**. .6m/s·1.2m lookahead·지도 1cell(.05m)의 RPP 곡률
 `2*v*y/L²=.04167rad/s`보다 작게 설정한 문턱이다. 가까운 carrot에서는 더 작은 횡편차만
-허용된다. 이 계산은 추종 정확도 증명이 아니며 GT sweep 검사는 별도다. 속도는 키우지 않는다. 저속·후진·횡·
+허용된다. 이 계산은 추종 정확도 증명이 아니며 GT sweep 검사는 별도다. 속도는 키우지 않는다. 물리 기본에서는 저속·후진·횡·
 제자리 회전·비유한/비평면 입력도 거부한다. 첫 미지원 명령은 실행 거부를 래치해 이후 .6↔0
 반복을 금지하고 회차를 실패시킨다. RPP 속도/cost 조절은 끄되 collision 검사는 유지한다.
 접근 감속 거리도 0으로 꺼서 목표 위치/방향 허용오차로 정지한다. 설치된 Jazzy RPP
@@ -118,3 +118,119 @@ Nav2까지 제한했다고 주장하지 않는다. GIL/프로세스 정지/OS �
 명령·이유/오차/자원/GT/회차 확인/결과/정리 증거를 남기고 미디어는 저장하지 않는다.
 rollback은 기능 커밋들을 revert하고 기본 extension_factory 없는 기존 다리를 사용한다.
 Git push/PR은 실행·배포 승인이 아니다. 안전 변경은 두 모델 재검토 뒤 통합한다.
+
+## 시뮬 전용 전진 곡선·제자리 회전 설정 (Jazzy 1.3.13)
+
+`simmgr/nav2_entry.py`만 `generate_launch_description(simulation=True)`를 호출해
+`nav2_params.yaml` 뒤에 `nav2_simulation_params.yaml`을 적용한다. 기존 실기 실험의
+기본 호출·기본 YAML·PolicyAdapter 알파벳(0 또는 .6 m/s 직진)은 그대로다.
+이 파일 선택은 시뮬 SI 정책의 활성화 권한이 아니다. 기존 실행 증명·결속 검사는 유지된다.
+명령을 잘라 맞추는 어댑터와 velocity smoother는 추가하지 않는다.
+
+공식 [RPP 파라미터 설명](https://docs.nav2.org/configuration/packages/configuring-regulated-pp.html),
+[1.3.13 제어기](https://github.com/ros-navigation/navigation2/blob/1.3.13/nav2_regulated_pure_pursuit_controller/src/regulated_pure_pursuit_controller.cpp),
+[곡률 감속식](https://github.com/ros-navigation/navigation2/blob/1.3.13/nav2_regulated_pure_pursuit_controller/include/nav2_regulated_pure_pursuit_controller/regulation_functions.hpp)을 기준으로 한다.
+특히 이 버전은 **같은 regulation_curvature**를 전진 감속과 `wz=vx*k`에 사용한다.
+다른 버전에서 이 관계를 확인하지 않고 설정을 이식하지 않는다.
+
+- 고정 곡률 carrot `L=1.2 m`, 목표 뒤 마지막 선분 보간을 함께 켠다.
+  유효한 2점 이상 경로에서 선택점 거리는 L 이상이므로 `|k| <= 2/L`이다.
+  목표 가까이에서 carrot가 줄어드는 경우도 이 보간으로 제한한다.
+- 곡률 감속 반경 `R=1.6 m`, 전진 속도 하한 `.24 m/s`로 설정한다.
+  `vx=max(.24,min(.6,.6/(R*|k|)))`이고 `|wz| <= max(.6/R,.24*2/L)=.4 rad/s`다.
+  직진은 `.6 m/s`, 비영 이동은 `.24~.6 m/s`다. 하한은 순항의 40%이며,
+  90° 회전의 최소 중심 이동 거리는 약 `.6*pi/2=.942 m`다.
+  매우 작은 전진 속도로 제자리 회전을 흉내 내는 방식에 기대지 않는다.
+- 시뮬의 제자리 회전은 아래 별도 안전 정책으로 허용한다. 후진·접근 감속·cost 감속은 꺼져 있고,
+  취소 감속도 명시적으로 끈다. 목표/취소 출력은 전체 0이다.
+  위 식은 정적인 이 파라미터 조합과 유효한 기하에 대한 명령 호환 경계다.
+  잘못된 경로·충돌·수치 오류에 대한 안전 판정은 기존 fail-closed 경로가 맡는다.
+
+새 오프라인 재생은 다음처럼 실행한다. `--warehouse-map`은 선택 사항이며,
+추가하면 기존 Pillow가 필요하다. 저장된 지도만 읽고 ROS를 가져오거나 실행하지 않는다.
+
+```sh
+PYTHONPATH=apps/agent python3 apps/agent/tools/nav2/replay_paths.py --heading-sweep \
+  --warehouse-map apps/simmgr/worlds/warehouse/maps/f1.png --output runs/heading-fixtures.json
+```
+
+현재 CLI는 회전이 켜진 overlay를 읽어 50회를 재생한다. PR #113의 전진 전용
+회귀는 `replay(..., rotate=False)` 기본값으로 보존하며 기존 시험 기대값은 유지한다.
+이 인자는 오프라인 모델 선택이며 실제 실행 권한이나 새 환경변수가 아니다.
+
+시뮬 SI 정책 `nav2-simulation-si/3`는 폰 수동 시뮬과 같은
+`SIMULATION_LIMITS`의 vx −.3~1.0, vy ±.3 m/s, wz ±.5 rad/s를 허용한다.
+후진·횡이동·제자리 회전과 조합은 시험용이며, 학습 범위나 보행 검증을 뜻하지 않는다.
+welcome의 `experimental` 목록은 유지하고 `requires_forward_motion=false`를 알린다.
+실제 허용 범위와 다른 `FOOTHOLD_V2` 학습 범위는 welcome에서 제거했으며,
+학습 정책·범위 자체는 그대로다. 비유한·형식 오류·범위 밖은 거부하고 원 SI를 자르지 않는다.
+Hub의 `simulation is True`와 simmgr `SimulationBinding` 및 목표별 결속 검사를
+그대로 재사용한다(`phone/hub.py`, `executor/nav2/simulation.py`). 결속이 없으면
+기존 물리 PolicyAdapter로 돌아가며, 결속을 잃은 SI 투영은 거부한다.
+기본 YAML·Core·STOP·수신 만료·실기 투영은 변경하지 않았다.
+RPP의 `allow_reversing=false`는 유지한다. 회전 설정과의 상호 배타성 때문에
+단순히 켜지 않으며, RPP는 횡이동 명령도 생성하지 않는다. 어댑터의 허용과
+자율 경로 생성 능력은 구분하며 실제 Gazebo 보행은 별도 검증이 필요하다.
+
+설치 package.xml의 1.3.13과 설치 `parameter_handler.hpp`, 공식
+[파라미터 구현](https://github.com/ros-navigation/navigation2/blob/1.3.13/nav2_regulated_pure_pursuit_controller/src/parameter_handler.cpp),
+[회전 구현](https://github.com/ros-navigation/navigation2/blob/1.3.13/nav2_regulated_pure_pursuit_controller/src/regulated_pure_pursuit_controller.cpp)을 확인했다.
+`use_rotate_to_heading=true`, `rotate_to_heading_min_angle=pi/6`는
+**30° 초과**의 경로 carrot 방위 오차에서 회전한다. 이 문턱은 사용자 결정이며
+물리적 안전·추종 성능을 보장하는 각도가 아니다. 고정 곡률 carrot 1.2m를 사용한다.
+`rotate_to_heading_angular_vel=.4`로 SI 경계 .5에 .1 여유를 두고,
+`max_angular_accel=.8 rad/s²`로 이상적인 20Hz 피드백에서 한 단계 .04rad/s,
+정지에서 .4까지 .5초를 준다. 이 값은 실기 보행 특성에서 가져온 값이 아니다.
+공식 회전식은 현재 측정 wz 주위 가속도 제한 후 `sqrt(2*a*|angle|)`로 감속한다.
+관측 wz가 예상 범위를 벗어나면 명목 .4보다 클 수도 있으며 SI 정책은 여전히
+.5 초과를 거부한다. 충돌 검사는 회전 명령에도 그대로 적용된다.
+
+목표 yaw도 같은 `use_rotate_to_heading`으로 켜진다. RPP는 일반 carrot가
+xy 허용오차 .30m 안에 들어가면 이를 stateful하게 기억하고 목표 자세로
+제자리 회전한다. 최종 목표 판정의 yaw 허용오차는 기존 15°다.
+경로 방향용 30° 문턱은 목표 yaw 회전의 문턱이 아니다.
+
+기본 [SimpleProgressChecker](https://github.com/ros-navigation/navigation2/blob/1.3.13/nav2_controller/plugins/simple_progress_checker.cpp)는
+위치 이동만 검사한다. 기존 5초에서는 ±135°·180° 출발과 사용자 경로 목표 yaw
+회전이 시간 초과했다. 조정 세션의 추가 승인으로 **시뮬 overlay에서만**
+`progress.movement_time_allowance=12s`를 적용했다. pi/.4=7.854초에
+가감속·위치 .1m 이동 여유를 더한다. 기존 외부 STOP·.3초 원수신 만료·
+전체 목표 마감은 유지한다. 앱 EXECUTOR_STALLED는 위치 변화가 아니라 명령 수신
+시각을 검사한다. 10초 제자리 회전 중 fresh state/ping/intent를 공급하면 MOVING을
+유지하고, 이후 원수신 .300001초 단절은 ZERO/FAILED가 되는 회귀를 추가했다.
+
+목표 `(.8,0)->(1.6,0)`, 출발 `(0,0),(-.4,0),(0,.2),(0,-.2)`에서 각도 10개를
+재생하고, 사용자 경로 `(1.34,-3.00)->(-3.00,0.00)`도 같은 각도를 재생한다.
+각도는 첫 목표 방위 대비 오차다. 모든 목표 yaw는 0으로 가정했다.
+원 사용자 실행의 정확한 yaw·계획은 없으므로 실제 실행 복원은 아니다.
+각 목표당 5cm 직선 계획 1회·20Hz 이상적 unicycle·이전 명령과 같은 wz 피드백·
+RPP 회전/목표 yaw·위치 기반 progress 감시를 모델링한다.
+실제 NavExecutor와 assess_commands를 통과시키며, NavFn·TF·실제 controller·시간 지연·
+보행·충돌 예측·출력 정지 보장은 재현하지 않는다.
+
+| 오차 | 래치/4 | 최대 wz 절댓값 rad/s | 기하/벽 포함 완주(각 /4) | 최소 몸체 여유 m | 사용자 래치/1 | 사용자 완주/벽 포함(각 /1) | 사용자 최소 여유 m |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 0° | 0 | .179934 | 4/4 | .452 | 0 | 1/1 | .598 |
+| +30° | 0 | .400000 | 4/4 | .403 | 0 | 1/1 | .598 |
+| −30° | 0 | .400000 | 4/4 | .429 | 0 | 1/1 | .579 |
+| +60° | 0 | .400000 | 4/4 | .420 | 0 | 1/1 | .598 |
+| −60° | 0 | .400000 | 4/4 | .429 | 0 | 1/1 | .579 |
+| +90° | 0 | .400000 | 4/4 | .403 | 0 | 1/1 | .598 |
+| −90° | 0 | .400000 | 4/4 | .429 | 0 | 1/1 | .579 |
+| +135° | 0 | .400000 | 4/4 | .417 | 0 | 1/1 | .598 |
+| −135° | 0 | .400000 | 4/4 | .429 | 0 | 1/1 | .579 |
+| 180° | 0 | .400000 | 4/4 | .419 | 0 | 1/1 | .598 |
+
+사용자 경로의 최대 |wz|는 각도 10개 모두 .4rad/s다.
+여유는 창고 f1 기존 정적 raster에서 반경 .782m, 반 cell 대각선과 표본 반올림
+변위를 뺀 보수적 추정이며 unknown·지도 밖은 막힌 것으로 센다.
+회전 중에도 같은 외접원이 몸체를 감싼다. 기하 완주는 최종 xy/yaw를 함께 만족할 때만
+센다. stateful 목표 성공 뒤 xy 밖인 경우는 완주에서 제외한다.
+
+50개 모델 회차에서는 미완주가 없었다. 이 결과는 실제 경로의 장애물·Nav2 충돌 검사·
+진동·동역학·자원 지연·실제 도달 성공을 검증하지 않는다. 다른 지도/경로에 대한
+전방향 출발 보장도 아니다. 실제 시뮬·Gazebo·Nav2 노드·실폰·실기는 미검증이다.
+기존 안전 시험 변경은 사용자 결정과 직접 충돌한 시뮬 거부 표본 `.3 -> .51`과
+정책판 `/1 -> /2` 두 기대값만 조정 승인으로 변경했다. `.3`은 결속 없는 물리 거부
+시험으로 남겼고 다른 기존 기대값은 변경하지 않았다. 통합 전 안전 PR의 두 모델
+검토가 필요하다. 되돌림은 이 안전 PR 커밋을 revert하면 PR #113 정책으로 복귀한다.

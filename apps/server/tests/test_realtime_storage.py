@@ -14,7 +14,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from apps.server.fh_server.audit import FairAuditQueue
 from apps.server.fh_server.leases import Effect
-from apps.server.fh_server.models import Event, User, Session as UserSession, now
+from apps.server.fh_server.models import Event, Robot, User, Session as UserSession, now
 from apps.server.fh_server.realtime import AuditQueue
 from .test_realtime import agent, app_token, receive, reply, rt, screen, send, state, take
 from .test_realtime_review import run
@@ -201,7 +201,7 @@ def test_robot_file_error_does_not_block_other_robot_storage(client, seeded, rt,
 
 def test_six_cold_http_stops_use_one_read_each_and_all_are_accepted(client, seeded, rt):
     rid = str(seeded['robots']['mine'])
-    headers = [app_token(client, user) for user in ('one', 'two', 'admin') * 2]
+    headers = [app_token(client, user) for user in ('one', 'two') * 3]
     calls, lock = [], threading.Lock()
     def delayed(conn, cursor, sql, parameters, context, many):
         with lock:
@@ -237,6 +237,7 @@ def test_cached_http_stop_is_invalidated_immediately_by_account_or_session_chang
                 user.archived_at = now()
             elif change == 'role':
                 user.role = 'ORG_ADMIN'  # valid role change still invalidates
+                db.get(Robot, seeded['robots']['mine']).simulation = False
             elif change == 'organization':
                 # Do not violate same-org FKs; mutate a session's org claim.
                 session = db.scalar(select(UserSession).where(UserSession.user_id == user.id))
@@ -247,6 +248,7 @@ def test_cached_http_stop_is_invalidated_immediately_by_account_or_session_chang
             db.commit()
     assert rt.stop_cache_epoch > epoch and not rt.stop_cache
     response = client.post(f'/api/v1/robots/{rid}/stop', headers=headers)
+    # 총괄로 바뀌어도 STOP 은 받는다: 서버 조종 꺼진 실기도 STOP 은 통과 (mai 11/29 19:34).
     assert response.status_code == (202 if change == 'role' else 401)
 
 

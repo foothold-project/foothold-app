@@ -26,6 +26,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "assignment_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Assignment Id"
+    },
     "id": {
       "format": "uuid",
       "title": "Id",
@@ -34,25 +47,83 @@
     "progress": {
       "$ref": "#/$defs/Progress"
     },
+    "returning": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Returning"
+    },
+    "scenario_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Scenario Id"
+    },
     "scenario_name": {
       "title": "Scenario Name",
       "type": "string"
     },
-    "status": {
-      "enum": [
-        "QUEUED",
-        "PREPARING",
-        "MOVING",
-        "AT_WAYPOINT",
-        "PERFORMING",
-        "PAUSED",
-        "WAIT_CONFIRM",
-        "COMPLETED",
-        "FAILED",
-        "ABORTED"
+    "scenario_version": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
       ],
-      "title": "Status",
-      "type": "string"
+      "default": null,
+      "title": "Scenario Version"
+    },
+    "scenario_version_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Scenario Version Id"
+    },
+    "status": {
+      "anyOf": [
+        {
+          "enum": [
+            "QUEUED",
+            "PREPARING",
+            "MOVING",
+            "AT_WAYPOINT",
+            "PERFORMING",
+            "WAIT_CONFIRM",
+            "PAUSED",
+            "COMPLETED",
+            "FAILED",
+            "CANCELED"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "ABORTED",
+          "type": "string"
+        }
+      ],
+      "title": "Status"
     }
   },
   "required": [

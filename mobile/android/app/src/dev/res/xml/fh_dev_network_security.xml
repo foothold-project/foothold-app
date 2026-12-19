@@ -1,15 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 평문 금지 + OS 신뢰 저장소. 사용자 설치 CA 전체(user)는 넣지 않는다.
-     debug-overrides: debuggable 빌드(dev)에서만, scripts/gate-profile.mjs 의 dev 모드가 넣은 운영 관문 공개 CA 한 장(@raw/fh_dev_ca)을 더한다. -->
+<!-- 평문 금지 + OS 신뢰 저장소만. 사용자 설치 CA(user)·debug-overrides 없음 — 터널(*.trycloudflare.com) 등 서버는 공인 인증서. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
-    <debug-overrides>
-        <trust-anchors>
-            <certificates src="@raw/fh_dev_ca" />
-        </trust-anchors>
-    </debug-overrides>
+    <!-- 실기 직결(10-30): 화면 → 앱 안 중계(Go2Link)는 이 폰의 127.0.0.1 평문 ws 만. 다른 주소는 위 그대로 평문 금지 -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
 </network-security-config>

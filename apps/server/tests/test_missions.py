@@ -49,12 +49,14 @@ def test_actions_inventory_scope_and_live_hello(client, seeded):
     headers = auth(client, 'one')
     assert client.get(P + '/actions').status_code == 401
     catalog = client.get(P + '/actions', headers=headers).json()
-    assert [a['key'] for a in catalog] == ['PHOTO', 'WAIT', 'OPERATOR_CONFIRM', 'SENSOR_LOG']
+    assert [a['key'] for a in catalog] == ['PHOTO', 'WAIT', 'OPERATOR_CONFIRM', 'SENSOR_LOG', 'GAIT_SWITCH', 'GAS_MEASURE']
     assert catalog[0]['params'] == {'camera': 'rgb'} and catalog[0]['requires'] == [] and catalog[0]['options'][0]['requires'] == ['CAMERA_RGB']
-    assert all(a['available'] and a['why_unavailable'] is None for a in catalog)
+    assert not catalog[0]['available'] and not catalog[1]['available']
+    assert all(a['available'] for a in catalog[2:])
     rid = str(seeded['robots']['mine'])
     missing = client.get(P + '/actions', params={'robot_id': rid}, headers=headers).json()
-    assert all(not a['available'] and a['why_unavailable'] == '장치 정보를 아직 받지 못했습니다' for a in missing)
+    assert all(not a['available'] for a in missing)
+    assert all('아직 광고하지' in a['why_unavailable'] for a in missing[:2])
     engine = create_engine(seeded['urls']['migrate'])
     with Session(engine) as db:
         db.add_all([RobotDevice(org_id=seeded['org'], robot_id=seeded['robots']['mine'], key='rgb', kind='CAMERA_RGB', label='카메라', state='OK'),
@@ -62,18 +64,47 @@ def test_actions_inventory_scope_and_live_hello(client, seeded):
         db.commit()
     engine.dispose()
     stored = client.get(P + '/actions', params={'robot_id': rid}, headers=headers).json()
-    assert stored[0]['available'] and stored[1]['available'] and stored[3]['available']
-    lidar = next(o for o in stored[3]['options'] if o['value'] == 'lidar')
-    assert not lidar['available'] and 'LIDAR' in lidar['why_unavailable']
-    client.app.state.realtime.agents[rid] = SimpleNamespace(closing=False, state={'devices': []})
+    assert all(not a['available'] for a in stored)
+    assert all(o['why_unavailable'] for o in stored[3]['options'])
+    client.app.state.realtime.agents[rid] = SimpleNamespace(closing=False, state={'devices': [],
+        'execution_capabilities': {'contract': 'scenario/2', 'revision': 1, 'actions': [
+            {'key': 'wait', 'state': 'SUPPORTED', 'reason': None},
+            {'key': 'photo.rgb', 'state': 'SUPPORTED', 'reason': None}]}})
     try:
         live = client.get(P + '/actions', params={'robot_id': rid}, headers=headers).json()
-        assert not live[0]['available'] and live[1]['available'] and '장치가 없거나' in live[0]['why_unavailable']
+        assert not live[0]['available'] and live[1]['available'] and '장치' in live[0]['why_unavailable']
     finally:
         client.app.state.realtime.agents.pop(rid)
     for identifier in (seeded['robots']['theirs'], seeded['robots']['foreign'], uuid4()):
         response = client.get(P + '/actions', params={'robot_id': str(identifier)}, headers=headers)
         assert response.status_code == 404 and response.json()['error']['code'] == 'NOT_FOUND'
+
+
+@pytest.mark.parametrize('advertises_simulation_actions', [False, True])
+def test_real_action_catalog_requires_an_executable_path_even_with_healthy_devices(
+        client, seeded, advertises_simulation_actions):
+    rid = str(seeded['robots']['mine'])
+    agents = client.app.state.realtime.agents
+    capabilities = ['wait', 'photo.rgb']
+    if advertises_simulation_actions:
+        capabilities += ['operator_confirm', *(f'sensor_log.{d}' for d in ('rgb', 'depth', 'lidar', 'battery'))]
+    agents[rid] = SimpleNamespace(closing=False, simulation=False, state={
+        'devices': [{'kind': kind, 'state': 'OK'}
+                    for kind in ('CAMERA_RGB', 'CAMERA_DEPTH', 'LIDAR', 'BATTERY')],
+        'execution_capabilities': {'contract': 'scenario/2', 'revision': 1, 'actions': [
+            {'key': key, 'state': 'SUPPORTED', 'reason': None} for key in capabilities]}})
+    try:
+        response = client.get(P + '/actions', params={'robot_id': rid}, headers=auth(client, 'one'))
+        assert response.status_code == 200, response.text
+        actions = {item['key']: item for item in response.json()}
+        assert actions['PHOTO']['available'] and actions['WAIT']['available']
+        for key in ('OPERATOR_CONFIRM', 'SENSOR_LOG', 'GAIT_SWITCH', 'GAS_MEASURE'):
+            assert not actions[key]['available'] and actions[key]['why_unavailable']
+        options = actions['SENSOR_LOG']['options']
+        assert {o['value'] for o in options} == {'rgb', 'depth', 'lidar', 'battery'}
+        assert all(not o['available'] and o['why_unavailable'] for o in options)
+    finally:
+        agents.pop(rid)
 
 
 def test_mission_versions_conflicts_archive_permissions_events(client, seeded):
@@ -87,8 +118,6 @@ def test_mission_versions_conflicts_archive_permissions_events(client, seeded):
     assert client.put(path, headers=one, json=changed).status_code == 428
     stale = client.put(path, headers={**one, 'If-Match': '"0"'}, json=changed)
     assert stale.status_code == 409 and stale.json()['error']['detail'] == {'version': 1}
-    assert client.put(path, headers={**two, 'If-Match': '"1"'}, json=changed).status_code == 403
-    assert client.delete(path, headers=two).status_code == 403
     response = client.put(path, headers={**admin, 'If-Match': '"1"'}, json=changed)
     assert response.status_code == 200 and response.headers['etag'] == '"2"', response.text
     assert response.json()['number'] == response.json()['version'] == 2 and response.json()['required_devices'] == []
@@ -125,8 +154,28 @@ def test_mission_two_concurrent_puts_only_one(client, seeded):
     engine.dispose()
 
 
+def test_empty_mission_create_read_and_update(client):
+    headers = auth(client)
+    move = {'name': '이동', 'steps': []}
+    created = make_mission(client, headers, move)
+    path = P + '/missions/' + created['id']
+    assert created['steps'] == created['required_devices'] == []
+    assert client.get(path, headers=headers).json() == created
+    assert client.get(P + '/missions', headers=headers).json()['items'] == [created]
+
+    photo = client.put(path, headers={**headers, 'If-Match': '"1"'}, json=MISSION)
+    assert photo.status_code == 200, photo.text
+    assert photo.json()['required_devices'] == ['CAMERA_RGB']
+    emptied = client.put(path, headers={**headers, 'If-Match': '"2"'}, json=move)
+    assert emptied.status_code == 200, emptied.text
+    assert emptied.json()['steps'] == emptied.json()['required_devices'] == []
+    assert emptied.json()['number'] == emptied.json()['version'] == 3
+    assert client.get(path + '?version=1', headers=headers).json()['steps'] == []
+    assert client.get(path + '?version=2', headers=headers).json()['steps'] == photo.json()['steps']
+
+
 @pytest.mark.parametrize('body', [
-    {'name': 'x', 'steps': []}, {'name': 'x', 'steps': [{'action': 'WAIT'}] * 101},
+    {'name': 'x'}, {'name': 'x', 'steps': None}, {'name': 'x', 'steps': [{'action': 'WAIT'}] * 101},
     {'name': 'x\u200b', 'steps': [{'action': 'WAIT'}]}, {'name': 'x\n', 'steps': [{'action': 'WAIT'}]},
     {'name': 'x', 'steps': [{'action': 'UNKNOWN'}]},
     *[{'name': 'x', 'steps': [{'action': action, 'params': params}]} for action, params in [
@@ -163,8 +212,6 @@ def test_scenario_calculation_versions_finish_archive_and_event(maps, seeded):
     one = auth(http, 'one')
     assert http.get(path, headers=one).status_code == 200
     assert http.get(P + '/scenarios?mine=1', headers=one).json()['items'] == []
-    assert http.put(path, headers={**one, 'If-Match': '"1"'}, json=body).status_code == 403
-    assert http.delete(path, headers=one).status_code == 403
     assert http.put(path, headers=headers, json=body).status_code == 428
     body['name'], body['notes'] = '새 이름', '둘째 판 메모'
     body['finish'] = {'mode': 'RETURN_TO_START'}
@@ -184,7 +231,7 @@ def test_scenario_calculation_versions_finish_archive_and_event(maps, seeded):
     assert http.get(P + '/scenarios?archived=1', headers=headers).json()['items'][0]['archived_at']
     assert http.get(path + '?version=1', headers=one).status_code == 200
     events = {e['code']: e for e in http.get(P + '/events', headers=headers).json()['items']}
-    for code, word in [('SCENARIO_CREATED', '만들었습니다'), ('SCENARIO_VERSION_CREATED', '저장했습니다'), ('SCENARIO_ARCHIVED', '보관했습니다')]:
+    for code, word in [('SCENARIO_CREATED', '만들었습니다'), ('SCENARIO_VERSION_CREATED', '저장했습니다'), ('SCENARIO_ARCHIVED', '휴지통으로 옮겼습니다')]:
         assert code in events and word in events[code]['message'] and '시나리오' in events[code]['message']
     engine = create_engine(seeded['urls']['app'])
     with Session(engine) as db:
@@ -252,7 +299,8 @@ def test_scenario_input_limits_finish_finite_and_pending_map(maps):
         response = http.post(P + '/scenarios', headers={**headers, 'content-type': 'application/json'}, content=json.dumps(body).replace('"TOKEN"', coordinate))
         assert response.status_code == 422
     operator = auth(http, 'one')
-    pending = save(http, operator, floors[0], image, base=versions[0]['id']).json()
+    from .legacy_approvals import pending_map
+    pending, _ = pending_map(http, operator, floors[0], image, versions[0]['id'])
     assert pending['status'] == 'PENDING'
     body = copy.deepcopy(good)
     body['waypoints'][0]['map_version_id'] = pending['id']

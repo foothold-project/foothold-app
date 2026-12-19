@@ -1,0 +1,71 @@
+{
+  "$id": "fh-app/1/ScreenGiveResult",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "넘겨주기 결과 (쥔 사람 · 받는 사람 두 연결). ACCEPTED 는 넘김 시작 (그 뒤 lease 프레임 · 정지 확인 실패는 lease.result).\nPENDING: 쥔 사람에게만, 창이 열렸음 (to · expires_at).",
+  "properties": {
+    "expires_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Expires At"
+    },
+    "offer_id": {
+      "format": "uuid",
+      "title": "Offer Id",
+      "type": "string"
+    },
+    "result": {
+      "enum": [
+        "PENDING",
+        "ACCEPTED",
+        "DECLINED",
+        "TIMEOUT",
+        "CANCELED"
+      ],
+      "title": "Result",
+      "type": "string"
+    },
+    "robot": {
+      "format": "uuid",
+      "title": "Robot",
+      "type": "string"
+    },
+    "t": {
+      "const": "lease.give.result",
+      "default": "lease.give.result",
+      "title": "T",
+      "type": "string"
+    },
+    "to": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "To"
+    }
+  },
+  "required": [
+    "t",
+    "robot",
+    "offer_id",
+    "result"
+  ],
+  "title": "ScreenGiveResult",
+  "type": "object"
+}

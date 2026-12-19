@@ -21,6 +21,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 앱 열기 QR(wifilink-1202): foothold://link#<코드>.<키>. 조각은 화면 location.hash 로만 넘긴다 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="foothold" android:host="link" />
+            </intent-filter>
 
         </activity>
 
@@ -38,9 +45,18 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- 주변 관문 검색 전 Wi-Fi·이더넷 망 유무 확인(일반 권한, 창 없음). NSD 자체는 시스템 프로세스가 하므로 멀티캐스트 락 권한은 넣지 않음 -->
+    <!-- 주변 로봇 찾기(10-28): BLE 스캔만(연결·쓰기 0). 12 이상은 위치로 쓰지 않음, 11 이하는 BLE 스캔에 위치 권한이 필요해서 그 판에서만 -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <!-- 현장 Wi-Fi 목록(wifi-scan a1e2924d): Android 에서 망 찾기 결과를 읽는 데 필요한 위치 권한 -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- Wi-Fi 망 찾기(Go2 핫스팟은 인터넷이 없어 기본 망이 아닐 수 있음) — 설치 때 허용되는 일반 권한 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- QR 주소 스캔: 화면(WebView getUserMedia)이 카메라를 쓰면 Capacitor 브리지가 이 권한을 런타임에 묻는다. 거절 = 화면이 붙여넣기로. 카메라 없는 기기도 설치되게 required=false -->
-    <uses-permission android:name="android.permission.CAMERA" />
-    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
 </manifest>

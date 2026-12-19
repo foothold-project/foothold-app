@@ -1,0 +1,11 @@
+# 깨움을 놓친 경우 (작업기가 도는 중 .queue 변경 · 재부팅) 의 안전망. 큐가 비어 있으면 바로 끝난다.
+[Unit]
+Description=Periodic Foothold SLAM queue check
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+Unit=foothold-slam-worker.service
+
+[Install]
+WantedBy=timers.target

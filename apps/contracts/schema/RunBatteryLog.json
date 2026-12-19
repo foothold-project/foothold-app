@@ -1,0 +1,72 @@
+{
+  "$defs": {
+    "RunBatterySample": {
+      "additionalProperties": false,
+      "properties": {
+        "elapsed_s": {
+          "maximum": 3600,
+          "minimum": 0,
+          "title": "Elapsed S",
+          "type": "number"
+        },
+        "soc": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Soc",
+          "type": "number"
+        }
+      },
+      "required": [
+        "elapsed_s",
+        "soc"
+      ],
+      "title": "RunBatterySample",
+      "type": "object"
+    }
+  },
+  "$id": "fh-app/1/RunBatteryLog",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "log_id": {
+      "format": "uuid",
+      "title": "Log Id",
+      "type": "string"
+    },
+    "run_id": {
+      "format": "uuid",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "samples": {
+      "items": {
+        "$ref": "#/$defs/RunBatterySample"
+      },
+      "maxItems": 60,
+      "minItems": 1,
+      "title": "Samples",
+      "type": "array"
+    },
+    "step_idx": {
+      "maximum": 99,
+      "minimum": 0,
+      "title": "Step Idx",
+      "type": "integer"
+    },
+    "waypoint_idx": {
+      "maximum": 199,
+      "minimum": 0,
+      "title": "Waypoint Idx",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "log_id",
+    "run_id",
+    "waypoint_idx",
+    "step_idx",
+    "samples"
+  ],
+  "title": "RunBatteryLog",
+  "type": "object"
+}

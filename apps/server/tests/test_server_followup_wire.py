@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session as DBSession
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
-from apps.server.fh_server.models import User
+from apps.server.fh_server.models import Robot, User
 from .ws_process import server_process
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'agent'))
@@ -24,6 +24,8 @@ def test_s0_real_client_ping_cancel_first_unlock_and_twenty_cold_stops(seeded, t
     names = ['one', *[f's0-wire-{n}' for n in range(19)]]
     engine = create_engine(seeded['urls']['migrate'])
     with DBSession(engine) as db:
+        # This compound wire flow includes distinct-user control handoff.
+        db.get(Robot, seeded['robots']['mine']).simulation = True
         password = db.get(User, seeded['users']['one']).password_hash
         db.add_all([User(org_id=seeded['org'], username=name, display_name=name,
                         role='OPERATOR', password_hash=password) for name in names[1:]])
@@ -67,9 +69,9 @@ def test_s0_real_client_ping_cancel_first_unlock_and_twenty_cold_stops(seeded, t
                     # Unsubscribed screens must receive unsolicited UTC pings.
                     ping = await receive(requester, 'ping')
                     assert ping['t_server'].endswith('Z')
-                    created = await http.post('/api/v1/robots', headers=auth(admin), json={'name': 's0-immediate-sub'})
-                    assert created.status_code == 201
-                    ident = await send(requester, 'sub', proto='fh-rt/1', robots=[created.json()['robot']['id']], streams=['state'])
+                    from .pairing_helpers import paired_async
+                    created = await paired_async(http, auth(tokens[0]), name='s0-immediate-sub')
+                    ident = await send(requester, 'sub', proto='fh-rt/1', robots=[created['robot']['id']], streams=['state'])
                     assert (await receive(requester, 'reply', lambda m: m['id'] == ident))['ok']
                     ident = await send(holder, 'sub', proto='fh-rt/1', robots=[rid], streams=['state'])
                     assert (await receive(holder, 'reply', lambda m: m['id'] == ident))['ok']
@@ -86,12 +88,14 @@ def test_s0_real_client_ping_cancel_first_unlock_and_twenty_cold_stops(seeded, t
                     assert latest and latest['stop_gen'] is not None
                     ident = await send(holder, 'unlock', robot=rid, lease_id=grant['lease_id'], stop_gen=latest['stop_gen'])
                     assert (await receive(holder, 'reply', lambda m: m['id'] == ident))['ok']
-                    await send(requester, 'lease.request', proto='fh-rt/1', robot=rid)
-                    request = await receive(holder, 'lease.requested')
-                    await send(requester, 'lease.cancel', robot=rid)
-                    for ws in (holder, requester):
-                        result = await receive(ws, 'lease.result')
-                        assert result['result'] == 'CANCELED' and result['request_id'] == request['request_id']
+                    # 팀장 11/29 18:04: 남의 로봇 요청은 담당이 아닌 운영자 (two) 가 하고, 총괄 (requester 화면) 에게 간다.
+                    async with connect(server['base'] + '/api/v1/ws', additional_headers=auth(unrelated), proxy=None) as asker:
+                        await send(asker, 'lease.request', proto='fh-rt/1', robot=rid)
+                        request = await receive(requester, 'lease.requested')
+                        await send(asker, 'lease.cancel', robot=rid)
+                        for ws in (requester, asker):
+                            result = await receive(ws, 'lease.result')
+                            assert result['result'] == 'CANCELED' and result['request_id'] == request['request_id']
                     # Release the holder before STOP storm, preserving all safety paths.
                     await send(holder, 'lease.release', robot=rid)
                 tasks = [asyncio.create_task(http.post(f'/api/v1/robots/{rid}/stop', headers=auth(token))) for token in tokens]

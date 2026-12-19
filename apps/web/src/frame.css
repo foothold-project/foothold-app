@@ -13,12 +13,20 @@ button{cursor:pointer}
 .btn{height:44px;padding:0 16px;border:1px solid var(--line2);background:var(--panel2);border-radius:8px;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:14px}
 .btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .btn.pri[disabled]{background:var(--line);border-color:var(--line);color:var(--muted);cursor:not-allowed}
+/* 되돌릴 수 없는 확인(완전 삭제·로봇 삭제·계정 지우기): 저장 청록과 구분. 테두리형이라 채움 STOP 과도 다름 */
+.btn.bad{border-color:var(--bad);color:var(--bad);background:var(--bad-bg)}
+.btn.bad[disabled]{opacity:.5;cursor:not-allowed}
+/* 링크 단추 <a class="btn"> 를 <button class="btn"> 과 같게(11-09): 기본 파랑·방문색·밑줄 없애고 44px 를 테두리 포함으로.
+   pri 는 .mx a.btn(mapscen.css, 0,2,1)보다 세게 잡아 글자색을 단추와 같은 on-accent 로 */
+a.btn{color:inherit;text-decoration:none;box-sizing:border-box}
+.fh a.btn.pri{color:var(--on-accent)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px}
 .lbl{font-size:12px;color:var(--muted)}
-.nav{display:flex;flex-direction:column;align-items:center;gap:4px;width:64px;padding:10px 0;border-radius:8px;font-size:11px;color:var(--muted);text-decoration:none}
-.nav:hover{color:var(--text);background:var(--panel2)}
-.nav.cur{color:var(--text);background:var(--acc-bg)}
-.nav.cur svg{color:var(--accent)}
+.fh-nav .nav{display:flex;flex-direction:column;align-items:center;gap:4px;width:64px;padding:10px 0;border-radius:8px;font-size:11px;color:var(--muted);text-decoration:none}
+.fh-nav .nav:hover{color:var(--text);background:var(--panel2)}
+.fh-nav .nav.cur{color:var(--text);background:var(--acc-bg)}
+.fh-nav .nav.cur svg{color:var(--accent)}
+button.nav{border:0;background:none;font-family:inherit;white-space:nowrap;cursor:pointer}   /* PC 메뉴 «화면 밝기» 단추(11-02)를 링크와 같은 모양으로 */
 .tabb{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:52px;font-size:11px;color:var(--muted);text-decoration:none}
 .tabb.cur{color:var(--accent);font-weight:600}
 .lv-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text)}
@@ -47,7 +55,8 @@ button{cursor:pointer}
 .fh-band{display:flex;flex-direction:column;gap:4px;padding:10px 16px;border-bottom:1px solid var(--bad);background:var(--bad-bg);font-size:14px}
 .fh-band:empty{display:none}
 .fh-body{flex:1;display:flex;min-height:0}
-.fh-nav{flex:0 0 76px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 6px;box-sizing:border-box;border-right:1px solid var(--line);background:var(--panel)}
+.fh-nav{flex:0 0 76px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 0;box-sizing:border-box;border-right:1px solid var(--line);background:var(--panel)}
+.fh-nav>.nav{max-width:100%}   /* 76 폭에서 선 1·항목 64 는 가운데 정렬로 좌우 여백이 남음(옆 패딩을 두면 77 로 넘쳐 가로 스크롤). 낮은 창의 세로 막대만큼은 항목이 줄어듦 */
 .fh .nav{min-height:44px;font-size:14px;position:relative}
 .fh-badge{position:absolute;top:4px;right:6px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:700;line-height:18px;text-align:center}
 .fh-main{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:16px;padding:16px;align-content:flex-start;box-sizing:border-box}
@@ -58,38 +67,235 @@ button{cursor:pointer}
 .fh-list button{width:100%;min-height:44px;display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);text-align:left;font-size:14px}
 .fh-list.robots button{flex-wrap:wrap;row-gap:4px}.fh-list.robots button>*{white-space:nowrap}   /* 좁으면 낱말을 꺾지 않고 뒤 칸(담당·마지막 수신)을 둘째 줄로 */
 .fh-list button[aria-pressed="true"]{border-color:var(--accent);background:var(--acc-bg)}
+.fh-row>.btn:not(.pri,.bad)[aria-pressed="true"]{border-color:var(--accent);background:var(--acc-bg)}   /* 고른 로봇·층(운영자 화면 — 고른 로봇이 STOP 대상). 채움·위험 단추는 제 색 유지(흰 글자+옅은 바탕 대비 1.2:1, Codex 검토) */
 .fh-main>.fh-kpi{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:24px;padding:14px 16px}
 .fh-kpi div{display:flex;align-items:baseline;gap:8px;font-size:14px}
 .fh-kpi b{font-size:24px;font-variant-numeric:tabular-nums}
 .fh-kpi .bad b{color:var(--bad)}
 .fh-why{font-size:14px;color:var(--muted)}
-.fh-slot{min-height:160px;display:grid;place-items:center;border:1px dashed var(--line2);border-radius:8px;color:var(--muted);font-size:14px}
-.fh.phone .fh-head{padding:6px 8px;gap:8px}
+/* 위쪽 safe-area(노치·상태 막대 — 전체화면·홈 화면 앱에서 생김, PR #114 r1)는 머리줄이 받는다: 머리줄 바탕은 노치 자리까지, STOP·단추는 그 아래.
+   틀(.fh)이 아니라 sticky 머리줄에 둬야 긴 화면을 내려도 머리줄이 노치 밑으로 들어가지 않는다 */
+.fh.phone .fh-head{padding:calc(6px + env(safe-area-inset-top,0px)) 8px 6px;gap:8px}
 .fh.phone .fh-head h1{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .fh.phone .fh-head>.btn{flex:0 1 auto;min-width:44px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 8px}   /* 좁은 폰: 제목·왼쪽 단추가 줄고 STOP(flex:none)은 그대로 */
 /* 400 px 이하 폰: 연결 상태는 점만(글은 화면 읽기용) — 연결 끊김·거부 글이 STOP 을 밀어내지 않게. 360 px 이하는 왼쪽 단추가 있으면 제목도 숨김(한 글자만 남지 않게) */
+/* 서버 끊김 · 거부(W159 · GATE 9e80e0c7): 폰 머리는 폭과 상관없이 빨간 점만 · 글은 아래 띠 한 줄(「서버 연결 끊김 · 정지는 리모컨으로」)이 말함(같은 말 두 곳 금지) */
+.fh.phone .fh-head .fh-dot.bad .fh-dot-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* 폰 서버 끊김 띠: 글과 「다시 연결」 을 한 줄로(.btn 이 블록이라 두 줄로 내려가 아래 스캔 칸을 밀던 것 · W159) */
+.fh.phone .fh-band>[data-link-band]{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+/* 폰 정지 접수 확인 못 함 줄(W173): 끊김 띠(「다시 연결」 .btn 44 px)와 같은 최소 높이 · 서버가 돌아와 이 줄로 바뀌어도 아래 스캔 칸 자리가 움직이지 않게 */
+.fh.phone .fh-band>[data-stop-group="unsure"]{display:flex;align-items:center;min-height:44px}
+/* 그 줄은 한 줄 고정(W174 · GATE 38df2ff0 844 두 줄): 칸이 모자라면 로봇 이름만 말줄임 · 현장 정지 안내 글과 글자 크기는 그대로 */
+.fh.phone .fh-band>[data-stop-group="unsure"]>span{display:flex;align-items:baseline;gap:.3em;white-space:nowrap;min-width:0}
+.fh.phone .fh-band>[data-stop-group="unsure"]>span>[translate="no"]{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* 폰 가로 알림 띠도 폰 알림처럼 위 밖에서 내려옴(팀장 11/29 02:41 · R35 · W180). 자리 잡는 transform(u1.app.css translateX(-50%))과 겹치지 않게 translate 로만 · 세로로만 움직여 옆 정지 · 로봇 칩과 겹침 없음.
+   비면 마지막 그림이 위로 올라가 사라짐(proto/toasts PhoneBand · isleLift) */
+.fh.phone .fh-band:not(:empty){animation:fh-band-drop .32s cubic-bezier(.32,.72,0,1) backwards}
+@keyframes fh-band-drop{from{opacity:0;translate:0 calc(-100% - 24px)}to{opacity:1;translate:none}}
+@media (prefers-reduced-motion:reduce){.fh.phone .fh-band:not(:empty){animation:none}}
 @media (max-width:400px){.fh.phone .fh-dot-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 @media (max-width:360px){.fh.phone .fh-head:has(>.btn) h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 .fh.phone .fh-main{padding:8px;gap:8px}
-.fh button[disabled]{cursor:not-allowed}
-.fh .btn:not(.pri)[disabled],.fh-list button[disabled]{opacity:.55}
+/* 아이폰 Safari(10-22 실폰): 가로에서 글자 자동 확대 끔, 두 번 눌러 확대 끔(조이스틱은 touch-action:none 그대로), 틀 밖으로 삐진 것이 페이지 폭을 넓히지 않게 자름.
+   viewport-fit=cover 라 노치·홈 막대 자리(safe-area)만큼 틀 안쪽을 비운다 — STOP·조이스틱이 그 아래로 가지 않게 */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.fh.phone{box-sizing:border-box;padding:0 env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);overflow-x:clip;touch-action:manipulation}
+.fh button[disabled],.fh button[aria-disabled="true"]{cursor:not-allowed}
+.fh .btn:not(.pri)[disabled],.fh .btn:not(.pri)[aria-disabled="true"],.fh-list button[disabled]{opacity:.55}
 .fh-main:not(:has([aria-describedby="fh-soon"])) #fh-soon{display:none}   /* 준비 중 단추가 없는 탭에서는 숨김 */
+/* PC 는 창 높이 틀: 머리줄·띠·왼쪽 메뉴는 늘 보이고 본문만 스크롤 — 긴 화면에서도 «설정»이 첫 화면 안에. 낮은 창이면 메뉴도 스크롤 */
+.fh[data-layout="pc"]{height:100vh}
+.fh[data-layout="pc"] .fh-nav,.fh[data-layout="pc"] .fh-main{overflow-y:auto}
+/* 좁은 칸의 긴 글(결재 목록 미리보기·최근 사건 문장): 12em 보다 좁아지면 4~5자씩 꺾지 않고 다음 줄 전체로 */
+.fh-wide{flex:1 1 12em;min-width:0;overflow-wrap:anywhere}
+.fh-list button:has(>.fh-wide){flex-wrap:wrap}
+/* 체크박스·라디오(10-23): 브라우저 기본 파랑 대신 브랜드 강조색. 어두운 틀에서는 빈 칸도 어두운 바탕으로(color-scheme), 포커스 링은 입력칸(.inp)과 같은 강조색 */
+.fh input:is([type="checkbox"],[type="radio"]){width:20px;height:20px;margin:0;accent-color:var(--accent)}
+.fh:not(.light) input:is([type="checkbox"],[type="radio"]){color-scheme:dark}
+.fh input:is([type="checkbox"],[type="radio"]):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 /* 3부 — 서버 연결(로그인·조직 기준값). .inp 는 원본 로그인 화면(ui/src/screens/PcLogin.view.tsx CSS) 값 그대로 */
 .inp{height:48px;padding:0 14px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);font-size:15px;box-sizing:border-box;width:100%}
 .inp:focus{outline:2px solid var(--accent);outline-offset:1px}
 .inp[readonly]{color:var(--muted)}
+.inp[aria-invalid="true"]{border-color:var(--bad)}
 .fh-me{font-size:14px;white-space:nowrap}
-.fh-dev{margin:0;padding:6px 16px;border-bottom:1px dashed var(--line2);background:var(--panel2);color:var(--muted);font-size:12px;line-height:1.45}
 .fh-form{display:flex;flex-direction:column;gap:12px}
 .fh-field{display:flex;flex-direction:column;gap:6px;font-size:14px}
 .fh-msg{margin:0;font-size:14px;line-height:1.5;color:var(--bad)}
 .fh-msg.ok{color:var(--muted)}
+.fh-msg.warn{flex:1 1 100%;color:var(--warn)}   /* 저장 전 확인(바뀌는 값) — 오류 빨강과 구분 */
 .fh-login{flex:1;display:flex;align-items:center;justify-content:center;padding:48px 16px;box-sizing:border-box}
 .fh-login form{width:100%;max-width:400px;display:flex;flex-direction:column;gap:18px}
 .fh-login h2{margin:0;font-size:26px;font-weight:700}
 .fh-login .btn.pri{height:52px;font-size:16px}
 .fh-more{position:relative}
-.fh-more>summary{list-style:none;display:grid;place-items:center;min-width:44px;min-height:44px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);font-size:20px;cursor:pointer}
+.fh-more>summary{list-style:none;display:grid;place-items:center;min-width:44px;min-height:44px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);font-size:14px;font-weight:700;padding:0 12px;cursor:pointer}
 .fh-more>summary::-webkit-details-marker{display:none}
 .fh-more>.card{position:absolute;right:0;top:calc(100% + 6px);z-index:20;padding:8px;white-space:nowrap}
+.fh-more>.card{display:flex;flex-direction:column;gap:6px}
+.fh-more [data-full-tip]{margin:0;max-width:200px;white-space:normal}   /* 아이폰 «홈 화면에 추가» 안내 — 메뉴 폭을 늘리지 않게 꺾음 */
+/* 가로 폰 메뉴(W78 · 시안 밖): 로봇 연결 · 기록 · 설정 · 로그아웃이 다 남아 한 줄씩이면 390 높이를 넘어 정지 단추에 가린다 → 두 칸으로 접고, 그래도 넘치면 메뉴 안에서만 굴림 */
+@media (orientation: landscape) and (max-height: 500px) {
+  .fh.phone .fh-more>.card {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(128px, max-content));
+    max-height: calc(100dvh - 72px);
+    overflow-y: auto;
+  }
+  .fh.phone .fh-more>.card>:is(select, label, p, div) { grid-column: 1 / -1; }
+}
+/* 고르기 목록(.fh-sel, 10-26): 닫힌 칸은 .fh-user 값, 펼친 목록은 패널·선·강조 토큰으로(Chromium 135+ base-select).
+   다른 브라우저는 OS 목록 그대로 — 어두운 틀에서는 어두운 목록(color-scheme). 키보드(↑↓·Enter·Esc)·role(combobox/listbox)은 브라우저 기본 */
+.fh-sel,.fh-sel::picker(select){appearance:base-select}
+.fh:not(.light) .fh-sel{color-scheme:dark}
+.fh-sel{min-width:12em;padding:0 10px;display:flex;align-items:center;gap:8px;cursor:pointer}
+.fh-sel:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.fh-sel:disabled{opacity:.55;cursor:not-allowed}
+.fh-sel::picker-icon{color:var(--muted)}
+.fh-sel::picker(select){margin-top:4px;padding:4px;border:1px solid var(--line2);border-radius:8px;background:var(--panel);color:var(--text);box-shadow:var(--shadow)}
+.fh-sel option{min-height:44px;padding:0 10px;border-radius:6px;display:flex;align-items:center;gap:8px;font-size:14px}
+.fh-sel option:hover,.fh-sel option:focus{background:var(--line);outline:none}
+.fh-sel option:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.fh ::placeholder{color:var(--muted);opacity:1}   /* 브라우저 기본 #757575 는 어두움에서 3.6:1(11-11 audit) */
+.fh-sel option:checked{background:var(--acc-bg);font-weight:600}
+.fh-sel option::checkmark{color:var(--accent)}
+.fh-sel option:disabled{color:var(--muted);cursor:default}
+
+/* 4부 — 로봇 탭 배치(ROBOT-TAB 11-02 역할별, 03 §5.1). 카드는 줄 높이로 늘리지 않는다(지도 자료 없으면 작은 안내만).
+   운영 관리자(.fh-focus, 11-11 시안 fleet-ops-7a31): 고르기 → 머리·큰 상태 안내 → 왼쪽 로봇 관측·로봇 상태 | 오른쪽 조종 준비·현재 임무 → 다른 로봇. 끊기면 안내가 빨강으로 맨 앞, 지도는 회색(마지막 값).
+   총괄(.fh-fleet.admin): 지도 | 경보 → 표 목록, 서랍을 열면 오른쪽 칸(좁으면 위)에 상세 */
+.fh-main>.fh-focus{flex:1 1 100%;min-width:0;display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr);
+  grid-template-areas:"pick pick" "state state" "obs detail" "tele detail" "others others"}
+/* 오른쪽 칸이 관측·로봇 상태 두 줄을 걸치니 남는 높이는 로봇 상태 줄이 갖는다 */
+@media (min-width:900px){.fh-main>.fh-focus:not([data-summary]){grid-template-rows:auto auto auto 1fr auto}}
+.fh-focus[data-lost]{grid-template-areas:"state state" "pick pick" "obs detail" "tele detail" "others others"}
+.fh-focus>.fl-pick{grid-area:pick}.fh-focus>.fl-state{grid-area:state}.fh-focus>.fl-obs{grid-area:obs}.fh-focus>.fl-tele{grid-area:tele}.fh-focus>.fl-detail{grid-area:detail}.fh-focus>.fl-others{grid-area:others}
+.fh-main>.fh-focus[data-summary]{grid-template-areas:"pick pick" "state state" "detail detail" "others others"}
+/* 머리: 이름(크게)·실기·담당 | «로봇 설정» */
+.fl-state{display:flex;flex-direction:column;gap:16px;min-width:0}
+.fl-top{display:flex;align-items:flex-start;gap:12px}.fl-title{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.fl-title h2{margin:0;font-size:24px;letter-spacing:-.01em;overflow-wrap:anywhere}.fl-title b{color:var(--text);font-weight:600}
+.fl-tag{padding:1px 6px;border-radius:4px;background:var(--panel2)}
+.btn.fl-ghost{background:transparent;border-color:transparent}.btn.fl-ghost:hover{border-color:var(--line2)}
+/* 큰 상태 안내: 기호·제목·한 줄 설명 | 연결 방법·조종 화면 열기 → 상태 한 줄(위 선으로 나눔) */
+.fl-status{padding:0;gap:0}.fl-status.bad{border-color:var(--bad)}
+.fl-lead{display:flex;align-items:center;gap:12px;padding:16px 18px;flex-wrap:wrap}.fl-lead h3{margin:0 0 2px;font-size:17px}
+.fl-acts{flex:none}
+.fl-sym{flex:none;width:40px;height:40px;display:grid;place-items:center;border-radius:10px;background:var(--panel2);color:var(--muted)}
+.fl-sym[data-tone="ok"]{background:var(--acc-bg);color:var(--accent)}.fl-sym[data-tone="bad"]{background:var(--bad-bg);color:var(--bad)}
+.fl-status>.fl-facts{border-top:1px solid var(--line);padding:12px 18px 14px}
+.fl-lostnote{margin:0 18px 14px;padding:8px 10px;border-radius:6px;background:var(--bad-bg)}
+/* 로봇 관측: 지도·카메라·라이다 보기(밑줄 표시) */
+.fl-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:0 -14px;padding:0 14px}
+.fl-tabs>button{min-height:44px;padding:0 10px;border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);font:inherit;font-size:14px;cursor:pointer}
+.fl-tabs>button[aria-pressed="true"]{color:var(--text);font-weight:600;border-bottom-color:var(--accent)}
+.fl-tabs>button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.fl-map{display:flex;flex-direction:column;gap:8px;min-width:0}.fl-nosig{padding:24px 0;text-align:center}
+/* 끊기면 지도(마지막 위치)만 회색 — 서버 조종 패널(STOP·확인창)·관리 단추는 흐리지 않는다(filter 는 fixed 확인창의 기준도 바꿈) */
+.fh-focus[data-lost] .fl-obs .fl-map{filter:grayscale(1);opacity:.72}
+/* 로봇 상태: 배터리 · 본체 자세 · 현재 위치 세 칸(위아래 선) */
+.fl-tele{display:flex;flex-direction:column;gap:8px;min-width:0}.fl-tele h2{margin:0;font-size:15px}
+.fl-tele-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding:14px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.fl-tele-cell{display:flex;flex-direction:column;gap:4px;min-width:0}.fl-tele-cell>b{font-size:19px;font-weight:600;overflow-wrap:anywhere}
+.fl-tele[data-stale] .fl-tele-cell>b{color:var(--muted)}
+/* 조종 준비: 번호 단계(끝난 단계 ✓) + 허용되면 서버 경유 패널 */
+.fl-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.fl-step{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;padding-bottom:16px;position:relative}.fl-step:last-child{padding-bottom:0}
+.fl-step:not(:last-child)::after{content:"";position:absolute;left:11px;top:28px;bottom:4px;width:1px;background:var(--line)}
+.fl-mark{width:22px;height:22px;border:1px solid var(--line2);border-radius:50%;display:grid;place-items:center;font-size:12px;color:var(--muted);background:var(--panel)}
+.fl-step.done .fl-mark{border-color:transparent;background:var(--acc-bg);color:var(--accent)}.fl-step.cur .fl-mark{border-color:var(--accent);color:var(--accent)}
+.fl-step h3{margin:0 0 2px;font-size:14px;font-weight:600}.btn.fl-small{height:36px;margin-top:8px;padding:0 10px;font-size:13px}
+/* 화면 위 창(로봇 설정·연결 방법): 머리줄(STOP) 아래에 뜨고 바깥을 막지 않는다 */
+.fl-sheet{position:fixed;z-index:9;top:72px;left:50%;transform:translateX(-50%);width:min(480px,calc(100% - 32px));max-height:calc(100vh - 96px);overflow:auto;box-sizing:border-box;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);box-shadow:var(--shadow,0 6px 24px rgba(0,0,0,.4))}
+.fl-sheet[hidden]{display:none}.fl-sheet:focus{outline:none}
+.fl-sheet-head{padding:12px 16px 12px 20px;border-bottom:1px solid var(--line)}.fl-sheet-head h2{margin:0;font-size:16px}
+.fl-sheet-body{padding:16px 20px 20px}
+.fl-guide{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:12px}.fl-guide li{display:flex;flex-direction:column;gap:2px}
+/* 상태 한 줄: 라벨(작게) 위 · 값 아래, 값 크기 하나 */
+.fl-facts{display:flex;flex-wrap:wrap;gap:10px 28px}
+.fl-fact{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;font-size:14px}
+/* 상세 한 줄: 라벨 칸 너비 하나(«넘어짐 추정»도 들어감), 값 14px · 한국어는 낱말 단위로 줄바꿈 */
+.fh-line{font-size:14px;word-break:keep-all;align-items:baseline}.fh-line>.lbl:first-child{flex:0 0 76px}
+.fl-screens{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}
+.fl-screen{position:relative;aspect-ratio:16/9;border-radius:8px;overflow:hidden}
+.fl-pick .btn{gap:6px}
+.fh-main>.fh-fleet{flex:1 1 100%;min-width:0;display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr) minmax(260px,340px);grid-template-areas:"map alerts" "list list"}
+.fh-fleet>.fl-list{grid-area:list}.fh-fleet>.fl-detail{grid-area:detail}.fh-fleet>.fl-map{grid-area:map}.fh-fleet>.fl-alerts{grid-area:alerts}
+.fh-main>.fh-fleet.open{grid-template-columns:minmax(0,1fr) minmax(340px,400px);grid-template-areas:"map detail" "alerts detail" "list detail"}
+.fh-fleet.open>.fl-detail{position:sticky;top:0;max-height:calc(100vh - 120px);overflow-y:auto}
+/* 상세 + «실기 보기» 한 칸(TAB-SPLIT 11-10) — 격자 자리는 바깥 .fl-side 가 갖는다 */
+.fl-side{display:flex;flex-direction:column;gap:16px;min-width:0}
+.fh-list.robots button.fl-row,.fl-head{display:grid;grid-template-columns:minmax(150px,1.4fr) minmax(80px,1fr) minmax(90px,1fr) 56px minmax(110px,1.4fr) minmax(130px,1fr);gap:10px;align-items:center}
+.fh-list.robots .fl-row>span{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;white-space:normal}
+.fl-head{padding:0 11px;font-size:12px;color:var(--muted)}
+@media (max-width:899.98px){
+  .fh-main>.fh-focus,.fh-focus[data-lost]{grid-template-columns:minmax(0,1fr);grid-template-areas:"state" "pick" "detail" "obs" "tele" "others"}
+  .fl-tele-grid{grid-template-columns:minmax(0,1fr)}
+  .fh-main>.fh-focus[data-summary]{grid-template-areas:"pick" "state" "detail" "others"}
+  .fh-main>.fh-fleet,.fh-main>.fh-fleet.open{grid-template-columns:minmax(0,1fr);grid-template-areas:"detail" "map" "alerts" "list"}
+  .fh-fleet.open>.fl-detail{position:static;max-height:none}
+  .fh-list.robots button.fl-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.fh-fleet .fl-head{display:none}
+}
+/* 서랍을 연 좁은 PC(1280@125% 등): 표 칸을 세 칸 두 줄로 — 가로로 넘치지 않게 */
+@media (max-width:1399.98px){.fh-fleet.open .fh-list.robots button.fl-row{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr)}.fh-fleet.open .fl-head{display:none}}
+.fh-fold>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-size:14px;color:var(--muted)}
+.fh-fold>summary::-webkit-details-marker{display:none}.fh-fold>summary::before{content:'▸';width:1em}.fh-fold[open]>summary::before{content:'▾'}
+.fh-fold[open]>summary{color:var(--text)}
+.fh-fold{display:flex;flex-direction:column;gap:8px}
+
+/* 시뮬 작은 창(simdrive.tsx SimPip, RB-SIM-PIP 11-11): 앱 틀 위(조종 화면 밖 — drive.css 는 무대 안 배치만)에 화면 왼쪽 아래로 떠서 아래 화면을 그대로 쓴다. 세로 폰은 조이스틱(아래 12+120)·아래 단추 줄(144~)보다 위,
+   작은 지도(오른쪽)와 떨어진 왼쪽 — 머리줄(끝내기·STOP)은 위라 닿지 않는다. 가로 폰은 왼쪽 조이스틱(12+88) 오른쪽 아래. 판은 무대 바탕(#05080A — 밝은 화면 위에서도 비치지 않게)·단추는 .dv-menu 단추 값 그대로, 상태 줄을 끌어 옮긴다 */
+.dv-pip{position:fixed;left:calc(8px + env(safe-area-inset-left,0px));bottom:calc(250px + env(safe-area-inset-bottom,0px));z-index:3;width:200px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;padding:4px;border:1px solid rgba(230,235,239,.45);border-radius:10px;background:#05080A;color:#E6EBEF;box-shadow:var(--shadow)}
+.dv-pip-v{position:relative;aspect-ratio:16/9;border-radius:6px;overflow:hidden;background:#05080A}
+.dv-pip .dv-video{font-size:12px}.dv-pip .dv-video>span{padding:0 6px;line-height:1.3}
+.dv-pip-t{margin:0;padding:2px 6px;border-radius:6px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;touch-action:none;cursor:move}
+.dv-pip-t[data-tone="bad"]{box-shadow:inset 0 0 0 1px var(--bad)}
+.dv-pip-t[data-sim-pip-held]{font-size:12px;white-space:normal;cursor:auto}
+.dv-pip-row{display:flex;gap:4px}
+.dv-pip-row .btn{flex:1;min-width:0;min-height:44px;padding:0 4px;font-size:12px;background:rgba(8,11,14,.8);border-color:rgba(230,235,239,.45);color:#E6EBEF}
+.dv-pip-row .btn:disabled{opacity:.45}
+@media (orientation:portrait) and (max-height:700px){.dv-pip{bottom:calc(200px + env(safe-area-inset-bottom,0px))}}
+@media (max-height:480px){.dv-pip{left:calc(108px + env(safe-area-inset-left,0px));bottom:calc(8px + env(safe-area-inset-bottom,0px));width:168px}.dv-pip-row .btn{padding:0 2px;font-size:11px;white-space:nowrap;letter-spacing:-.02em}}
+
+/* 브라우저 시뮬 창(simwin.tsx, RB-WEBSIM-PIP 11-11): 가득 = 앱 위 전체(옛 페이지 이동과 같은 화면). 작은 창 = 왼쪽 아래 구석(주 메뉴 줄 옆 — 로봇 탭 실기 상세는 오른쪽에 열려 겹치지 않게), 머리줄(z 10 — STOP·로그아웃)·띄운 확인 칸(.fl-sheet 9)보다 아래라 가리지 않는다.
+   작은 창의 시뮬 칸은 크게 그려 --sw-k 배로 줄인다(기본 = 두 배로 그려 반 — 시뮬 화면 배치 그대로, 크기를 바꾸면 simwin.tsx 가 폭과 --sw-k 를 넣는다). 판·단추 값은 .dv-pip 와 같게.
+   크기 손잡이(.sw-z)는 창 모서리 안쪽(simwin.tsx 가 고른 모서리)의 ㄱ자 표시 */
+.sw{position:fixed;inset:0;z-index:50;margin:0;display:flex;flex-direction:column;background:#05080A;color:#E6EBEF}
+.sw-v{position:relative;flex:1;min-height:0;overflow:hidden}
+.sw-v>iframe{display:block;width:100%;height:100%;border:0}
+.sw[data-sim-win="small"]{inset:auto auto 16px 96px;z-index:8;width:min(360px,calc(100vw - 32px));box-sizing:border-box;gap:4px;padding:4px;border:1px solid rgba(230,235,239,.45);border-radius:10px;box-shadow:var(--shadow)}
+.sw[data-sim-win="small"]>.sw-v{flex:none;aspect-ratio:16/9;border-radius:6px}
+.sw[data-sim-win="small"]>.sw-v>iframe{width:calc(100% / var(--sw-k,.5));height:calc(100% / var(--sw-k,.5));transform:scale(var(--sw-k,.5));transform-origin:0 0}
+.sw-z{position:absolute;z-index:1;width:24px;height:24px;padding:0;border:0;background:none;touch-action:none;cursor:nwse-resize}
+.sw-z::after{content:"";position:absolute;inset:2px;border:0 solid rgba(230,235,239,.85)}
+.sw-z[data-sim-win-size^="t"]{top:0}.sw-z[data-sim-win-size^="b"]{bottom:0}.sw-z[data-sim-win-size$="r"]{right:0}.sw-z[data-sim-win-size$="l"]{left:0}
+.sw-z[data-sim-win-size^="t"]::after{border-top-width:3px}.sw-z[data-sim-win-size^="b"]::after{border-bottom-width:3px}.sw-z[data-sim-win-size$="r"]::after{border-right-width:3px}.sw-z[data-sim-win-size$="l"]::after{border-left-width:3px}
+.sw-z[data-sim-win-size="tr"],.sw-z[data-sim-win-size="bl"]{cursor:nesw-resize}
+.sw-t{margin:0;padding:2px 6px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;touch-action:none;cursor:move}
+.sw-row{display:flex;gap:4px}
+.sw-row .btn{flex:1;min-width:0;min-height:36px;padding:0 4px;font-size:13px;background:rgba(8,11,14,.8);border-color:rgba(230,235,239,.45);color:#E6EBEF}
+
+/* 새 로봇 추가 PC(pairing.tsx .pair-pc) — «설치 파일 받기 | 코드 넣기» 두 칸, 줄은 화면 끝까지 늘이지 않는다(11-12). 폰·앱은 한 줄 그대로 */
+.pair-cols{display:flex;flex-wrap:wrap;align-items:flex-start;gap:20px 40px}
+.pair-cols>*{flex:1 1 20rem;max-width:30rem}
+.pair-cols form.fh-row{align-items:flex-end}
+.pair-cols [data-pair-code]{width:9em;letter-spacing:.2em}
+.pair-pc .pair-one{max-width:30rem}
+/* 빈 화면(U11-04): 선 아이콘 · 제목 · 한 줄 까닭 · 다음 할 일 하나. 칸 가운데 */
+.fh-empty{align-items:center;justify-content:center;gap:10px;padding:40px 16px;text-align:center;flex-basis:100%}
+.fh-empty:not(.lv-card){display:flex;flex-direction:column}
+.fh-empty-ic{display:grid;place-items:center;width:72px;height:72px;border-radius:50%;border:1px solid var(--line);background:var(--acc-bg);color:var(--accent)}
+.fh-empty>h2{margin:4px 0 0;font-size:18px}
+.fh-empty>.lv-note{margin:0;max-width:48ch;text-wrap:balance;word-break:keep-all}
+.fh-empty>.fh-row{justify-content:center;margin-top:6px}
+/* 붙이기 단계 막대(U2-01): 세 칸 중 지난 · 지금 칸을 채움 + «n / 3» */
+.pair-steps{display:inline-flex;align-items:center;gap:4px;margin-left:10px}
+.pair-steps i{width:22px;height:4px;border-radius:2px;background:var(--line)}
+.pair-steps i[data-on]{background:var(--accent)}
+.pair-steps b{margin-left:6px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+/* 확인 칸(u2_2): 이름 · 값 두 줄 */
+.pair-check{display:grid;gap:6px;margin:0}
+.pair-check>div{display:flex;gap:12px;align-items:baseline}
+.pair-check dt{min-width:5em;color:var(--muted);font-size:13px}
+.pair-check dd{margin:0;font-weight:700;overflow-wrap:anywhere}

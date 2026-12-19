@@ -1,16 +1,294 @@
 {
   "$defs": {
+    "Go2ActionParams": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Enabled"
+        },
+        "level": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": -1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Level"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "minLength": 1,
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mode"
+        },
+        "pitch": {
+          "anyOf": [
+            {
+              "maximum": 0.5,
+              "minimum": -0.5,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pitch"
+        },
+        "roll": {
+          "anyOf": [
+            {
+              "maximum": 0.5,
+              "minimum": -0.5,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Roll"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "maximum": 0.5,
+              "minimum": -0.5,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaw"
+        }
+      },
+      "title": "Go2ActionParams",
+      "type": "object"
+    },
+    "ScreenAction": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "Damp",
+            "BalanceStand",
+            "StopMove",
+            "StandUp",
+            "StandDown",
+            "RecoveryStand",
+            "Euler",
+            "Sit",
+            "RiseSit",
+            "SpeedLevel",
+            "Hello",
+            "Stretch",
+            "Content",
+            "Dance1",
+            "Dance2",
+            "SwitchJoystick",
+            "Pose",
+            "Scrape",
+            "FrontFlip",
+            "FrontJump",
+            "FrontPounce",
+            "Heart",
+            "StaticWalk",
+            "TrotRun",
+            "EconomicGait",
+            "LeftFlip",
+            "BackFlip",
+            "HandStand",
+            "FreeWalk",
+            "FreeBound",
+            "FreeJump",
+            "FreeAvoid",
+            "ClassicWalk",
+            "WalkUpright",
+            "CrossStep",
+            "AutoRecoverySet",
+            "AutoRecoveryGet",
+            "SwitchAvoidMode",
+            "CheckMode",
+            "SelectMode",
+            "Greet"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "confirmed": {
+          "default": false,
+          "title": "Confirmed",
+          "type": "boolean"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "lease_id": {
+          "format": "uuid",
+          "title": "Lease Id",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/Go2ActionParams"
+        },
+        "proto": {
+          "const": "fh-rt/1",
+          "description": "첫 메시지는 필수, 후속은 생략 가능; null은 거부한다.",
+          "title": "Proto",
+          "type": "string"
+        },
+        "robot": {
+          "format": "uuid",
+          "title": "Robot",
+          "type": "string"
+        },
+        "t": {
+          "const": "action",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "id",
+        "robot",
+        "t",
+        "lease_id"
+      ],
+      "title": "ScreenAction",
+      "type": "object"
+    },
     "ScreenCmd": {
       "additionalProperties": false,
       "properties": {
         "axes": {
-          "items": {
-            "maximum": 1,
-            "minimum": -1,
-            "type": "number"
-          },
+          "anyOf": [
+            {
+              "items": {
+                "maximum": 1,
+                "minimum": -1,
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            {
+              "items": false,
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1.5,
+                  "minimum": -1.5,
+                  "type": "number"
+                },
+                {
+                  "maximum": 0.5,
+                  "minimum": -0.5,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1.2,
+                  "minimum": -1.2,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "enum": [
+                [
+                  -1.5,
+                  -1.0,
+                  0.0
+                ],
+                [
+                  -1.5,
+                  1.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  0.0,
+                  -2.5
+                ],
+                [
+                  0.0,
+                  0.0,
+                  2.5
+                ],
+                [
+                  1.5,
+                  -1.0,
+                  0.0
+                ],
+                [
+                  1.5,
+                  0.0,
+                  -2.5
+                ],
+                [
+                  1.5,
+                  0.0,
+                  2.5
+                ],
+                [
+                  1.5,
+                  1.0,
+                  0.0
+                ]
+              ],
+              "type": "array"
+            }
+          ],
           "maxItems": 3,
           "minItems": 3,
+          "prefixItems": [
+            {
+              "maximum": 1.5,
+              "minimum": -1.5,
+              "type": "number"
+            },
+            {
+              "maximum": 1.5,
+              "minimum": -1.5,
+              "type": "number"
+            },
+            {
+              "maximum": 2.5,
+              "minimum": -2.5,
+              "type": "number"
+            }
+          ],
           "title": "Axes",
           "type": "array"
         },
@@ -42,6 +320,23 @@
           "title": "Seq",
           "type": "integer"
         },
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "keyboard",
+                "joystick",
+                "mobile"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        },
         "t": {
           "const": "cmd",
           "title": "T",
@@ -59,9 +354,391 @@
       "title": "ScreenCmd",
       "type": "object"
     },
+    "ScreenGait": {
+      "additionalProperties": false,
+      "properties": {
+        "gait": {
+          "enum": [
+            "classic",
+            "sport",
+            "start",
+            "ame2"
+          ],
+          "title": "Gait",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "lease_id": {
+          "format": "uuid",
+          "title": "Lease Id",
+          "type": "string"
+        },
+        "proto": {
+          "const": "fh-rt/1",
+          "description": "첫 메시지는 필수, 후속은 생략 가능; null은 거부한다.",
+          "title": "Proto",
+          "type": "string"
+        },
+        "robot": {
+          "format": "uuid",
+          "title": "Robot",
+          "type": "string"
+        },
+        "t": {
+          "const": "gait",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "robot",
+        "t",
+        "lease_id",
+        "gait"
+      ],
+      "title": "ScreenGait",
+      "type": "object"
+    },
+    "ScreenGive": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "proto": {
+          "const": "fh-rt/1",
+          "description": "첫 메시지는 필수, 후속은 생략 가능; null은 거부한다.",
+          "title": "Proto",
+          "type": "string"
+        },
+        "robot": {
+          "format": "uuid",
+          "title": "Robot",
+          "type": "string"
+        },
+        "t": {
+          "const": "lease.give",
+          "title": "T",
+          "type": "string"
+        },
+        "to_client": {
+          "anyOf": [
+            {
+              "enum": [
+                "web",
+                "app"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "To Client"
+        },
+        "to_user": {
+          "format": "uuid",
+          "title": "To User",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "robot",
+        "t",
+        "to_user"
+      ],
+      "title": "ScreenGive",
+      "type": "object"
+    },
+    "ScreenGiveList": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "proto": {
+          "const": "fh-rt/1",
+          "description": "첫 메시지는 필수, 후속은 생략 가능; null은 거부한다.",
+          "title": "Proto",
+          "type": "string"
+        },
+        "robot": {
+          "format": "uuid",
+          "title": "Robot",
+          "type": "string"
+        },
+        "t": {
+          "const": "lease.give.list",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "robot",
+        "t"
+      ],
+      "title": "ScreenGiveList",
+      "type": "object"
+    },
+    "ScreenGiveRespond": {
+      "additionalProperties": false,
+      "properties": {
+        "accept": {
+          "title": "Accept",
+          "type": "boolean"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "offer_id": {
+          "format": "uuid",
+          "title": "Offer Id",
+          "type": "string"
+        },
+        "proto": {
+          "const": "fh-rt/1",
+          "description": "첫 메시지는 필수, 후속은 생략 가능; null은 거부한다.",
+          "title": "Proto",
+          "type": "string"
+        },
+        "robot": {
+          "format": "uuid",
+          "title": "Robot",
+          "type": "string"
+        },
+        "t": {
+          "const": "lease.give.respond",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "robot",
+        "t",
+        "offer_id",
+        "accept"
+      ],
+      "title": "ScreenGiveRespond",
+      "type": "object"
+    },
+    "ScreenGoal": {
+      "additionalProperties": false,
+      "properties": {
+        "append": {
+          "default": false,
+          "title": "Append",
+          "type": "boolean"
+        },
+        "floor_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Floor Id"
+        },
+        "frame": {
+          "enum": [
+            "map",
+            "odom"
+          ],
+          "title": "Frame",
+          "type": "string"
+        },
+        "goal_id": {
+          "format": "uuid",
+          "title": "Goal Id",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "lease_id": {
+          "format": "uuid",
+          "title": "Lease Id",
+          "type": "string"
+        },
+        "map_version_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Map Version Id"
+        },
+        "proto": {
+          "const": "fh-rt/1",
+          "description": "첫 메시지는 필수, 후속은 생략 가능; null은 거부한다.",
+          "title": "Proto",
+          "type": "string"
+        },
+        "robot": {
+          "format": "uuid",
+          "title": "Robot",
+          "type": "string"
+        },
+        "t": {
+          "const": "goal",
+          "title": "T",
+          "type": "string"
+        },
+        "x": {
+          "maximum": 10000,
+          "minimum": -10000,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 10000,
+          "minimum": -10000,
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "maximum": 6.283185307179586,
+              "minimum": -6.283185307179586,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaw"
+        },
+        "z": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": -10000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Z"
+        }
+      },
+      "required": [
+        "goal_id",
+        "frame",
+        "x",
+        "y",
+        "id",
+        "robot",
+        "t",
+        "lease_id"
+      ],
+      "title": "ScreenGoal",
+      "type": "object"
+    },
+    "ScreenGoalCancel": {
+      "additionalProperties": false,
+      "properties": {
+        "goal_id": {
+          "format": "uuid",
+          "title": "Goal Id",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "last": {
+          "default": false,
+          "title": "Last",
+          "type": "boolean"
+        },
+        "proto": {
+          "const": "fh-rt/1",
+          "description": "첫 메시지는 필수, 후속은 생략 가능; null은 거부한다.",
+          "title": "Proto",
+          "type": "string"
+        },
+        "robot": {
+          "format": "uuid",
+          "title": "Robot",
+          "type": "string"
+        },
+        "t": {
+          "const": "goal.cancel",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "robot",
+        "t",
+        "goal_id"
+      ],
+      "title": "ScreenGoalCancel",
+      "type": "object"
+    },
     "ScreenLease": {
       "additionalProperties": false,
       "properties": {
+        "duration": {
+          "anyOf": [
+            {
+              "enum": [
+                "URGENT",
+                "H1",
+                "TODAY",
+                "PERMANENT"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration"
+        },
+        "handover": {
+          "default": false,
+          "title": "Handover",
+          "type": "boolean"
+        },
         "id": {
           "maxLength": 128,
           "minLength": 1,
@@ -86,7 +763,9 @@
             "lease.release",
             "lease.cancel",
             "hidden",
-            "stop"
+            "stop",
+            "lease.recall",
+            "lease.return"
           ],
           "title": "T",
           "type": "string"
@@ -126,6 +805,55 @@
         "t"
       ],
       "title": "ScreenPing",
+      "type": "object"
+    },
+    "ScreenPosture": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "stand_up",
+            "stand_down"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "lease_id": {
+          "format": "uuid",
+          "title": "Lease Id",
+          "type": "string"
+        },
+        "proto": {
+          "const": "fh-rt/1",
+          "description": "첫 메시지는 필수, 후속은 생략 가능; null은 거부한다.",
+          "title": "Proto",
+          "type": "string"
+        },
+        "robot": {
+          "format": "uuid",
+          "title": "Robot",
+          "type": "string"
+        },
+        "t": {
+          "const": "posture",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "robot",
+        "t",
+        "lease_id",
+        "action"
+      ],
+      "title": "ScreenPosture",
       "type": "object"
     },
     "ScreenRespond": {
@@ -171,6 +899,181 @@
         "accept"
       ],
       "title": "ScreenRespond",
+      "type": "object"
+    },
+    "ScreenRunControl": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "lease_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Lease Id"
+        },
+        "op": {
+          "enum": [
+            "pause",
+            "resume",
+            "abort",
+            "return"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "proto": {
+          "const": "fh-rt/1",
+          "description": "첫 메시지는 필수, 후속은 생략 가능; null은 거부한다.",
+          "title": "Proto",
+          "type": "string"
+        },
+        "resume_from": {
+          "anyOf": [
+            {
+              "maximum": 200,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resume From"
+        },
+        "robot": {
+          "format": "uuid",
+          "title": "Robot",
+          "type": "string"
+        },
+        "run_id": {
+          "format": "uuid",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "screen_id": {
+          "format": "uuid",
+          "title": "Screen Id",
+          "type": "string"
+        },
+        "t": {
+          "const": "run.control",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "robot",
+        "t",
+        "run_id",
+        "screen_id",
+        "op"
+      ],
+      "title": "ScreenRunControl",
+      "type": "object"
+    },
+    "ScreenRunStart": {
+      "additionalProperties": false,
+      "properties": {
+        "assignment_id": {
+          "format": "uuid",
+          "title": "Assignment Id",
+          "type": "string"
+        },
+        "confirm_duplicate": {
+          "default": false,
+          "title": "Confirm Duplicate",
+          "type": "boolean"
+        },
+        "floor_id": {
+          "format": "uuid",
+          "title": "Floor Id",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "lease_id": {
+          "format": "uuid",
+          "title": "Lease Id",
+          "type": "string"
+        },
+        "map_version_id": {
+          "format": "uuid",
+          "title": "Map Version Id",
+          "type": "string"
+        },
+        "proto": {
+          "const": "fh-rt/1",
+          "description": "첫 메시지는 필수, 후속은 생략 가능; null은 거부한다.",
+          "title": "Proto",
+          "type": "string"
+        },
+        "robot": {
+          "format": "uuid",
+          "title": "Robot",
+          "type": "string"
+        },
+        "run_id": {
+          "format": "uuid",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "scenario_id": {
+          "format": "uuid",
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "scenario_version": {
+          "minimum": 1,
+          "title": "Scenario Version",
+          "type": "integer"
+        },
+        "screen_id": {
+          "format": "uuid",
+          "title": "Screen Id",
+          "type": "string"
+        },
+        "start_from_beginning": {
+          "default": false,
+          "title": "Start From Beginning",
+          "type": "boolean"
+        },
+        "t": {
+          "const": "run.start",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "robot",
+        "t",
+        "lease_id",
+        "run_id",
+        "screen_id",
+        "scenario_id",
+        "scenario_version",
+        "floor_id",
+        "map_version_id",
+        "assignment_id"
+      ],
+      "title": "ScreenRunStart",
       "type": "object"
     },
     "ScreenSub": {
@@ -278,14 +1181,26 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "discriminator": {
     "mapping": {
+      "action": "#/$defs/ScreenAction",
       "cmd": "#/$defs/ScreenCmd",
+      "gait": "#/$defs/ScreenGait",
+      "goal": "#/$defs/ScreenGoal",
+      "goal.cancel": "#/$defs/ScreenGoalCancel",
       "hidden": "#/$defs/ScreenLease",
       "lease.cancel": "#/$defs/ScreenLease",
+      "lease.give": "#/$defs/ScreenGive",
+      "lease.give.list": "#/$defs/ScreenGiveList",
+      "lease.give.respond": "#/$defs/ScreenGiveRespond",
+      "lease.recall": "#/$defs/ScreenLease",
       "lease.release": "#/$defs/ScreenLease",
       "lease.request": "#/$defs/ScreenLease",
       "lease.respond": "#/$defs/ScreenRespond",
+      "lease.return": "#/$defs/ScreenLease",
       "lease.take": "#/$defs/ScreenLease",
       "ping": "#/$defs/ScreenPing",
+      "posture": "#/$defs/ScreenPosture",
+      "run.control": "#/$defs/ScreenRunControl",
+      "run.start": "#/$defs/ScreenRunStart",
       "stop": "#/$defs/ScreenLease",
       "sub": "#/$defs/ScreenSub",
       "unlock": "#/$defs/ScreenUnlock"
@@ -303,6 +1218,15 @@
       "$ref": "#/$defs/ScreenRespond"
     },
     {
+      "$ref": "#/$defs/ScreenGiveList"
+    },
+    {
+      "$ref": "#/$defs/ScreenGive"
+    },
+    {
+      "$ref": "#/$defs/ScreenGiveRespond"
+    },
+    {
       "$ref": "#/$defs/ScreenCmd"
     },
     {
@@ -310,6 +1234,27 @@
     },
     {
       "$ref": "#/$defs/ScreenPing"
+    },
+    {
+      "$ref": "#/$defs/ScreenPosture"
+    },
+    {
+      "$ref": "#/$defs/ScreenAction"
+    },
+    {
+      "$ref": "#/$defs/ScreenGait"
+    },
+    {
+      "$ref": "#/$defs/ScreenRunStart"
+    },
+    {
+      "$ref": "#/$defs/ScreenRunControl"
+    },
+    {
+      "$ref": "#/$defs/ScreenGoal"
+    },
+    {
+      "$ref": "#/$defs/ScreenGoalCancel"
     }
   ]
 }

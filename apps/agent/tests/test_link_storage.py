@@ -103,7 +103,9 @@ def test_stop_and_watchdog_precede_gated_file_io(monkeypatch, stop_at):
     asyncio.run(check())
 
 
-def test_storage_pressure_reserves_unsent_history_and_never_auto_unlocks(monkeypatch):
+def test_storage_pressure_only_warns_and_keeps_motion_lock_and_lease(monkeypatch):
+    # 팀장 규칙 (STOP 은 앱 STOP · 음성 STOP 둘뿐) · Codex VERIFY-ECHO: 저장 장애는 경고 · 앱 알림만.
+    # 예전에는 물리 STOP · 세대 +2 잠금 · 조종권 놓기 · 연결 끊기였다. 입장 상한 (256) 은 그대로.
     async def check():
         import websockets.asyncio.client as ws_client
         clock, order = [0.0], []
@@ -123,38 +125,33 @@ def test_storage_pressure_reserves_unsent_history_and_never_auto_unlocks(monkeyp
                 pass
         monkeypatch.setattr(ws_client, 'connect', lambda *a, **k: Connection())
         network = None
+        moving, generation = s.core.out, s.core.stop_gen
         try:
             for n in range(63):
                 s._event('SERVER_LINK_LOST', number=255 + n)
             assert await asyncio.to_thread(entered.wait, 1)
-            assert s._messages.io.pending == 63 and not c.storage_blocked
+            assert s._messages.io.pending == 63 and not c.storage_warned
+            codes, event = [], s._event
+            s._event = lambda code, **data: codes.append(code) or event(code, **data)
             s._event('SERVER_LINK_LOST', number=318)
-            assert c.storage_blocked and s.core.latch and s.core.applied() == Z
-            assert not s.lease_confirmed and s.lease_id is None
-            assert any(x.kind == 'stop' for x in commands)
-            # Reserve covers a failed in-flight write and all 128 outbox frames.
+            assert c.storage_warned and not c.storage_blocked
+            assert not s.core.latch and s.core.stop_gen == generation and s.core.out == moving != Z
+            assert s.lease_confirmed and s.lease_id == 'old' and s.connected
+            assert not any(x.kind == 'stop' for x in commands)
+            assert codes.count('HISTORY_STORAGE_BLOCKED') == 1   # 앱 알림 사건 하나
+            # 입장이 닫혀도 넣는 쪽은 막히지 않고 (버린 수로 알림) 파일 일은 상한 안
             s.restore([{'t': 'event', 'code': 'SERVER_LINK_LOST', 'data': {'restored': n}} for n in range(129)])
-            pending = s._messages.io.pending
             for _ in range(1000):
-                c.on_robot_state({'episode': 10**400})  # declined while admission is closed
-            assert s._messages.io.pending == pending <= 256
-            assert len(s._messages.memory) <= 255
+                c.on_robot_state({'episode': 10**400})
+            assert s._messages.io.pending <= 256 and len(s._messages.memory) <= 255
+            assert not s.core.latch and s.core.stop_gen == generation
             network = asyncio.create_task(c._network())
             await asyncio.sleep(0)
-            assert not connected.is_set()
+            assert not connected.is_set()   # 새 연결은 저장이 다시 될 때까지 기다린다 (그대로)
             release.set()
             await asyncio.wait_for(connected.wait(), 3)
-            assert s.core.latch and s.core.applied() == Z and not s.lease_confirmed
-            assert not any(x.kind == 'unlock' or x.velocity != Z for x in commands)
-            # Recovery permits a new transport, never a motion/lease replay.
-            c._emit(s.connect())
-            c._emit(s.receive({'t': 'lease', 'lease_id': 'new', 'holder_type': 'USER'}))
-            c.on_robot_state(bridge)
-            c._emit(s.receive({'t': 'unlock', 'lease_id': 'new', 'stop_gen': s.core.stop_gen}))
-            c.on_robot_state({**bridge, 'stop_requested': False})
-            c._emit(s.receive({'t': 'cmd', 'lease_id': 'new', 'seq': 0, 'axes': [0, 0, 0]}))
-            c._emit(s.receive({'t': 'cmd', 'lease_id': 'new', 'seq': 1, 'axes': [1, 0, 0]}))
-            assert s.core.out != Z
+            assert not c.storage_warned, '저장이 돌아오면 다음 장애를 다시 알린다'
+            assert not any(x.kind == 'stop' for x in commands)
         finally:
             if network:
                 network.cancel()
@@ -204,7 +201,7 @@ def test_file_wait_does_not_occupy_the_watchdog_event_loop():
     asyncio.run(check())
 
 
-def test_server_archive_limit_stops_before_waiting_for_writer_cancellation(monkeypatch):
+def test_server_archive_limit_warns_without_stop_before_waiting_for_writer_cancellation(monkeypatch):
     from websockets.exceptions import ConnectionClosed
     from websockets.frames import Close
     from websockets.asyncio import client as ws_client
@@ -245,9 +242,9 @@ def test_server_archive_limit_stops_before_waiting_for_writer_cancellation(monke
         task = asyncio.create_task(c._network())
         try:
             await asyncio.wait_for(canceled.wait(), 1)
-            assert c.storage_blocked and c.session.core.latch and c.session.core.applied() == Z
-            assert not c.session.lease_confirmed and c.session.lease_id is None
-            assert any(x.kind == 'stop' for x in commands) and commands[-1].velocity == Z
+            # 서버 보관 한도 닫힘: 알림만 (STOP · 잠금 · 세대 그대로, 팀장 규칙 · Codex VERIFY-ECHO)
+            assert c.storage_warned and not c.session.core.latch
+            assert not any(x.kind == 'stop' for x in commands)
         finally:
             release.set()
             task.cancel()
@@ -272,3 +269,16 @@ def test_spill_file_has_enforced_eight_mib_limit():
         assert (Path(h.file.name) / 'history.sqlite').stat().st_size <= 8 * 1024 * 1024
     finally:
         h.close()
+
+
+def test_history_append_failure_counts_a_drop_without_stop_or_lock():
+    # 저장이 기록을 받지 못해도 (입장 닫힘 · 파일 오류) 잠그지 않고 버린 수로 알린다 (팀장 규칙 · Codex VERIFY-ECHO)
+    s, _ = running([0.0])
+    generation, moving = s.core.stop_gen, s.core.out
+    def broken(message, **kw):
+        raise OSError('history storage unavailable')
+    s._messages.append = broken
+    dropped = s._buffer_dropped
+    s.retain([{'t': 'event', 'code': 'SERVER_LINK_LOST', 'data': {}}])
+    assert s._buffer_dropped == dropped + 1
+    assert not s.core.latch and s.core.stop_gen == generation and s.core.out == moving != Z

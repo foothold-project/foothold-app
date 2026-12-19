@@ -37,7 +37,7 @@ def test_measured_projection_is_copied_contract_only_and_never_refreshes_core():
     sample['location']['x'] = 999
     wire = session._state()
     assert wire['speed'] == .5
-    assert wire['pose'] == {'floor_id': FLOOR, 'x': 2., 'y': 3., 'yaw': .25, 'confidence': None}
+    assert wire['pose'] == {'floor_id': FLOOR, 'map_version_id': VERSION, 'x': 2., 'y': 3., 'yaw': .25, 'confidence': None}
     assert wire['battery'] == {'soc': None}
     assert session.core.state_t == core_age and session.core.stop_gen == generation
     wire['pose']['x'] = 999
@@ -405,7 +405,9 @@ def test_reserved_socket_skips_an_existing_reservation():
     from foothold_agent.link.testing import reserved_socket
     with reserved_socket() as first, reserved_socket() as second:
         assert first.getsockname() != second.getsockname()
-        assert all(s.getsockname()[0] == '127.0.0.1' and 9060 <= s.getsockname()[1] < 9080
+        import os
+        first_port, last_port = map(int, os.environ.get('FH_TEST_PORT_RANGE', '9060:9079').split(':'))
+        assert all(s.getsockname()[0] == '127.0.0.1' and first_port <= s.getsockname()[1] <= last_port
                    for s in (first, second))
 
 

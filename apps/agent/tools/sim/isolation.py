@@ -27,6 +27,12 @@ def command(*args):
 
 def processes():
     """Select only isolation keys; never record argv or unrelated environment secrets."""
+    proof = os.environ.get("FH_SIM_PROC_PROOF_SOCKET")
+    if proof is not None:
+        if proof != "/run/foothold-sim-proof.sock":
+            raise RuntimeError("unapproved OS proof socket; retain slot lock")
+        from apps.simmgr.proc_proof import processes as proof_processes
+        return proof_processes()  # failure must never fall back to partial /proc
     rows, denied = [], 0
     for root in Path('/proc').iterdir():
         if not root.name.isdigit():
@@ -88,7 +94,12 @@ def preflight(folder):
     (folder / 'ps-before.txt').write_text(command('ps', '-eo', 'pid,ppid,lstart,comm'))
     (folder / 'free-before.txt').write_text(command('free', '-m'))
     (folder / 'vmstat-before.txt').write_text(command('vmstat', '1', '3'))
-    (folder / 'gpu-before.txt').write_text(command('nvidia-smi', '--query-gpu=memory.total,memory.used,memory.free,utilization.gpu', '--format=csv'))
+    if 'FH_SIM_ROOTFS_LOCK' in os.environ:
+        from apps.simmgr.rootfs_environment import binding,load
+        binding();load(os.environ)  # verified software profile, never a host GPU shim
+        (folder / 'gpu-before.txt').write_text('RootDirectory CPU llvmpipe; GPU devices/libraries are not bound.\n')
+    else:
+        (folder / 'gpu-before.txt').write_text(command('nvidia-smi', '--query-gpu=memory.total,memory.used,memory.free,utilization.gpu', '--format=csv'))
     if value['domain93'] or used:
         raise RuntimeError('domain 93 / candidate DDS UDP ports already in use')
     if value['mem_available_mib'] < 2500 or value['load1'] > 9:
@@ -106,7 +117,7 @@ def abort_reason(now, last, high_since, deadline):
 
 
 class Simulation:
-    def __init__(self, folder, source, setup, seconds=240):
+    def __init__(self, folder, source, setup, seconds=240, launch_env=None):
         if source.is_symlink() or source.absolute() != source.resolve():
             raise ValueError('SIM_SOURCE must be a real path without symlinks')
         self.folder, self.source, self.setup = folder, source.resolve(), setup.resolve()
@@ -114,8 +125,9 @@ class Simulation:
             raise ValueError('SIM_SOURCE must be the existing sensor runtime source directory')
         if self.source.parent.name != 'stage' or self.source.parent.parent.name != SPEC_DIRECTORY:
             raise ValueError('unexpected sensor runtime layout')
-        if not 30 <= seconds <= 240:
-            raise ValueError('runtime must be 30..240 seconds')
+        if type(seconds) is not int or not 30 <= seconds <= 3690:
+            raise ValueError('runtime must be 30..3690 seconds (including manager cleanup grace)')
+        self.launch_env = launch_env
         self.seconds = seconds
         tag = datetime.now().strftime('%Y%m%d-%H%M%S-') + uuid.uuid4().hex[:8]
         self.unit = 'fh-rb-sim-' + tag + '.service'
@@ -198,17 +210,24 @@ class Simulation:
         script = ('set -e; source "$1"; export ROS_DOMAIN_ID=93 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST '
                   'ROS_LOCALHOST_ONLY=1 GZ_IP=127.0.0.1 PYTHONDONTWRITEBYTECODE=1 ROS_LOG_DIR="$4"; '
                   'PYTHONPATH="$5:${PYTHONPATH:-}" /usr/bin/python3 -c "from foothold_agent.ros_bridge.config import validate_isolation; validate_isolation()"; '
-                  'exec /usr/bin/python3 "$2/live_map.py" --isolated-verify --sensor-profile l1-d435i-c2-min '
+                  'exec /usr/bin/python3 "$6" "$2/live_map.py" --isolated-verify --sensor-profile l1-d435i-c2-min '
                   f'--purpose session --world-id {WORLD_ID} --floor-id {FLOOR_ID} --map-mode static --map-version {GT_VERSION} --out "$3"')
-        args = ['systemd-run', '--user', '--unit=' + self.unit, '--collect', '--property=MemoryMax=1500M',
+        args = ['systemd-run', '--user', '--unit=' + self.unit, '--collect', '--property=Slice=foothold-sim.slice', '--property=MemoryMax=1500M',
                 '--property=MemorySwapMax=0', '--property=CPUQuota=200%', '--property=TasksMax=256',
                 '--property=KillSignal=SIGINT', '--property=KillMode=process', '--property=SendSIGKILL=no',
                 '--property=TimeoutStopSec=45', '--property=RuntimeMaxSec=' + str(self.seconds),
                 '--working-directory=' + str(self.source.parent.parent.parent / MAP_DIRECTORY),
                 '/bin/bash', '-c', script, 'rb-sim', str(self.setup), str(self.source), str(self.out), str(self.folder / 'ros'),
-                str(Path(__file__).resolve().parents[2])]
+                str(Path(__file__).resolve().parents[2]), str(Path(__file__).with_name('target_recording.py'))]
+        if self.launch_env is not None:
+            # Clear user-manager inheritance inside the unit, before ROS setup.
+            index = args.index('/bin/bash')
+            args[index:index] = ['/usr/bin/env', '-i', *[f'{key}={value}' for key, value in sorted(self.launch_env.items())]]
         write(self.folder / 'launch.json', {**stamp(), 'argv': args, 'out': str(self.out), 'unit': self.unit})
-        command(*args)
+        if self.launch_env is None:
+            command(*args)  # preserve the existing D1 caller exactly
+        else:
+            subprocess.check_output(args, env=self.launch_env, text=True, stderr=subprocess.STDOUT)
         self.started = True
         for _ in range(30):
             info = self.show()

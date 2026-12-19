@@ -1,5 +1,107 @@
 {
   "$defs": {
+    "ExecutionCapabilities": {
+      "additionalProperties": false,
+      "description": "Revision changes on executor/source/freshness/storage readiness changes.",
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/ExecutionCapability"
+          },
+          "maxItems": 13,
+          "title": "Actions",
+          "type": "array"
+        },
+        "contract": {
+          "const": "scenario/2",
+          "title": "Contract",
+          "type": "string"
+        },
+        "revision": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "contract",
+        "revision",
+        "actions"
+      ],
+      "title": "ExecutionCapabilities",
+      "type": "object"
+    },
+    "ExecutionCapability": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "enum": [
+            "wait",
+            "photo.rgb",
+            "photo.depth",
+            "operator_confirm",
+            "sensor_log.rgb",
+            "sensor_log.depth",
+            "sensor_log.lidar",
+            "sensor_log.battery",
+            "gait.classic",
+            "gait.sport",
+            "gait.start",
+            "gait.ame2",
+            "gas.virtual"
+          ],
+          "title": "Key",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "state": {
+          "enum": [
+            "SUPPORTED",
+            "UNAVAILABLE",
+            "UNSUPPORTED"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "state",
+        "reason"
+      ],
+      "title": "ExecutionCapability",
+      "type": "object"
+    },
+    "PhoneCapabilities": {
+      "additionalProperties": false,
+      "properties": {
+        "execution": {
+          "$ref": "#/$defs/ExecutionCapabilities"
+        },
+        "run_contract": {
+          "const": "scenario/1",
+          "title": "Run Contract",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_contract"
+      ],
+      "title": "PhoneCapabilities",
+      "type": "object"
+    },
     "PhoneLimits": {
       "additionalProperties": false,
       "properties": {
@@ -15,6 +117,48 @@
           "title": "Commands",
           "type": "array"
         },
+        "experimental": {
+          "items": {
+            "enum": [
+              "reverse",
+              "lateral",
+              "turn_in_place"
+            ],
+            "type": "string"
+          },
+          "title": "Experimental",
+          "type": "array"
+        },
+        "policy_adapter_id": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Policy Adapter Id"
+        },
+        "policy_velocity_range": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhonePolicyVelocityRange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "requires_forward_motion": {
+          "default": false,
+          "title": "Requires Forward Motion",
+          "type": "boolean"
+        },
         "vx_max": {
           "title": "Vx Max",
           "type": "number"
@@ -22,6 +166,28 @@
         "vx_min": {
           "title": "Vx Min",
           "type": "number"
+        },
+        "vx_min_moving": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vx Min Moving"
+        },
+        "vx_mode": {
+          "default": "discrete",
+          "enum": [
+            "discrete",
+            "continuous"
+          ],
+          "title": "Vx Mode",
+          "type": "string"
         },
         "vy_max": {
           "title": "Vy Max",
@@ -52,6 +218,102 @@
       "title": "PhoneLimits",
       "type": "object"
     },
+    "PhoneMediaChannelCapability": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        },
+        "reason": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "maxLength": 43,
+              "minLength": 43,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Token"
+        }
+      },
+      "required": [
+        "available",
+        "reason",
+        "token"
+      ],
+      "title": "PhoneMediaChannelCapability",
+      "type": "object"
+    },
+    "PhoneMediaWelcome": {
+      "additionalProperties": false,
+      "properties": {
+        "episode_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Episode Id"
+        },
+        "epoch": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Epoch",
+          "type": "integer"
+        },
+        "external": {
+          "$ref": "#/$defs/PhoneMediaChannelCapability"
+        },
+        "lidar": {
+          "$ref": "#/$defs/PhoneMediaChannelCapability"
+        },
+        "path": {
+          "const": "/phone/media/ws",
+          "title": "Path",
+          "type": "string"
+        },
+        "rgb": {
+          "$ref": "#/$defs/PhoneMediaChannelCapability"
+        },
+        "robot": {
+          "description": "소문자 하이픈 UUID 표준형만 허용한다.",
+          "format": "uuid",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Robot",
+          "type": "string"
+        },
+        "version": {
+          "const": "media/1",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "path",
+        "robot",
+        "epoch",
+        "episode_id",
+        "rgb",
+        "external",
+        "lidar"
+      ],
+      "title": "PhoneMediaWelcome",
+      "type": "object"
+    },
     "PhonePolicy": {
       "additionalProperties": false,
       "properties": {
@@ -74,12 +336,79 @@
       ],
       "title": "PhonePolicy",
       "type": "object"
+    },
+    "PhonePolicyVelocityRange": {
+      "additionalProperties": false,
+      "description": "Accepted SI policy range, separate from the legacy phone input envelope.",
+      "properties": {
+        "vx_max": {
+          "title": "Vx Max",
+          "type": "number"
+        },
+        "vx_min_moving": {
+          "minimum": 0,
+          "title": "Vx Min Moving",
+          "type": "number"
+        },
+        "vy_max": {
+          "title": "Vy Max",
+          "type": "number"
+        },
+        "vy_min": {
+          "title": "Vy Min",
+          "type": "number"
+        },
+        "wz_max": {
+          "title": "Wz Max",
+          "type": "number"
+        },
+        "wz_min": {
+          "title": "Wz Min",
+          "type": "number"
+        }
+      },
+      "required": [
+        "vx_min_moving",
+        "vx_max",
+        "vy_min",
+        "vy_max",
+        "wz_min",
+        "wz_max"
+      ],
+      "title": "PhonePolicyVelocityRange",
+      "type": "object"
     }
   },
   "$id": "fh-app/1/PhoneWelcome",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "camera_token": {
+      "anyOf": [
+        {
+          "maxLength": 43,
+          "minLength": 43,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "10초·1회용 영상 연결 토큰; 부모 연결에 종속",
+      "title": "Camera Token"
+    },
+    "capabilities": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PhoneCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "id": {
       "title": "Id",
       "type": "string"
@@ -96,6 +425,9 @@
       "const": 3000,
       "title": "Link Timeout Ms",
       "type": "integer"
+    },
+    "media": {
+      "$ref": "#/$defs/PhoneMediaWelcome"
     },
     "ping_interval_ms": {
       "const": 1000,
@@ -128,6 +460,7 @@
     }
   },
   "required": [
+    "camera_token",
     "t",
     "id",
     "robot",

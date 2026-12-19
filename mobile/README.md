@@ -1,4 +1,76 @@
-# mobile — Android/iOS 외피 (Capacitor 8)
+# mobile — Android 껍데기 (Capacitor 8)
+
+## 1.2.3-dev — 주변 로봇 찾기·Go2 상태 전용 (2026-10-28)
+
+1.2.2-dev(시뮬 지도 고르기) 그대로 + 폰 홈 «+ 로봇 연결하기» → «주변 로봇 찾기»(10-28 사용자). versionCode 20 · `1.2.3-dev`(같은 앱 id·debug 키). 찾기·표시만 — BLE 연결·쓰기·로봇 설정 변경 0.
+
+| 항목 | 내용 |
+|---|---|
+| 통로 | `apps/web/src/nearby.tsx` 가 `[data-nearby-scan=<seq>]` 를 두면 `MainActivity` 0.5 s 읽기가 보고 `Nearby.java` 찾기 시작, 결과는 `evaluateJavascript` 로 `fh-nearby` 이벤트. JS → 네이티브 통로(브리지·플러그인)는 그대로 0 |
+| Wi-Fi | mDNS `_foothold._tcp`(TXT `v=1`·`name`·`model`·`agent=ws://<주소>:<포트>/phone/ws`·`rid`) — 사설 IPv4 만, `agent` 는 찾은 주소와 같은 호스트일 때만. Go2 기본 주소 192.168.12.1·192.168.123.161·.18 에 TCP 9991·8081·22 연결만(Wi-Fi 망에 묶어서) |
+| 블루투스 | BLE 광고 이름 `Go2_` 접두(근거: Bin4ry/UniPwn `unitree_hack.py`, jeff-hykin/dim-go2-dash `protocol.rs`) |
+| 찾기 시험 | TXT `mode=discovery-only`(rid 없음) → «찾기 시험 신호 — 실제 연결 아님», 주소·등록·온라인 0 |
+| 상태 전용 | TXT `mode=go2-readonly`·`agent=http://<사설 IPv4>:9610/go2/status`(또는 주소 직접 입력) → `Go2Status.java` 가 1 s 마다 GET(3 s 제한, HTTP/1.0 소켓). 8자리 현장 코드는 `X-Foothold-Code` 헤더에만(URL·로그·저장 0), 401 = 코드 다시, 429 = Retry-After(기본 60 s) 쉼. 화면: 2 s 넘게 응답 없음 = 늦음, 10 s = 끊김(값 지움), «온라인 · 상태 전용» — 조종·등록·STOP 없음. 계약 정본 rb-go2-readonly `runs/go2-readonly/PHONE-CONTRACT.md` |
+| 인터넷 없는 Wi-Fi | Go2 핫스팟처럼 Wi-Fi 에 인터넷이 없으면 로봇 쪽 소켓(주소 확인·상태 GET)만 Wi-Fi 망에 묶고 서버(WebView)는 기본 망(모바일 데이터) 그대로 — 화면에 «Wi-Fi 에 인터넷 없음» 안내. 앱 전체 평문(network security config)은 열지 않음 |
+| 권한 | `BLUETOOTH_SCAN`(neverForLocation) · 11 이하만 `BLUETOOTH`·`BLUETOOTH_ADMIN`·`ACCESS_FINE_LOCATION`(maxSdk 30) · `ACCESS_NETWORK_STATE`(일반) |
+
+## 1.2.2-dev — 앱 안 시뮬 지도 고르기 (2026-10-28)
+
+1.2.1-dev 그대로 + 지도 고르기(10-28 사용자 «three.js 로 만든 맵을 고를 수 있게, 고르면 위에서 바라본 사진, 드롭다운, 디자인은 그대로»). versionCode 19 · `1.2.2-dev`(같은 앱 id·debug 키).
+
+| 항목 | 내용 |
+|---|---|
+| 지도 목록 | `sim/maps.json` 하나(`[{id, name}]`, 지금 `warehouse` 하나). 지도 자산 = `sim/assets/<id>/`의 `scene.json`·`map.json`·`<id>.xml` |
+| 시뮬 | `sim/index.html?map=<id>` — 목록에 있고 `[a-z0-9-]` 만이면 그 지도, 아니면 `warehouse` |
+| 위에서 본 사진 | `sim/assets/<id>/top.png` = `FH_SIM_SRC=… node scripts/make-top.mjs` 가 같은 three.js 장면을 직교 카메라로 구움(headless Chrome). 서버 화면(apps/web)이 빌드 때 담는다 |
+| 서버 화면(폰 앱 안) | «시뮬(앱 안)» 카드 = 지도 드롭다운(`.fh-user.fh-sel`) + 사진 + «시뮬 열기»(`…?from=server&map=<id>`). 고른 지도는 localStorage `fh.simMap`(실패해도 동작) |
+
+## 1.2.1-dev — 시뮬 진입 바꿈 (2026-10-27)
+
+1.2.0-dev 그대로 + 진입만 바꿈(10-27 사용자 «오른쪽 위 시뮬이 어디 있는지 모르겠고, 시뮬은 three.js + MuJoCo 로»). versionCode 18 · `1.2.1-dev`(같은 앱 id·debug 키).
+
+| 항목 | 내용 |
+|---|---|
+| 시작 화면 | 오른쪽 위 48px 아이콘 → 주소 입력 위 글자 있는 큰 단추 «시뮬 열기 (서버 없이)» |
+| 서버 화면(폰 앱 안) | `apps/web` 폰 «로봇 연결»의 «시뮬 로봇 띄우기»(Gazebo) 카드 → 앱 안에서만 «시뮬(앱 안)» 카드(«시뮬 열기» → `https://localhost/sim/index.html?from=server`). 이미 떠 있는 내 Gazebo 시뮬 로봇·정리 칸은 그대로. 폰 브라우저·PC 웹은 변화 없음 |
+| 시뮬 «집» | `?from=server` 면 뒤로(서버 화면), 아니면 시작 화면. 시뮬 화면 글자 0·STOP 그대로 |
+| 출처·허용 | 서버 화면 → `https://localhost/sim/` 은 앱 시작 화면 출처라 이미 허용. `RemoteClient` 는 `/sim/` 이 열릴 때만 고른 서버를 비우지 않는다(뒤로 돌아오게) — 새로 허용한 origin 0 |
+
+## 1.2.0-dev — 앱 안 오프라인 시뮬 (2026-10-27)
+
+1.1.0-dev(아래) 그대로 + 시작 화면 오른쪽 위 **시뮬 아이콘**(글자 없음) → 앱 안 번들 `sim/index.html`(RS-6 창고 브라우저 시뮬을 옮김). 서버·인터넷 없이 열린다. 서버 주소 입력 흐름·Gazebo 기능(서버 화면)은 그대로.
+
+| 항목 | 내용 |
+|---|---|
+| 앱 id · 버전 | `org.footholdproject.app.dev` · versionCode 17 · `1.2.0-dev`(같은 debug 키, 1.1.0-dev 위에 덮어 설치) |
+| 시뮬 | MuJoCo wasm(창고 충돌체 + Go2) · three.js · 정책 nvidia-demo(MVP foothold-v2 가중치 파생)(앞으로 걷기·회전만 학습) · 라이다 360줄. `sim.js`·`lidar.js`·`assets/warehouse/*` 는 RS-6 복사본(AWS 창고 MIT-0, LICENSE·NOTICE 동봉) |
+| 화면 | 보이는 글자 0(아이콘·모양·색만). STOP = 오른쪽 위 빨간 팔각형(맨 위 층) — 누르면 명령 0 잠금, 막대를 만져도 안 풀리고 ▶(다시 시작)만 푼다. 처음 열 때도 잠김. 앱 숨김(`visibilitychange`)·`pagehide`·`freeze`·`blur` = 잠금. 왼쪽 막대 앞뒤·옆, 오른쪽 막대 회전, 학습 범위 밖 명령은 왼쪽 막대 테두리 주황. 막대 밖 한 손가락 = 카메라 돌리기, 두 손가락 = 확대·축소. 아이콘: 집(시작 화면) · 겹층(위에서 보기 ↔ 따라가기) · 둥근 화살표(다시 세우기, 넘어지면 빨갛게 깜빡임) |
+| 출처·허용 | 시뮬은 시작 화면과 같은 앱 origin(`https://localhost/sim/`) — `RemoteClient` 허용 규칙 변경 없음. 시뮬 화면 CSP 는 `connect-src 'self'`(앱 번들만) + `wasm-unsafe-eval`·`unsafe-eval`(mujoco.js embind). 시뮬 화면도 `html[data-drive]` 라 가로 고정 |
+| 커밋 안 하는 것 | 정책 `policy_v2.f32` · MuJoCo `mujoco.js`·`mujoco.wasm` · three · Go2 메시. 빌드 때 `FH_SIM_SRC=<RS-6 시뮬 폴더>`(그 안에 `policy_v2.f32`·`vendor/`·`node_modules/@mujoco/mujoco/`·`assets/unitree_go2/`)에서 `www/sim` 으로 복사, 없으면 `sync-web` 이 멈춘다 |
+
+빌드: 1.1.0 명령에 `FH_SIM_SRC=<RS-6 시뮬 폴더>` 만 더한다 — `FH_SIM_SRC=… npm run apk:dev`.
+
+## 1.1.0-dev — 원격 주소 방식 (2026-10-26)
+
+앱 안에는 **서버 주소 입력 한 장**(`start/`)만 들어 있다. 주소(https origin, `start/origin.js` = 옛 `gateOrigin` 규칙)를 넣으면 같은 WebView 가 그 서버의 새 웹 화면(`apps/web`, `#/drive`)을 연다. 화면 출처 = 서버 출처라 쿠키·CSRF·WS Origin 이 브라우저와 같다(서버 변경 0). 서버 주소는 매번 넣는다(최근 주소 5개만 기억, 자동으로 열지 않음).
+
+| 항목 | 내용 |
+|---|---|
+| 앱 id · 버전 | `org.footholdproject.app.dev` · versionCode 16 · `1.1.0-dev`(dev 빌드 타입, Android 디버그 키 — 1.0.14-dev 위에 덮어 설치) |
+| 이동 허용 | 앱 시작 화면 · 시작 화면에서 연 origin · `https://*.trycloudflare.com`. 그 밖은 막음(바깥 앱도 안 띄움). `server.allowNavigation` 은 **쓰지 않는다** — Capacitor 8.5.2 에서 그 항목이 플러그인 브리지 허용 origin·로컬 서버 가로채기 대상이 되기 때문(`RemoteClient.java` 주석) |
+| 네이티브 | 자체 플러그인 등록 0. KEEP_SCREEN_ON · immersive · 뒤로가기 무시 · 조종 화면(웹 루트 `data-drive`)만 가로 고정(네이티브가 `evaluateJavascript` 로 읽기만) · UA 꼬리 `FootholdApp/1.1.0-dev` · 모든 origin 에 붙는 Capacitor JS 인터페이스 2개(쿠키·Http) 제거 |
+| 인증서 오류 | 늘 취소. 서버 화면이 안 열리면(인증서·망) 시작 화면으로 돌아가 이유만 보인다 — 무시 단추 없음. 신뢰는 OS 저장소만(관문 CA 한 장 신뢰·사용자 CA 0) |
+| 뺀 것 | `FhGate*`·`Go2Direct`·`FhNearby`·`FhSave`(옛 관문 `/api/app/*`·1회용 WS 표 계약, 직결 코어 — 새 05 계약과 안 맞고 등록 안 된 코드가 APK 에 남지 않게 삭제, git 기록에 있음) · `gate`·`fixture` 빌드 타입(생성 CA·설정 없이는 빌드 안 됨, 쓰던 관문 경로가 없어짐) · `gate-profile.mjs`·`gate-emulator-e2e.py` · 권한 `ACCESS_NETWORK_STATE`·`CAMERA` |
+
+빌드(Linux, sudo 없이): `android/local.properties` 에 `sdk.dir=<Android SDK>`(git 제외) →
+`export PATH=~/.local/opt/node-v22.23.3-linux-x64/bin:$PATH JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ANDROID_HOME=~/Android/Sdk; npm ci; npm run apk:dev`
+→ `android/app/build/outputs/apk/dev/app-dev.apk`. 시작 화면 주소 검사 자체 시험 `npm run selftest`, 네이티브 단위 시험 `RemoteClientTest`(apk:dev 에 포함).
+
+아래는 1.0.x(옛 관문·번들 방식) 기록이다. `docs/FHGATE-CONTRACT.md`·`GO2DIRECT-CONTRACT.md`·`B-BUNDLED-*.md`·`INSTALL-DEV.md` 도 그 시기 문서.
+
+---
+
+## 1.0.x 기록 — Android/iOS 외피
 
 `ui/dist`(React 번들)를 **그대로** 실어 앱으로 감싼다. 화면을 다시 만들지 않는다. 화면은 UI 담당, 이 폴더는 외피·빌드·연결 설계만 맡는다.
 

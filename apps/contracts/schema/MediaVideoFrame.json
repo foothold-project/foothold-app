@@ -1,0 +1,214 @@
+{
+  "$defs": {
+    "MediaDepthPoint": {
+      "additionalProperties": false,
+      "description": "One metric distance on the picture: u, v are 0..1 of width, height; m is metres.",
+      "properties": {
+        "m": {
+          "exclusiveMinimum": 0,
+          "maximum": 10000,
+          "title": "M",
+          "type": "number"
+        },
+        "u": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "U",
+          "type": "number"
+        },
+        "v": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "V",
+          "type": "number"
+        }
+      },
+      "required": [
+        "u",
+        "v",
+        "m"
+      ],
+      "title": "MediaDepthPoint",
+      "type": "object"
+    }
+  },
+  "$id": "fh-app/1/MediaVideoFrame",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "captured_at": {
+      "format": "date-time",
+      "title": "Captured At",
+      "type": "string"
+    },
+    "channel": {
+      "enum": [
+        "rgb",
+        "external",
+        "depth",
+        "depth_v2"
+      ],
+      "title": "Channel",
+      "type": "string"
+    },
+    "depth_max_m": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "maximum": 10000,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Depth Max M"
+    },
+    "depth_min_m": {
+      "anyOf": [
+        {
+          "maximum": 10000,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Depth Min M"
+    },
+    "depth_points": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/MediaDepthPoint"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Depth Points"
+    },
+    "episode_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Episode Id"
+    },
+    "epoch": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Epoch",
+      "type": "integer"
+    },
+    "follow_fence": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Follow Fence"
+    },
+    "frame": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_/-]+$",
+      "title": "Frame",
+      "type": "string"
+    },
+    "height": {
+      "maximum": 360,
+      "minimum": 1,
+      "title": "Height",
+      "type": "integer"
+    },
+    "jpeg": {
+      "maxLength": 87384,
+      "minLength": 4,
+      "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+      "title": "Jpeg",
+      "type": "string"
+    },
+    "mime": {
+      "const": "image/jpeg",
+      "title": "Mime",
+      "type": "string"
+    },
+    "robot": {
+      "description": "소문자 하이픈 UUID 표준형만 허용한다.",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "title": "Robot",
+      "type": "string"
+    },
+    "seq": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Seq",
+      "type": "integer"
+    },
+    "source": {
+      "enum": [
+        "d435i_rgb",
+        "go2_front",
+        "gazebo_external",
+        "l1",
+        "go2_depth",
+        "depth_anything_v2_small"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "t": {
+      "const": "media.video",
+      "title": "T",
+      "type": "string"
+    },
+    "version": {
+      "const": "media/1",
+      "title": "Version",
+      "type": "string"
+    },
+    "width": {
+      "maximum": 640,
+      "minimum": 1,
+      "title": "Width",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "robot",
+    "epoch",
+    "episode_id",
+    "version",
+    "channel",
+    "source",
+    "seq",
+    "captured_at",
+    "frame",
+    "t",
+    "mime",
+    "width",
+    "height",
+    "jpeg"
+  ],
+  "title": "MediaVideoFrame",
+  "type": "object"
+}

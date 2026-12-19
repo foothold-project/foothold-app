@@ -1,0 +1,5656 @@
+<?xml version='1.0' encoding='utf-8'?>
+<sdf version="1.9">
+  <world name="debris_sandbox_house">
+    <gravity>0 0 -9.81</gravity>
+    <physics name="physics" type="ignored">
+      <max_step_size>.002</max_step_size>
+      <real_time_factor>1</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics" />
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster" />
+    <scene>
+      <ambient>.58 .58 .56 1</ambient>
+      <background>.72 .78 .82 1</background>
+      <shadows>true</shadows>
+    </scene>
+    <light name="sun" type="directional">
+      <pose>0 0 18 0 0 0</pose>
+      <diffuse>.88 .84 .76 1</diffuse>
+      <specular>.15 .15 .15 1</specular>
+      <direction>-.4 .3 -1</direction>
+      <cast_shadows>true</cast_shadows>
+    </light>
+    <model name="entry_step_01">
+      <static>true</static>
+      <pose>3.85 -8.63 0.0425 0 0 0</pose>
+      <link name="body">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.4 0.3 0.125</size>
+            </box>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <mu>0.85</mu>
+                <mu2>0.85</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.4 0.3 0.125</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.57 0.54 0.49 1</ambient>
+            <diffuse>0.57 0.54 0.49 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="entry_step_02">
+      <static>true</static>
+      <pose>3.85 -8.33 0.105 0 0 0</pose>
+      <link name="body">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.4 0.3 0.25</size>
+            </box>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <mu>0.85</mu>
+                <mu2>0.85</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.4 0.3 0.25</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.57 0.54 0.49 1</ambient>
+            <diffuse>0.57 0.54 0.49 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="entry_step_03">
+      <static>true</static>
+      <pose>3.85 -8.03 0.1675 0 0 0</pose>
+      <link name="body">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.4 0.3 0.375</size>
+            </box>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <mu>0.85</mu>
+                <mu2>0.85</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.4 0.3 0.375</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.57 0.54 0.49 1</ambient>
+            <diffuse>0.57 0.54 0.49 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="entry_step_04">
+      <static>true</static>
+      <pose>3.85 -7.73 0.23 0 0 0</pose>
+      <link name="body">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.4 0.3 0.5</size>
+            </box>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <mu>0.85</mu>
+                <mu2>0.85</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.4 0.3 0.5</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.57 0.54 0.49 1</ambient>
+            <diffuse>0.57 0.54 0.49 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="entry_step_05">
+      <static>true</static>
+      <pose>3.85 -7.43 0.2925 0 0 0</pose>
+      <link name="body">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.4 0.3 0.625</size>
+            </box>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <mu>0.85</mu>
+                <mu2>0.85</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.4 0.3 0.625</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.57 0.54 0.49 1</ambient>
+            <diffuse>0.57 0.54 0.49 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="entry_step_06">
+      <static>true</static>
+      <pose>3.85 -7.13 0.355 0 0 0</pose>
+      <link name="body">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.4 0.3 0.75</size>
+            </box>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <mu>0.85</mu>
+                <mu2>0.85</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.4 0.3 0.75</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.57 0.54 0.49 1</ambient>
+            <diffuse>0.57 0.54 0.49 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="entry_step_07">
+      <static>true</static>
+      <pose>3.85 -6.83 0.4175 0 0 0</pose>
+      <link name="body">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.4 0.3 0.875</size>
+            </box>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <mu>0.85</mu>
+                <mu2>0.85</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.4 0.3 0.875</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.57 0.54 0.49 1</ambient>
+            <diffuse>0.57 0.54 0.49 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="entry_step_08">
+      <static>true</static>
+      <pose>3.85 -6.53 0.48 0 0 0</pose>
+      <link name="body">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.4 0.3 1</size>
+            </box>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <mu>0.85</mu>
+                <mu2>0.85</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.4 0.3 1</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.57 0.54 0.49 1</ambient>
+            <diffuse>0.57 0.54 0.49 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="entry_step_09">
+      <static>true</static>
+      <pose>3.85 -6.23 0.5425 0 0 0</pose>
+      <link name="body">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.4 0.3 1.125</size>
+            </box>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <mu>0.85</mu>
+                <mu2>0.85</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.4 0.3 1.125</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.57 0.54 0.49 1</ambient>
+            <diffuse>0.57 0.54 0.49 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="entry_landing">
+      <static>true</static>
+      <pose>3.85 -5.82 0.5425 0 0 0</pose>
+      <link name="body">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.4 0.52 1.125</size>
+            </box>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <mu>0.85</mu>
+                <mu2>0.85</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.4 0.52 1.125</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.6 0.57 0.52 1</ambient>
+            <diffuse>0.6 0.57 0.52 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="outdoor_ground">
+      <static>true</static>
+      <pose>0 0 -0.12 0 0 0</pose>
+      <link name="body">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>26 26 0.2</size>
+            </box>
+          </geometry>
+          <surface>
+            <friction>
+              <ode>
+                <mu>0.85</mu>
+                <mu2>0.85</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+      </link>
+    </model>
+    <model name="original_house">
+      <static>true</static>
+      <link name="body">
+        <collision name="collision">
+          <geometry>
+            <mesh>
+              <uri>meshes/original_house.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/original_house.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>1 1 1 1</ambient>
+            <diffuse>1 1 1 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>house-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="dust_floor">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/dust_floor.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.95 0.95 0.95 1</ambient>
+            <diffuse>0.95 0.95 0.95 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>rubble-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+        <collision name="dust_contact">
+          <geometry>
+            <heightmap>
+              <uri>height.png</uri>
+              <size>17 17 1.2595523500587835</size>
+              <pos>0 -.5 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="concrete_batch_0">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/concrete_batch_0.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.774 0.7568 0.7138 1</ambient>
+            <diffuse>0.774 0.7568 0.7138 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>stone-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="concrete_batch_1">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/concrete_batch_1.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.846 0.8271999999999999 0.7801999999999999 1</ambient>
+            <diffuse>0.846 0.8271999999999999 0.7801999999999999 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>stone-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="concrete_batch_2">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/concrete_batch_2.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.918 0.8976000000000001 0.8466 1</ambient>
+            <diffuse>0.918 0.8976000000000001 0.8466 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>stone-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="concrete_batch_3">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/concrete_batch_3.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.9900000000000001 0.9680000000000001 0.913 1</ambient>
+            <diffuse>0.9900000000000001 0.9680000000000001 0.913 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>stone-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="rock_batch_0">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/rock_batch_0.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.5332 0.49879999999999997 0.4472 1</ambient>
+            <diffuse>0.5332 0.49879999999999997 0.4472 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>stone-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="rock_batch_1">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/rock_batch_1.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.5828 0.5451999999999999 0.4888 1</ambient>
+            <diffuse>0.5828 0.5451999999999999 0.4888 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>stone-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="rock_batch_2">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/rock_batch_2.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.6324 0.5916 0.5304 1</ambient>
+            <diffuse>0.6324 0.5916 0.5304 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>stone-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="rock_batch_3">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/rock_batch_3.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.682 0.638 0.5720000000000001 1</ambient>
+            <diffuse>0.682 0.638 0.5720000000000001 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>stone-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="wood_batch_0">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/wood_batch_0.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.516 0.43 0.34400000000000003 1</ambient>
+            <diffuse>0.516 0.43 0.34400000000000003 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>wood-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="wood_batch_1">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/wood_batch_1.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.564 0.47 0.376 1</ambient>
+            <diffuse>0.564 0.47 0.376 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>wood-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="wood_batch_2">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/wood_batch_2.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.612 0.51 0.40800000000000003 1</ambient>
+            <diffuse>0.612 0.51 0.40800000000000003 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>wood-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="wood_batch_3">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/wood_batch_3.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.66 0.55 0.44000000000000006 1</ambient>
+            <diffuse>0.66 0.55 0.44000000000000006 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>wood-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="perimeter_rock">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/perimeter_rock.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.62 0.58 0.52 1</ambient>
+            <diffuse>0.62 0.58 0.52 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>stone-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="perimeter_concrete">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/perimeter_concrete.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.9 0.88 0.83 1</ambient>
+            <diffuse>0.9 0.88 0.83 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>stone-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="perimeter_wood">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/perimeter_wood.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.6 0.5 0.4 1</ambient>
+            <diffuse>0.6 0.5 0.4 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>wood-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="house_support_0">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_0.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_1">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_1.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_2">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_2.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_3">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_3.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_4">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_4.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_5">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_5.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_6">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_6.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_7">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_7.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_8">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_8.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_9">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_9.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_10">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_10.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_11">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_11.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_12">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_12.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_13">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_13.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_14">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_14.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_15">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_15.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_16">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_16.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_17">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_17.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_18">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_18.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_19">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_19.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_20">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_20.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_21">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_21.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_22">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_22.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_23">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_23.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_24">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_24.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_25">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_25.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_26">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_26.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_27">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_27.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_28">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_28.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_29">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_29.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_30">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_30.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_31">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_31.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_32">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_32.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_33">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_33.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_34">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_34.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_35">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_35.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_36">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_36.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_37">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_37.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_38">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_38.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_39">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_39.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_40">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_40.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_41">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_41.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_42">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_42.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_43">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_43.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_44">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_44.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_45">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_45.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_46">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_46.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_47">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_47.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_48">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_48.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_49">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_49.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_50">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_50.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_51">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_51.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_52">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_52.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_53">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_53.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_54">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_54.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_55">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_55.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_56">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_56.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_57">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_57.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_58">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_58.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_59">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_59.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_60">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_60.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_61">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_61.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_62">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_62.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_63">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_63.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_64">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_64.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_65">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_65.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_66">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_66.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_67">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_67.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_68">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_68.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_69">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_69.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_70">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_70.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_71">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_71.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_72">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_72.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_73">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_73.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_74">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_74.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_75">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_75.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_76">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_76.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_77">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_77.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_78">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_78.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_79">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_79.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_80">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_80.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_81">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_81.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_82">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_82.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_83">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_83.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_84">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_84.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_85">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_85.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_86">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_86.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_87">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_87.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_88">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_88.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_89">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_89.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="house_support_90">
+      <static>true</static>
+      <link name="body">
+        <collision name="support">
+          <geometry>
+            <mesh>
+              <uri>meshes/house_support_90.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_0">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_000.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_1">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_001.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_2">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_002.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_3">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_003.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_4">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_004.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_5">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_005.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_6">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_006.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_7">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_007.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_8">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_008.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_9">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_009.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_10">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_010.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_11">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_011.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_12">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_012.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_13">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_013.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_14">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_014.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_15">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_015.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_16">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_016.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_17">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_017.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_18">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_018.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_19">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_019.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_20">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_020.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_21">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_021.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_22">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_022.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_23">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_023.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_24">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_024.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_25">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_025.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_26">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_026.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_27">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_027.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_28">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_028.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_29">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_029.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_30">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_030.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_31">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_031.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_32">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_032.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_33">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_033.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_34">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_034.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_35">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_035.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_36">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_036.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_37">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_037.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_38">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_038.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_39">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_039.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_40">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_040.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_41">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_041.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_42">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_042.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_43">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_043.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_44">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_044.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_45">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_045.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_46">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_046.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_47">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_047.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_48">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_048.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_49">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_049.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_50">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_050.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_51">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_051.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_52">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_052.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_53">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_053.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_54">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_054.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_55">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_055.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_56">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_056.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_57">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_057.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_58">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_058.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_59">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_059.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_60">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_060.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_61">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_061.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_62">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_062.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_63">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_063.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_64">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_064.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_65">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_065.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_66">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_066.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_67">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_067.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_68">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_068.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_69">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_069.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_70">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_070.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_71">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_071.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_72">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_072.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_73">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_073.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_74">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_074.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_75">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_075.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_76">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_076.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_77">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_077.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_78">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_078.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_79">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_079.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_80">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_080.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_81">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_081.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_82">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_082.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_83">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_083.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_84">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_084.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_85">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_085.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_86">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_086.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_87">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_087.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_88">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_088.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_89">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_089.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_90">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_090.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_91">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_091.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_92">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_092.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_93">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_093.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_94">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_094.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_95">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_095.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_96">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_096.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_97">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_097.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_98">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_098.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_99">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_099.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_100">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_100.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_101">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_101.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_102">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_102.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_103">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_103.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_104">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_104.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_105">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_105.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_106">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_106.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_107">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_107.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_108">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_108.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_109">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_109.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_110">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_110.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_111">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_111.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_112">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_112.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="contact_113">
+      <static>true</static>
+      <link name="body">
+        <collision name="piece">
+          <geometry>
+            <mesh>
+              <uri>meshes/piece_113.obj</uri>
+            </mesh>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_2_2">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_2_2.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.3331427151715087</size>
+              <pos>-9.0 -9.0 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_2_3">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_2_3.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.023484359129649232</size>
+              <pos>-7.3999999999999995 -9.0 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_2_4">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_2_4.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.7361942654529628</size>
+              <pos>-5.8 -9.0 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_2_5">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_2_5.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.049460424093273614</size>
+              <pos>-4.199999999999999 -9.0 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_2_6">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_2_6.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.42681016963025453</size>
+              <pos>-2.5999999999999988 -9.0 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_2_7">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_2_7.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.19238326540809877</size>
+              <pos>-0.9999999999999991 -9.0 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_2_8">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_2_8.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.07924162804791807</size>
+              <pos>0.6000000000000005 -9.0 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_2_9">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_2_9.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.17703917159260085</size>
+              <pos>2.2 -9.0 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_2_12">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_2_12.png</uri>
+              <size>1.5999999999999979 1.6000000000000014 0.1723429380213193</size>
+              <pos>7.000000000000002 -9.0 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_2_13">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_2_13.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.36527251295252705</size>
+              <pos>8.600000000000001 -9.0 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_2_14">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_2_14.png</uri>
+              <size>1.5999999999999979 1.6000000000000014 0.21021976510275464</size>
+              <pos>10.200000000000001 -9.0 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_3_1">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_3_1.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 0.42426079883589973</size>
+              <pos>-10.600000000000001 -7.3999999999999995 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_3_2">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_3_2.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 0.41758360997561794</size>
+              <pos>-9.0 -7.3999999999999995 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_3_3">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_3_3.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 0.4059380678420036</size>
+              <pos>-7.3999999999999995 -7.3999999999999995 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_3_4">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_3_4.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 0.7361942654529628</size>
+              <pos>-5.8 -7.3999999999999995 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_3_5">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_3_5.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 0.4790224004265457</size>
+              <pos>-4.199999999999999 -7.3999999999999995 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_3_6">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_3_6.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 0.6840240711617468</size>
+              <pos>-2.5999999999999988 -7.3999999999999995 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_3_7">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_3_7.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 0.6682777309645049</size>
+              <pos>-0.9999999999999991 -7.3999999999999995 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_3_8">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_3_8.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 0.3832411668208217</size>
+              <pos>0.6000000000000005 -7.3999999999999995 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_3_9">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_3_9.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 0.554930262063466</size>
+              <pos>2.2 -7.3999999999999995 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_3_11">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_3_11.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 0.6088295563799843</size>
+              <pos>5.400000000000002 -7.3999999999999995 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_3_12">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_3_12.png</uri>
+              <size>1.5999999999999979 1.5999999999999996 0.545151301702791</size>
+              <pos>7.000000000000002 -7.3999999999999995 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_3_13">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_3_13.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 0.4512811022356796</size>
+              <pos>8.600000000000001 -7.3999999999999995 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_3_14">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_3_14.png</uri>
+              <size>1.5999999999999979 1.5999999999999996 0.35741118000342514</size>
+              <pos>10.200000000000001 -7.3999999999999995 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_4_1">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_4_1.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 0.10099380047619626</size>
+              <pos>-10.600000000000001 -5.8 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_4_2">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_4_2.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 0.41899266030002036</size>
+              <pos>-9.0 -5.8 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_4_3">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_4_3.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.32582665591595</size>
+              <pos>-7.3999999999999995 -5.8 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_4_4">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_4_4.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3199900546252321</size>
+              <pos>-5.8 -5.8 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_4_5">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_4_5.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 1.3277731447240886</size>
+              <pos>-4.199999999999999 -5.8 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_4_6">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_4_6.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3298379619943272</size>
+              <pos>-2.5999999999999988 -5.8 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_4_7">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_4_7.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3302046077080565</size>
+              <pos>-0.9999999999999991 -5.8 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_4_8">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_4_8.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 0.5095151285139291</size>
+              <pos>0.6000000000000005 -5.8 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_4_9">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_4_9.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 0.4638728411660957</size>
+              <pos>2.2 -5.8 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_4_11">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_4_11.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 0.5895342214806382</size>
+              <pos>5.400000000000002 -5.8 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_4_12">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_4_12.png</uri>
+              <size>1.5999999999999979 1.5999999999999996 0.7298662009876138</size>
+              <pos>7.000000000000002 -5.8 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_4_13">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_4_13.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 0.751556306944864</size>
+              <pos>8.600000000000001 -5.8 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_4_14">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_4_14.png</uri>
+              <size>1.5999999999999979 1.5999999999999996 0.2047524194982788</size>
+              <pos>10.200000000000001 -5.8 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_5_2">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_5_2.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.36072629293938546</size>
+              <pos>-9.0 -4.199999999999999 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_5_3">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_5_3.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 1.3295775471637998</size>
+              <pos>-7.3999999999999995 -4.199999999999999 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_5_4">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_5_4.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 1.3278233259955132</size>
+              <pos>-5.8 -4.199999999999999 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_5_5">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_5_5.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 1.328589724621602</size>
+              <pos>-4.199999999999999 -4.199999999999999 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_5_6">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_5_6.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 1.3268367411398736</size>
+              <pos>-2.5999999999999988 -4.199999999999999 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_5_7">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_5_7.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 1.3254497075409692</size>
+              <pos>-0.9999999999999991 -4.199999999999999 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_5_8">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_5_8.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 1.3176349030388534</size>
+              <pos>0.6000000000000005 -4.199999999999999 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_5_9">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_5_9.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 1.3161895900364504</size>
+              <pos>2.2 -4.199999999999999 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_5_10">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_5_10.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 1.3292792403081144</size>
+              <pos>3.8000000000000007 -4.199999999999999 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_5_11">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_5_11.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 1.325753815143361</size>
+              <pos>5.400000000000002 -4.199999999999999 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_5_12">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_5_12.png</uri>
+              <size>1.5999999999999979 1.6000000000000014 1.3274633045946849</size>
+              <pos>7.000000000000002 -4.199999999999999 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_5_13">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_5_13.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.5676553956456815</size>
+              <pos>8.600000000000001 -4.199999999999999 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_5_14">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_5_14.png</uri>
+              <size>1.5999999999999979 1.6000000000000014 0.22001301173865961</size>
+              <pos>10.200000000000001 -4.199999999999999 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_6_1">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_6_1.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 0.27746091806126466</size>
+              <pos>-10.600000000000001 -2.5999999999999988 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_6_2">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_6_2.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 0.5679983768085479</size>
+              <pos>-9.0 -2.5999999999999988 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_6_3">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_6_3.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3269532353786042</size>
+              <pos>-7.3999999999999995 -2.5999999999999988 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_6_4">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_6_4.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3250294833060365</size>
+              <pos>-5.8 -2.5999999999999988 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_6_5">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_6_5.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 1.3266090323066841</size>
+              <pos>-4.199999999999999 -2.5999999999999988 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_6_6">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_6_6.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3222356951372096</size>
+              <pos>-2.5999999999999988 -2.5999999999999988 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_6_7">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_6_7.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.324445987062824</size>
+              <pos>-0.9999999999999991 -2.5999999999999988 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_6_8">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_6_8.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3227066797945919</size>
+              <pos>0.6000000000000005 -2.5999999999999988 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_6_9">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_6_9.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3241859421401254</size>
+              <pos>2.2 -2.5999999999999988 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_6_10">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_6_10.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 1.3207467961367378</size>
+              <pos>3.8000000000000007 -2.5999999999999988 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_6_11">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_6_11.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 1.3261087678753463</size>
+              <pos>5.400000000000002 -2.5999999999999988 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_6_12">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_6_12.png</uri>
+              <size>1.5999999999999979 1.5999999999999996 1.3270723802338498</size>
+              <pos>7.000000000000002 -2.5999999999999988 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_6_13">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_6_13.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 0.6489876739484153</size>
+              <pos>8.600000000000001 -2.5999999999999988 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_6_14">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_6_14.png</uri>
+              <size>1.5999999999999979 1.5999999999999996 0.6822040997990249</size>
+              <pos>10.200000000000001 -2.5999999999999988 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_7_2">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_7_2.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 0.5384372363241503</size>
+              <pos>-9.0 -0.9999999999999991 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_7_3">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_7_3.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3200924794271012</size>
+              <pos>-7.3999999999999995 -0.9999999999999991 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_7_4">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_7_4.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3295195375710256</size>
+              <pos>-5.8 -0.9999999999999991 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_7_5">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_7_5.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 1.330467337569705</size>
+              <pos>-4.199999999999999 -0.9999999999999991 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_7_6">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_7_6.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3302980005082023</size>
+              <pos>-2.5999999999999988 -0.9999999999999991 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_7_7">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_7_7.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3302980005082023</size>
+              <pos>-0.9999999999999991 -0.9999999999999991 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_7_8">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_7_8.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3184143907809225</size>
+              <pos>0.6000000000000005 -0.9999999999999991 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_7_9">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_7_9.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3202058181093799</size>
+              <pos>2.2 -0.9999999999999991 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_7_10">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_7_10.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 1.3262722520997592</size>
+              <pos>3.8000000000000007 -0.9999999999999991 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_7_11">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_7_11.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 1.3233804844636834</size>
+              <pos>5.400000000000002 -0.9999999999999991 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_7_12">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_7_12.png</uri>
+              <size>1.5999999999999979 1.5999999999999996 1.3284037647116902</size>
+              <pos>7.000000000000002 -0.9999999999999991 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_7_13">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_7_13.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 0.49465408195155164</size>
+              <pos>8.600000000000001 -0.9999999999999991 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_7_14">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_7_14.png</uri>
+              <size>1.5999999999999979 1.5999999999999996 0.4734436857763481</size>
+              <pos>10.200000000000001 -0.9999999999999991 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_8_1">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_8_1.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 0.38044448434294953</size>
+              <pos>-10.600000000000001 0.6000000000000005 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_8_2">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_8_2.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 0.5277974929656587</size>
+              <pos>-9.0 0.6000000000000005 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_8_3">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_8_3.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3210707868943152</size>
+              <pos>-7.3999999999999995 0.6000000000000005 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_8_4">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_8_4.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.328781788088991</size>
+              <pos>-5.8 0.6000000000000005 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_8_5">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_8_5.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 1.3292272581634348</size>
+              <pos>-4.199999999999999 0.6000000000000005 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_8_6">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_8_6.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.328680223869011</size>
+              <pos>-2.5999999999999988 0.6000000000000005 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_8_7">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_8_7.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3308298441817445</size>
+              <pos>-0.9999999999999991 0.6000000000000005 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_8_8">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_8_8.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3172212081198504</size>
+              <pos>0.6000000000000005 0.6000000000000005 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_8_9">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_8_9.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3211678957620467</size>
+              <pos>2.2 0.6000000000000005 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_8_10">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_8_10.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 1.3263179335661</size>
+              <pos>3.8000000000000007 0.6000000000000005 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_8_11">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_8_11.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 1.3247685503133177</size>
+              <pos>5.400000000000002 0.6000000000000005 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_8_12">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_8_12.png</uri>
+              <size>1.5999999999999979 1.5999999999999996 1.325064291244536</size>
+              <pos>7.000000000000002 0.6000000000000005 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_8_13">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_8_13.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 0.7051282309610291</size>
+              <pos>8.600000000000001 0.6000000000000005 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_8_14">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_8_14.png</uri>
+              <size>1.5999999999999979 1.5999999999999996 0.18762445759839927</size>
+              <pos>10.200000000000001 0.6000000000000005 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_9_1">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_9_1.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 0.38925452183879944</size>
+              <pos>-10.600000000000001 2.2 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_9_2">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_9_2.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 0.7449999129796716</size>
+              <pos>-9.0 2.2 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_9_3">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_9_3.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3232954129193226</size>
+              <pos>-7.3999999999999995 2.2 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_9_4">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_9_4.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.322730480929703</size>
+              <pos>-5.8 2.2 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_9_5">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_9_5.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 1.3230554483218926</size>
+              <pos>-4.199999999999999 2.2 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_9_6">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_9_6.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3220205065845654</size>
+              <pos>-2.5999999999999988 2.2 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_9_7">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_9_7.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3263018977130112</size>
+              <pos>-0.9999999999999991 2.2 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_9_8">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_9_8.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3168255886271822</size>
+              <pos>0.6000000000000005 2.2 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_9_9">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_9_9.png</uri>
+              <size>1.5999999999999996 1.5999999999999996 1.3265216903601222</size>
+              <pos>2.2 2.2 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_9_10">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_9_10.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 1.3266458191711903</size>
+              <pos>3.8000000000000007 2.2 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_9_11">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_9_11.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 1.3285545166043495</size>
+              <pos>5.400000000000002 2.2 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_9_12">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_9_12.png</uri>
+              <size>1.5999999999999979 1.5999999999999996 0.6242039144543704</size>
+              <pos>7.000000000000002 2.2 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_9_13">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_9_13.png</uri>
+              <size>1.6000000000000014 1.5999999999999996 0.5984218502085312</size>
+              <pos>8.600000000000001 2.2 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_9_14">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_9_14.png</uri>
+              <size>1.5999999999999979 1.5999999999999996 0.2631304522289531</size>
+              <pos>10.200000000000001 2.2 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_10_1">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_10_1.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.16975760518100094</size>
+              <pos>-10.600000000000001 3.8000000000000007 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_10_2">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_10_2.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.6453753354045246</size>
+              <pos>-9.0 3.8000000000000007 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_10_3">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_10_3.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 1.3226473297313497</size>
+              <pos>-7.3999999999999995 3.8000000000000007 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_10_4">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_10_4.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 1.3221828890436047</size>
+              <pos>-5.8 3.8000000000000007 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_10_5">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_10_5.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 1.3229774538666494</size>
+              <pos>-4.199999999999999 3.8000000000000007 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_10_6">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_10_6.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 1.3232884231959263</size>
+              <pos>-2.5999999999999988 3.8000000000000007 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_10_7">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_10_7.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 1.3271008396328976</size>
+              <pos>-0.9999999999999991 3.8000000000000007 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_10_8">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_10_8.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.7576584061561729</size>
+              <pos>0.6000000000000005 3.8000000000000007 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_10_9">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_10_9.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.7460210290061249</size>
+              <pos>2.2 3.8000000000000007 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_10_10">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_10_10.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.5829903751299057</size>
+              <pos>3.8000000000000007 3.8000000000000007 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_10_11">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_10_11.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.7805556051542101</size>
+              <pos>5.400000000000002 3.8000000000000007 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_10_12">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_10_12.png</uri>
+              <size>1.5999999999999979 1.6000000000000014 0.7496185843654574</size>
+              <pos>7.000000000000002 3.8000000000000007 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_10_13">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_10_13.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.6471221861408105</size>
+              <pos>8.600000000000001 3.8000000000000007 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_10_14">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_10_14.png</uri>
+              <size>1.5999999999999979 1.6000000000000014 0.48515434333258584</size>
+              <pos>10.200000000000001 3.8000000000000007 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_11_1">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_11_1.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.13430349259712315</size>
+              <pos>-10.600000000000001 5.400000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_11_2">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_11_2.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.7157732134386119</size>
+              <pos>-9.0 5.400000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_11_3">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_11_3.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 1.3225884014587315</size>
+              <pos>-7.3999999999999995 5.400000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_11_4">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_11_4.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 1.3220582284869002</size>
+              <pos>-5.8 5.400000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_11_5">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_11_5.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 1.3232921439325895</size>
+              <pos>-4.199999999999999 5.400000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_11_6">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_11_6.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 1.324733324350906</size>
+              <pos>-2.5999999999999988 5.400000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_11_7">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_11_7.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 1.3224868263371854</size>
+              <pos>-0.9999999999999991 5.400000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_11_8">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_11_8.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.7107566192889969</size>
+              <pos>0.6000000000000005 5.400000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_11_9">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_11_9.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.4873972308101881</size>
+              <pos>2.2 5.400000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_11_10">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_11_10.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.39625213409167703</size>
+              <pos>3.8000000000000007 5.400000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_11_11">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_11_11.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.7114104998396638</size>
+              <pos>5.400000000000002 5.400000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_11_12">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_11_12.png</uri>
+              <size>1.5999999999999979 1.6000000000000014 0.677704845983923</size>
+              <pos>7.000000000000002 5.400000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_11_13">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_11_13.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.6022510460669207</size>
+              <pos>8.600000000000001 5.400000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_11_14">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_11_14.png</uri>
+              <size>1.5999999999999979 1.6000000000000014 0.4369649948828034</size>
+              <pos>10.200000000000001 5.400000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_12_1">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_12_1.png</uri>
+              <size>1.5999999999999996 1.5999999999999979 0.1821041230562668</size>
+              <pos>-10.600000000000001 7.000000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_12_2">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_12_2.png</uri>
+              <size>1.6000000000000014 1.5999999999999979 0.639245385107056</size>
+              <pos>-9.0 7.000000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_12_3">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_12_3.png</uri>
+              <size>1.5999999999999996 1.5999999999999979 0.3559549681382674</size>
+              <pos>-7.3999999999999995 7.000000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_12_4">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_12_4.png</uri>
+              <size>1.5999999999999996 1.5999999999999979 0.4204119856160952</size>
+              <pos>-5.8 7.000000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_12_5">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_12_5.png</uri>
+              <size>1.6000000000000014 1.5999999999999979 0.7486297132014658</size>
+              <pos>-4.199999999999999 7.000000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_12_6">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_12_6.png</uri>
+              <size>1.5999999999999996 1.5999999999999979 0.6451932756782905</size>
+              <pos>-2.5999999999999988 7.000000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_12_7">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_12_7.png</uri>
+              <size>1.5999999999999996 1.5999999999999979 0.5242002491669691</size>
+              <pos>-0.9999999999999991 7.000000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_12_8">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_12_8.png</uri>
+              <size>1.5999999999999996 1.5999999999999979 0.4883452684382582</size>
+              <pos>0.6000000000000005 7.000000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_12_9">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_12_9.png</uri>
+              <size>1.5999999999999996 1.5999999999999979 0.3970922453708401</size>
+              <pos>2.2 7.000000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_12_10">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_12_10.png</uri>
+              <size>1.6000000000000014 1.5999999999999979 0.3555602817964787</size>
+              <pos>3.8000000000000007 7.000000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_12_11">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_12_11.png</uri>
+              <size>1.6000000000000014 1.5999999999999979 0.45098680544500325</size>
+              <pos>5.400000000000002 7.000000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_12_12">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_12_12.png</uri>
+              <size>1.5999999999999979 1.5999999999999979 0.4491594560139097</size>
+              <pos>7.000000000000002 7.000000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_12_13">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_12_13.png</uri>
+              <size>1.6000000000000014 1.5999999999999979 0.4166466863887478</size>
+              <pos>8.600000000000001 7.000000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_12_14">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_12_14.png</uri>
+              <size>1.5999999999999979 1.5999999999999979 0.3233882129876023</size>
+              <pos>10.200000000000001 7.000000000000002 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_13_2">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_13_2.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.2121620299660516</size>
+              <pos>-9.0 8.600000000000001 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_13_3">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_13_3.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.29909760073829644</size>
+              <pos>-7.3999999999999995 8.600000000000001 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_13_4">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_13_4.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.16166816510032359</size>
+              <pos>-5.8 8.600000000000001 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_13_5">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_13_5.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.6026208440598415</size>
+              <pos>-4.199999999999999 8.600000000000001 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_13_6">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_13_6.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.5859755314965001</size>
+              <pos>-2.5999999999999988 8.600000000000001 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_13_7">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_13_7.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.190773787730239</size>
+              <pos>-0.9999999999999991 8.600000000000001 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_13_8">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_13_8.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.5031342330101621</size>
+              <pos>0.6000000000000005 8.600000000000001 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_13_9">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_13_9.png</uri>
+              <size>1.5999999999999996 1.6000000000000014 0.15783398323647327</size>
+              <pos>2.2 8.600000000000001 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_13_10">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_13_10.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.2059945807329369</size>
+              <pos>3.8000000000000007 8.600000000000001 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_13_11">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_13_11.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.2207505332953734</size>
+              <pos>5.400000000000002 8.600000000000001 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_13_12">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_13_12.png</uri>
+              <size>1.5999999999999979 1.6000000000000014 0.17200393200123226</size>
+              <pos>7.000000000000002 8.600000000000001 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_13_13">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_13_13.png</uri>
+              <size>1.6000000000000014 1.6000000000000014 0.17398798655490072</size>
+              <pos>8.600000000000001 8.600000000000001 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="perimeter_contact_13_14">
+      <static>true</static>
+      <link name="body">
+        <collision name="rubble">
+          <geometry>
+            <heightmap>
+              <uri>perimeter_contact_13_14.png</uri>
+              <size>1.5999999999999979 1.6000000000000014 0.10165869592862224</size>
+              <pos>10.200000000000001 8.600000000000001 -.02</pos>
+              <sampling>1</sampling>
+            </heightmap>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="outdoor_gravel">
+      <static>true</static>
+      <link name="body">
+        <visual name="visual">
+          <geometry>
+            <mesh>
+              <uri>meshes/outdoor_gravel.obj</uri>
+            </mesh>
+          </geometry>
+          <material>
+            <ambient>0.95 0.95 0.95 1</ambient>
+            <diffuse>0.95 0.95 0.95 1</diffuse>
+            <specular>.03 .03 .03 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>rubble-albedo.png</albedo_map>
+                <roughness>.95</roughness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+  </world>
+</sdf>

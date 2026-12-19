@@ -1,0 +1,65 @@
+/* 시안 u2_2 · u2_3 을 앱으로 옮기며 더한 것(시안 값 아님) */
+/* 시안 u2 는 공통 ui.css 가 아니라 src/u2/ui.css 를 읽는다. 그 파일이 공통과 다른 값(색 변수)만 이 화면에 */
+.proto.pv.u2{--pr:#12b886;--pr2:#0ca678;--ink:#16191f;--mu:#5d6573;--red:#e5383b}
+/* 앱 껍데기가 읽는 PC 틀(proto/pc.pv.css .proto 1920×1080 · 어둠 바탕 · 흰 글)이 폰 화면에 번지지 않게: 시안 폰 body 값(바탕 없음 · 기본 글색) */
+.proto.pv.u2{background:#fff;color:#000}
+/* 어둠 판(lead 11/29 09:38 · 11/26 어둠 색 결정): 위 3 줄 시안 색(--ink #16191f · --mu #5d6573)은 밝은 판 값인데 판과 상관없이 붙어, 어둠 바탕에 비친 유리 칸 위 흐린 글이 1.6:1 이었다(Codex P2).
+   어둠 판만: 바탕 = 브랜드 --paper, 밝은 유리 칸 = 브랜드 --card(#181d26), 글 = 브랜드 어둠 --ink(칸이 덮은 시안 값 대신 html[data-theme] 토큰을 물려받음) · 안내 --ink-2 · 흐린 글 --ink-3.
+   칸 안 밝은 판 전용 색(흰 입력 · 흰 «처음으로» · 어두운 초록 스캔 글 · 어두운 빨강 오류)도 같은 토큰으로. 토큰 밖 색은 쓰지 않는다. 밝은 판은 시안 값 그대로.
+   시안 유리의 흰 안쪽 윗줄 그림자는 어둠 칸 위에서 흰 선으로 보여 어둠 판에서는 지움. «처음으로»는 칸보다 어두운 --paper 바탕 + --rule 테두리(--paper-2 는 칸과 거의 같아 글만 떠 보였음 · reviewer 실화면) */
+.proto.pv.u2:not(.light){background:var(--paper);--ink:inherit;--mu:var(--ink-3)}
+.proto.pv.u2:not(.light) .g:not(.dk){background:var(--card);border-color:var(--rule);box-shadow:none}
+.proto.pv.u2:not(.light) .sub{color:var(--ink-2);opacity:1}
+.proto.pv.u2:not(.light) .field{background:var(--paper-2)}
+.proto.pv.u2:not(.light) .sec{background:var(--paper);border:1px solid var(--rule)}
+.proto.pv.u2:not(.light) .scanb{color:var(--dim-ink)!important}
+.proto.pv.u2:not(.light) :is(.chk .bad,.chk .bad small,.u2-msg){color:var(--stop)}
+.proto.pv.u2:not(.light) .kv2 div+div{border-top-color:var(--rule)}
+/* 폰 틀 .fh 머리줄 아래 본문을 꽉 채운다(로봇 없음 u134 · 스캔 u142 와 같은 길) */
+.fh:has(.u2){height:100dvh;min-height:0}
+.fh.phone:has(.u2) .fh-main{overflow:hidden;padding:0}
+.proto.pv.u2{flex:1 1 100%;width:100%;height:100%}
+/* 두 칸을 한 form 으로 감싸도 칸 자리는 시안 그대로(form 은 틀을 만들지 않음) */
+.u2 .u2-form{display:contents}
+/* 확인 칸 dl: 줄마다 div(dt · dd)로 묶어도 시안 격자 그대로 */
+.u2 .kv>div{display:contents}
+.u2 .kv dd{overflow-wrap:anywhere}
+/* 완료 안내의 로봇 이름: 띄어쓰기 없는 긴 이름(서버 100 자)이 keep-all 때문에 칸 오른쪽 밖으로 나가던 것(실화면 320 × 568) */
+.u2 [data-pair-done] .h{overflow-wrap:anywhere}
+/* div · span 단추를 button, div 이름 칸을 input 으로 바꾼 데서 생기는 기본 모양 지우기(값은 시안 칸 그대로) */
+.u2 button{font:inherit;color:inherit;letter-spacing:inherit;border:0;background:none;cursor:pointer}
+.u2 button:disabled{cursor:default;opacity:.6}
+.u2 button:focus-visible,.u2 input:focus-visible{outline:2px solid #18a07e;outline-offset:2px}
+.u2 input.field{width:100%;outline:none;font-family:inherit;letter-spacing:inherit;color:var(--ink)}
+/* 시안 밖(같은 결): 오류 한 줄 · 지도 스캔 권한 없음 까닭 */
+.u2 .u2-msg{margin-top:10px;padding:8px 12px;border-radius:11px;font-size:12px;font-weight:700;line-height:1.4;background:rgba(224,74,47,.12);border:1px solid rgba(224,74,47,.45);color:#b42326}
+.u2 .u2-no{position:absolute;left:22px;right:22px;bottom:84px}
+/* 앱 머리줄(제목 · 연결 · 메뉴 · STOP): 시안 u2_1 ~ u2_5 · u14_1 에는 없다. 이 화면이 열려 있는 동안 폰 틀 머리줄을 숨기고 화면이 390 높이를 다 쓴다.
+   STOP 단추만 안 보일 뿐 Space 정지(App 문서 키)와 정지 띠는 그대로. 뒤로(‹)가 이 화면을 닫는다 */
+.fh.phone:has(.proto.pv.u2)>.fh-head{display:none}
+/* 순서 점검(u2_4): 왼쪽 막힘 칸 · 오른쪽 단계 줄. 시안 값은 인라인 그대로, 화면이 낮으면(머리 띠) 칸 안에서 줄 높이 · 글을 줄여 넘침 0 */
+.u24 .u24-right .chk{height:100%}
+.u24 .u24-right .chk div{flex:1 1 31px;max-height:31px;min-height:22px;height:auto}
+@container (max-height:370px){
+.u24 .u24-left{padding:16px 18px!important}
+.u24 .u24-bang{width:34px!important;height:34px!important}
+.u24 .u24-left .h{margin-top:8px!important;font-size:16px}
+.u24 .u24-left .prim{height:44px!important;bottom:14px!important;left:18px!important;right:18px!important}
+.u24 .u24-right{padding:8px 10px!important}
+}
+/* 세로 폰(시안 밖 · 새로 그림 · 폰 단추 점검 11/29): 시안 u2 는 가로 폰(844 × 390)이라 두 칸이 404 px 씩 나란히 선다.
+   세로 390 에서는 칸이 화면보다 넓어 왼쪽이 26 px 잘리고, 확인 칸이 이름 칸 뒤에 깔리고, 완료 오른쪽 칸(left 428)은 화면 밖이었다.
+   세로면 위 줄 · 알약 · 칸을 절대 자리에서 빼 한 흐름(제자리 · 높이 = 내용 · 틈 12)으로 쌓고 화면을 세로로 스크롤한다.
+   고정 자리 · 높이로 쌓으면 짧은 폰(360 × 640 · 320 × 568 · 320 × 500)에서 이름 입력이 단추 밑에 깔리고, 긴 이름(서버 100 자)이 완료 단추 뒤로 갔다(Codex P2 · reviewer).
+   칸 안 단추(아래 22 · 높이 52 · 완료 칸은 그 위 지도 스캔 아래 84 · 높이 44) · 확인 줄(아래 14 + 위 여백 8 + 줄 31 × 3 + 틈 4)은 시안대로 칸 아래에 붙이고, 그 자리를 칸 아래 여백으로 비운다(+ 틈 12). 사진 겹은 스크롤 길이를 늘리지 않게 오른 · 아래 0. 가로는 시안 값 그대로 */
+@media (orientation:portrait){
+.proto.pv.u2{overflow-x:hidden;overflow-y:auto;padding:12px}
+.u2 :is(.top,[data-pair-pill],[data-pair-card]){position:relative!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;transform:none!important}
+.u2 :is(.top,[data-pair-pill]){width:fit-content}
+.u2 [data-pair-pill]{margin-top:8px}
+.u2 [data-pair-card]{width:auto!important;height:auto!important;margin-top:12px}
+.u2 [data-pair-card="name"]{padding-bottom:88px!important}
+.u2 [data-pair-card="done"]{padding-bottom:140px!important}
+.u22 [data-pair-card="check"]{padding-bottom:131px!important}
+.u2 :is(.bgcam,.bgmap){right:0;bottom:0}
+}

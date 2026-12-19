@@ -1,0 +1,73 @@
+{
+  "$id": "fh-app/1/MediaDetectBox",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One detection on the front picture: x0..y1 are 0..1 of width, height; m is the D435i metres at the box (or none).",
+  "properties": {
+    "follow": {
+      "default": false,
+      "title": "Follow",
+      "type": "boolean"
+    },
+    "label": {
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Label",
+      "type": "string"
+    },
+    "m": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "M"
+    },
+    "score": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Score",
+      "type": "number"
+    },
+    "x0": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "X0",
+      "type": "number"
+    },
+    "x1": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "X1",
+      "type": "number"
+    },
+    "y0": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Y0",
+      "type": "number"
+    },
+    "y1": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Y1",
+      "type": "number"
+    }
+  },
+  "required": [
+    "label",
+    "score",
+    "x0",
+    "y0",
+    "x1",
+    "y1"
+  ],
+  "title": "MediaDetectBox",
+  "type": "object"
+}

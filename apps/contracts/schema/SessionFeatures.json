@@ -1,0 +1,21 @@
+{
+  "$id": "fh-app/1/SessionFeatures",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "measure_vy": {
+      "default": false,
+      "title": "Measure Vy",
+      "type": "boolean"
+    },
+    "voice": {
+      "title": "Voice",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "voice"
+  ],
+  "title": "SessionFeatures",
+  "type": "object"
+}

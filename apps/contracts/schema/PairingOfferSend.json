@@ -1,0 +1,18 @@
+{
+  "$id": "fh-app/1/PairingOfferSend",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "POST /pairing/offer/{offer_id}/send-to-phone (팀장 18:59 · OWNER-1859 「PC 에서 시작」): PC 가 만든 QR 의\n코드를 같은 사람의 다른 연결 (폰 앱) 로 보낸다. 코드는 본문으로만 (주소 기록에 남지 않게). WAITING · 만든 사람 ·\n코드 해시가 맞을 때만, 아니면 404 PAIRING_NOT_FOUND.",
+  "properties": {
+    "code": {
+      "pattern": "^[A-Za-z0-9_-]{24}$",
+      "title": "Code",
+      "type": "string"
+    }
+  },
+  "required": [
+    "code"
+  ],
+  "title": "PairingOfferSend",
+  "type": "object"
+}

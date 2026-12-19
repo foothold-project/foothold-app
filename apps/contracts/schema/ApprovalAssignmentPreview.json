@@ -1,0 +1,64 @@
+{
+  "$id": "fh-app/1/ApprovalAssignmentPreview",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "effective_scenario_version": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Effective Scenario Version"
+    },
+    "robot_id": {
+      "format": "uuid",
+      "title": "Robot Id",
+      "type": "string"
+    },
+    "robot_name": {
+      "title": "Robot Name",
+      "type": "string"
+    },
+    "scenario_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Scenario Id"
+    },
+    "scenario_name": {
+      "title": "Scenario Name",
+      "type": "string"
+    },
+    "scenario_version": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Scenario Version"
+    }
+  },
+  "required": [
+    "scenario_id",
+    "scenario_name",
+    "scenario_version",
+    "robot_id",
+    "robot_name"
+  ],
+  "title": "ApprovalAssignmentPreview",
+  "type": "object"
+}

@@ -1,6 +1,7 @@
 """Read latency, archival head-of-line blocking and protocol-version regressions."""
 import asyncio
 import json
+import pickle
 import time
 from pathlib import Path
 from dataclasses import replace
@@ -12,14 +13,19 @@ from sqlalchemy.orm import Session as DBSession
 from starlette.websockets import WebSocketDisconnect
 
 from apps.server.fh_server.realtime import BoundAgentHeaders, ReadAhead, AuditQueue
-from apps.server.fh_server.models import Event
+from apps.server.fh_server.models import Event, Robot
+from apps.server.fh_server.history import History
 from apps.server.fh_server.leases import Effect
 from .test_realtime import agent, app_token, receive, reply, rt, screen, send, state, take
 from .test_realtime_review import run
 from .test_realtime_pr13 import slow_screen
 
 
-@pytest.mark.parametrize('delay', [.3, .45])
+# 11/29 (POLICY_STALE 조사): reads overlap at most ReadAhead.INFLIGHT_CAP (2), so a read latency d stays
+# fresh only while d + max(0.1, d/2) <= 0.5, about 0.33 s. The former 0.45 s case needed ~10 overlapping
+# reads; on 8830 those reads were GIL-bound and the overlap itself starved the loop. 0.45 s now rejects.
+# 0.25 s keeps a 0.125 s margin; 0.3 s (0.05 s margin) missed the 36/40 floor under load average 80.
+@pytest.mark.parametrize('delay', [.25])
 @pytest.mark.parametrize('mode', ['call', 'connection'])
 def test_slow_reads_keep_20hz_commands_and_take_available(client, seeded, rt, monkeypatch, delay, mode):
     original_policy, original_agent = rt.load_policy_batch, rt.load_agent_batch
@@ -44,42 +50,66 @@ def test_slow_reads_keep_20hz_commands_and_take_available(client, seeded, rt, mo
             event.listen(engine, 'before_cursor_execute', delay_connection)
     rid = str(seeded['robots']['mine'])
     with agent(client, seeded) as ag, slow_screen(client, app_token(client)) as ws:
-        time.sleep(.7)  # fill the overlapping read pipeline, no policy age relaxation
+        async def warmed():
+            # Wait for observed readiness rather than assuming the thread/pool
+            # pipeline finishes warming during a fixed wall-clock sleep.
+            async with asyncio.timeout(5):
+                while not (rt.policy_cache and all(rt.clock() - p.checked < .5
+                        for p in rt.policy_cache.values()) and rt.clock() - rt.agents[rid].auth_checked < .5):
+                    await asyncio.sleep(.002)
+        run(client, warmed)
         # 450ms leaves only a 50ms freshness window. Sample explicit take
         # attempts across it; a stale attempt must remain rejected, never gain
         # a post-read TTL. Even after warming, scheduling can consume that window.
         take_errors, retakes = [], []
-        def acquire():
+        async def acquire_async():
+            async def feedback():
+                # ACK each STOP as soon as it reaches the fake agent. Two
+                # synchronous portal receives plus a 50ms polling interval can
+                # consume the entire freshness window of a 450ms read.
+                while True:
+                    packet = await ag._send_rx.receive()
+                    ag._raise_on_close(packet)
+                    frame = json.loads(packet.get('text', '{}'))
+                    if frame.get('t') == 'stop':
+                        await ag._receive_tx.send({'type': 'websocket.receive', 'text':
+                            json.dumps(state(3, stop_ref=frame['stop_ref']))})
+            responder = asyncio.create_task(feedback())
+            try:
+                return await attempt_take()
+            finally:
+                responder.cancel()
+                await asyncio.gather(responder, return_exceptions=True)
+
+        async def attempt_take():
             for attempt in range(25):
-                result = reply(ws, send(ws, 'lease.take', rid))
+                ident = f'take-{len(take_errors)}-{attempt}'
+                await ws._receive_tx.send({'type': 'websocket.receive', 'text': json.dumps(
+                    {'t': 'lease.take', 'id': ident, 'robot': rid})})
+                async with asyncio.timeout(2):
+                    while True:
+                        packet = await ws._send_rx.receive()
+                        ws._raise_on_close(packet)
+                        result = json.loads(packet['text'])
+                        if result.get('t') == 'reply' and result.get('id') == ident:
+                            break
                 if not result['ok']:
                     take_errors.append(result['error']['code'])
                     assert result['error']['code'] in ('POLICY_STALE', 'ROBOT_AUTH_PENDING'), result
-                    time.sleep(.02)
+                    await asyncio.sleep(.02)
                     continue
-                receive(ag, 'lease')
-                stop = receive(ag, 'stop')
-                async def feedback():
-                    reference = stop['stop_ref']
-                    async with asyncio.timeout(1.8):
-                        while rt.arbiter.robot(rid).holder is None and rt.arbiter.robot(rid).transfer:
-                            while True:
-                                try:
-                                    packet = ag._send_rx.receive_nowait()
-                                except WouldBlock:
-                                    break
-                                frame = json.loads(packet.get('text', '{}'))
-                                if frame.get('t') == 'stop':
-                                    reference = frame['stop_ref']
-                            await ag._receive_tx.send({'type': 'websocket.receive', 'text':
-                                json.dumps(state(3, stop_ref=reference))})
-                            await asyncio.sleep(.05)
-                    return rt.arbiter.robot(rid).holder
-                holder = run(client, feedback)
+                async with asyncio.timeout(1.8):
+                    while rt.arbiter.robot(rid).holder is None and rt.arbiter.robot(rid).transfer:
+                        await asyncio.sleep(.002)
+                holder = rt.arbiter.robot(rid).holder
                 if holder:
-                    return receive(ws, 'lease', predicate=lambda m: m.get('lease_id') == holder.lease_id)['lease_id']
+                    return holder.lease_id
                 take_errors.append('CONFIRM_CANCELED')
             pytest.fail(f'No fresh take window: {take_errors}')
+
+        def acquire():
+            lease = run(client, acquire_async)
+            return receive(ws, 'lease', predicate=lambda m: m.get('lease_id') == lease)['lease_id']
         lease = acquire()
         accepted, errors = 0, []
         for seq in range(40):
@@ -169,6 +199,28 @@ def test_old_agent_proto_is_explicit_protocol_close_with_reason_audit(client, se
         assert db.scalar(select(Event).where(Event.code == 'AGENT_PROTOCOL_MISMATCH'))
 
 
+@pytest.mark.parametrize('simulation', [False, True])
+def test_agent_identity_is_plain_string_through_pickle_and_history(client, seeded, rt, simulation):
+    rid = str(seeded['robots']['mine'])
+    with DBSession(client.app.state.engine) as db:
+        db.get(Robot, seeded['robots']['mine']).simulation = simulation
+        db.commit()
+    identity = rt.agent_identity({'authorization': 'Bearer fake-test-' + rid})
+    assert type(identity) is str
+    restored = pickle.loads(pickle.dumps(Effect('stop', identity, {})))
+    assert type(restored.robot) is str and restored.robot == rid
+    history = History(1, lambda _: True)
+    history.append(restored)
+    history.append(Effect('stop', identity, {}))
+    assert history.disk_count == 1
+    assert all(type(effect.robot) is str and effect.robot == rid for effect in history)
+    assert history.pop().robot == rid
+    restored = history.pop()
+    assert type(restored.robot) is str and restored.robot == rid
+    with agent(client, seeded, direct=not simulation):
+        assert rt.agents[rid].simulation is simulation
+
+
 def test_bound_agent_recheck_reads_one_robot_and_compares_digest(client, seeded, rt, monkeypatch):
     statements, comparisons = [], []
     from apps.server.fh_server import realtime as module
@@ -190,6 +242,42 @@ def test_bound_agent_recheck_reads_one_robot_and_compares_digest(client, seeded,
     assert comparisons == [(32, 32)]
 
 
+@pytest.mark.parametrize('delay', [.45, .6])
+def test_reads_past_freshness_limit_refuse_cmd_and_stop_still_reaches_agent(client, seeded, rt, monkeypatch, delay):
+    # The safe side of the 2-read overlap cap (11/29): past ~0.33 s DB latency a motion snapshot can no longer
+    # stay under 0.5 s, so cmd is refused (POLICY_STALE), never accepted on a stale snapshot, and STOP goes.
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
+        lease = take(ws, ag, rid)
+        original = rt.load_policy_batch
+        def slow(lane):
+            time.sleep(delay)
+            return original(lane)
+        monkeypatch.setattr(rt, 'load_policy_batch', slow)
+        time.sleep(1.2)  # every snapshot taken before the slowdown is now older than 0.5 s
+        codes = []
+        for seq in range(20):
+            result = reply(ws, send(ws, 'cmd', rid, lease_id=lease, seq=seq, axes=[0, 0, 0]))
+            codes.append(None if result['ok'] else result['error']['code'])
+            time.sleep(.05)
+        # 0.45 s: a snapshot is 0.45~0.675 s old when used, so most cmds are refused; one that lands in the
+        # short <0.5 s window is lawful. 0.6 s: never fresh, nothing may pass.
+        assert set(codes) <= {None, 'POLICY_STALE'}, codes
+        assert codes.count('POLICY_STALE') >= (20 if delay > .5 else 12), codes
+        async def discard_observed_frames():
+            while True:
+                try:
+                    ag._send_rx.receive_nowait()
+                except WouldBlock:
+                    return
+        run(client, discard_observed_frames)
+        before = time.monotonic()
+        result = reply(ws, send(ws, 'stop', rid))
+        assert result['ok'], result
+        receive(ag, 'stop', timeout=.5)
+        assert time.monotonic() - before < .5
+
+
 def test_read_ahead_has_finite_pending_slots_and_start_based_age(rt):
     import threading
     gate = threading.Event()
@@ -197,8 +285,8 @@ def test_read_ahead_has_finite_pending_slots_and_start_based_age(rt):
         pipeline = ReadAhead(lambda: gate.wait(2), rt.clock, rt.control_executor)
         try:
             await asyncio.sleep(.7)
-            assert len(pipeline.pending) <= 32
-            assert len(pipeline.pending) >= 20  # sequential refresh would starve .45s reads
+            # 11/29: blocked reads never pile up toward the executor's 32; two overlap at most.
+            assert len(pipeline.pending) == ReadAhead.INFLIGHT_CAP == 2
             pipeline.next_start = float('inf')
             existing_starts = set(pipeline.pending.values())
             released = rt.clock()

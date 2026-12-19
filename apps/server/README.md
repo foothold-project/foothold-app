@@ -3,6 +3,9 @@
 정본: `docs/spec/04-ARCHITECTURE.md`, `05-API-SPEC.md`, `06-DB-DESIGN.md`.
 저장소 루트에서 실행한다. Python 3.12, PostgreSQL 16을 사용한다.
 
+노트북 로봇 연결 프로그램은 웹 **+ 로봇 연결하기 → 새 로봇 추가**에서 받는다.
+서버의 자동 생성 시점·끄는 법·권한·운영체제별 API는 [ROBOT-INSTALLER.md](ROBOT-INSTALLER.md)를 본다.
+
 ## 설치·실행
 
 ```sh
@@ -44,6 +47,58 @@ API 시작 시 DB 계정의 스키마 생성·사건 변경·삭제 권한과 �
 SELECT/INSERT 및 시퀀스 사용 권한만 부여한다. `fh_app`은 도메인 표에 DELETE 권한이 없다.
 예외로 `auth_rate_windows`의 요약 완료 카운터 정리에만 DELETE를 허용한다.
 기존 역할이 있으면 bootstrap은 중단하므로 관리자가 역할 상속·기존 권한을 검토해야 한다.
+
+## 승인 시뮬 지도 30일 모의 예행
+
+단일 지도 검증 도구에는 시뮬 세계 목록 `apps/simmgr/worlds/worlds.json`의 승인 층 지도, 같은 판의 MuJoCo 자산과 같은 조직의 시뮬 로봇 두 대가 필요하다.
+오전 로봇과 교대 로봇을 이 순서로 지정한다. 지도와 등록된 출발 좌표에서 안전 여유가 있는 경로를 찾아 일정을 만든다.
+설정 탭의 현장 혼잡 시간에 걸리는 순찰은 혼잡이 끝난 뒤 입구 통로를 확인한다. 예행 임무의 지점 작업은 이동·기록용이다.
+
+```sh
+PYTHONPATH=.:apps/agent python -m apps.server.tools.sim_daily_history \
+  --batch "$FH_HISTORY_BATCH" --out "$FH_HISTORY_OUT" --seed 1129 \
+  --world "$FH_HISTORY_WORLD" --exclude-fleet "$FH_LIVE_FLEET_JSON" \
+  --end-date "$FH_HISTORY_LAST_KST_DATE" --robot "$FH_AM_SIM_ROBOT" "$FH_PM_SIM_ROBOT" --dry-run
+```
+
+`--demo-roster`를 사용하면 `--robot` 없이 한결현장운영의 K-03(운영자 A)과
+K-05(운영자 C)를 조회한다. 두 시뮬과 현재 담당자가 조직표와 일치해야 예행을 시작한다.
+결과의 `operator`에는 담당자 표시 이름을, DB의 일정·실행·기록에는 해당 계정 ID를 남긴다.
+
+`FH_DATABASE_URL`, `FH_ORG_ID`, `FH_FILES_ROOT`를 격리 사본에 맞춘다.
+`--world`는 필수다. 공정동 A 대신 아래 UI1 승인 지도 묶음으로 S30을 생성한다.
+S8 실시간 로봇을 가리키는 `fleet8.json`을 `--exclude-fleet`에 넘긴다. 목록에 있는 UUID와 K-01~08 이름은 예행에 사용할 수 없다.
+MuJoCo 실행에 `FH_SIM_SRC`, `FH_SIM_ORT_NODE`가 필요하다. 별도 정책 폴더를 쓰면 `FH_SIM_POLICY_DIR`를 지정한다.
+영상에는 MuJoCo가 설치된 `FH_VIDEO_PYTHON`, H.264를 지원하는 `FH_FFMPEG`, 헤드리스 Linux에서는 `MUJOCO_GL=egl`을 사용한다.
+
+`manifest.json`의 30일 시간·경로·사건을 검토한 뒤 같은 인자로 `--apply`를 실행한다.
+쓰기 전에 미디어 해시와 계획을 대조하고 `before-apply.pgdump`를 만든다.
+앱 역할로 백업할 수 없으면 동일 DB에 연결하는 `FH_MIGRATE_DATABASE_URL`을 적용 명령에 넘긴다.
+임무·시나리오·일정·실행·사건은 실행 한 건마다 함께 커밋된다. 중단 뒤 동일 적용 명령을 반복할 수 있다.
+출력 폴더에는 DB 덤프와 관절·영상 기록이 있으므로 접근을 제한한다.
+
+배터리와 관절 온도는 지정한 초기 상태에서 물리 걸음을 따라 계산한다. 정지 신호와 외부 전도는 예행에서 입력한다.
+경로 사건은 같은 시각의 두 독립 주행 궤적이 0.85 m 이내에 들어오면 기록하며, 두 궤적을 같은 시뮬 카메라에 담는다.
+기록 탭 재생은 A19의 사건 영상·관절 기록 조회를 쓴다.
+
+UI1 승인 지도 묶음은 `python -m apps.server.tools.sim_ui1_history --help`의 별도 명령으로 실행한다.
+원본 승인 지도와 S8 로봇이 있는 DB를 격리 환경에 복원한다. `--fleet`에 S8의 `fleet8.json`,
+`--roster`에 지도·층 키별 로봇 UUID 목록을 넣는다. K-02~08은 기존 등록 UUID와 담당자를 그대로 쓴다.
+큰 공장 1층 9대·2층 3대·지붕 2대, 공동구 각 3대, 해외 플랜트 지상 3대·배관층 2대,
+경기장 2대로 총 27대다. 공동구와 해외 플랜트는 각 층·구간의 로봇 담당을 활성 운영 계정 두 개로 나눈다.
+시뮬 로봇마다 30일과 사건 클립 한 개를 생성한다. Go2 X는 실기 기록을 유지한다.
+보조 로봇을 등록하지 않는 환경에서는 `--s8-only`와 K-02~08만 담은 로스터를 사용한다.
+이 모드는 큰 공장 1층 5대(K-02·03·05·06·08), 공동구 A 1대, 경기장 1대로 210일을 저장한다.
+중간에 멈추면 같은 DB·파일 루트·로스터·출력 폴더·seed·기간으로 다시 실행한다. 일치하는 승인 판과 실행은 재사용한다.
+S8 이력 작성 뒤 보조 20대만 추가하려면 `--auxiliary-only`와 보조 로봇 UUID만 담은 로스터를 쓴다.
+`--provision-history`에 지도/층별 `{id, name, owner}` 배열을 넘기면 해당 계정·이름·UUID를 대조해 기록 전용 로봇을 등록한다.
+기록 전용 로봇은 운영 로봇 목록·휴지통·시뮬 시작 목록에서 제외한다. `GET /robots/history`에서 담당 범위로 조회하며
+`floor_id`를 지정하면 해당 층에 모의 실행이 있는 로봇만 반환한다. 기존 S8 로봇과 실행에는 손대지 않는다.
+이 배치가 만든 과거 임무·시나리오·일정은 `sim_history`로 표시해 운영 기본 목록에서 제외한다.
+UI1의 승인 지점 사이를 주행용 2.5D 구간으로 구성하고 원본 지도 판과 SHA를 예행 이력에 남긴다.
+S8 현재 임무의 지도 전환 계획은 `python -m apps.server.tools.s8_ui1_plan`으로 읽기 전용 출력한다.
+새 임무 판에는 큰 공장 1층의 UI1 승인 판 ID를 저장한다. 실행기는 같은 좌표계에서 검증한 공장 시뮬 판으로 해석한다.
+현장의 가스·통신·조명·통행 등은 예행 입력으로 표시한다. 토크 기반 관절 온도·배터리, 접근 거리와 관절 궤적을 시뮬에서 계산한다.
 
 ## 구현 범위·계약
 
@@ -242,7 +297,9 @@ hello의 non-null 모델은 같은 연결 세대의 후속 state에 보존한다
   STOP 응답이 갱신 대기 뒤에 줄 서지 않는다. lease.release/hidden은 기존 권한과 연결별
   소유 관계로 처리하며 낡은 로봇 인증·busy가 반납을 막지 않는다. 마지막 성공 판정이
   500 ms를 넘으면 새 조종을 막고 감시가 lease를 폐기하며, 5 s 이상 확인되지 않으면
-  1013으로 닫는다. 소비자 읽기 시한은 2 s, DB statement/connect timeout도 2 s다.
+  1013으로 닫는다. 시뮬 로봇(DB `robot.simulation`)은 읽기가 늦기만 하면 lease 폐기를
+  5 s(`DB_RETRY_GRACE`)까지 미루고, 그동안 새 조종은 똑같이 503으로 막으며 STOP은 통과한다.
+  거부 결과·담당 변경 표시는 시뮬도 바로 폐기한다(11/28). 소비자 읽기 시한은 2 s, DB statement/connect timeout도 2 s다.
   실제 세션 폐기·토큰 불일치에는 유예 없이 4401/4403을 적용한다.
 - 조종권은 사용자·세션·연결에 묶인다. 유효 cmd(0 포함)만 heartbeat를 갱신한다.
   화면의 50 ms 입력 주기를 수용하되 서버는 25개/s·순간 3개 토큰 버킷으로 지터를 허용한다.
@@ -530,6 +587,17 @@ notifications의 앱 권한은 SELECT/INSERT와 `UPDATE(read_at)`뿐이다. 초�
   과거 판의 `SUPERSEDED`는 현재 층 포인터로 계산한다. 내용은 고치지 않고 S4a 결재의 상태 전이만 허용한다.
   판 PATCH/PUT/DELETE API는 없다. `fh_app`은 INSERT/SELECT 및 `UPDATE(status)`만 가능하다.
   서버 시작 때 내용 열 UPDATE·표 전체 UPDATE·DELETE·TRUNCATE 권한을 가진 DB 계정을 거절한다.
+
+### 3D 지도 썸네일
+
+`GET /map-versions/{id}/thumbnail`은 지도 읽기와 같은 인증을 적용한다. GLB 장면을
+지도 원점·방향·해상도에 맞춘 정사영 PNG로 그린다. `FH_FILES_ROOT/maps/thumbnails/`에
+조직·지도 판·모형 해시·렌더러에 따라 저장한다. 처음 요청에서 생성하고 이후 요청은
+저장본을 읽는다. 현장 스캔 및 GLB 없는 지도에서는 웹이 점유 격자를 쓴다.
+
+서버 계정의 PATH에 샌드박스를 사용할 수 있는 Chromium 또는 Google Chrome이 필요하다.
+웹 빌드에서 생성된 `apps/web/dist/thumbnail-renderer/render.js`를 서버 릴리스에 같이 둔다.
+렌더러나 브라우저가 없으면 API는 503을 반환하고 웹은 점유 격자로 표시한다.
 
 ### 원시 업로드 두 단계
 
@@ -865,3 +933,243 @@ screens.tsx:153,179,183의 가짜 소비자는 W6 후속이며 변경하지 않�
 docs/spec는 수정하지 않았고 조정 검토·결정 범위로 남긴다. 0012 downgrade는 임무·시나리오와
 모든 판을 삭제한다. 자료가 있는 환경은 DB 백업·보존 계획 없이 downgrade하지 말고
 검토한 코드 revert/후속 수정으로 복구한다. Git push는 운영 배포가 아니다.
+
+## S5b 시나리오 배정·배정 결재·선택 멱등 키
+
+`GET /assignments`는 로그인한 조직의 배정을 읽는다(A/O 모두 조직 안 읽기).
+`robot_id`, `status`, 공통 `limit`/`cursor`를 지원한다. 응답은 고정 시나리오 판 번호와
+당시 시나리오 이름, 로봇 이름, `approval_id`, 메모, 작성자·시각·해제 시각을 포함한다.
+`POST /assignments {scenario_id, scenario_version, robot_id, memo?}`는 총괄이면 ACTIVE,
+운영 관리자이면 자기 담당 로봇에 PENDING과 SCENARIO_ASSIGNMENT 결재를 같은
+트랜잭션으로 만든다. 다른 담당 로봇은 403, 조직 밖/없는 대상·판은 404,
+보관 시나리오는 422다. 메모는 2000자 이하이며 Cc/Cf를 거부한다.
+같은 로봇·같은 시나리오 판의 ACTIVE/PENDING은 부분 UNIQUE로 중복을 막아 409다.
+한 로봇에 다른 시나리오 또는 다른 판은 배정할 수 있다.
+
+`DELETE /assignments/{id}`는 총괄 또는 현재 담당 운영 관리자가 해제한다.
+REMOVED와 removed_at을 기록하고 반복 해제는 204다. 로봇을 보관한 뒤에도
+같은 조직·현재 담당자 권한으로 해제할 수 있다. PENDING이면 연결 결재도
+동시에 CANCELED로 끝낸다. 승인하면 ACTIVE, 반려하면 REJECTED,
+요청 취소는 REMOVED다. 결재 상세 preview는 scenario_id/name/version과
+robot_id/name을 제공한다. 시나리오 전체 미리보기·실시간 로봇 상태는 기존 조회 계약을 쓴다.
+
+모든 결재 종료는 기존 `approvals.transition` 한 곳을 지난다. 잠금 순서는 결재 →
+배정 → 시나리오/로봇/정렬한 층이며 승인과 해제가 같은 앞 두 잠금을 사용한다.
+승인 때 시나리오 보관, 이미 해제된 대상, 바뀐 담당자, 현재 층 승인 판과 다른
+map_version_ids(또는 보관된 로봇)를 확인한다. STALE이면 사건·알림과 결재 STALE을
+커밋한 뒤 409 APPROVAL_STALE을 보낸다. 배정에는 STALE 상태가 없어 PENDING은
+REJECTED로 끝내고 이미 REMOVED이면 유지한다. 정상 DELETE는 먼저 결재를 취소하므로
+뒤늦은 승인은 409 ALREADY_DECIDED다. 승인 후 따로 해제한 경우 최종 REMOVED이며
+해제된 대상을 다시 ACTIVE로 되살리지 않는다.
+
+결재 요청은 활동 중인 같은 조직 총괄들에게, 결정은 요청자에게 기존 문장 틀·인앱
+알림으로 간다(자기 취소 결과는 자기 알림 제외). dashboard의 approvals_pending에도
+배정 결재가 포함된다. 직접 배정과 해제는 ACCOUNT 사건을 남기며 직접 배정 알림은 없다.
+
+다음 세 POST는 선택 `Idempotency-Key` 헤더를 받는다.
+
+- `/floors/{id}/map-versions`
+- `/map-versions/{id}/rollback`
+- `/assignments`
+
+키는 ASCII `[A-Za-z0-9._:-]` 1..128자다. 사용자별 같은 키는 24시간 동안 최초 성공의
+상태 코드(201)·본문을 그대로 재생한다. 대상 상태가 나중에 바뀌어도 당시 응답을 보낸다.
+정규화한 본문 또는 요청 경로가 다르면 422 IDEMPOTENCY_MISMATCH다. 실패는 키를
+예약하지 않는다. UNIQUE(user_id, key)와 행 잠금으로 조직 직렬화 잠금을 제거해도
+동시 같은 키가 한 대상·한 결재만 만든다. 헤더가 없으면 종전 동작을 유지한다.
+24시간 만료 후 같은 키는 새 요청으로 재사용할 수 있다. ponytail 주석대로 물리적인
+만료 행 삭제는 후속 보존 작업이며 앱 DB 계정에는 DELETE를 주지 않는다.
+
+0015는 0014_simulation(revision 0014) 뒤에 assignments·idempotency_receipts와
+scenario_versions UNIQUE(org_id,id)를 더한다.
+결재 target_id의 두 종류는 discriminator 생성 열과 조직 복합 FK로 각각 검증한다.
+fh_app은 assignments SELECT/INSERT와 UPDATE(status,approval_id,removed_at)만,
+영수증은 SELECT/INSERT와 UPDATE(request_hash,response,status_code,expires_at)만 허용된다.
+시작 시 더 넓은 권한이면 거절한다. DELETE·판 내용 변경은 허용되지 않는다.
+0015 downgrade는 배정 또는 배정 결재 이력이 있으면 이력 손실을 막기 위해 원자적으로 거절하므로
+데이터 백업과 별도 복원 계획이 필요하다. 앱 코드 되돌림은 0015를 유지한 상태에서
+이 PR의 코드 커밋을 revert하는 방식을 기본으로 한다.
+
+PR #35 후속으로 모든 카탈로그 선택지가 불가일 때 why_unavailable에 필요한 장치의
+합집합을 표시한다. 배정 화면·웹 헤더 연동, 실행/점검/긴급 실행, 층 경로, Web Push는
+이번 범위 밖이다. 05·06 정본 문서는 이 작업에서 수정하지 않았다.
+
+```sh
+FH_TEST_PORT_RANGE=9410:9429 python -m pytest -q apps/server/tests/test_assignments.py apps/server/tests/test_idempotency.py apps/server/tests/test_assignments_wire.py apps/server/tests/test_migrations.py
+FH_TEST_PORT_RANGE=9410:9429 python apps/server/tools/check_realtime_mutations.py --match S5b --match S4a --match S5a
+python apps/contracts/generate.py --check
+cd apps/contracts && npm run typecheck
+```
+
+변이 도구는 먼저 서버 전체 pytest를 한 번 실행하고 선정 변이를 하나씩 실행한다.
+실행 결과와 미검증 범위는 REALTIME-VALIDATION.md의 S5b 기록을 따른다.
+
+
+S5b 통합 시 dev의 W5 결재 화면이 새 preview union을 받을 수 있도록, 조정 승인 범위인
+apps/web/src/screens/approvals.tsx와 그 시험에만 지도 preview 타입 좁힘을 더했다.
+지도 결재의 기존 동작은 유지하며 SCENARIO_ASSIGNMENT는 «지원 전 종류»로 보여
+승인·반려 단추가 없다. 배정 결재 화면은 W6b 후속이다. 이 최소 호환 수정은
+웹 tsc --noEmit와 vitest 전체417개로 검증했다.
+
+
+## 폰 출입증 (P1-B)
+
+로그인/CSRF `POST /api/v1/robots/{id}/phone-pass`와 인증된 에이전트 링크의
+`phone.revoke`/`phone.revoke.ack`를 제공한다. 권한·D13 발급 한도·명시 로봇 전환과
+키 회전 절차는 [API §13.7](../../docs/spec/05-API-SPEC.md#137-출입증-발급회수-fh-control)이 정본이다.
+`FH_PHONE_PASS_KEYS`로 실행 사용자 소유0600 실파일의 로봇별 active/keys 묶음을 지정한다.
+없으면 서버의 기존 기능은 유지하되 해당 로봇 발급은503이다. 키/출입증은 로그·DB에 저장하지 않는다.
+스키마 변경은 `0013_phone_pass` 마이그레이션으로 기존 방식대로 적용한다.
+
+키 생성 도구 `tools/generate_phone_keys.py --robot UUID --kid ID --server-output PATH --agent-output PATH`는
+저장소 밖의 새 두 파일만 만들며 키를 출력하지 않는다. 생성/배포는 운영 작업이며 시험/PR이 대신하지 않는다.
+실기 전 관문은 [API §13.6](../../docs/spec/05-API-SPEC.md#136-오류닫기후속-경계)에 모아 둔다.
+
+
+### PR #43 회수·감사·운영 주의
+
+회수는 DB의 불변 묶음(최대16항목·항목64jti·4KiB)으로 전송하고 같은 seq/본문을 재전송한다.
+ack는 수신 루프 밖 전용 큐에서 로봇/보낸 seq 범위를 확인해 저장하며 저장 전에는 전환 예외가 없다.
+발급 시 로봇당 만료 안 된 회수 묶음(ack 여부 무관)+아직 회수 안 된 출입증의 합4096행,
+묶음 실제 본문 바이트+출입증당4KiB의 합1MiB를 동시에 예약한다. 서버 정리/회수/재전송은
+로봇 시계 지연 여유60초를 둔다. 에이전트 물리 저널은8MiB(4096 B×2048페이지)로,
+서버 wire1MiB/4096행 예약과 구분한다. 페이지·색인·metadata와 used-jti4096행 몫의 여유다. ack로는 비우지 않고 만료(+60초)로만 여유를 돌려준다.
+큐128개 포화 시 가장 낮은 미처리 seq 전으로 커서를 되돌려 같은 연결에 재전송한다.
+ack 저장은5초 제한이며1013 REVOCATION_ACK_STORAGE_TIMEOUT으로 닫는다(저장 오류:
+REVOCATION_ACK_STORAGE_UNAVAILABLE). 늦은 commit은 억제하지 않지만 닫힌 연결 상태를
+변경하지 않는다. **로봇별 진행 중 DB 저장1개**를 재접속에도 유지하고, 기존 저장이 끝날
+때까지 새 저장을 시작하지 않는다. 재접속 같은 seq는 멱등이며 실제 commit 전에는409다.
+초과할 새 발급만503 PASS_REVOCATION_CAPACITY이며 잠금·로그아웃·회수·STOP·조종자 반납은 막지 않는다.
+ACK는 별도 풀2개/overflow0/대기0.5초, 연결1초·statement2초·lock1초·TCP 무응답2초
+timeout을 사용한다. DB 오류 뒤 슬롯을 비우고 재접속의 같은 seq로 복구한다.
+사용자·로봇별 회수 안 된 출입증은 `exp+60 > 서버 UTC` 보존 창에서 control/view·기기 합산8개다.
+초과429 PASS_ACTIVE_LIMIT은 detail.limit=active, retry_after는 가장 이른 exp+60까지다.
+8개를 모두 쓰면 만료 뒤60초까지 기다리지만 기기당1개씩4기기의 만료 갱신은 계속 허용된다. 회수 jti는 ack와 무관하게8개 상한에서 빼며 D13 발급
+예산/기기 슬롯과 로봇별 회수 예약은 유지한다. 별도로 같은 사용자·로봇의 **회수 포함 보존 출입증은32개**다.
+`exp+60 > 서버 UTC`인 control/view·모든 기기를 합산한다. 초과429 PASS_ACTIVE_LIMIT은
+detail.limit=retained, retry_after는 가장 이른 exp+60까지이며 경계에서 공간이 돌아온다.8개 발급→로그아웃→재로그인
+흐름3회는 계속 허용된다.12명이 발급마다 회수하는 시험은 각32개 뒤429·총384묶음/약41KiB,
+다른 사용자200이다.1-jti 회수4096행 경로는 최소128계정이 필요하다. 기존 미회수8개×4KiB
+예약/회수24개 혼합의 바이트 경로는 약30~32계정에서 먼저 찰 수 있다. 해당 로봇 발급 권한을
+가진 계정은 같은 조직 ORG_ADMIN 전원+그 로봇 owner 1명(중복 제외)이다. 이전 exp 기준8개 판정의
+유예 중첩16계정 포화는 보존 창 통일로 막았다. 상세 계산은 API §13.6/13.7을 따른다.
+출입증 거부 시에도 기존 로그인·CSRF·로봇 보기 권한으로 서버 STOP 경로는 계속 쓸 수 있다.
+풀 획득 대기 실패는 링크를 닫지 않고 미확인 seq의 retry floor로 재전송한다.
+로봇별 연속 실패 횟수를 세고 첫 실패/이전 경고30초 뒤에만 원인 POOL_TIMEOUT·횟수·대기 seq 범위를
+경고한다(토큰/jti 원문 없음). ACK 저장 성공은 횟수만 초기화하며 경고 간격은 유지한다.
+로봇 삭제 시 상태를 버리고 늦은 실패가 다시 만들지 않으며 닫힌·교체된 peer는 세지 않는다.
+DB 오류/외부5초 timeout의1013은 유지한다.
+발급 거부 감사는 영속 횟수/이유·사용자별 카운터를 초당1건 이하로 묶고 재시작 뒤에도 이어진다. 요약에는 user_id 상위8명과 나머지 합계를 남긴다.
+
+1폰1대는 선언한 기기 UUID 단위다. 물리 폰 증명이 아니므로 UUID를 바꾸면 사용자당4기기까지
+우회할 수 있다. 앱은1013 후1초부터 지수 백오프로6초 이상까지 늘리고429 retry_after를 지킨다.
+서버 iat의 미래 여유는0초이며, 에이전트 자체 시계 경과 차5초와 혼동하지 않는다.
+NTP·로봇 수×0.1초 회수 조회 부하·재전송/정지 지연은 API §13.6 실환경 관문이다.
+
+0013은 이 PR의 미적용 마이그레이션을 보강했다. 운영 되돌림은 **코드 revert·테이블 보존 우선**이다.
+스키마 되돌림이 필요하면 발급 중지→마지막 exp 만료(최대600초)·회수/정지 확인→발급/회수/
+묶음/ack/거부 이력 백업과 복구 절차→승인된 스키마 작업→복구 대조·키 대응 순서다.
+[API §13.7 운영 되돌림](../../docs/spec/05-API-SPEC.md#0013-운영-되돌림)을 따르며 이번에는 실행하지 않았다.
+
+
+## 검토된 정적 시뮬 지도 등록 (ADR-003 ②)
+
+서버 시작 때 등록하지 않는다. 활성 총괄 ID를 지정한 관리 명령 하나만 제공한다.
+`FH_DATABASE_URL`은 기존 서버 DB 접속 설정이고 파일 저장소는 서버와 같은 곳을
+명시한다. 명령 자체는 Gazebo·ROS·슬롯·서버를 기동하거나 재시작하지 않는다.
+
+```sh
+python -m apps.server.fh_server.sim_maps \
+  --worlds-dir apps/simmgr/worlds \
+  --org-id "$FH_ORG_ID" --actor-id "$FH_SIM_MAP_ACTOR_ID" \
+  --files-root "$FH_FILES_ROOT"
+```
+
+0017 마이그레이션 후 실행한다. `worlds.json`을 기준으로 월드당 건물(지도) 하나,
+층당 Floor 하나를 만들고 PNG SHA가 처음 등장하면 결재 없이 APPROVED 판을 만든다.
+동일 SHA 재실행·동시 실행은 중복 0이며, 새 SHA는 새 승인 판과 새 preset 시나리오 판을
+만든다. 이전 승인 판과 시나리오 판은 불변이고 현재 층 포인터로 SUPERSEDED를 계산한다.
+과거 SHA 재입력으로 최신 승인을 되돌리지 않는다. 같은 SHA의 원점·해상도 변경과
+기존 층 높이 변경은 명시적인 이관이 필요하므로 거부한다.
+
+시뮬 출처는 Floor·Upload·MapVersion에 저장하며 지도 편집·되돌리기와 해당 건물에 수동 추가한 층도
+출처를 유지한다. 장소 purpose 구분은 별도다. 0026 이관은 기존 모든 장소를 `SIM`으로
+옮기며 기존 지도·시나리오·배정 행은 지우거나 재작성하지 않는다. 새 장소는 `REAL`이 기본이고,
+`POST /sites`에서 `SIM`을 명시할 수 있다. 수정 API는 purpose 변경을 받지 않는다.
+시뮬 월드 등록·지형 저장으로 만든 장소는 `SIM`이다.
+
+시나리오의 모든 지점과 GO_TO 종료 지점은 같은 purpose의 장소에 속해야 하며,
+섞인 저장·미리보기는 `409 SCENARIO_MIXED_PURPOSE`로 거절한다. SIM 시나리오는
+로봇 종류와 무관하게 새 배정·배정 승인 요청을 `409 SIM_SCENARIO_NO_ASSIGN`
+(«시뮬 시나리오는 시뮬 탭에서 바로 실행합니다»)으로 거절한다. 기존 배정은 조회·해제할 수 있다.
+REAL 장소에서 SIMULATION 출처 지도 판을 실기에 배정하는 기존
+`422 SIM_MAP_REQUIRES_SIM_ROBOT` 경계와 지도 판 승인 흐름은 유지한다.
+
+파일은 저장소 밖 `files_root/maps/simulation`에 내용 해시로 저장한다. DB 실패 뒤
+남은 파일은 다음 실행에서 내용 대조 후 재사용한다. 관리 명령의 성공은 시뮬 실행이나
+실기 주행 검증을 뜻하지 않는다. 창고의 지점 여유·중복·판 교체·실기 거부·동시 등록은
+`tests/test_sim_maps.py`에서 임시 DB/폴더로 검사한다.
+
+되돌릴 때 관리 명령 실행을 중단하고 배정·실행 접근을 차단한 상태에서 등록 자료와
+참조를 백업·명시적으로 정리한다. 0017 downgrade는 시뮬 층이 남으면 출처 유실을
+막기 위해 거부한다. 정리 후 `alembic downgrade 0016` → 필요시 다시 `upgrade head`다.
+출처 검사 없는 옛 서버로만 되돌리고 시뮬 자료를 그대로 제공해서는 안 된다.
+
+## 영속 run 보고와 지도 증명 (0019)
+
+`0018`의 실행 테이블 뒤에 `0019`를 정식 Alembic 절차로 적용해야 한다.
+서버 시작은 이관을 대신하지 않는다. `run_reports`의 commit 확인과 별도로
+`run_report_rejections`에 원문 SHA-256·기동/순번·실행 ID·이유·수신 시각을 남긴 뒤
+`run.report_rejected`를 보낸다. owner/map/plan/state/형식 등의 영구 거부는
+QUARANTINE으로 해당 FIFO 순번을 소비하고 연결을 유지한다. SEQUENCE와 STORAGE만
+RETRY이며, SEQUENCE 응답에는 필요한 다음 순번을 싣는다. 같은 원문에는 같은 처분,
+같은 식별자의 다른 원문에는 CONFLICT를 돌려주며 기존 처분을 보존한다.
+`run.recorded`는 DB commit 뒤에만 보내고 ACK 유실 재전송에도 다시 보낸다.
+
+새 영속 실행과 관련 사건에는 기동 UUID·순번·단조 시각이 필수다. 무식별 구 보고는
+새 runs/run_steps/수신 이력을 만들거나 바꾸지 않는다. 일반 구 사건과 메모리 표시
+호환은 유지한다. 서버는 실행 명령을 발신하지 않으며 실기 실행은 계속 거부한다.
+
+에이전트 고정 시나리오 조회는 `SIMULATION`의 `connected_gt`에 저장된 원본 PGM SHA와
+PNG SHA·좌표·크기·월드/층을 대조하여 `map_proofs`를 준다. HUMAN 판과 증명 누락/불일치는
+`422 MAP_PROOF_UNAVAILABLE`이며 PNG SHA를 PGM SHA로 대신하지 않는다. 시작 보고의
+증명도 서버 고정 계획과 일치해야 한다. 인증된 고정 계획 조회로 허용된 판은
+`agent_plan_maps`에 로봇/조직/시나리오 판별로 보관하며, 에이전트 토큰으로만
+`/api/v1/agent/map-versions/{id}/image`에서 읽는다. 다른 로봇·조직·미허용 판은 거부한다.
+
+거부/복구 원본은 보존해야 한다. 거부 이력이 남은 `0019` downgrade는 의도적으로
+거부하며, 기존 `0018`도 실행이 남으면 downgrade를 거부한다. 복구는 권한 있는 운영자의
+감사 가능한 자료 대조/정리 후 명시적으로 진행한다. 자동 격리 해제 API/UI는 제공하지 않는다.
+
+## 실기 페어링과 현장 승인 (0022)
+
+실기 신규 등록은 운영자의 pairing start → claim → confirm → 프로그램 poll로 한다.
+총괄도 실기를 붙이고, 남이 담당하거나 담당 없는 실기의 이름·담당·끊기·삭제를 한다(운영 결정 2026-11-28). 실기 연결 키 직접 발급(`agent-token`)은 담당·총괄 모두 403이다.
+같은 기체를 담당 운영 본인이 다시 페어링하면 기존 로봇 ID를 유지하며 새 토큰으로 교체한다.
+옛 연결·폰 출입증·현장 승인은 폐기하고 진행 중 조종은 STOP·잠금으로 끝낸다.
+다른 담당의 기체는409로 거절하고 담당 이전이나 삭제를 요청하도록 안내한다.
+계약·자동 표식·오류·속도 제한은 [API §3.1](../../docs/spec/05-API-SPEC.md#31-운영자의-실기-페어링현장-안전-확인-2026-11-02)을 따른다.
+
+서버 경유 실기 수동 조종에는 전체 스위치·담당·페어링된 기체번호·인증된 agent 연결이 필요하며 사람 현장 확인은 없다. 서버가60초마다30분 이하 표식을 갱신한다. 노트북 연결 프로그램 재설치가 필요하며 nic·serial·만료·STOP 검사는 유지된다.
+`FH_SERVER_DRIVE_ENABLED=1`은 전체 스위치를 켠다. 이 env가 없을 때만 기존
+`FH_SERVER_DRIVE_ROBOTS` UUID 목록을 대신 읽으며, 명시0은 목록보다 우선해 닫는다.
+wildcard는 거부한다. 담당 넘기기·연결 끊기·재연결은 STOP·잠금·조종권 회수로
+이어지고 자동 표식은 조종을 재개하지 않는다. 총괄의 `ADMIN_NO_REAL_CONTROL`은 운영 결정 2026-11-28로 폐지했다. 총괄도 실기 조종·정지·로봇 붙이기를 하고, 위 안전 관문은 총괄에게도 같다.
+
+격리 PostgreSQL·가짜 WS 검증과 변이 시험:
+
+```sh
+python -m pytest -q apps/server/tests/test_pairing.py apps/server/tests/test_server_drive.py apps/server/tests/test_migrations.py
+if python -m pytest -q apps/server apps/contracts/tests; then
+  python apps/server/tools/check_pairing_mutations.py
+fi
+python sim/v2_link.py --selftest
+python apps/contracts/generate.py --check
+npm run typecheck --prefix apps/contracts
+```
+
+배포 담당이 할 일: 먼저 서버·연결 프로그램 호환을 확인하고0022를 정식 이관한다.
+기존 로봇·토큰은 이관으로 바뀌지 않는다. 필요한 전체 스위치 설정과 재시작은 승인된
+배포 절차에서 별도로 한다. 되돌릴 때는 먼저 새 스위치와 기존 UUID 목록을 모두 닫아
+이전 서버가 현장 승인 없이 조종을 열지 않게 하고, DB 되돌림과 서버 교체를 함께 검토한다.
+이 작업의 시험은 실기·Gazebo·운영 서버 접촉이나 배포를 포함하지 않는다.

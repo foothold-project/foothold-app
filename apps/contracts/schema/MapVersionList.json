@@ -126,6 +126,22 @@
           "title": "Edits",
           "type": "array"
         },
+        "objects": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/MapSimObject"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Objects"
+        },
         "waypoints": {
           "items": {
             "$ref": "#/$defs/MapWaypoint"
@@ -152,9 +168,83 @@
       "title": "MapFeatures",
       "type": "object"
     },
+    "MapSimObject": {
+      "additionalProperties": false,
+      "description": "23 3D 편집 (시안 u7_5 「새 펌프 · 가로 · 세로 · 높이 · 돌림」 · 조정 12/05 00:27): 시뮬에만 있는 상자 물체.\n실기 지도 · 길찾기 · 구역에는 쓰지 않고, 이 판과 짝인 시뮬 월드를 띄울 때 바닥 위에 놓인다 (화면은 점선).",
+      "properties": {
+        "h": {
+          "exclusiveMinimum": 0,
+          "maximum": 5,
+          "title": "H",
+          "type": "number"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 40,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Name",
+          "type": "string"
+        },
+        "sx": {
+          "exclusiveMinimum": 0,
+          "maximum": 20,
+          "title": "Sx",
+          "type": "number"
+        },
+        "sy": {
+          "exclusiveMinimum": 0,
+          "maximum": 20,
+          "title": "Sy",
+          "type": "number"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "title": "Yaw",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "x",
+        "y",
+        "yaw",
+        "sx",
+        "sy",
+        "h"
+      ],
+      "title": "MapSimObject",
+      "type": "object"
+    },
     "MapVersion": {
       "additionalProperties": false,
       "properties": {
+        "area_m2": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Area M2"
+        },
         "base_version_id": {
           "anyOf": [
             {
@@ -166,6 +256,19 @@
             }
           ],
           "title": "Base Version Id"
+        },
+        "captured_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Captured On"
         },
         "copied_from_id": {
           "anyOf": [
@@ -211,6 +314,43 @@
           "title": "Image Sha256",
           "type": "string"
         },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "model_floor_z": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Floor Z"
+        },
+        "model_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Sha256"
+        },
         "number": {
           "title": "Number",
           "type": "integer"
@@ -232,6 +372,44 @@
           "title": "Origin",
           "type": "array"
         },
+        "origin_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "FIELD_SCAN",
+                "IMPORTED",
+                "TEST_TERRAIN"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Origin Kind"
+        },
+        "point_count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Point Count"
+        },
+        "provenance": {
+          "default": "HUMAN",
+          "enum": [
+            "HUMAN",
+            "SIMULATION"
+          ],
+          "title": "Provenance",
+          "type": "string"
+        },
         "reason": {
           "title": "Reason",
           "type": "string"
@@ -239,6 +417,17 @@
         "resolution": {
           "title": "Resolution",
           "type": "number"
+        },
+        "slam_bundle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MappingBundleLink"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "source": {
           "enum": [
@@ -249,6 +438,32 @@
           ],
           "title": "Source",
           "type": "string"
+        },
+        "splat_frames": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Splat Frames"
+        },
+        "splat_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Splat Sha256"
         },
         "status": {
           "enum": [
@@ -261,10 +476,32 @@
           "title": "Status",
           "type": "string"
         },
+        "terrain_spec": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerrainSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "upload_id": {
           "format": "uuid",
           "title": "Upload Id",
           "type": "string"
+        },
+        "voxel_map": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VoxelMapSummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "width": {
           "title": "Width",
@@ -335,6 +572,40 @@
     },
     "MapZone": {
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "NO_GO"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "max_speed_mps"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "AREA"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "max_speed_mps"
+              ]
+            }
+          }
+        }
+      ],
       "properties": {
         "id": {
           "maxLength": 128,
@@ -342,6 +613,20 @@
           "pattern": "\\S",
           "title": "Id",
           "type": "string"
+        },
+        "max_speed_mps": {
+          "anyOf": [
+            {
+              "maximum": 1.5,
+              "minimum": 0.3,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Speed Mps"
         },
         "name": {
           "maxLength": 128,
@@ -372,7 +657,8 @@
         "type": {
           "enum": [
             "NO_GO",
-            "SLOW"
+            "SLOW",
+            "AREA"
           ],
           "title": "Type",
           "type": "string"
@@ -385,6 +671,474 @@
         "polygon"
       ],
       "title": "MapZone",
+      "type": "object"
+    },
+    "MappingBundleLink": {
+      "additionalProperties": false,
+      "description": "Immutable source pair; session endpoints expose later robot/terrain outcomes.",
+      "properties": {
+        "completeness": {
+          "enum": [
+            "RECEIVED_ONLY",
+            "SLAM_CONFIRMED"
+          ],
+          "title": "Completeness",
+          "type": "string"
+        },
+        "map_version_id": {
+          "format": "uuid",
+          "title": "Map Version Id",
+          "type": "string"
+        },
+        "resolution": {
+          "const": 0.05,
+          "default": 0.05,
+          "title": "Resolution",
+          "type": "number"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "robot_id": {
+          "format": "uuid",
+          "title": "Robot Id",
+          "type": "string"
+        },
+        "session_id": {
+          "format": "uuid",
+          "title": "Session Id",
+          "type": "string"
+        },
+        "slam_save": {
+          "enum": [
+            "SLAM_SAVED",
+            "UNKNOWN",
+            "FAILED"
+          ],
+          "title": "Slam Save",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "point_lio",
+            "glim"
+          ],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "source",
+        "robot_id",
+        "map_version_id",
+        "revision",
+        "resolution",
+        "slam_save",
+        "completeness"
+      ],
+      "title": "MappingBundleLink",
+      "type": "object"
+    },
+    "TerrainBox": {
+      "additionalProperties": false,
+      "properties": {
+        "h": {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "H",
+          "type": "number"
+        },
+        "kind": {
+          "const": "box",
+          "title": "Kind",
+          "type": "string"
+        },
+        "sx": {
+          "exclusiveMinimum": 0,
+          "title": "Sx",
+          "type": "number"
+        },
+        "sy": {
+          "exclusiveMinimum": 0,
+          "title": "Sy",
+          "type": "number"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "title": "Yaw",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "yaw",
+        "kind",
+        "sx",
+        "sy",
+        "h"
+      ],
+      "title": "TerrainBox",
+      "type": "object"
+    },
+    "TerrainGap": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "gap",
+          "title": "Kind",
+          "type": "string"
+        },
+        "length": {
+          "exclusiveMinimum": 0,
+          "title": "Length",
+          "type": "number"
+        },
+        "width": {
+          "exclusiveMinimum": 0,
+          "title": "Width",
+          "type": "number"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "title": "Yaw",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "yaw",
+        "kind",
+        "length",
+        "width"
+      ],
+      "title": "TerrainGap",
+      "type": "object"
+    },
+    "TerrainRamp": {
+      "additionalProperties": false,
+      "properties": {
+        "h": {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "H",
+          "type": "number"
+        },
+        "kind": {
+          "const": "ramp",
+          "title": "Kind",
+          "type": "string"
+        },
+        "length": {
+          "exclusiveMinimum": 0,
+          "title": "Length",
+          "type": "number"
+        },
+        "width": {
+          "exclusiveMinimum": 0,
+          "title": "Width",
+          "type": "number"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "title": "Yaw",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "yaw",
+        "kind",
+        "length",
+        "width",
+        "h"
+      ],
+      "title": "TerrainRamp",
+      "type": "object"
+    },
+    "TerrainSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[a-z0-9-]{1,32}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "box": "#/$defs/TerrainBox",
+                "gap": "#/$defs/TerrainGap",
+                "ramp": "#/$defs/TerrainRamp",
+                "stairs": "#/$defs/TerrainStairs"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TerrainBox"
+              },
+              {
+                "$ref": "#/$defs/TerrainStairs"
+              },
+              {
+                "$ref": "#/$defs/TerrainRamp"
+              },
+              {
+                "$ref": "#/$defs/TerrainGap"
+              }
+            ]
+          },
+          "maxItems": 60,
+          "title": "Items",
+          "type": "array"
+        },
+        "name": {
+          "maxLength": 40,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Name",
+          "type": "string"
+        },
+        "schema": {
+          "const": "fh_custom_terrain/1",
+          "title": "Schema",
+          "type": "string"
+        },
+        "size": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "maximum": 30,
+              "minimum": 4,
+              "type": "number"
+            },
+            {
+              "maximum": 30,
+              "minimum": 4,
+              "type": "number"
+            }
+          ],
+          "title": "Size",
+          "type": "array"
+        },
+        "spawn": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Spawn",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema",
+        "id",
+        "name",
+        "size",
+        "spawn",
+        "items"
+      ],
+      "title": "TerrainSpec",
+      "type": "object"
+    },
+    "TerrainStairs": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "stairs",
+          "title": "Kind",
+          "type": "string"
+        },
+        "rise": {
+          "maximum": 0.25,
+          "minimum": 0.02,
+          "title": "Rise",
+          "type": "number"
+        },
+        "run": {
+          "minimum": 0.15,
+          "title": "Run",
+          "type": "number"
+        },
+        "steps": {
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Steps",
+          "type": "integer"
+        },
+        "width": {
+          "exclusiveMinimum": 0,
+          "title": "Width",
+          "type": "number"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "title": "Yaw",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "yaw",
+        "kind",
+        "width",
+        "steps",
+        "rise",
+        "run"
+      ],
+      "title": "TerrainStairs",
+      "type": "object"
+    },
+    "VoxelMapSummary": {
+      "additionalProperties": false,
+      "description": "Coordinates: origin + (cell index + .5) * voxel_size, XYZ in metres.",
+      "properties": {
+        "cells_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Cells Sha256",
+          "type": "string"
+        },
+        "estimated_floor_z": {
+          "title": "Estimated Floor Z",
+          "type": "number"
+        },
+        "map_version_id": {
+          "format": "uuid",
+          "title": "Map Version Id",
+          "type": "string"
+        },
+        "origin": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Origin",
+          "type": "array"
+        },
+        "point_count": {
+          "maximum": 5000000,
+          "minimum": 1,
+          "title": "Point Count",
+          "type": "integer"
+        },
+        "source_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Source Sha256",
+          "type": "string"
+        },
+        "source_translation": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Source Translation",
+          "type": "array"
+        },
+        "terrain_id": {
+          "title": "Terrain Id",
+          "type": "string"
+        },
+        "voxel_count": {
+          "maximum": 500000,
+          "minimum": 1,
+          "title": "Voxel Count",
+          "type": "integer"
+        },
+        "voxel_size": {
+          "const": 0.1,
+          "default": 0.1,
+          "title": "Voxel Size",
+          "type": "number"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "map_version_id",
+        "terrain_id",
+        "voxel_size",
+        "point_count",
+        "voxel_count",
+        "origin",
+        "source_translation",
+        "estimated_floor_z",
+        "source_sha256",
+        "cells_sha256",
+        "warnings"
+      ],
+      "title": "VoxelMapSummary",
       "type": "object"
     }
   },

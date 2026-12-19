@@ -22,6 +22,7 @@ def server_process(seeded, tmp_path, *, hold_owner=False, app_target='apps.serve
     raw = 'fake-recovery-agent-token'
     with DBSession(engine) as db:
         db.get(Robot, seeded['robots']['mine']).agent_token_hash = digest(raw)
+        db.get(Robot, seeded['robots']['mine']).simulation = True
         db.commit()
     blocker = engine.connect() if hold_owner else None
     key = 'fh-realtime:' + str(seeded['org'])
@@ -53,7 +54,8 @@ def server_process(seeded, tmp_path, *, hold_owner=False, app_target='apps.serve
                     assert time.monotonic() < deadline
                     time.sleep(.02)
             yield {'base': f'ws://127.0.0.1:{port}', 'agent_token': raw, 'access': access,
-                   'blocker': blocker, 'engine': engine, 'admin': admin, 'key': key}
+                   'blocker': blocker, 'engine': engine, 'admin': admin, 'key': key,
+                   'process': process}
         finally:
             if blocker is not None:
                 with __import__('contextlib').suppress(Exception):

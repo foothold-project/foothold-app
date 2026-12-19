@@ -1,0 +1,50 @@
+[
+  {
+    "id": "warehouse",
+    "name": "창고"
+  },
+  {
+    "id": "ame2-train-terrain",
+    "name": "AME-2 학습 지형 · 초안"
+  },
+  {
+    "id": "factory-inspection",
+    "name": "큰 공장 · 초안"
+  },
+  {
+    "id": "factory-inspection-alt1",
+    "name": "큰 공장 심화 · 초안"
+  },
+  {
+    "id": "factory-zone",
+    "name": "2층 공장 · 초안"
+  },
+  {
+    "id": "element-course",
+    "name": "요소 코스 · 초안"
+  },
+  {
+    "id": "collapsed-house-v2",
+    "name": "붕괴 주택 · 초안"
+  },
+  {
+    "id": "plant-a",
+    "name": "공정동 A · 초안"
+  },
+  {
+    "id": "factory-site",
+    "name": "공장 터 · 초안"
+  },
+  {
+    "id": "sim-empty",
+    "name": "빈 공간"
+  },
+  {
+    "id": "sim-obstacles",
+    "name": "장애물"
+  },
+  {
+    "id": "terrain-course",
+    "name": "지형 코스"
+  }
+]

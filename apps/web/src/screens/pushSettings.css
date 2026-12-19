@@ -1,0 +1,18 @@
+.fh-push-settings {
+  padding-block: 8px;
+}
+
+.fh-push-settings .fh-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fh-push-settings .btn {
+  min-height: 44px;
+}
+
+.fh-push-settings p {
+  margin-block: 4px 0;
+}

@@ -1,0 +1,18 @@
+{
+  "$id": "fh-app/1/PairingLinkJoin",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "POST /pairing/link/join: 폰이 앱 열기 QR 의 code 로 합류. 만든 사람과 같은 사용자 · 다른 세션만, 아니면 404.",
+  "properties": {
+    "code": {
+      "pattern": "^[A-Za-z0-9_-]{24}$",
+      "title": "Code",
+      "type": "string"
+    }
+  },
+  "required": [
+    "code"
+  ],
+  "title": "PairingLinkJoin",
+  "type": "object"
+}

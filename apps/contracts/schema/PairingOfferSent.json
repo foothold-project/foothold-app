@@ -1,0 +1,18 @@
+{
+  "$id": "fh-app/1/PairingOfferSent",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "delivered: 보낸 세션이 아닌 같은 사람의 실시간 연결 (fh-rt/1) 몇 곳에 ScreenPairingQr 를 넣었나. 0 이면 폰 앱이\n열려 있지 않다 (화면은 「폰에서 앱을 열어 주세요」).",
+  "properties": {
+    "delivered": {
+      "minimum": 0,
+      "title": "Delivered",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "delivered"
+  ],
+  "title": "PairingOfferSent",
+  "type": "object"
+}

@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 
-from test_phone import h, Harness, Clock, encode, signed, phone_socket
+from test_phone import h, physical_h, Harness, Clock, encode, signed, phone_socket
 from foothold_agent.phone.hub import Peer, PhoneError
 from foothold_agent.phone.server import Server, Settings
 from foothold_agent.phone.tickets import Verifier, TicketError, load_keys
@@ -376,19 +376,22 @@ def test_hub_is_only_link_timer_and_owner_matches_session_lease(h):
 
 
 @pytest.mark.parametrize('velocity', [(-.6, 0, 0), (.2, 0, 0), (0, .2, 0), (0, 0, .3)])
-def test_intermediate_input_preserves_confirmed_neutral_but_never_creates_it(h, velocity):
+def test_intermediate_input_preserves_confirmed_neutral_but_never_creates_it(physical_h, velocity):
+    h = physical_h
     owner, _, _ = h.connect(); h.take(owner); h.unlock(owner)
     assert h.cmd(owner, velocity[0], vy=velocity[1], wz=velocity[2])['applied'] == list(Z)
     assert h.cmd(owner)['applied'] == list(Z)
     h.cmd(owner, 0)
-    for vx in (.2, .4):
+    for vx in (.2, .2999):
         reply = h.cmd(owner, vx)
         assert reply['applied'] == list(Z) and reply['clipped'] and reply['reason']
-    assert h.cmd(owner, .6)['applied'] == [.6, 0, 0]
+    assert h.cmd(owner, .4)['applied'] == [.4, 0, 0]
+    assert h.cmd(owner, 1.5)['applied'] == [1.5, 0, 0]
 
 
 def test_observer_server_stop_reference_never_uses_phone_counter(h):
     h.moving()
+    h.hub.stop()
     observer = Observer(h.hub)
     assert observer.connect().messages[1]['stop_ref'] == 0
     assert h.hub.session.stop_ref > 0
@@ -632,7 +635,7 @@ def test_nonself_cancellation_does_not_penalize_requester(h, monkeypatch, cause)
     else:
         with monkeypatch.context() as patch:
             original = h.hub.session._state
-            patch.setattr(h.hub.session, '_state', lambda: {**original(), 'stop_ref': -1})
+            patch.setattr(h.hub.session, '_state', lambda: {**original(), 'applied': [.6, 0., 0.]})
             response = h.send(owner, 'lease.respond', request_id=request, accept=True)
             assert not response['ok'] and response['error']['code'] == 'STOP_CONFIRM_FAILED'
     assert h.hub.pending is None and identity not in h.hub.cooldowns
@@ -1101,7 +1104,7 @@ def test_owner_release_ignores_limits_after_role_change_and_does_not_count(h, ac
     assert h.cmd(peer)['applied'] == [.6, 0, 0]
     assert h.send(peer, kind)['ok']
     assert p.release_count == 0  # Owner's safety release is never counted.
-    assert h.hub.owner is None and h.hub.session.lease_id is None and h.hub.session.core.latch
+    assert h.hub.owner is None and h.hub.session.lease_id is None and not h.hub.session.core.latch
     assert h.hub.session.core.out == Z and h.outputs[-1].velocity == Z
     reply = h.send(peer, 'cmd', lease_id=lease, seq=1000, vx=.6, vy=0, wz=0)
     assert not reply['ok'] and reply['error']['code'] == 'NOT_CONTROLLER'
@@ -1117,7 +1120,7 @@ def test_owner_repeated_take_release_is_never_rate_limited(h, kind):
         assert h.take(peer)['ok']
         h.unlock(peer); h.cmd(peer, 0); h.cmd(peer)
         assert h.send(peer, kind)['ok']
-        assert h.hub.owner is None and h.hub.session.core.latch and h.hub.session.core.out == Z
+        assert h.hub.owner is None and not h.hub.session.core.latch and h.hub.session.core.out == Z
         assert p.release_count == 0
 
 
@@ -1146,14 +1149,17 @@ def test_ws_owner_release_after_view_taps_stops_locks_and_clears(h, acquire, kin
                     lease = h.hub.session.lease_id
                 p = h.hub.peers[h.hub.owner]
                 assert p.release_count == 0
-                h.state(True)
-                assert (await rpc(h, ws, 'unlock', lease_id=lease, stop_gen=h.hub.session.core.stop_gen))['ok']
+                if h.hub.session.core.latch:  # a take/transfer is a handover: unlatched (11/28 19:24)
+                    h.state(True)
+                    assert (await rpc(h, ws, 'unlock', lease_id=lease, stop_gen=h.hub.session.core.stop_gen))['ok']
+                elif h.hub.session.core.boot_release:
+                    h.state(True)   # boot never latches; the Hub releases the bridge's boot STOP (12/06 08:10)
                 h.state(False)
                 for seq, vx in ((0, 0), (1, .6)):
                     ack = await rpc(h, ws, 'cmd', lease_id=lease, seq=seq, vx=vx, vy=0, wz=0)
                 assert ack['applied'] == [.6, 0, 0]
                 assert (await rpc(h, ws, kind))['ok']
-                assert h.hub.owner is None and h.hub.session.lease_id is None and h.hub.session.core.latch
+                assert h.hub.owner is None and h.hub.session.lease_id is None and not h.hub.session.core.latch
                 assert h.hub.session.core.out == Z and h.outputs[-1].velocity == Z and p.release_count == 0
                 reply = await rpc(h, ws, 'cmd', lease_id=lease, seq=2, vx=.6, vy=0, wz=0)
                 assert not reply['ok'] and reply['error']['code'] == 'NOT_CONTROLLER'
@@ -1197,7 +1203,7 @@ def test_owner_release_is_safe_even_if_window_is_already_exhausted(h, kind):
     # Safety release must tolerate any counter state, including a stale role window.
     p.release_window, p.release_count = h.clock(), 8
     reply = h.send(owner, kind)
-    assert reply['ok'] and h.hub.owner is None and h.hub.session.core.latch
+    assert reply['ok'] and h.hub.owner is None and not h.hub.session.core.latch
     assert h.hub.session.lease_id is None and h.hub.session.core.out == Z
     assert h.outputs[-1].velocity == Z and p.release_count == 8
 
@@ -1212,7 +1218,8 @@ def test_acquisition_cycles_obey_independent_identity_budget(h, acquire, release
         if reply['ok']:
             accepted += 1
             assert h.send(peer, release)['ok']
-            assert h.hub.owner is None and h.hub.session.core.latch and h.hub.session.core.out == Z
+            # a release is a handover (no latch) and boot never latches (12/06 08:10): stands at zero
+            assert h.hub.owner is None and not h.hub.session.core.latch and h.hub.session.core.out == Z
         else:
             assert reply['error']['code'] == 'LEASE_ACQUIRE_LIMIT'
     assert accepted == 8
@@ -1376,3 +1383,68 @@ def test_requester_expiry_cooldown_boundary_below_acquisition_budget(h):
     assert not reply['ok'] and reply['error']['code'] == 'LEASE_REQUEST_COOLDOWN'
     h.advance(31)
     assert h.send(requester, 'lease.request')['ok']
+
+
+def test_denial_batch_stays_quiet_after_flush_and_flushes_once_on_close(h):
+    peer, _, _ = h.connect()
+    for _ in range(8):
+        h.take(peer)
+    for _ in range(3):
+        assert not h.take(peer)['ok']
+    h.advance(1)
+    records = lambda: [e for e in h.events if e.get('code') == 'PHONE_LEASE_ACQUIRE_LIMIT']
+    assert len(records()) == 1 and records()[0]['data']['rejected'] == 3
+    h.advance(6)
+    assert len(records()) == 1
+    # Still inside the minute budget but fill the independent second budget.
+    for _ in range(8):
+        h.take(peer)
+    for _ in range(2):
+        h.take(peer)
+    before = sum(e['data']['rejected'] for e in records())
+    h.hub.close()
+    assert len(records()) == 3 and sum(e['data']['rejected'] for e in records()) == before + 1
+    h.hub.close()
+    assert len(records()) == 3
+    assert h.hub.owner is None and h.hub.session.core.out == Z
+
+
+def test_thousand_disconnected_acquisition_identities_are_pruned(h):
+    for _ in range(1000):
+        peer, _, _ = h.connect()
+        assert h.take(peer)['ok']
+        h.hub.disconnect(peer, reserve=False)
+    assert len(h.hub.acquisitions) == 1000
+    h.clock.t = 61
+    h.hub.tick()
+    assert not h.hub.acquisitions
+
+
+def test_denials_spread_within_one_second_produce_at_most_one_event(h):
+    peer, _, _ = h.connect()
+    for _ in range(8):
+        h.take(peer)
+    for i in range(1, 100):
+        h.clock.t = i / 100
+        assert not h.take(peer)['ok']
+        h.hub.tick()
+    records = [e for e in h.events if e.get('code') == 'PHONE_LEASE_ACQUIRE_LIMIT']
+    assert not records
+    h.clock.t = 1
+    h.hub.tick()
+    records = [e for e in h.events if e.get('code') == 'PHONE_LEASE_ACQUIRE_LIMIT']
+    assert len(records) == 1 and records[0]['data']['rejected'] == 99
+
+
+def test_final_denial_audit_follows_shutdown_zero_even_if_audit_fails(h):
+    peer, _ = h.moving()
+    h.hub.acquisition_denials = 3
+    def record(messages):
+        if any(e.get('code') == 'PHONE_LEASE_ACQUIRE_LIMIT' for e in messages):
+            assert h.outputs[-1].velocity == Z
+            assert h.hub.session.core.latch and h.hub.owner is None
+            raise OSError('fake final audit failure')
+    h.hub.record = record
+    with pytest.raises(OSError, match='fake final audit failure'):
+        h.hub.close()
+    assert not h.hub.peers and h.hub.session.core.out == Z

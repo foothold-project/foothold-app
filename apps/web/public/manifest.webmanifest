@@ -1,0 +1,16 @@
+{
+  "name": "FOOTHOLD",
+  "short_name": "FOOTHOLD",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#12161d",
+  "theme_color": "#12161d",
+  "icons": [
+    { "src": "./pwa/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./pwa/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./pwa/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "$id": "fh-app/1/SimPlacedObject",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "시뮬 월드에 놓는 MapSimObject: 지도 좌표 = 시뮬 월드 좌표 (start_pose 와 같은 뜻), z = 그 층 floor_z.",
+  "properties": {
+    "h": {
+      "exclusiveMinimum": 0,
+      "maximum": 5,
+      "title": "H",
+      "type": "number"
+    },
+    "id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Id",
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 40,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Name",
+      "type": "string"
+    },
+    "sx": {
+      "exclusiveMinimum": 0,
+      "maximum": 20,
+      "title": "Sx",
+      "type": "number"
+    },
+    "sy": {
+      "exclusiveMinimum": 0,
+      "maximum": 20,
+      "title": "Sy",
+      "type": "number"
+    },
+    "x": {
+      "title": "X",
+      "type": "number"
+    },
+    "y": {
+      "title": "Y",
+      "type": "number"
+    },
+    "yaw": {
+      "title": "Yaw",
+      "type": "number"
+    },
+    "z": {
+      "maximum": 100,
+      "minimum": -100,
+      "title": "Z",
+      "type": "number"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "x",
+    "y",
+    "yaw",
+    "sx",
+    "sy",
+    "h",
+    "z"
+  ],
+  "title": "SimPlacedObject",
+  "type": "object"
+}

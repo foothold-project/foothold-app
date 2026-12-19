@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mujoco model="sim-obstacles">
+  <worldbody>
+    <geom name="ground" group="1" type="box" size="10 10 0.1" pos="0 0 -0.1" />
+    <geom name="block_1" group="1" type="box" size="0.5 0.5 0.5" pos="-3 2 0.5" />
+    <geom name="block_2" group="1" type="box" size="0.6 0.4 0.5" pos="-3 -2.5 0.5" />
+    <geom name="block_3" group="1" type="box" size="0.15 1.5 0.6" pos="0 3.5 0.6" />
+    <geom name="block_4" group="1" type="box" size="0.15 1.5 0.6" pos="0 -3.5 0.6" />
+    <geom name="block_5" group="1" type="box" size="0.3 0.3 0.75" pos="3 0 0.75" />
+    <geom name="block_6" group="1" type="box" size="0.75 0.5 0.5" pos="5 3 0.5" />
+    <geom name="block_7" group="1" type="box" size="0.5 0.75 0.5" pos="5 -3 0.5" />
+  </worldbody>
+</mujoco>

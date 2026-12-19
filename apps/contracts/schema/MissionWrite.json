@@ -9,7 +9,9 @@
             "PHOTO",
             "WAIT",
             "OPERATOR_CONFIRM",
-            "SENSOR_LOG"
+            "SENSOR_LOG",
+            "GAIT_SWITCH",
+            "GAS_MEASURE"
           ],
           "title": "Action",
           "type": "string"
@@ -45,7 +47,7 @@
         "$ref": "#/$defs/MissionStep"
       },
       "maxItems": 100,
-      "minItems": 1,
+      "minItems": 0,
       "title": "Steps",
       "type": "array"
     }

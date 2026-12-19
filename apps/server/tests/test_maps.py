@@ -18,6 +18,8 @@ P = '/api/v1'
 PGM = b'P5\n# synthetic test only\n4 4\n255\n' + bytes(range(16))
 YAML = b'image: synthetic.pgm\nresolution: 0.5\norigin: [0, 0, 0]\nnegate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.2\n'
 FEATURES = {'zones': [], 'waypoints': [], 'connectors': [], 'edits': []}
+# Smallest container the model PUT accepts: glTF 2 header + JSON chunk {"asset":{"version":"2.0"}}.
+TINY_GLB = b'glTF\x02\x00\x00\x00\x30\x00\x00\x00\x1c\x00\x00\x00JSON' + b'{"asset":{"version":"2.0"}} '
 
 
 def auth(http, name='admin'):
@@ -87,7 +89,7 @@ def test_admin_approval_stale_immutable_png_and_delete_guards(maps, seeded):
     assert old['status'] == 'SUPERSEDED' and old['image_sha256'] == first['image_sha256']
     for method in ('patch', 'put', 'delete'):
         assert getattr(http, method)(P + f'/map-versions/{first["id"]}', headers=headers).status_code == 405
-    for path in (f'/sites/{site}', f'/buildings/{building}', f'/floors/{floor}'):
+    for path in (f'/sites/{site}', f'/buildings/{building}'):
         response = http.delete(P + path, headers=headers)
         assert response.status_code == 409 and response.json()['error']['code'] == 'RESOURCE_IN_USE'
     engine = create_engine(seeded['urls']['app'])
@@ -108,21 +110,46 @@ def test_admin_approval_stale_immutable_png_and_delete_guards(maps, seeded):
     assert len(list(root.glob('maps/*/*.png'))) == len(list(root.glob('maps/*/*.yaml'))) == 2
 
 
-def test_operator_upload_pending_save_and_crud_denied(maps):
-    http, admin, _ = maps
-    _, building, floor = tree(http, admin)
-    operator = auth(http, 'one')
-    image = upload(http, operator)
-    result = save(http, operator, floor, image)
-    assert result.status_code == 201 and result.json()['status'] == 'PENDING'
-    for path, payload in [('/sites', {'name': '금지'}), (f'/buildings/{building}/floors', {'name': '층', 'level': 2})]:
-        assert http.post(P + path, headers=operator, json=payload).status_code == 403
-    assert http.patch(P + f'/floors/{floor}', headers=operator, json={'name': '금지'}).status_code == 403
-    assert http.delete(P + f'/floors/{floor}', headers=operator).status_code == 403
-    version = save(http, admin, floor, image)
-    assert version.status_code == 201
-    assert http.get(P + '/sites', headers=operator).status_code == 200
-    assert http.get(P + f'/map-versions/{version.json()["id"]}/image', headers=operator).status_code == 200
+@pytest.mark.parametrize('actor', ['one', 'admin'])
+def test_upload_direct_save_and_map_tree_crud(maps, seeded, actor):
+    http, _, _ = maps
+    headers = auth(http, actor)
+    site, building, floor = tree(http, headers)
+    image = upload(http, headers)
+    result = save(http, headers, floor, image)
+    assert result.status_code == 201 and result.json()['status'] == 'APPROVED'
+    first = result.json()
+    assert 'terrain_spec' not in first
+    assert http.get(P + '/map-versions/' + first['id'], headers=headers).json() == first
+    assert http.get(P + f'/floors/{floor}/map-versions', headers=headers).json()['items'] == [first]
+    assert first['created_by'] == str(seeded['users'][actor])
+    for path, payload in [(f'/sites/{site}', {'name': '변경 장소'}),
+                          (f'/buildings/{building}', {'name': '변경 건물'}),
+                          (f'/floors/{floor}', {'name': '변경 층', 'level': 2})]:
+        response = http.patch(P + path, headers=headers, json=payload)
+        assert response.status_code == 200, response.text
+    second = save(http, headers, floor, image, base=first['id']).json()
+    assert second['status'] == 'APPROVED'
+    current = http.get(P + '/sites', headers=headers).json()['items'][0]['buildings'][0]['floors'][0]
+    assert current['approved_version_id'] == second['id'] and current['pending_count'] == 0
+    assert http.get(P + f'/map-versions/{first["id"]}', headers=headers).json()['status'] == 'SUPERSEDED'
+    assert http.get(P + f'/map-versions/{second["id"]}/image', headers=headers).status_code == 200
+    # Deletion hides the floor and preserves its immutable snapshots.
+    assert http.delete(P + f'/floors/{floor}', headers=headers).status_code == 204
+    empty = http.post(P + f'/buildings/{building}/floors', headers=headers, json={'name': '빈 층', 'level': 3}).json()['id']
+    assert http.delete(P + f'/floors/{empty}', headers=headers).status_code == 204
+    other_site, other_building, other_floor = tree(http, headers)
+    for path in (f'/floors/{other_floor}', f'/buildings/{other_building}', f'/sites/{other_site}'):
+        assert http.delete(P + path, headers=headers).status_code == 204
+    assert http.get(P + '/approvals', headers=headers).json()['items'] == []
+    engine = create_engine(seeded['urls']['app'])
+    try:
+        with engine.connect() as conn:
+            assert conn.scalar(text('SELECT count(*) FROM approvals')) == 0
+            assert conn.scalar(text("SELECT count(*) FROM events WHERE code='MAP_VERSION_APPROVED' AND user_id=:actor"),
+                               {'actor': seeded['users'][actor]}) == 2
+    finally:
+        engine.dispose()
     assert http.get(P + '/sites').status_code == 401
 
 
@@ -157,6 +184,9 @@ def test_foreign_and_absent_ids_same_404(maps, seeded):
         ('get', '/floors/{}/map-versions', 'floor', {}),
         ('get', '/map-versions/{}', 'version', {}),
         ('get', '/map-versions/{}/image', 'version', {}),
+        ('get', '/map-versions/{}/model', 'version', {}),
+        ('patch', '/map-versions/{}/meta', 'version', {'json': {'label': '금지'}}),
+        ('put', '/map-versions/{}/model', 'version', {'content': TINY_GLB, 'headers': {**headers, 'content-type': 'model/gltf-binary'}}),
         ('get', '/floor-connectors?building_id={}', 'building', {}),
         ('patch', '/sites/{}', 'site', {'json': {'name': '금지'}}),
         ('delete', '/buildings/{}', 'building', {}),
@@ -165,8 +195,9 @@ def test_foreign_and_absent_ids_same_404(maps, seeded):
         ('post', '/buildings/{}/floors', 'building', {'json': {'name': '금지', 'level': 1}}),
     ]
     for method, path, key, kwargs in calls:
-        absent = getattr(http, method)(P + path.format(missing), headers=headers, **kwargs)
-        outside = getattr(http, method)(P + path.format(foreign[key]), headers=headers, **kwargs)
+        kwargs = {'headers': headers, **kwargs}
+        absent = getattr(http, method)(P + path.format(missing), **kwargs)
+        outside = getattr(http, method)(P + path.format(foreign[key]), **kwargs)
         assert absent.status_code == outside.status_code == 404, (path, outside.text)
         assert absent.json() == outside.json()
     assert save(http, headers, foreign['floor'], local_upload).status_code == 404

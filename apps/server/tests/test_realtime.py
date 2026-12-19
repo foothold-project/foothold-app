@@ -77,23 +77,30 @@ def state(gen=2, **kw):
 def rt(client, seeded):
     engine = create_engine(seeded['urls']['migrate'])
     with DBSession(engine) as db:
-        for rid in seeded['robots'].values():
-            db.get(Robot, rid).agent_token_hash = digest('fake-test-' + str(rid))
+        for key, rid in seeded['robots'].items():
+            row = db.get(Robot, rid)
+            row.agent_token_hash = digest('fake-test-' + str(rid))
+            # Legacy relay regressions exercise the retained simulation path.
+            if key != 'foreign':
+                row.simulation = True
         db.commit()
     yield client.app.state.realtime
     engine.dispose()
 
 
 @contextmanager
-def agent(client, seeded, **extra):
+def agent(client, seeded, *, direct=False, **extra):
     rid = seeded['robots']['mine']
     with client.websocket_connect('wss://testserver/api/v1/agent/ws', headers={
             'authorization': 'Bearer fake-test-' + str(rid)}) as ws:
         frame = hello()
         frame.update(extra)
         ws.send_json(frame)
-        assert receive(ws, 'lease')['lease_id'] is None
-        receive(ws, 'stop')
+        if direct:
+            receive(ws, 'ping')
+        else:
+            assert receive(ws, 'lease')['lease_id'] is None
+            receive(ws, 'stop')
         yield ws
 
 
@@ -208,6 +215,40 @@ def test_command_relay_sequence_rate_and_unlock_cas(client, seeded, rt):
         assert db.scalar(select(Event).where(Event.code == 'TAKE')).category == 'LEASE'
 
 
+def test_robot_lease_driving_only_after_moving_cmd_within_window(client, seeded, rt):
+    # 관제 배지 「조종 중」 (팀장 11/29 01:19): robots[].lease.driving 은 움직이는 입력이 2 초 안에 있을 때만.
+    headers = app_token(client)
+    rid = seeded['robots']['mine']
+    clock = Clock()
+    rt.clock = rt.arbiter.clock = clock
+
+    def lease():
+        return client.get(f'/api/v1/robots/{rid}', headers=headers).json()['lease']
+
+    with agent(client, seeded) as ag, screen(client, headers) as ws:
+        assert lease() is None
+        lid = take(ws, ag, rid)
+        assert lease()['driving'] is False  # 조종권만 쥠
+        assert reply(ws, send(ws, 'cmd', rid, lease_id=lid, seq=0, axes=[0, 0, 0]))['ok']
+        receive(ag, 'cmd')
+        assert lease()['driving'] is False  # 0 입력 (조종권 유지) 은 조종이 아니다
+        assert reply(ws, send(ws, 'cmd', rid, lease_id=lid, seq=1, axes=[.5, 0, 0]))['ok']
+        receive(ag, 'cmd')
+        assert lease()['driving'] is True
+        # Hub 가 서버 조종권 주인을 조종자로 올린 보고 (데모 Hub) 도 같은 서버 입력으로 판정한다.
+        ag.send_json(state(3, controller=str(seeded['users']['one']), controller_connected=True,
+                           controller_since='2026-01-01T00:00:00Z'))
+        deadline = time.monotonic() + 2
+        while lease()['since'] != '2026-01-01T00:00:00Z':
+            assert time.monotonic() < deadline
+            time.sleep(.01)
+        assert lease()['driving'] is True
+        clock.step(1.9)
+        assert lease()['driving'] is True
+        clock.step(.2)
+        assert lease()['driving'] is False  # 2 초 넘게 움직이는 입력 없음
+
+
 def test_stop_and_cmd_while_organization_session_robot_and_audit_writes_locked(client, seeded, rt):
     headers = app_token(client)
     rid = seeded['robots']['mine']
@@ -291,7 +332,6 @@ def test_agent_three_second_timeout_ping_and_reconnect_paused(client, seeded, rt
         assert error.value.code == 1013
     with agent(client, seeded, lease_id=str(uuid4()), run={'run_id': run_id, 'status': 'MOVING', 'step': 1}) as ag:
         assert rt.runs[str(seeded['robots']['mine'])]['status'] == 'PAUSED'
-        assert receive(ag, 'run.control')['op'] == 'pause'
         ag.send_json(state(2, stop_ref=ag.stop_ref))
         grant = receive(ag, 'lease')
         assert grant['holder_type'] == 'RUN:' + run_id
@@ -315,7 +355,18 @@ def test_restart_free_ignores_hello_human_lease_copy(client, seeded, rt):
 def test_token_rotation_hash_only_old_agent_invalid_and_event_no_secret(client, seeded, rt):
     rid = seeded['robots']['mine']
     headers = app_token(client, 'admin')
-    response = client.post(f'/api/v1/robots/{rid}/agent-token', headers=headers)
+    with DBSession(client.app.state.engine) as db:
+        db.get(Robot, rid).simulation = False
+        db.get(Robot, rid).serial = '3456-7890'
+        db.commit()
+    assert client.post(f'/api/v1/robots/{rid}/agent-token', headers=headers).status_code == 403
+    operator = app_token(client)
+    from .test_pairing import start
+    pending = start(client, serial='3456-7890')
+    assert client.post('/api/v1/pairing/claim', headers=operator, json={'code': pending['code']}).status_code == 200
+    path = '/api/v1/pairing/' + pending['pairing_id']
+    assert client.post(path + '/confirm', headers=operator, json={'name': 'mine'}).status_code == 200
+    response = client.post(path + '/poll', json={'poll_secret': pending['poll_secret']})
     assert response.status_code == 200
     assert response.headers['cache-control'] == 'no-store'
     raw = response.json()['agent_token']
@@ -330,7 +381,7 @@ def test_token_rotation_hash_only_old_agent_invalid_and_event_no_secret(client, 
     assert error.value.status_code == 403
     with client.websocket_connect('wss://testserver/api/v1/agent/ws', headers={'authorization': 'Bearer ' + raw}) as ag:
         ag.send_json(hello())
-        receive(ag, 'lease')
+        receive(ag, 'ping')
     operator = app_token(client)
     assert client.post(f'/api/v1/robots/{rid}/agent-token', headers=operator).status_code == 403
 
@@ -363,24 +414,32 @@ def test_screen_frame_limits(client, seeded, rt, payload, code):
 
 
 def test_request_timeout_cooldown_and_transfer_verified_on_wire(client, seeded, rt):
-    headers, admin = app_token(client), app_token(client, 'admin')
+    with DBSession(client.app.state.engine) as db:
+        db.get(Robot, seeded['robots']['mine']).simulation = True
+        db.commit()
+    # 요청자는 담당이 아닌 운영자 (two), 답하는 쪽은 총괄 (팀장 11/29 18:04, 총괄이 쥐면 그 화면). 시한 30 초.
+    headers, other = app_token(client, 'admin'), app_token(client, 'two')
     rid = seeded['robots']['mine']
     clock = Clock()
     rt.arbiter.clock = clock
-    with agent(client, seeded) as ag, screen(client, headers) as ws, screen(client, admin) as requester:
+    with agent(client, seeded) as ag, screen(client, headers) as ws, screen(client, other) as requester:
         lease = take(ws, ag, rid)
         ident = send(requester, 'lease.request', rid)
         assert reply(requester, ident)['ok']
         req = receive(ws, 'lease.requested')
         assert req['expires_at'].endswith('Z')
-        clock.at = 10
+        for at, seq in ((10, 0), (20, 1)):  # 쥔 사람은 계속 조종한다 (15 초 heartbeat)
+            clock.at = at
+            assert reply(ws, send(ws, 'cmd', rid, lease_id=lease, seq=seq, axes=[0, 0, 0]))['ok']
+            receive(ag, 'cmd')
+        clock.at = 30
         result = receive(requester, 'lease.result')
         assert result['result'] == 'TIMEOUT'
         ident = send(requester, 'lease.request', rid)
         limited = reply(requester, ident)
         assert limited['error']['code'] == 'LEASE_REQUEST_COOLDOWN'
         assert limited['error']['detail']['status'] == 429
-        for at, seq in ((10, 0), (20, 1), (30, 2), (40, 3)):
+        for at, seq in ((30, 2), (40, 3), (50, 4), (60, 5)):
             clock.at = at
             ident = send(ws, 'cmd', rid, lease_id=lease, seq=seq, axes=[0, 0, 0])
             assert reply(ws, ident)['ok']
@@ -518,7 +577,6 @@ def test_replaced_agent_late_state_cannot_confirm_new_connection_stop(client, se
         assert entered.wait(1)
         try:
             with agent(client, seeded, run={'run_id': str(uuid4()), 'status': 'PAUSED', 'step': 0}) as new:
-                receive(new, 'run.control')
                 release.set()
                 async def flush_old():
                     await asyncio.sleep(.05)

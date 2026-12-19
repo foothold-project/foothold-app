@@ -1,0 +1,63 @@
+{
+ "_source": "real_shots/live-go2x-1130-after3i/run5_state_1220/state-robot-info.json go2x.samples[0] (읽기 전용 관측 2026-11-30 12:18 · 값 그대로 · 앉음: 뒷다리 접힘 · pitch 약 -51°, posture.state 는 STANDING)",
+ "robot_info": {
+  "joints": {
+   "received_at": "2026-11-30T03:18:03.259617Z",
+   "age_s": 0.02383044690850511,
+   "names": [
+    "FR_hip_joint",
+    "FR_thigh_joint",
+    "FR_calf_joint",
+    "FL_hip_joint",
+    "FL_thigh_joint",
+    "FL_calf_joint",
+    "RR_hip_joint",
+    "RR_thigh_joint",
+    "RR_calf_joint",
+    "RL_hip_joint",
+    "RL_thigh_joint",
+    "RL_calf_joint"
+   ],
+   "positions": [
+    0.054098546504974365,
+    1.4347150325775146,
+    -1.0288021564483643,
+    -0.0831649899482727,
+    1.464538335800171,
+    -1.0722439289093018,
+    0.009010165929794312,
+    2.0368995666503906,
+    -2.8072094917297363,
+    0.012395977973937988,
+    2.040895938873291,
+    -2.8253917694091797
+   ]
+  },
+  "quaternion": {
+   "received_at": "2026-11-30T03:18:03.259617Z",
+   "age_s": 0.023831267985769955,
+   "wxyz": [
+    0.08527963608503342,
+    -0.4273951053619385,
+    -0.032910048961639404,
+    -0.8994320034980774
+   ]
+  },
+  "position": {
+   "received_at": "2026-11-30T03:18:03.258809Z",
+   "age_s": 0.024639823993311438,
+   "xyz": [
+    0.9873895645141602,
+    -0.12034475803375244,
+    0.21759280562400818
+   ],
+   "origin": "BOOT_ORIGIN_UNVERIFIED"
+  }
+ },
+ "posture": {
+  "state": "STANDING",
+  "mode": 0
+ },
+ "location": null,
+ "speed": 5.602095276810538e-08
+}

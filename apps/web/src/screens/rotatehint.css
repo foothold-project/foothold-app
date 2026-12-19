@@ -1,0 +1,42 @@
+/* W45 세로 덮개(rotatehint.tsx). 판 색 · 글 색 = frame.css 어두운 판 --bg #0B0E11 · --text #E6EBEF 그대로(밝은 판에서도 어둡게). 글꼴은 .fh 상속 */
+.fh-rotate {
+  display: none;
+}
+@media (orientation: portrait) {
+  .fh-rotate {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 0 16px;
+    background: rgba(11, 14, 17, .96);
+    color: #E6EBEF;
+    font-size: 17px;
+    font-weight: 600;
+    text-align: center;
+    pointer-events: auto;
+    touch-action: none;
+  }
+  .fh-rotate svg {
+    flex: none;
+  }
+  /* 정지는 덮개 위: 머리줄 층만 덮개보다 위로 올리고, 머리줄 안은 정지 단추만 보이게(보이지 않는 칸은 눌리지도 않음) */
+  .fh.phone:has(> .fh-rotate) > .fh-head {
+    z-index: 2147483001;
+    visibility: hidden;
+  }
+  .fh.phone:has(> .fh-rotate) > .fh-head .fh-stop {
+    visibility: visible;
+  }
+  /* 정지 고르기(STOP 을 누르면 뜨는 창)도 덮개 위 */
+  .fh.phone:has(> .fh-rotate) > .fh-pick[data-stop-pick] {
+    position: relative;
+    z-index: 2147483001;
+  }
+  .fh.phone:has(> .fh-rotate):has(> .fh-head[data-u1]) > .fh-pick[data-stop-pick] {
+    position: absolute;
+  }
+}

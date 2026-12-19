@@ -1,0 +1,124 @@
+{
+  "$defs": {
+    "Progress": {
+      "additionalProperties": false,
+      "properties": {
+        "done": {
+          "minimum": 0,
+          "title": "Done",
+          "type": "integer"
+        },
+        "total": {
+          "minimum": 0,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "done",
+        "total"
+      ],
+      "title": "Progress",
+      "type": "object"
+    }
+  },
+  "$id": "fh-app/1/RunSnapshot",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "fail_code": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Fail Code"
+    },
+    "progress": {
+      "$ref": "#/$defs/Progress"
+    },
+    "remaining_m": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "남은 경로 거리 (m). 서버가 화면 상태 (ScreenState.run) 에 싣는다. 에이전트 · 서버에 계획 경로 점이 없어 지금 위치 → 다음 경유점 (progress.done 번째) → … → 끝 경유점 꺾은선 길이다 (장애물을 돌아가는 실제 길보다 짧을 수 있다). 끝난 뒤 돌아가기 (finish) 는 넣지 않는다. COMPLETED 는 0. 위치를 모르거나 다른 층 · 지도판이거나 경로 · 진행이 어긋나거나 FAILED · CANCELED 면 null. 에이전트가 보낸 값은 쓰지 않는다.",
+      "title": "Remaining M"
+    },
+    "returning": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Returning"
+    },
+    "run_id": {
+      "format": "uuid",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "QUEUED",
+        "PREPARING",
+        "MOVING",
+        "AT_WAYPOINT",
+        "PERFORMING",
+        "WAIT_CONFIRM",
+        "PAUSED",
+        "COMPLETED",
+        "FAILED",
+        "CANCELED"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "step": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Step",
+      "type": "integer"
+    },
+    "wait_reason": {
+      "anyOf": [
+        {
+          "enum": [
+            "LINK_LOST",
+            "STOPPED_BY_USER",
+            "RECORDING_UNAVAILABLE",
+            "SIM_SELF_STOP"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Wait Reason"
+    }
+  },
+  "required": [
+    "run_id",
+    "status",
+    "step",
+    "progress",
+    "wait_reason",
+    "fail_code"
+  ],
+  "title": "RunSnapshot",
+  "type": "object"
+}

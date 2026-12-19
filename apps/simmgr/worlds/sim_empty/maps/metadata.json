@@ -1,0 +1,41 @@
+{
+  "generator_version": "env-boxes/1",
+  "generator": "apps/simmgr/tools/make_env_worlds.py",
+  "resolution": 0.1,
+  "origin": [
+    -10.1,
+    -10.1,
+    0.0
+  ],
+  "size_pixels": [
+    202,
+    202
+  ],
+  "size_m": [
+    20.2,
+    20.2
+  ],
+  "body_band_above_floor_m": [
+    0.05,
+    0.6
+  ],
+  "pixel_values": {
+    "occupied": 0,
+    "free": 254,
+    "unknown": 205
+  },
+  "pixel_to_world": "x=xmin+(column+0.5)*resolution; y=ymin+(height-row-0.5)*resolution",
+  "floors": {
+    "f1": {
+      "floor_z": 0.0,
+      "image": "f1.png",
+      "yaml": "f1.yaml",
+      "image_sha256": "ddd215df8b61c08eafabeff6e54d3f2ab4c32aa2ad4c3e32d45be593cc001d9c",
+      "counts": {
+        "occupied": 0,
+        "free": 40000,
+        "unknown": 804
+      }
+    }
+  }
+}

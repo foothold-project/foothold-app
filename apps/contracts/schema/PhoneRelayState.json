@@ -1,0 +1,577 @@
+{
+  "$defs": {
+    "Battery": {
+      "additionalProperties": false,
+      "properties": {
+        "minutes_left": {
+          "anyOf": [
+            {
+              "maximum": 1440,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Minutes Left"
+        },
+        "soc": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Soc",
+          "type": "number"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "soc",
+        "updated_at"
+      ],
+      "title": "Battery",
+      "type": "object"
+    },
+    "Device": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "CAMERA_RGB",
+            "CAMERA_DEPTH",
+            "LIDAR",
+            "BATTERY",
+            "OTHER"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "OK",
+            "MISSING",
+            "ERROR"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "status_code": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeviceStatusCode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "key",
+        "kind",
+        "label",
+        "state"
+      ],
+      "title": "Device",
+      "type": "object"
+    },
+    "DeviceStatusCode": {
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "enum": [
+            "OK",
+            "ACCEPTED",
+            "ERROR"
+          ],
+          "title": "Level",
+          "type": "string"
+        },
+        "raw": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "title": "Raw",
+          "type": "integer"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "EXPLICIT_SERVER_ALLOWLIST",
+                "REMOTE_MOTION_STATE"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "raw",
+        "level",
+        "reason"
+      ],
+      "title": "DeviceStatusCode",
+      "type": "object"
+    },
+    "Go2Attitude": {
+      "additionalProperties": false,
+      "description": "Display-only LowState IMU rpy, radians; invalid axes become unknown.",
+      "properties": {
+        "pitch": {
+          "anyOf": [
+            {
+              "maximum": 3.141592653589793,
+              "minimum": -3.141592653589793,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Pitch"
+        },
+        "roll": {
+          "anyOf": [
+            {
+              "maximum": 3.141592653589793,
+              "minimum": -3.141592653589793,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Roll"
+        }
+      },
+      "required": [
+        "roll",
+        "pitch"
+      ],
+      "title": "Go2Attitude",
+      "type": "object"
+    },
+    "Go2Joints": {
+      "additionalProperties": false,
+      "description": "Display-only measured joint angles (LowState motor_state[i].q or the MuJoCo sim's qpos), rad, in names order.\nSenders use the SDK motor order FR · FL · RR · RL × hip · thigh · calf. A bad sample becomes null (Go2RobotInfo).",
+      "properties": {
+        "age_s": {
+          "minimum": 0,
+          "title": "Age S",
+          "type": "number"
+        },
+        "names": {
+          "items": {
+            "enum": [
+              "FR_hip_joint",
+              "FR_thigh_joint",
+              "FR_calf_joint",
+              "FL_hip_joint",
+              "FL_thigh_joint",
+              "FL_calf_joint",
+              "RR_hip_joint",
+              "RR_thigh_joint",
+              "RR_calf_joint",
+              "RL_hip_joint",
+              "RL_thigh_joint",
+              "RL_calf_joint"
+            ],
+            "type": "string"
+          },
+          "maxItems": 12,
+          "minItems": 12,
+          "title": "Names",
+          "type": "array"
+        },
+        "positions": {
+          "items": {
+            "maximum": 6.283185307179586,
+            "minimum": -6.283185307179586,
+            "type": "number"
+          },
+          "maxItems": 12,
+          "minItems": 12,
+          "title": "Positions",
+          "type": "array"
+        },
+        "received_at": {
+          "format": "date-time",
+          "title": "Received At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "received_at",
+        "age_s",
+        "names",
+        "positions"
+      ],
+      "title": "Go2Joints",
+      "type": "object"
+    },
+    "Go2Position": {
+      "additionalProperties": false,
+      "properties": {
+        "age_s": {
+          "minimum": 0,
+          "title": "Age S",
+          "type": "number"
+        },
+        "origin": {
+          "const": "BOOT_ORIGIN_UNVERIFIED",
+          "title": "Origin",
+          "type": "string"
+        },
+        "received_at": {
+          "format": "date-time",
+          "title": "Received At",
+          "type": "string"
+        },
+        "xyz": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Xyz",
+          "type": "array"
+        }
+      },
+      "required": [
+        "received_at",
+        "age_s",
+        "xyz",
+        "origin"
+      ],
+      "title": "Go2Position",
+      "type": "object"
+    },
+    "Go2Quaternion": {
+      "additionalProperties": false,
+      "properties": {
+        "age_s": {
+          "minimum": 0,
+          "title": "Age S",
+          "type": "number"
+        },
+        "received_at": {
+          "format": "date-time",
+          "title": "Received At",
+          "type": "string"
+        },
+        "wxyz": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Wxyz",
+          "type": "array"
+        }
+      },
+      "required": [
+        "received_at",
+        "age_s",
+        "wxyz"
+      ],
+      "title": "Go2Quaternion",
+      "type": "object"
+    },
+    "Go2RobotInfo": {
+      "additionalProperties": false,
+      "description": "Readout only; never an input to STOP, lease, readiness or accepted codes.",
+      "properties": {
+        "attitude": {
+          "$ref": "#/$defs/Go2Attitude"
+        },
+        "error_code": {
+          "anyOf": [
+            {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "SportModeState raw uint32; firmware may use motion-state numbers (100=Agile in V2).",
+          "title": "Error Code"
+        },
+        "fallen": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fallen"
+        },
+        "fallen_source": {
+          "const": "imu_tilt_estimate",
+          "title": "Fallen Source",
+          "type": "string"
+        },
+        "joints": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Go2Joints"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "position": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Go2Position"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "quaternion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Go2Quaternion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sim_body_height_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sim Body Height M"
+        },
+        "sim_heat_rest": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sim Heat Rest"
+        },
+        "source": {
+          "const": "GO2_DDS",
+          "title": "Source",
+          "type": "string"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Go2Temperature"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "source",
+        "attitude",
+        "error_code",
+        "fallen",
+        "fallen_source"
+      ],
+      "title": "Go2RobotInfo",
+      "type": "object"
+    },
+    "Go2Temperature": {
+      "additionalProperties": false,
+      "properties": {
+        "age_s": {
+          "minimum": 0,
+          "title": "Age S",
+          "type": "number"
+        },
+        "battery": {
+          "items": {
+            "anyOf": [
+              {
+                "maximum": 150,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Battery",
+          "type": "array"
+        },
+        "body": {
+          "items": {
+            "anyOf": [
+              {
+                "maximum": 150,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "title": "Body",
+          "type": "array"
+        },
+        "imu": {
+          "anyOf": [
+            {
+              "maximum": 150,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Imu"
+        },
+        "joints": {
+          "items": {
+            "anyOf": [
+              {
+                "maximum": 150,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 12,
+          "minItems": 12,
+          "title": "Joints",
+          "type": "array"
+        }
+      },
+      "required": [
+        "joints",
+        "battery",
+        "imu",
+        "body",
+        "age_s"
+      ],
+      "title": "Go2Temperature",
+      "type": "object"
+    }
+  },
+  "$id": "fh-app/1/PhoneRelayState",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Display only: never a direct connection, device inventory or capability.",
+  "properties": {
+    "age_s": {
+      "minimum": 0,
+      "title": "Age S",
+      "type": "number"
+    },
+    "battery": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Battery"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "devices": {
+      "items": {
+        "$ref": "#/$defs/Device"
+      },
+      "title": "Devices",
+      "type": "array"
+    },
+    "robot_info": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Go2RobotInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "source": {
+      "const": "PHONE",
+      "default": "PHONE",
+      "title": "Source",
+      "type": "string"
+    },
+    "speed": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Speed"
+    },
+    "valid_for_s": {
+      "maximum": 3,
+      "minimum": 0,
+      "title": "Valid For S",
+      "type": "number"
+    }
+  },
+  "required": [
+    "source",
+    "battery",
+    "speed",
+    "devices",
+    "age_s",
+    "valid_for_s"
+  ],
+  "title": "PhoneRelayState",
+  "type": "object"
+}

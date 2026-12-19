@@ -24,12 +24,19 @@ def test_deployment_pins_websocket_backend_and_wire_size():
     assert '--ws-max-size 4096' in (root / 'README.md').read_text()
 
 
+def test_server_entry_turns_off_per_message_deflate():
+    # 12/06 8830: deflating every screen state frame on the event loop held it longest (slow8830-0616).
+    entry = (Path(__file__).resolve().parents[3] / 'docker' / 'server.py').read_text()
+    assert "'--ws-per-message-deflate', 'false'" in entry
+
+
 def test_readme_uvicorn_really_upgrades_screen_and_agent(seeded, tmp_path):
     rid = seeded['robots']['mine']
     raw = 'fake-smoke-agent-token'
     engine = create_engine(seeded['urls']['migrate'])
     with DBSession(engine) as db:
         db.get(Robot, rid).agent_token_hash = digest(raw)
+        db.get(Robot, rid).simulation = True
         db.commit()
     engine.dispose()
     # Passing an already bound ephemeral fd avoids port probes and bind races.

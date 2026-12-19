@@ -1,0 +1,24 @@
+{
+  "$id": "fh-app/1/PairingInstallClaim",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "설치 = 등록 (팀장 12/04 19:10): 「설치 명령 복사」 로 받은 설치 열쇠가 넘긴 1 회용 등록 표와 serial.\n서버가 열쇠를 낸 사람 이름으로 로봇을 등록하고, 답은 PairingOfferClaimed (poll_secret) 로 같다.",
+  "properties": {
+    "robot_serial": {
+      "pattern": "^(0|[1-9][0-9]{0,9})-(0|[1-9][0-9]{0,9})$",
+      "title": "Robot Serial",
+      "type": "string"
+    },
+    "ticket": {
+      "pattern": "^[A-Za-z0-9_-]{32}$",
+      "title": "Ticket",
+      "type": "string"
+    }
+  },
+  "required": [
+    "ticket",
+    "robot_serial"
+  ],
+  "title": "PairingInstallClaim",
+  "type": "object"
+}

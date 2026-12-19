@@ -10,7 +10,7 @@ from sqlalchemy import create_engine, event as sql_event, select, text
 from sqlalchemy.orm import Session
 
 from apps.server.fh_server import api, missions
-from apps.server.fh_server.models import MissionVersion, ScenarioVersion
+from apps.server.fh_server.models import MissionVersion, Robot, ScenarioVersion
 from .test_maps import P, FEATURES, auth, maps, save, tree, upload
 from .test_missions import MISSION, make_mission, setup_scenario
 
@@ -189,30 +189,47 @@ def test_rotated_boundary_uses_same_tolerance_as_map_features(maps):
     assert http.post(P + '/scenarios', headers=headers, json={'name': '범위 밖', 'waypoints': [point]}).status_code == 422
 
 
-def test_catalog_options_and_any_supported_choice(client, seeded):
+@pytest.mark.parametrize('simulation', [False, True], ids=['physical', 'simulation'])
+def test_catalog_options_and_any_supported_choice(client, seeded, simulation):
     headers, rid = auth(client, 'one'), str(seeded['robots']['mine'])
     from types import SimpleNamespace
-    state = {'devices': []}
-    client.app.state.realtime.agents[rid] = SimpleNamespace(closing=False, state=state)
+    with Session(client.app.state.engine) as db, db.begin():
+        db.get(Robot, seeded['robots']['mine']).simulation = simulation
+    advertised = ['wait', 'photo.rgb', 'photo.depth']
+    if simulation:
+        advertised += ['operator_confirm', 'sensor_log.battery']
+    state = {'devices': [], 'execution_capabilities': {
+        'contract': 'scenario/2', 'revision': 1, 'actions': [
+            {'key': key, 'state': 'SUPPORTED', 'reason': None}
+            for key in advertised]}}
+    client.app.state.realtime.agents[rid] = SimpleNamespace(closing=False, simulation=simulation, state=state)
     try:
-        for devices in ([{'kind': 'CAMERA_DEPTH', 'state': 'OK'}],
-                        [{'kind': 'LIDAR', 'state': 'ERROR'}, {'kind': 'BATTERY', 'state': 'OK'}], []):
-            state['devices'] = devices
+        for devices, photo_choices, sensor_choices in (
+                ({'CAMERA_DEPTH': 'OK'}, set(), set()),
+                ({'CAMERA_RGB': 'OK'}, {'rgb'}, set()),
+                ({'LIDAR': 'OK', 'BATTERY': 'OK'}, set(), {'battery'} if simulation else set()),
+                ({'CAMERA_DEPTH': 'MISSING'}, set(), set()),
+                ({}, set(), set())):
+            state['devices'] = [{'kind': kind, 'state': status} for kind, status in devices.items()]
             response = client.get(P + '/actions', params={'robot_id': rid}, headers=headers)
-            assert response.status_code == 200
+            assert response.status_code == 200, response.text
             actions = {a['key']: a for a in response.json()}
-            for key, param, values in [('PHOTO', 'camera', ['rgb', 'depth']), ('SENSOR_LOG', 'device', ['rgb', 'depth', 'lidar', 'battery'])]:
+            for key, param, values, available in (
+                    ('PHOTO', 'camera', ['rgb', 'depth'], photo_choices),
+                    ('SENSOR_LOG', 'device', ['rgb', 'depth', 'lidar', 'battery'], sensor_choices)):
                 action = actions[key]
                 assert action['requires'] == [] and [o['value'] for o in action['options']] == values
                 for option in action['options']:
-                    expected = any(d['kind'] == missions.DEVICE_KINDS[option['value']] and d['state'] == 'OK' for d in devices)
-                    assert option['param'] == param and option['requires'] == [missions.DEVICE_KINDS[option['value']]]
-                    assert option['available'] == expected and (option['why_unavailable'] is None) == expected
-                assert action['available'] == any(o['available'] for o in action['options'])
-                assert (action['why_unavailable'] is None) == action['available']
+                    value = option['value']
+                    assert option['param'] == param and option['requires'] == [missions.DEVICE_KINDS[value]]
+                    if value in available:
+                        assert option['available'] and option['why_unavailable'] is None
+                    else:
+                        assert not option['available'] and option['why_unavailable']
+                assert action['available'] == bool(available)
+                assert (action['why_unavailable'] is None) == bool(available)
+            assert actions['OPERATOR_CONFIRM']['available'] == simulation
             assert actions['WAIT']['available'] and actions['WAIT']['options'] == []
-        state['devices'] = [{'kind': 'CAMERA_DEPTH', 'state': 'MISSING'}]
-        assert not client.get(P + '/actions', params={'robot_id': rid}, headers=headers).json()[0]['available']
     finally:
         client.app.state.realtime.agents.pop(rid)
 
@@ -233,11 +250,12 @@ def test_connector_geometry_checked_once_per_pair(maps, monkeypatch):
     assert len(endpoint_checks) == 2, 'each connector endpoint is checked once, not once per segment'
 
 
-def test_scenario_referenced_floor_cannot_be_deleted(maps):
+def test_scenario_referenced_floor_hides_without_losing_snapshot(maps):
     http, headers, _ = maps
     body, (floor, _), _, _ = setup_scenario(http, headers)
     response = http.post(P + '/scenarios', headers=headers, json=body)
     assert response.status_code == 201, response.text
     removed = http.delete(P + '/floors/' + floor, headers=headers)
-    assert removed.status_code == 409 and removed.json()['error']['code'] == 'RESOURCE_IN_USE'
+    assert removed.status_code == 204
+    assert http.get(P + '/scenarios', headers=headers).json()['items'] == []
     assert http.get(P + '/scenarios/' + response.json()['id'], headers=headers).json()['waypoints'] == body['waypoints']

@@ -82,3 +82,11 @@ def client(seeded):
 def login(http, username='one', **kwargs):
     return http.post('/api/v1/auth/login', json={'username': username,
         'password': 'fake-test-password', 'client': 'web', **kwargs})
+
+
+@pytest.fixture(autouse=True)
+def lease_request_route(request, monkeypatch):
+    """X1 (팀장 12/06 18:47): 운영은 조종권 요청을 결재 없이 바로 넘긴다 (leases.REQUEST_DIRECT). 옛 시험 다수가 총괄 결재 흐름
+    (lease.requested → lease.respond) 을 재므로 기본은 그 흐름을 켠 채 두고, 바로 넘김을 재는 시험만 direct 표지로 운영 값을 쓴다."""
+    from apps.server.fh_server import leases
+    monkeypatch.setattr(leases, 'REQUEST_DIRECT', request.node.get_closest_marker('direct') is not None)

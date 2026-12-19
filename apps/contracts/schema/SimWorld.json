@@ -1,0 +1,120 @@
+{
+  "$defs": {
+    "SimWorldFloor": {
+      "additionalProperties": false,
+      "properties": {
+        "floor_id": {
+          "format": "uuid",
+          "title": "Floor Id",
+          "type": "string"
+        },
+        "floor_z": {
+          "title": "Floor Z",
+          "type": "number"
+        },
+        "map_version_id": {
+          "format": "uuid",
+          "title": "Map Version Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "ros_floor_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ros Floor Id"
+        }
+      },
+      "required": [
+        "floor_id",
+        "name",
+        "floor_z",
+        "map_version_id"
+      ],
+      "title": "SimWorldFloor",
+      "type": "object"
+    }
+  },
+  "$id": "fh-app/1/SimWorld",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "description": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Description",
+      "type": "string"
+    },
+    "env": {
+      "default": "site",
+      "enum": [
+        "site",
+        "empty",
+        "obstacles",
+        "course"
+      ],
+      "title": "Env",
+      "type": "string"
+    },
+    "floors": {
+      "items": {
+        "$ref": "#/$defs/SimWorldFloor"
+      },
+      "title": "Floors",
+      "type": "array"
+    },
+    "id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+    },
+    "map_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Map Id"
+    },
+    "name": {
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "spawn_floor_ids": {
+      "items": {
+        "enum": [
+          "l1",
+          "l2",
+          "l3"
+        ],
+        "type": "string"
+      },
+      "title": "Spawn Floor Ids",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "description"
+  ],
+  "title": "SimWorld",
+  "type": "object"
+}

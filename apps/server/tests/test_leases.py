@@ -43,7 +43,9 @@ def test_take_and_transfer_require_fresh_stop_ack_order(rig):
     assert agent == [{'t': 'lease', 'lease_id': None, 'holder_type': None},
                      {'t': 'stop', 'by_user_id': other.user, 'stop_ref': 2}]
     assert a.robot('r').holder is None
-    for state in [(False, [0, 0, 0], 2), (True, [0.1, 0, 0], 2), (True, [0, 0, 0], 1)]:
+    # A transfer is a normal handover (11/28 19:24): an unlatched zero confirm also grants
+    # (test_lease_handover_hold.py). Motion or an old reference never does.
+    for state in [(True, [0.1, 0, 0], 2), (False, [0.1, 0, 0], 2), (True, [0, 0, 0], 1)]:
         assert a.state('r', *state, stop_ref=state[-1]) == []
         assert a.robot('r').holder is None
     effects = a.state('r', True, [0, 0, 0], 2, stop_ref=2)
@@ -55,11 +57,12 @@ def test_take_and_transfer_require_fresh_stop_ack_order(rig):
 @pytest.mark.parametrize('late', [False, True])
 def test_transfer_timeout_free_and_late_ack_cannot_grant(rig, late):
     c, a, owner, other = held(rig)
+    a.state('r', False, [0, 0, 0], 1, stop_ref=1)   # 잠기지 않은 채 움직임: 옛 취소 그대로
     a.request('r', other)
     a.respond('r', owner, a.robot('r').request.id, True)
     c.step(2)
     if late:
-        assert a.state('r', True, [0, 0, 0], 2, stop_ref=2) == []
+        assert a.state('r', False, [0, 0, 0], 2, stop_ref=2) == []
     effects = a.tick()
     assert a.robot('r').holder is None
     assert a.robot('r').transfer is None
@@ -67,11 +70,54 @@ def test_transfer_timeout_free_and_late_ack_cannot_grant(rig, late):
     assert a.state('r', True, [0, 0, 0], 3, stop_ref=3) == []
 
 
-def test_timeout_at_ten_seconds_and_thirty_second_cooldown(rig):
+@pytest.mark.parametrize('request_path', [False, True])
+def test_latched_moving_robot_still_hands_lease_locked(rig, request_path):
+    """팀장 12/03 22:43 「사용자가 조종권을 가져가면 무조건 가져가게」: 잠긴 로봇이 움직여 정지 확인 (stop_ref) 이
+    2 초 안에 안 와도 조종권은 넘어간다. 잠금은 그대로 (서버는 풀기를 만들지 않음) · 풀기는 따로 unlock 으로만."""
+    c, a, owner, other = rig
+    a.state('r', True, [0, 0, 0], 1)   # 사람이 STOP 해 잠김 · 몸은 아직 움직여 stop_ref 0
+    if request_path:
+        held(rig)
+        a.request('r', other)
+        effects = a.respond('r', owner, a.robot('r').request.id, True)
+    else:
+        effects = a.take('r', other)
+    assert not any(e.body.get('t') == 'unlock' for e in effects)
+    c.step(1.999)
+    assert a.state('r', True, [0, 0, 0], 1, stop_ref=0) == []   # 움직임 중: 확인 없음
+    assert a.tick() == [] and a.robot('r').holder is None
+    c.step(.001)
+    effects = a.tick()
+    h = a.robot('r').holder
+    assert h is not None and h.actor == other and a.robot('r').transfer is None
+    assert a.robot('r').latched is True
+    agent = [e.body for e in effects if e.target == 'agent']
+    assert agent == [{'t': 'lease', 'lease_id': h.lease_id, 'holder_type': 'USER'}]   # unlock · 움직임 없음
+    assert not any(e.body.get('error') == 'STOP_CONFIRM_FAILED' for e in effects)
+    if request_path:
+        assert any(e.body.get('result') == 'ACCEPTED' for e in effects)
+    # 멈춘 뒤 풀기는 그 사람의 unlock 한 번 (지금 세대)
+    assert [e.body for e in a.unlock('r', other, h.lease_id, 1)] == [{'t': 'unlock', 'lease_id': h.lease_id, 'stop_gen': 1}]
+
+
+def test_stop_during_latched_transfer_still_cancels(rig):
+    # STOP 우선: 넘기는 중 STOP 은 옛 그대로 넘김을 끝낸다. 2 초가 지나도 조종권은 생기지 않는다.
+    c, a, owner, other = rig
+    a.state('r', True, [0, 0, 0], 1)
+    a.take('r', other)
+    effects = a.stop('r', owner)
+    assert any(e.body.get('result') == 'CANCELED' for e in effects)
+    c.step(2)
+    assert a.tick() == [] and a.robot('r').holder is None
+
+
+def test_timeout_at_thirty_seconds_and_thirty_second_cooldown(rig):
+    # 11/29 D11: 30 초 안 답이 없으면 거절 (이전 10 초).
     c, a, owner, other = held(rig)
     a.request('r', other)
-    c.step(9.999)
+    c.step(29.999)
     c.wall -= 86_400  # NTP wall-clock correction cannot move a safety deadline.
+    a.robot('r').holder.heartbeat = c.at  # the holder keeps driving (15 s heartbeat) while asked
     assert a.tick() == []
     c.step(.001)
     effects = a.tick()
@@ -83,7 +129,7 @@ def test_timeout_at_ten_seconds_and_thirty_second_cooldown(rig):
     with pytest.raises(LeaseError) as error:
         a.request('r', other)
     assert (error.value.status, error.value.code) == (429, 'LEASE_REQUEST_COOLDOWN')
-    c.at = 40
+    c.at = 60
     a.request('r', other)
     assert a.robot('r').request is not None
 
@@ -118,7 +164,8 @@ def test_cancel_counts_as_request_and_cooldown_follows_user(rig, accepted):
         with pytest.raises(LeaseError) as error:
             effects += a.request('r', actor)
         assert (error.value.code, error.value.status) == ('LEASE_REQUEST_COOLDOWN', 429)
-    assert sum(e.body.get('t') == 'lease.requested' for e in effects) == 1
+    # One dialog for the holder; the ORG_ADMIN copy ('admins', 11/28) is the same single request.
+    assert sum(e.body.get('t') == 'lease.requested' and e.target != 'admins' for e in effects) == 1
     c.at = 32.999
     with pytest.raises(LeaseError, match='30초'):
         a.request('r', other)
@@ -132,12 +179,14 @@ def test_cancel_and_expiry_emit_one_terminal_result_per_recipient(rig, cancel_fi
     c, a, owner, other = held(rig)
     a.request('r', other)
     if cancel_first:
-        c.at = 9.999
+        c.at = 29.999
         effects = a.cancel('r', other)
-        c.at = 10
+        c.at = 30
+        a.robot('r').holder.heartbeat = c.at  # the holder keeps driving (15 s heartbeat)
         effects += a.tick()
     else:
-        c.at = 10
+        c.at = 30
+        a.robot('r').holder.heartbeat = c.at
         effects = a.tick()
         with pytest.raises(LeaseError) as error:
             a.cancel('r', other)
@@ -219,13 +268,13 @@ def test_cmd_lease_sequence_and_fifty_ms_boundaries(rig):
         a.cmd('r', owner, lease, 0, [1, 0, 0])
     assert error.value.code == 'CMD_SEQ'
     a.cmd('r', owner, lease, 1, [1, 0, 0])
-    # Jitter and a burst of three are valid. Sustained same-time motion is not.
-    a.cmd('r', owner, lease, 2, [1, 0, 0])
-    a.cmd('r', owner, lease, 3, [1, 0, 0])
+    # Jitter and a burst of ten (CMD_BURST, K-06 r3 11/29) are valid. Sustained same-time motion is not.
+    for seq in range(2, 11):
+        a.cmd('r', owner, lease, seq, [1, 0, 0])
     with pytest.raises(LeaseError) as error:
-        a.cmd('r', owner, lease, 4, [1, 0, 0])
+        a.cmd('r', owner, lease, 11, [1, 0, 0])
     assert error.value.code == 'CMD_RATE_LIMIT'
-    a.cmd('r', owner, lease, 4, [0, 0, 0])  # releasing input is never rate-limited
+    a.cmd('r', owner, lease, 11, [0, 0, 0])  # releasing input is never rate-limited
 
 
 def test_unlock_cas_and_stop_invalidates_pending_transfer(rig):
@@ -344,3 +393,76 @@ def test_zero_command_remains_valid_after_motion_budget_is_spent(rig):
     except LeaseError as error:
         pytest.fail(f'Neutral input must remain valid: {error.code}')
     assert effects[0].body['axes'] == [0, 0, 0]
+
+
+def test_driving_only_within_two_seconds_of_a_moving_command(rig):
+    # 관제 배지 「조종 중」 (팀장 11/29 01:19): 조종권만 쥐고 입력이 없으면 조종 중이 아니다.
+    c, a, owner, other = rig
+    assert a.driving('r') is False  # 조종권 없음
+    held(rig)
+    lease = a.robot('r').holder.lease_id
+    assert a.driving('r') is False  # 조종권만 쥠, 명령 0 번
+    for seq in range(40):  # 조종권 유지용 0 입력만 계속 와도 조종 중이 아니다
+        c.step(.5)
+        a.cmd('r', owner, lease, seq, [0, 0, 0])
+        assert a.driving('r') is False
+    c.step(.5)
+    a.cmd('r', owner, lease, 40, [0, .3, 0])
+    assert a.driving('r') is True
+    c.step(1.99)
+    assert a.driving('r') is True  # 막대를 놓은 뒤 2 초 안은 조종 중
+    a.cmd('r', owner, lease, 41, [0, 0, 0])
+    assert a.driving('r') is True
+    c.step(.01)
+    assert a.driving('r') is False  # 2 초가 지나면 내림
+    with pytest.raises(LeaseError):  # 남의 거절된 명령은 세지 않는다
+        a.cmd('r', other, lease, 42, [1, 0, 0])
+    assert a.driving('r') is False
+    a.release('r', owner)
+    assert a.driving('r') is False
+
+
+def test_user_stop_is_released_only_by_a_person_unlock(rig):
+    # MEMORY 11/30 23:15 · Codex 23:56 재검증 (1): 사람 STOP 은 풀린 보고 (옛 세대 · 새 세대 · 재연결) 로는 지워지지 않고
+    # 사람의 「조종 시작」 unlock 뒤의 풀린 보고만 지운다.
+    c, a, owner, other = held(rig)
+    a.stop('r', owner)
+    assert a.robot('r').user_stop
+    for gen in (1, 2, 5):
+        a.state('r', False, [0, 0, 0], gen, stop_ref=0)
+        assert a.robot('r').user_stop
+    a.state('r', True, [0, 0, 0], 6, stop_ref=0)
+    a.unlock('r', owner, a.robot('r').holder.lease_id, 6)
+    assert a.robot('r').user_stop   # unlock 을 보냈을 뿐 아직 풀린 보고 없음
+    a.state('r', False, [0, 0, 0], 6, stop_ref=0)
+    assert not a.robot('r').user_stop
+
+
+def test_refused_unlock_then_stale_unlatched_report_keeps_user_stop(rig):
+    # Codex 00:21 재검증 (1): 화면 unlock 을 에이전트가 STOP_UNCONFIRMED 로 거절 (잠금 그대로) 한 뒤 STOP 전 세대의 풀린
+    # 보고가 오면 사람 STOP 이 지워졌다. 받아들여진 unlock 세대 이상의 풀림만 지운다.
+    c, a, owner, other = held(rig)
+    a.state('r', False, [0, 0, 0], 4, stop_ref=0)   # STOP 전: 풀린 채 세대 4
+    a.stop('r', owner)
+    a.state('r', True, [0, 0, 0], 5, stop_ref=0)    # STOP 으로 세대 5 잠금
+    a.unlock('r', owner, a.robot('r').holder.lease_id, 5)   # 화면 「조종 시작」 (에이전트는 거절)
+    a.state('r', False, [0, 0, 0], 4, stop_ref=0)   # STOP 전에 보낸 옛 보고가 늦게 옴
+    assert a.robot('r').user_stop
+    a.state('r', False, [0, 0, 0], 5, stop_ref=0)   # 받아들여진 unlock 뒤 새로 생긴 풀림
+    assert not a.robot('r').user_stop
+
+
+def test_same_generation_unlock_before_stop_ack_does_not_release(rig):
+    # Codex 01:04 재검증: 앱 STOP 을 보낸 뒤 에이전트 잠금 보고 (새 세대) 전에 화면이 같은 세대 8 로 unlock 하면 서버가
+    # 받아 두고 STOP 전 세대 8 의 비잠금 보고로 STOP 을 지웠다. 에이전트는 같은 세대 unlock 을 거절하므로 STOP 의 세대보다
+    # 큰 unlock 만 해제 근거다.
+    c, a, owner, other = held(rig)
+    a.state('r', False, [0, 0, 0], 8, stop_ref=0)
+    a.stop('r', owner)
+    a.unlock('r', owner, a.robot('r').holder.lease_id, 8)   # 화면 요청은 받되 해제 근거는 아님
+    a.state('r', False, [0, 0, 0], 8, stop_ref=0)           # STOP 전 세대 8 의 옛 비잠금 보고
+    assert a.robot('r').user_stop
+    a.state('r', True, [0, 0, 0], 9, stop_ref=0)            # 에이전트가 STOP 으로 세대 9 잠금
+    a.unlock('r', owner, a.robot('r').holder.lease_id, 9)   # 「조종 시작」 · 에이전트 승인
+    a.state('r', False, [0, 0, 0], 9, stop_ref=0)
+    assert not a.robot('r').user_stop

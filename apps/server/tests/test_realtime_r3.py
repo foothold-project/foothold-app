@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from apps.contracts import generate, models as C
 from apps.server.fh_server.leases import Actor, Arbiter, Effect, MAX_SAFE_INTEGER, LeaseError
-from apps.server.fh_server.models import Event, now
+from apps.server.fh_server.models import Event, Robot, now
 from apps.server.fh_server import realtime as module
 from .test_realtime import agent, app_token, receive, reply, rt, screen, send, state, take, drain_audit
 from .test_realtime_review import run
@@ -380,14 +380,28 @@ def test_real_uvicorn_current_agent_causal_take_transfer_stop(seeded, tmp_path, 
                 await client._replay(client._outgoing, history)
             async with httpx.AsyncClient() as http:
                 response = await http.post(server['base'].replace('ws://', 'http://') + '/api/v1/auth/login',
-                    json={'username': 'admin', 'password': 'fake-test-password', 'client': 'app'})
+                    json={'username': 'two', 'password': 'fake-test-password', 'client': 'app'})  # 11/29 D11: 비담당 요청자
                 response.raise_for_status()
                 admin = response.json()['access_token']
+                response = await http.post(server['base'].replace('ws://', 'http://') + '/api/v1/auth/login',
+                    json={'username': 'admin', 'password': 'fake-test-password', 'client': 'app'})  # 11/29 18:04: 요청은 총괄에게
+                response.raise_for_status()
+                boss_token = response.json()['access_token']
             async with connect(server['base'] + '/api/v1/ws', additional_headers={
                     'authorization': 'Bearer ' + server['access']}) as one, connect(
-                    server['base'] + '/api/v1/ws', additional_headers={'authorization': 'Bearer ' + admin}) as two:
-                for ws in (one, two):
-                    await reply(ws, await send(ws, 'ping', proto='fh-rt/1'))
+                    server['base'] + '/api/v1/ws', additional_headers={'authorization': 'Bearer ' + admin}) as two, connect(
+                    server['base'] + '/api/v1/ws', additional_headers={'authorization': 'Bearer ' + boss_token}) as boss:
+                for ws in (one, two, boss):
+                    # 권한 DB 읽기가 0.3 초씩 늦으면 첫 ping 이 0.5 초 넘은 스냅숏으로 POLICY_STALE 을 받을 수 있다 (m3 의 의도된
+                    # 거절, final7 도 부하에서 12 번 중 1 번). 연결 준비만 보는 자리라 새 스냅숏까지 다시 묻는다.
+                    async with asyncio.timeout(4):
+                        while True:
+                            ident = await send(ws, 'ping', proto='fh-rt/1')
+                            body = await read(ws, lambda m, ident=ident: m.get('t') == 'reply' and m.get('id') == ident)
+                            if body['ok'] or body['error']['code'] != 'POLICY_STALE':
+                                assert body['ok'], body
+                                break
+                            await asyncio.sleep(.05)
                 prior_ref = session.stop_ref
                 await reply(one, await send(one, 'lease.take', robot=rid))
                 lease = (await read(one, lambda m: m.get('t') == 'lease' and m.get('lease_id')))['lease_id']
@@ -401,12 +415,13 @@ def test_real_uvicorn_current_agent_causal_take_transfer_stop(seeded, tmp_path, 
                 await reply(one, await send(one, 'cmd', robot=rid, lease_id=lease, seq=1, axes=[1, 0, 0]))
                 await until(lambda: any(c.velocity[0] > 0 for c in bridge.commands))
                 await reply(two, await send(two, 'lease.request', robot=rid))
-                requested = await read(one, lambda m: m.get('t') == 'lease.requested')
-                await reply(one, await send(one, 'lease.respond', robot=rid, request_id=requested['request_id'], accept=True))
+                # X1 (팀장 12/06 18:47): 요청은 총괄 결재 없이 바로 안전 넘김. 별도 uvicorn 프로세스라 conftest 의 옛 결재 흐름
+                # monkeypatch 가 닿지 않으므로 운영 값 그대로 잰다 (Codex VERIFY-ROBOTTAB2: lease.requested 기다리다 시간 초과)
                 newer = (await read(two, lambda m: m.get('t') == 'lease' and m.get('lease_id')))['lease_id']
                 await until(lambda: session.lease_id == newer)
                 assert newer != lease and session.stop_ref > first_ref
-                assert session.core.latch and session.core.out == (0, 0, 0)
+                # A transfer is a handover (owner 11/28 19:24): zero and stand, no latch. The STOP below latches.
+                assert not session.core.latch and session.core.out == (0, 0, 0)
                 transfer_ref = session.stop_ref
                 await reply(two, await send(two, 'stop', robot=rid))
                 await until(lambda: session.stop_ref > transfer_ref)
@@ -420,6 +435,10 @@ def test_real_uvicorn_current_agent_causal_take_transfer_stop(seeded, tmp_path, 
             await asyncio.gather(sensor, running, return_exceptions=True)
     target = 'apps.server.tests.delayed_app:app' if delayed_backlog else 'apps.server.fh_server.main:app'
     with server_process(seeded, tmp_path, app_target=target) as server:
+        # Distinct-user handoff is now possible only on simulated robots.
+        with DBSession(server['engine']) as db:
+            db.get(Robot, seeded['robots']['mine']).simulation = True
+            db.commit()
         asyncio.run(check(server))
 
 
@@ -453,7 +472,6 @@ def test_b3_transport_proto_first_and_null_rules(client, rt, kind):
 def test_c3_matching_current_run_terminal_releases_only_its_lease(client, seeded, rt, status):
     rid, run_id = str(seeded['robots']['mine']), str(uuid4())
     with agent(client, seeded, run={'run_id': run_id, 'status': 'RUNNING', 'step': 1}) as ag:
-        receive(ag, 'run.control')
         ag.send_json(state(20, stop_ref=ag.stop_ref))
         lease = receive(ag, 'lease')['lease_id']
         assert rt.runs[rid]['lease_id'] == lease

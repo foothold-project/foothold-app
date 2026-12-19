@@ -28,7 +28,7 @@ def test_b3_nested_contract_timestamps_normalize_to_utc():
     from datetime import timedelta
     instant = datetime(2026, 10, 19, 14, 2, tzinfo=timezone(timedelta(hours=9)))
     battery = C.Battery(soc=82, updated_at=instant)
-    lease = C.Lease(holder_type='USER', user=None, since=instant)
+    lease = C.Lease(holder_type='USER', user=None, since=instant, driving=False)
     event = C.Event(id='1', at=instant, robot_at=instant, category='LINK', code='FAKE',
                     severity='INFO', message='시험', robot_id=None, user_id=None, run_id=None, data={})
     assert battery.model_dump(mode='json')['updated_at'] == '2026-10-19T05:02:00Z'
@@ -40,7 +40,9 @@ def test_r4_response_schema_has_required_serialized_defaults():
     import json
     files = generate.build()
     settings = json.loads(files['schema/OrgSettings.json'])
-    assert set(settings['required']) == set(settings['properties'])
+    # Additive settings stay optional for clients with an older response shape.
+    assert set(settings['required']) == {'battery_low_pct', 'run_min_battery_pct',
+        'deviation_m', 'lease_request_timeout_s', 'link_loss_wait_s'}
     response = json.loads(files['schema/LoginResponse.json'])
     assert {'csrf_token', 'access_token', 'refresh_token'} <= set(response['required'])
     body = json.loads(files['schema/ErrorBody.json'])
@@ -76,3 +78,22 @@ def test_r5_check_detects_extra_generated_files(tmp_path, monkeypatch, extra, ca
     monkeypatch.setattr(sys, 'argv', ['generate.py'])
     assert generate.main() == 0
     assert not old.exists()
+
+
+def test_gait_mode_messages_accept_four_gaits_only():
+    from pydantic import TypeAdapter
+    from uuid import uuid4
+    screen, agent = TypeAdapter(C.ScreenMessage), TypeAdapter(C.ServerAgentMessage)
+    for gait in ('classic', 'sport', 'start', 'ame2'):
+        assert screen.validate_python({'t': 'gait', 'id': 'g1', 'robot': str(uuid4()), 'lease_id': str(uuid4()), 'gait': gait}).gait == gait
+        assert isinstance(agent.validate_python({'t': 'gait', 'request_id': 'r1', 'lease_id': str(uuid4()), 'gait': gait}), C.AgentGait)
+    with pytest.raises(ValidationError):
+        screen.validate_python({'t': 'gait', 'id': 'g1', 'robot': str(uuid4()), 'lease_id': str(uuid4()), 'gait': 'free_walk'})
+    # 모르는 code 하나로 상태 프레임이 버려지면 안 된다 (열린 문자열 · 64 자 상한)
+    assert C.GaitResult(request_id='r1', gait='ame2', status='REJECTED', code='GAIT_SOMETHING_NEW', sdk_code=None).sdk_code is None
+    with pytest.raises(ValidationError):
+        C.GaitResult(request_id='r1', gait='ame2', status='REJECTED', code='x' * 65, sdk_code=None)
+    assert C.GaitState(gait='classic', available=['classic', 'start']).available == ['classic', 'start']
+    for bad in (['start', 'classic'], ['classic', 'classic']):
+        with pytest.raises(ValidationError):
+            C.GaitState(gait=None, available=bad)

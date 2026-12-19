@@ -1,0 +1,466 @@
+{
+  "$defs": {
+    "SimMapBinding": {
+      "additionalProperties": false,
+      "description": "Server-verified canonical GT registration; PNG and PGM hashes are distinct.",
+      "properties": {
+        "building_id": {
+          "format": "uuid",
+          "title": "Building Id",
+          "type": "string"
+        },
+        "floor_id": {
+          "format": "uuid",
+          "title": "Floor Id",
+          "type": "string"
+        },
+        "height": {
+          "exclusiveMinimum": 0,
+          "maximum": 4096,
+          "title": "Height",
+          "type": "integer"
+        },
+        "map_version_id": {
+          "format": "uuid",
+          "title": "Map Version Id",
+          "type": "string"
+        },
+        "origin": {
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Origin",
+          "type": "array"
+        },
+        "resolution": {
+          "exclusiveMinimum": 0,
+          "title": "Resolution",
+          "type": "number"
+        },
+        "ros_building_id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Ros Building Id",
+          "type": "string"
+        },
+        "ros_floor_id": {
+          "enum": [
+            "l1",
+            "l2",
+            "l3",
+            "f1"
+          ],
+          "title": "Ros Floor Id",
+          "type": "string"
+        },
+        "ros_map_version": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Ros Map Version",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "source": {
+          "const": "SIMULATION",
+          "title": "Source",
+          "type": "string"
+        },
+        "source_pgm_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Source Pgm Sha256",
+          "type": "string"
+        },
+        "width": {
+          "exclusiveMinimum": 0,
+          "maximum": 4096,
+          "title": "Width",
+          "type": "integer"
+        },
+        "world_id": {
+          "enum": [
+            "v5_building",
+            "plant_a",
+            "warehouse",
+            "factory_site",
+            "sim_empty",
+            "sim_obstacles",
+            "terrain_course",
+            "obstacle_arena",
+            "site_factory_f2",
+            "site_factory_roof",
+            "site_tunnel_a",
+            "site_tunnel_b",
+            "site_overseas_ground",
+            "site_overseas_pipes",
+            "collapsed_house_v2"
+          ],
+          "title": "World Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "world_id",
+        "building_id",
+        "ros_building_id",
+        "ros_floor_id",
+        "ros_map_version",
+        "floor_id",
+        "map_version_id",
+        "sha256",
+        "source_pgm_sha256",
+        "resolution",
+        "origin",
+        "width",
+        "height",
+        "source"
+      ],
+      "title": "SimMapBinding",
+      "type": "object"
+    },
+    "SimPlacedObject": {
+      "additionalProperties": false,
+      "description": "시뮬 월드에 놓는 MapSimObject: 지도 좌표 = 시뮬 월드 좌표 (start_pose 와 같은 뜻), z = 그 층 floor_z.",
+      "properties": {
+        "h": {
+          "exclusiveMinimum": 0,
+          "maximum": 5,
+          "title": "H",
+          "type": "number"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 40,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Name",
+          "type": "string"
+        },
+        "sx": {
+          "exclusiveMinimum": 0,
+          "maximum": 20,
+          "title": "Sx",
+          "type": "number"
+        },
+        "sy": {
+          "exclusiveMinimum": 0,
+          "maximum": 20,
+          "title": "Sy",
+          "type": "number"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "title": "Yaw",
+          "type": "number"
+        },
+        "z": {
+          "maximum": 100,
+          "minimum": -100,
+          "title": "Z",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "x",
+        "y",
+        "yaw",
+        "sx",
+        "sy",
+        "h",
+        "z"
+      ],
+      "title": "SimPlacedObject",
+      "type": "object"
+    },
+    "SimStartPoint": {
+      "additionalProperties": false,
+      "description": "시뮬 몸의 처음 자리. 띄울 층 승인 지도 판의 지점 ID 하나, 또는 그 지도 틀 (= 시뮬 월드 틀) 의 x · y (· yaw) m · rad.\n서버는 지도 밖 · 막힌 칸 · 진입 금지 구역이면 띄우지 않고 거절한다 (옮겨 맞추지 않는다).",
+      "properties": {
+        "waypoint_id": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Waypoint Id"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaw"
+        }
+      },
+      "title": "SimStartPoint",
+      "type": "object"
+    },
+    "SimVitalsStart": {
+      "additionalProperties": false,
+      "description": "Same body restart (11/29): the server's last received state report, never invented.\n\njoint_temp_c is the SDK order of Go2Temperature.joints (null = not reported). rest_s is the time\nsince that report; the simulator cools the joints over it with its own thermal model.",
+      "properties": {
+        "battery_soc": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Battery Soc"
+        },
+        "joint_temp_c": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "maximum": 150,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "maxItems": 12,
+              "minItems": 12,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Joint Temp C"
+        },
+        "rest_s": {
+          "maximum": 315360000,
+          "minimum": 0,
+          "title": "Rest S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "rest_s"
+      ],
+      "title": "SimVitalsStart",
+      "type": "object"
+    }
+  },
+  "$id": "fh-app/1/SimProvision",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "agent_token": {
+      "maxLength": 256,
+      "minLength": 32,
+      "title": "Agent Token",
+      "type": "string"
+    },
+    "auto_name": {
+      "default": false,
+      "description": "새로 시작하는 로봇에 조직의 다음 K-번호를 부여한다. name과 함께 쓸 수 없다.",
+      "title": "Auto Name",
+      "type": "boolean"
+    },
+    "demo": {
+      "default": false,
+      "description": "새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다.",
+      "title": "Demo",
+      "type": "boolean"
+    },
+    "generation": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Generation",
+      "type": "integer"
+    },
+    "map_bindings": {
+      "items": {
+        "$ref": "#/$defs/SimMapBinding"
+      },
+      "maxItems": 3,
+      "title": "Map Bindings",
+      "type": "array"
+    },
+    "name": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "로봇 이름 (로봇 설정 이름과 같은 규칙 · 앞뒤 공백 제거, 조직 안 같은 이름이면 409 ROBOT_NAME_TAKEN). 없으면 지금 이름 그대로.",
+      "title": "Name"
+    },
+    "objects": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/SimPlacedObject"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "23 시뮬 물체: 시작 층 승인 판의 features.objects. 없으면 보내지 않음 (옛 simmgr 은 모르는 키 거절).",
+      "title": "Objects"
+    },
+    "org_id": {
+      "format": "uuid",
+      "title": "Org Id",
+      "type": "string"
+    },
+    "owner_id": {
+      "format": "uuid",
+      "title": "Owner Id",
+      "type": "string"
+    },
+    "rehearsal": {
+      "default": false,
+      "description": "임시 예행 로봇으로 띄운다 (팀장 12/03 17:27). 서버에서는 robot_id 없이 새 몸 · 목록 · 일정 · 기록에서 숨김 · 지우면 보관 · 화면 신호가 끊기면 서버가 지움. 담당자당 상한에 세지 않고 동시 실행 수에는 센다. demo 와 함께 쓸 수 없다.",
+      "title": "Rehearsal",
+      "type": "boolean"
+    },
+    "robot_id": {
+      "format": "uuid",
+      "title": "Robot Id",
+      "type": "string"
+    },
+    "spawn_floor_id": {
+      "anyOf": [
+        {
+          "enum": [
+            "l1",
+            "l2",
+            "l3"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Spawn Floor Id"
+    },
+    "start": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SimStartPoint"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "처음 자리. 없으면 월드 · 슬롯 기본 자리. 관리자에게는 x · y · yaw 로만 간다."
+    },
+    "vitals": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SimVitalsStart"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "같은 몸을 다시 띄울 때 마지막 배터리 · 관절 온도. 없으면 시뮬 기본값."
+    },
+    "world_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "World Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "world_id",
+    "robot_id",
+    "generation",
+    "owner_id",
+    "org_id",
+    "agent_token"
+  ],
+  "title": "SimProvision",
+  "type": "object"
+}

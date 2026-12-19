@@ -11,6 +11,10 @@ from websockets.asyncio.client import connect
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'agent'))
 
 from .ws_process import server_process
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session as DBSession
+from uuid import UUID
+from apps.server.fh_server.models import Robot
 
 
 def test_registration_real_client_dashboard_reassignment_stop_and_delete(seeded, tmp_path):
@@ -48,12 +52,16 @@ def test_registration_real_client_dashboard_reassignment_stop_and_delete(seeded,
                     password='fake-test-password', client='app'))
                 assert response.status_code == 200
                 return {'authorization': 'Bearer ' + response.json()['access_token']}
-            admin, operator = await login('admin'), await login('one')
-            response = await http.post('/robots', headers=admin, json=dict(name='wire-robot',
-                owner_user_id=str(seeded['users']['one'])))
-            assert response.status_code == 201
-            created = response.json()
+            admin, operator, next_owner = await login('admin'), await login('one'), await login('two')
+            from .pairing_helpers import paired_async
+            created = await paired_async(http, operator, prefix='', name='wire-robot')
             rid = created['robot']['id']
+            # This synthetic Session exercises the supported legacy sim relay.
+            engine = create_engine(seeded['urls']['migrate'])
+            with DBSession(engine) as db:
+                db.get(Robot, UUID(rid)).simulation = True
+                db.commit()
+            engine.dispose()
             session, sink = FakeTelemetrySession(), Sink()
             client = Client(session, sink, Settings(server['base'] + '/api/v1/agent/ws', created['agent_token']))
             task = asyncio.create_task(client.run())
@@ -95,23 +103,37 @@ def test_registration_real_client_dashboard_reassignment_stop_and_delete(seeded,
                     assert session.lease_id == lease['lease_id']
                     assert (await http.delete('/robots/' + rid, headers=admin)).status_code == 409
                     mark = len(session.frames)
-                    response = await http.patch('/robots/' + rid, headers=admin,
+                    # Finish the legacy simulation phase before testing real
+                    # management. The real path must never relay lease/STOP.
+                    release_id = await send('lease.release', robot=rid)
+                    assert (await receive('reply', lambda m: m['id'] == release_id))['ok']
+                    # 팀장 규칙 (943aa2bd1 · 12/06): 에이전트 · 서버가 스스로 거는 잠금은 없다. 놓음 뒤에는 잠기지 않고
+                    # 움직임 0 으로 선다 (STOP 잠금은 앱 · 음성 사람 STOP 만).
+                    await until(lambda: session.lease_id is None and session.core.out == (0, 0, 0))
+                    assert not session.core.latch
+                    engine = create_engine(seeded['urls']['migrate'])
+                    with DBSession(engine) as db:
+                        db.get(Robot, UUID(rid)).simulation = False
+                        db.commit()
+                    engine.dispose()
+                    response = await http.patch('/robots/' + rid, headers=admin,  # 담당 바꾸기는 총괄만 (A9)
                         json={'owner_user_id': str(seeded['users']['two'])})
                     assert response.status_code == 200
                     assert (await receive('subscription.revoked'))['reason'] == 'ACCESS_REVOKED'
                     await until(lambda: any(f.get('t') == 'stop' for f in session.frames[mark:]))
                     transitions = [f['t'] for f in session.frames[mark:] if f['t'] in ('lease', 'stop')]
                     assert transitions[:2] == ['lease', 'stop']
-                    assert session.lease_id is None and session.core.latch and session.core.out == (0, 0, 0)
+                    # 담당 바뀜 STOP 도 서버가 거는 것이라 잠그지 않고 0 으로 선다 (같은 규칙). 놓은 뒤 남은 명령으로 움직이지 않음은 출력 0 으로 본다.
+                    assert session.lease_id is None and not session.core.latch and session.core.out == (0, 0, 0)
                     assert sink.outputs[-1].velocity == (0, 0, 0)
                     ident = await send('lease.take', robot=rid)
                     assert not (await receive('reply', lambda m: m['id'] == ident))['ok']
-                    assert (await http.delete('/robots/' + rid, headers=admin)).status_code == 204
+                    assert (await http.delete('/robots/' + rid, headers=next_owner)).status_code == 204
                     async with asyncio.timeout(5):
                         result = (await asyncio.gather(task, return_exceptions=True))[0]
                     assert isinstance(result, ReconnectForbidden) and result.close_code == 4403
                     assert (await http.get('/robots/' + rid, headers=admin)).status_code == 404
-                    print('S1 uvicorn + real Client: registration token -> ONLINE/73/pose/device/dashboard -> take -> delete 409 -> reassignment lease-null/STOP/0 -> robot-only revoke -> delete/4403: PASS')
+                    print('S1 uvicorn + real Client: registration token -> ONLINE/73/pose/device/dashboard -> take -> delete 409 -> sim release lease-null/STOP/0 -> real reassignment robot-only revoke -> delete/4403: PASS')
             finally:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)

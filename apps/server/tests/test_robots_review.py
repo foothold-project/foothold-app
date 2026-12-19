@@ -13,6 +13,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from apps.contracts import models as C
 from apps.server.fh_server.api import APIError
+from apps.server.fh_server.security import digest
 from apps.server.fh_server.leases import Actor
 from apps.server.fh_server.models import Robot, now
 from apps.server.fh_server.realtime import Peer, Policy
@@ -207,9 +208,11 @@ def test_robot_list_and_dashboard_queries_do_not_grow_with_fleet(client, seeded,
         return len(statements), sum('FROM robot_devices' in s for s in statements)
     try:
         before = {p:count(p) for p in ('/robots?scope=all','/dashboard')}
-        for n in range(10):
-            assert client.post(P+'/robots', headers=admin, json=dict(name=f'batch-{n}',
-                owner_user_id=str(seeded['users']['one']))).status_code==201
+        with Session(client.app.state.engine) as db:
+            for n in range(10):
+                db.add(Robot(org_id=seeded['org'], name=f'batch-{n}', model='unitree_go2',
+                    owner_user_id=seeded['users']['one'], agent_token_hash=digest(f'fake-batch-{n}')))
+            db.commit()
         after = {p:count(p) for p in before}
         assert before==after
         assert all(devices==1 for _, devices in after.values())
@@ -247,6 +250,10 @@ def test_change_gate_blocks_control_and_deleted_cache_blocks_even_stop(client, s
 @pytest.mark.parametrize('change',['token','deleting','changing'])
 def test_hello_revalidates_token_and_pending_robot_change(client, seeded, rt, monkeypatch, change):
     rid=str(seeded['robots']['mine'])
+    if change == 'token':
+        with Session(client.app.state.engine) as db:
+            db.get(Robot, seeded['robots']['mine']).simulation = False
+            db.commit()
     original, gate = rt.receive, threading.Event()
     async def gated(ws, **kw):
         frame=await original(ws,**kw)
@@ -268,8 +275,8 @@ def test_hello_revalidates_token_and_pending_robot_change(client, seeded, rt, mo
         ag.send_json(hello())
         assert gate.wait(1)
         if change=='token':
-            admin=app_token(client,'admin')
-            assert client.post(P+'/robots/'+rid+'/agent-token',headers=admin).status_code==200
+            owner=app_token(client)
+            assert client.delete(P+'/robots/'+rid+'/connection',headers=owner).status_code==204
         elif change=='deleting':
             client.portal.call(rt.deleted_robots.add,rid)
         else:
@@ -324,8 +331,7 @@ def test_name_only_patch_does_not_gate_existing_control(client, seeded, rt, monk
         def forbidden(*args):
             raise AssertionError('name-only update must not block robot control')
         monkeypatch.setattr(rt,'begin_robot_change',forbidden)
-        response=client.patch(P+'/robots/'+str(rid),headers=admin,json={'name':'renamed',
-            'owner_user_id':str(seeded['users']['one'])})
+        response=client.patch(P+'/robots/'+str(rid),headers=admin,json={'name':'renamed'})
         assert response.status_code==200
         assert reply(ws,send(ws,'cmd',rid,lease_id=lease,seq=0,axes=[0,0,0]))['ok']
         assert rt.arbiter.robot(str(rid)).holder.lease_id==lease

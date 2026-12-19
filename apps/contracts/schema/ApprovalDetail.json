@@ -1,5 +1,110 @@
 {
   "$defs": {
+    "ApprovalAssignmentPreview": {
+      "additionalProperties": false,
+      "properties": {
+        "effective_scenario_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Effective Scenario Version"
+        },
+        "robot_id": {
+          "format": "uuid",
+          "title": "Robot Id",
+          "type": "string"
+        },
+        "robot_name": {
+          "title": "Robot Name",
+          "type": "string"
+        },
+        "scenario_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Scenario Id"
+        },
+        "scenario_name": {
+          "title": "Scenario Name",
+          "type": "string"
+        },
+        "scenario_version": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Scenario Version"
+        }
+      },
+      "required": [
+        "scenario_id",
+        "scenario_name",
+        "scenario_version",
+        "robot_id",
+        "robot_name"
+      ],
+      "title": "ApprovalAssignmentPreview",
+      "type": "object"
+    },
+    "ApprovalLeasePreview": {
+      "additionalProperties": false,
+      "properties": {
+        "assignee": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Person"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "duration": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Duration"
+        },
+        "robot_id": {
+          "format": "uuid",
+          "title": "Robot Id",
+          "type": "string"
+        },
+        "robot_name": {
+          "title": "Robot Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "robot_id",
+        "robot_name",
+        "assignee",
+        "duration"
+      ],
+      "title": "ApprovalLeasePreview",
+      "type": "object"
+    },
     "ApprovalMapPreview": {
       "additionalProperties": false,
       "properties": {
@@ -15,17 +120,31 @@
           "title": "Base Version Number"
         },
         "floor_id": {
-          "format": "uuid",
-          "title": "Floor Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Floor Id"
         },
         "floor_name": {
           "title": "Floor Name",
           "type": "string"
         },
         "target_version_number": {
-          "title": "Target Version Number",
-          "type": "integer"
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Target Version Number"
         }
       },
       "required": [
@@ -41,13 +160,24 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "format": "uuid",
-          "title": "Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Id"
         },
         "type": {
-          "const": "map_version",
           "default": "map_version",
+          "enum": [
+            "map_version",
+            "assignment",
+            "robot"
+          ],
           "title": "Type",
           "type": "string"
         }
@@ -145,13 +275,26 @@
     "kind": {
       "enum": [
         "MAP_REVISION",
-        "MAP_ROLLBACK"
+        "MAP_ROLLBACK",
+        "SCENARIO_ASSIGNMENT",
+        "LEASE_REQUEST"
       ],
       "title": "Kind",
       "type": "string"
     },
     "preview": {
-      "$ref": "#/$defs/ApprovalMapPreview"
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ApprovalMapPreview"
+        },
+        {
+          "$ref": "#/$defs/ApprovalAssignmentPreview"
+        },
+        {
+          "$ref": "#/$defs/ApprovalLeasePreview"
+        }
+      ],
+      "title": "Preview"
     },
     "reason": {
       "title": "Reason",

@@ -1,0 +1,66 @@
+{
+  "$defs": {
+    "RunDayHit": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "robots": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Robots",
+          "type": "array"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "at",
+        "robots",
+        "text",
+        "x",
+        "y"
+      ],
+      "title": "RunDayHit",
+      "type": "object"
+    }
+  },
+  "$id": "fh-app/1/RunDayCheck",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "count = 전체 수 · items = 앞 RUN_DAY_ITEMS 개 (시각 순)",
+  "properties": {
+    "count": {
+      "minimum": 0,
+      "title": "Count",
+      "type": "integer"
+    },
+    "items": {
+      "items": {
+        "$ref": "#/$defs/RunDayHit"
+      },
+      "title": "Items",
+      "type": "array"
+    }
+  },
+  "required": [
+    "count",
+    "items"
+  ],
+  "title": "RunDayCheck",
+  "type": "object"
+}

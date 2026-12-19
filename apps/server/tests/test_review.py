@@ -29,7 +29,8 @@ def test_b1_cookie_only_reload_recovers_stable_csrf(client, seeded):
         info = reloaded.get(P + '/auth/session')
         assert info.status_code == 200
         assert info.headers['cache-control'] == 'no-store'
-        assert info.json() == {'client': 'web', 'csrf_token': first}
+        assert {k: v for k, v in info.json().items() if k != 'features'} == {'client': 'web', 'csrf_token': first}
+        assert type(info.json()['features']['voice']) is bool  # A6: 음성 단추 표시 여부
         assert reloaded.get(P + '/auth/session').json()['csrf_token'] == first
         headers = {'X-FH-CSRF': first}
         assert reloaded.patch(P + '/me', json={'display_name': '새 탭'}, headers=headers).status_code == 200
@@ -48,7 +49,7 @@ def test_b1_session_info_has_no_web_csrf_for_app(client):
     assert client.get(P + '/auth/session').status_code == 401
     data = login(client, client='app').json()
     response = client.get(P + '/auth/session', headers={'Authorization': 'Bearer ' + data['access_token']})
-    assert response.json() == {'client': 'app', 'csrf_token': None}
+    assert {k: v for k, v in response.json().items() if k != 'features'} == {'client': 'app', 'csrf_token': None}
     assert 'access_token' not in response.json()
 
 

@@ -1,8 +1,124 @@
 {
+  "$defs": {
+    "ChargePose": {
+      "additionalProperties": false,
+      "description": "충전 자리 (11/29 팀장 「복귀 = 충전 자리, 없으면 임무 출발점」). 그 지도 판 좌표 m · rad.\n좌표는 map_version_id 의 틀이다: 임무가 다른 지도 판이면 쓰지 않고 출발점으로 간다 (다시 만든 지도는 원점이 다를 수 있음).",
+      "properties": {
+        "floor_id": {
+          "format": "uuid",
+          "title": "Floor Id",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "자리 이름 (팀장 12/07 00:07 · B2 시안 「충전소 A 앞 · 방향 0°」). 서버가 저장 때 정한다: 같은 지도 판의 시나리오 지점 가운데 이름에 「충전」 이 든 가장 가까운 곳 (CHARGE_LABEL_M 안) 의 이름. 없으면 빠진다. 보내도 서버 값으로 바뀐다. 표시 전용.",
+          "title": "Label"
+        },
+        "map_version_id": {
+          "format": "uuid",
+          "title": "Map Version Id",
+          "type": "string"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "default": 0,
+          "title": "Yaw",
+          "type": "number"
+        }
+      },
+      "required": [
+        "floor_id",
+        "map_version_id",
+        "x",
+        "y"
+      ],
+      "title": "ChargePose",
+      "type": "object"
+    }
+  },
   "$id": "fh-app/1/RobotPatch",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "charge_pose": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ChargePose"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "충전 자리 (복귀가 가는 곳). 권한은 다른 로봇 설정과 같다. null = 지움."
+    },
+    "default_gait": {
+      "anyOf": [
+        {
+          "enum": [
+            "classic",
+            "sport",
+            "start",
+            "ame2"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "로봇 기본 걷기 모드. 총괄 또는 담당. null = 지움.",
+      "title": "Default Gait"
+    },
+    "demo": {
+      "description": "총괄만, 시뮬 로봇만 바꿀 수 있다. 실기는 409 DEMO_REQUIRES_SIMULATION.",
+      "title": "Demo",
+      "type": "boolean"
+    },
+    "equipment_tier": {
+      "anyOf": [
+        {
+          "enum": [
+            "STANDARD",
+            "UPPER"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null = 정하지 않음.",
+      "title": "Equipment Tier"
+    },
+    "max_speed_mps": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "maximum": 1.5,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "로봇별 속도 상한 m/s, 0 초과 · 시뮬 전진 상한 이하. 시뮬 로봇만 (실기는 409 SPEED_CAP_REQUIRES_SIMULATION: 실기 출력은 정해진 속도 표라 자를 수 없다). 권한은 다른 로봇 설정과 같다. null = 지움 (정책 · 조직 상한 그대로).",
+      "title": "Max Speed Mps"
+    },
     "name": {
       "maxLength": 128,
       "minLength": 1,
@@ -19,7 +135,33 @@
           "type": "null"
         }
       ],
+      "description": "담당 바꾸기는 총괄만 (시뮬 · 데모 · 실기 같음, 운영자는 403 FORBIDDEN). 같은 조직의 활성 운영을 지정하며 null은 허용하지 않는다. 시뮬은 띄운 몸만 (쉬는 슬롯 409 SIM_ROBOT_IDLE).",
       "title": "Owner User Id"
+    },
+    "shift_crew": {
+      "anyOf": [
+        {
+          "enum": [
+            "DAY",
+            "NIGHT"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "주간 · 야간 조. 총괄만 (403 FORBIDDEN). 시뮬 로봇만 (실기는 409 SHIFT_CREW_REQUIRES_SIMULATION). null = 교대에서 뺌.",
+      "title": "Shift Crew"
+    },
+    "shift_group": {
+      "description": "운용 조. 총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null 은 받지 않는다.",
+      "enum": [
+        "ON_DUTY",
+        "STANDBY"
+      ],
+      "title": "Shift Group",
+      "type": "string"
     }
   },
   "title": "RobotPatch",

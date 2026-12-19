@@ -1,0 +1,340 @@
+/* 지도·시나리오 탭 틀(MAPSCEN-UI 11-02 — 방향 runs/mapscen-diag/preview): 위 단추 줄 하나 + 몸통(왼쪽 아이콘 도구줄 | 가운데 지도 = 남은 높이 전부 | 오른쪽 작업 창 320px, 접기).
+   문서 스크롤 없음 — 본문(.fh-main)을 이 틀이 꽉 채운다. 색·선·그림자는 frame.css·brand.css 토큰만. 폰 틀에는 이 두 탭이 없다(menu.tsx PHONE_TABS) */
+.fh-main:has(>.mx){padding:0;gap:0;overflow:hidden;align-content:stretch}
+.mx{flex:1 1 100%;align-self:stretch;min-width:0;min-height:0;height:100%;display:flex;flex-direction:column;position:relative;background:var(--bg)}
+.mx a.btn{color:var(--text);text-decoration:none}
+
+/* 단추 줄 — 한 줄(넘치면 드롭다운 글자가 줄어든다) */
+.mx-bar{flex:none;display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel);min-width:0}
+.mx-bar>*{flex:none}
+.mx-bar>.mx-menu{flex:0 1 auto;min-width:0}
+.mx-bar .btn{white-space:nowrap}
+.mx-seg{display:flex}
+.mx-seg>.btn{border-radius:0;margin-left:-1px}
+.mx-seg>.btn:first-child{border-radius:8px 0 0 8px;margin-left:0}
+.mx-seg>.btn:last-child{border-radius:0 8px 8px 0}
+.mx-seg>[aria-pressed="true"],.mx-seg>[aria-selected="true"],.mx-seg>[aria-current]{border-color:var(--accent);background:var(--acc-bg);position:relative;z-index:1}
+.mx-tag{font-size:12px;color:var(--muted);white-space:nowrap}
+
+/* 드롭다운(details) */
+.mx-menu{position:relative}
+.mx-menu>summary{list-style:none;cursor:pointer;min-width:0;max-width:340px}
+.mx-menu>summary::-webkit-details-marker{display:none}
+.mx-menu>summary::after{content:'▾';font-size:11px;color:var(--muted)}
+.mx-menu.more>summary::after{content:none}
+.mx-menu[open]>summary{border-color:var(--accent)}
+.mx-cut{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.mx-pop{position:absolute;top:calc(100% + 6px);left:0;z-index:30;box-sizing:border-box;min-width:260px;width:max-content;max-width:min(380px,calc(100vw - 32px));max-height:min(72vh,600px);overflow:auto;padding:10px;display:flex;flex-direction:column;gap:8px;box-shadow:var(--shadow)}
+.mx-menu.end>.mx-pop{left:auto;right:0}
+.mx-pop hr{width:100%;margin:2px 0;border:0;border-top:1px solid var(--line)}
+.mx-pop>.btn,.mx-pop>a.btn{justify-content:flex-start}
+
+/* 몸통 */
+.mx-body{flex:1;min-height:0;display:flex}
+.mx-tools{flex:none;display:flex;flex-direction:column;gap:6px;padding:8px;border-right:1px solid var(--line);background:var(--panel);overflow-y:auto}
+.mx-tools .btn{width:44px;padding:0}
+.mx-tools .btn[aria-pressed="true"]{border-color:var(--accent);background:var(--acc-bg);color:var(--accent)}
+.mx-tools hr{width:100%;margin:2px 0;border:0;border-top:1px solid var(--line)}
+.mx-map{flex:1;min-width:0;min-height:0;position:relative;display:flex;flex-direction:column;overflow:hidden}
+.mx-map>svg,.mx-win>svg{flex:1;min-height:0;width:100%;height:100%}
+.mx-scroll{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}   /* 판 비교처럼 지도 + 목록이 함께 오는 보기 */
+.mx-center{margin:auto;padding:24px;max-width:420px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+/* 지도 위 알림 띠(생길 때만) — 위 왼쪽부터 쌓임 */
+.mx-over{position:absolute;top:8px;left:8px;right:8px;z-index:2;display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none}
+.mx-over>*{pointer-events:auto;max-width:100%;box-sizing:border-box;margin:0;padding:6px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--panel);box-shadow:var(--shadow)}
+.mx-over>.fh-row{padding:4px 6px 4px 10px}
+/* 지도 왼쪽 아래 한 줄 안내 */
+.mx-hint{position:absolute;left:8px;bottom:8px;z-index:1;box-sizing:border-box;max-width:calc(100% - 220px);margin:0;padding:4px 10px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--muted);font-size:12px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:help}
+/* GATE c2878d44 M04: 지도 편집은 왼쪽 아래 도구 줄(지형 · 물체 · 점 정리 · 금지 구역, 판 안으로 약 40 px 들어옴)과 겹치지 않게 도움말을 그 오른쪽으로 */
+[data-u7="u7_5_edit"] .mx-hint{left:50%;bottom:20px;transform:translateX(-50%);max-width:calc(100% - 360px);height:44px;display:flex;align-items:center;gap:10px;padding:0 18px;border-radius:14px;border-color:var(--line2);background:var(--panel);color:var(--text);font-size:13.5px;font-weight:600;backdrop-filter:blur(10px)}
+[data-u7="u7_5_edit"] .mx-hint::before{content:"···";color:var(--accent);font-weight:800;letter-spacing:1px}   /* 시안 u7_5 아래 가운데 안내 띠 */
+.mx-legend{position:absolute;left:8px;bottom:44px;z-index:1;margin:0;padding:6px 10px;list-style:none;display:flex;flex-wrap:wrap;gap:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:13px}
+
+/* 오른쪽 작업 창 */
+.mx-pane{flex:0 0 320px;min-width:0;min-height:0;box-sizing:border-box;display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--panel);overflow-y:auto}
+.mx-pane[data-fold]{flex-basis:auto;padding:6px}
+.mx-pane[data-fold]>.mx-fold{writing-mode:vertical-rl;white-space:nowrap;padding:12px 0;min-width:44px;max-height:100%;overflow:hidden;justify-content:flex-start;gap:6px}
+.mx-fold-txt{text-orientation:sideways;min-height:0;overflow:hidden;text-overflow:ellipsis}   /* «단계 0 · 이름» 한 줄로 눕힘(글자마다 줄바뀌어 보이지 않게), 넘치면 말줄임 — ◂ 는 그대로 */
+.mx-fold-name{font-weight:400;color:var(--muted)}
+.mx-top{flex:none;position:sticky;top:0;z-index:2;background:var(--panel)}   /* 고르기 줄 + 머리 — 창을 굴려도 위에 */
+.mx-pick{display:flex;align-items:center;gap:6px;padding:8px 6px 0 12px;min-width:0}
+.mx-pick .btn{white-space:nowrap}
+.mx-pick>.mx-menu{flex:0 1 auto;min-width:0}
+.mx-pick>.mx-menu>summary{max-width:100%}
+.mx-pick .mx-pop{position:fixed;top:auto;left:auto;right:12px;margin-top:6px}   /* 창(overflow) 밖으로 — 메뉴 바로 아래, 화면 오른쪽에 맞춤. 열 때 top·max-height 는 mapscen.tsx fit 이 단추 위치·남은 화면 높이로 정함 */
+.mx-head{flex:none;display:flex;align-items:center;gap:6px;min-height:52px;box-sizing:border-box;padding:4px 6px 4px 12px;border-bottom:1px solid var(--line);background:var(--panel);font-weight:600}
+.mx-head>.fh-grow{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mx-head .btn{padding:0 12px}
+.mx-in{display:flex;flex-direction:column;gap:12px;padding:12px}
+.mx-list{list-style:none;margin:0;padding:6px;display:flex;flex-direction:column;gap:2px}
+.mx-row{display:flex;align-items:center;gap:2px;border-radius:8px}
+.mx-row:hover,.mx-row:focus-within{background:var(--panel2)}
+.mx-row[data-bad]{outline:2px solid var(--bad)}
+.mx-name{flex:1;min-width:0;min-height:44px;display:flex;align-items:center;gap:8px;padding:0 8px;border:1px solid transparent;border-radius:8px;background:none;text-align:left;font-size:14px}
+.mx-name[aria-pressed="true"]{border-color:var(--accent);background:var(--acc-bg)}
+.mx-name>b{flex:1;min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mx-name>small{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px}
+.mx-x{flex:none;width:36px;min-height:44px;border:0;border-radius:8px;background:none;color:var(--muted)}
+.mx-x:hover{color:var(--bad)}
+.mx-row:not(:hover):not(:focus-within)>.mx-x{opacity:0}
+.mx-foot{margin-top:auto;position:sticky;bottom:0;display:flex;flex-direction:column;gap:8px;padding:12px;border-top:1px solid var(--line);background:var(--panel)}
+
+/* 작은 창(모달 아님) — 단추 줄 아래 오른쪽. 틀은 로봇 탭 창(.fl-sheet)과 같게: 머리줄(제목 16px + 닫기) · 본문 · 아래 고정 칸(입력·확인·안내) */
+dialog.mx-dlg{position:absolute;inset:64px 16px auto auto;margin:0;z-index:40;box-sizing:border-box;width:min(440px,calc(100% - 32px));max-height:calc(100% - 80px);overflow:auto;padding:0;border-color:var(--line2);border-radius:12px;color:var(--text);box-shadow:var(--shadow)}
+dialog.mx-dlg:has([data-make-drive]){width:min(1040px,calc(100% - 32px))}   /* 지도 만들기 — 조종하며 그리는 동안은 실시간 지도를 크게(11-13) */
+.mx-dlg[open]{display:flex;flex-direction:column;animation:mx-dlg-in .18s cubic-bezier(.16,1,.3,1)}
+@keyframes mx-dlg-in{from{opacity:0;transform:translateY(-6px)}}
+@media (prefers-reduced-motion:reduce){.mx-dlg[open]{animation:none}}
+.mx-dlg-head{position:sticky;top:0;z-index:1;flex:none;display:flex;align-items:center;gap:8px;padding:8px 8px 8px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+.mx-dlg-head>b{font-size:16px;font-weight:600;line-height:1.35;word-break:keep-all}
+.mx-dlg-head .btn{flex:none;width:44px;padding:0;color:var(--muted)}
+.mx-dlg-head .btn:hover{color:var(--text)}
+.mx-dlg-in{display:flex;flex-direction:column;gap:14px;padding:16px 20px 20px}
+.mx-dlg .mx-lead{font-size:14px;line-height:1.55;color:var(--text);word-break:keep-all}
+/* 아래 고정 칸: 만들기·이름 바꾸기 칸, 삭제 확인, 안내 — 긴 목록을 내려도 누른 결과가 바로 보이게 */
+.mx-dlg-foot{position:sticky;bottom:0;display:flex;flex-direction:column;gap:12px;margin:0 -20px -20px;padding:14px 20px 20px;border-top:1px solid var(--line2);background:var(--panel)}
+.mx-dlg-foot:empty{display:none}
+.mx-dlg-foot>form>b{font-size:15px;word-break:keep-all}
+.mx-ask{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--line2);border-radius:10px;background:var(--panel2);font-size:14px;line-height:1.5;word-break:keep-all}
+.mx-ask>p{margin:0}.mx-ask>.fh-row{justify-content:flex-end}
+.mx-dlg-util{padding-top:12px;border-top:1px solid var(--line)}
+.mx-dlg-util .btn,.mx-acts .btn{padding:0 12px;font-size:13px}
+.mx-acts{flex:none;flex-wrap:nowrap;gap:6px}.mx-acts .btn{white-space:nowrap}
+/* 장소 › 건물 › 층 나무: 장소 = 굵은 줄(사이 금), 건물 = 세로 금 안쪽, 층 = 누르는 줄. «+ 건물»·«+ 층»은 그 줄 오른쪽 끝 작은 단추 */
+.mx-tree{display:flex;flex-direction:column;gap:14px}
+.mx-tsite{display:flex;flex-direction:column;gap:6px}
+.mx-tsite+.mx-tsite{padding-top:14px;border-top:1px solid var(--line)}
+.mx-tsite>.fh-row>.fh-grow,.mx-tbld>.fh-row>.fh-grow{flex:1 1 6em;word-break:keep-all}
+.mx-tsite>.fh-row>b{font-size:16px;font-weight:600}
+.mx-tbld{display:flex;flex-direction:column;gap:6px;margin-left:4px;padding-left:14px;border-left:1px solid var(--line2)}
+.mx-tbld>.fh-row>.fh-grow{font-size:14px;font-weight:600}
+.mx-tbld>.fh-list:empty{display:none}
+.mx-tbld .fh-list li{flex-wrap:nowrap}
+.mx-tbld .fh-list button{flex:1;min-width:0}
+.mx-dlg .btn.mx-add{padding:0 10px;border-color:transparent;background:transparent;color:var(--accent);font-size:13px;white-space:nowrap}
+.mx-dlg .btn.mx-add:hover:not([disabled]){background:var(--acc-bg)}
+.mx-dlg .btn.mx-new{border-style:dashed;background:transparent}
+.mx-fix{display:flex;flex-direction:column}
+.mx-fix>.fh-row{min-height:52px;flex-wrap:nowrap}
+.mx-fix>.fh-row+.fh-row{border-top:1px solid var(--line)}
+.mx-fix .lbl{flex:0 0 32px}
+.mx-fix b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 파일 고르기 칸: 브라우저 기본 단추 대신 앱 단추 모양 */
+.mx-dlg input[type=file].inp{height:auto;padding:7px;font-size:13px;color:var(--muted)}
+.mx-dlg input[type=file]::file-selector-button{height:32px;margin-right:10px;padding:0 12px;border:1px solid var(--line2);border-radius:6px;background:var(--panel);color:var(--text);font:inherit;font-weight:600;cursor:pointer}
+.mx-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* 시나리오 탭(PR 2): 숨긴 칸은 틀의 display 규칙보다 먼저 숨김, 단계 줄 손잡이·번호·⚠, [단계|배정] 탭 */
+.mx [hidden]{display:none!important}
+.mx-tab{flex:1;display:flex;flex-direction:column;min-height:0}
+.mx-grip{flex:none;width:20px;min-height:44px;display:flex;align-items:center;justify-content:center;color:var(--muted);cursor:grab;user-select:none;letter-spacing:-3px}
+.mx-num{flex:none;min-width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border-radius:11px;background:var(--accent);color:var(--on-accent);font-size:12px;font-weight:600}
+li[data-bad] .mx-num{background:var(--bad)}
+.mx-warn{flex:none;color:var(--bad)}
+.mx-head .mx-seg>.btn{padding:0 12px}
+.mx-pop .fh-list{max-height:40vh;overflow:auto}
+/* 창 아래 «끝나면»은 한 줄(낮은 화면에서 단계 줄 자리를 덜 먹게) */
+.mx-foot{gap:6px;padding:8px 12px}
+.mx-foot .fh-field{flex-direction:row;align-items:center;gap:8px}
+.mx-foot .fh-field>span{flex:none}
+.mx-foot .fh-field>select{flex:1;min-width:0}
+.mx-in:empty{display:none}   /* 이름이 «···» 로 가 빈 안내 칸은 자리를 먹지 않게 */
+.mx-pane-in{display:contents}   /* 창 안 내용 묶음 — 틀(세로 flex)은 그대로, 접으면 [hidden] 으로 숨김 */
+
+/* MAP-TAB-MERGE 11-03 — 시나리오 탭을 지도 탭에 합침(사진 ①~⑤). 색·선은 기존 토큰만 */
+.mx-side{flex:0 1 auto;min-width:0}
+.mx-n{font-size:12px;color:var(--muted);font-weight:400}
+.mx-lock{gap:6px;color:var(--muted);cursor:default;max-width:340px;min-width:0}
+.mx-why{white-space:normal;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.mx-edit{color:var(--warn);font-weight:600}
+.mx-head .mx-pop{position:fixed;top:auto;left:auto;right:12px;margin-top:6px}   /* 창(overflow) 머리 «···» — 창 밖으로 */
+.mx-name2{flex-wrap:wrap;row-gap:2px;padding:6px 8px}
+.mx-name2>b{flex:1 1 100%}
+.mx-name2>small{max-width:none;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.mx-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.mx-sum>span{display:flex;flex-direction:column;align-items:center;padding:8px 4px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);font-size:12px;color:var(--muted)}
+.mx-sum[data-progress]{grid-template-columns:repeat(2,1fr)}   /* 지도 만들기: 이 화면이 받은 3D 칸 · 2D 조각 한 줄 */
+.mx-sum[data-walk-row]{grid-template-columns:repeat(auto-fit,minmax(88px,1fr))}   /* 로봇 진행(걸은 시간 · 거리 · 점, 있는 것만) 한 줄 */
+.mx-sum>span>b{font-size:18px;color:var(--text)}
+.mx-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:16px;border:1px dashed var(--line2);border-radius:8px;text-align:center}
+.mx-foot>.btn{justify-content:space-between}
+/* ① 지도 고르기 */
+.mx-choose{width:100%;max-width:1600px;margin:0 auto;display:flex;flex-direction:column;gap:12px;padding:12px 0 24px}
+.mx-choose>h2{margin:8px 0 0}
+.mx-choose>.fh-row{flex-wrap:wrap}
+.mx-choose>.fh-row>.inp{min-width:min(100%,240px)}   /* 좁은 폭: 찾기 칸이 찌그러지지 않고 단추가 다음 줄로 */
+.mx-bld{width:100%;box-sizing:border-box;min-height:44px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;color:inherit;font:inherit;cursor:pointer}
+.mx-bld:hover{border-color:var(--accent)}
+.mx-bld:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.mx-bld small{gap:6px;color:var(--muted)}
+.mx-site{display:flex;flex-direction:column;gap:6px}
+.mx-site>h3{margin:4px 0 0}
+.mx-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));gap:10px}
+/* SIM-CARDS-WIDE 11-09 — 카드 위 작은 지도(그림 없음·실패도 같은 높이) */
+.mx-thumb{flex:none;align-self:stretch;height:200px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:var(--panel2)}
+.mx-thumb>svg{display:block;width:100%;height:100%}
+.mx-thumb>small{color:var(--muted);font-size:12px}
+.mx-bld{padding:10px 12px}
+/* 저장 기록(지도 세부 아래, 기본 닫힘) — 펼쳐도 지도를 다 밀어내지 않게 */
+.mx-hist{flex:none;margin:0;padding:6px 12px;border-top:1px solid var(--line);background:var(--panel)}
+.mx-hist>.mx-list{max-height:30vh;overflow-y:auto;padding:6px 0}
+.mx-hist .mx-name{flex-wrap:wrap;row-gap:2px;padding:6px 8px}
+.mx-hist .mx-name>small{flex:1 1 auto}
+/* 좁은 폭(작은 PC 창·태블릿): 한 열 — 도구줄은 위 가로, 지도, 오른쪽 창은 아래 */
+@media (max-width:1023.98px){
+  .mx-bar{flex-wrap:wrap}
+  .mx-why{display:none}
+  .mx-body{flex-direction:column}
+  .mx-tools{flex-direction:row;border-right:0;border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden}
+  .mx-tools hr{width:auto;height:auto;margin:0 2px;border-top:0;border-left:1px solid var(--line)}
+  .mx-map{flex:1 1 55%;min-height:240px}
+  .mx-pane{flex:0 1 45%;border-left:0;border-top:1px solid var(--line)}
+  .mx-pane[data-fold]{flex:none}
+  .mx-pane[data-fold]>.mx-fold{writing-mode:horizontal-tb;width:100%;padding:0 12px;min-height:44px}
+  .mx-fold-txt{text-orientation:mixed}
+  .mx-hint{max-width:calc(100% - 140px)}
+  .mx-choose{padding:12px 0}
+}
+/* SCEN-NODE-PREVIEW 11-09 — 시나리오 편집 «노드» 보기일 때만 오른쪽 창을 지도와 반반(목록·지도 요소 창은 320px 그대로). 좁은 폭(한 열)은 위아래 반반 */
+.mx-pane[data-wide]:not([data-fold]){flex:0 0 50%;overflow:hidden}
+@media (max-width:1023.98px){.mx-pane[data-wide]:not([data-fold]){flex:1 1 50%;overflow-y:auto}}   /* 낮은 창에서는 캔버스(최소 180px)까지 굴려 본다 */
+/* SCEN-ONE-FLOW-R1 11-10 — 노드 «크게 보기»(scennode .sn[data-big], 좁은 폭·앱에선 안 켜짐): 오른쪽 창 70% = 노드 캔버스만(창 위 제목·‹ 목록·노드/목록·시뮬에서 실행 줄 숨김),
+   R4: PC 넓은 창은 늘 크게 보기, 위 반반 규칙은 앱(WebView) 넓은 창에만 */
+.mx-pane[data-wide]:not([data-fold]):has(.sn[data-big]){flex:1 1 100%;overflow:hidden}   /* R2: 노드 = 본문 전체, R6: 창 스크롤 없음(캔버스 안에서 끌어 옮김) */
+.mx-pane:has(.sn[data-big])>.mx-top>.mx-pick{display:none}
+/* R8 REVIEW-316 P1 — 크게 보기도 창 머리 한 줄(‹ 목록·[노드|목록]·시뮬에서 실행····)은 보임. 실행 단추 줄은 머리 안에서 한 줄(설명 숨김, 막힌 이유는 말줄임 — 전체는 title) */
+.mx-head>[data-sim-run]{flex:0 1 auto;display:flex;flex-direction:row;align-items:center;gap:6px;min-width:0;padding:0;font-weight:400}   /* 11-11: .mx-in 의 세로 줄을 가로로 — 막힌 이유가 단추 옆 한 줄 */
+.mx-head>[data-sim-run]>.fh-row{flex:none;margin:0}
+.mx-head>[data-sim-run] .lv-note{display:none}
+.mx-head>[data-sim-run]>p{flex:0 1 auto;min-width:0;margin:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* SCEN-ONE-FLOW-R2 11-10 — 크게 보기: 지도 = 노드 위에 떠 있는 작은 창(mapscen.tsx Float — 자리·크기는 --wx·--wy·--ww·--wh, 접힌 칩은 창 오른쪽 아래 --wr·--wb).
+   .mx-map 은 틀을 비키고(contents) 알림 띠는 본문 왼쪽 아래(창을 접어도 보임). 그 밖에는 .mx-win = contents, 창 윗줄·모서리·칩 숨김 */
+.mx-win{display:contents}
+.mx-win>.mx-win-head,.mx-win>.mx-win-grip,.mx-win>.mx-win-chip,.mx-win>.mx-win-foot{display:none}
+.mx-body:has(>.mx-pane:not([data-fold]) .sn[data-big]){position:relative}
+.mx-body:has(>.mx-pane:not([data-fold]) .sn[data-big])>.mx-map{display:contents}
+.mx-body:has(>.mx-pane:not([data-fold]) .sn[data-big])>.mx-map>.mx-over{z-index:7;top:auto;right:12px;bottom:12px;left:auto;max-width:min(560px,50%)}   /* R3: 지도 창이 왼쪽 아래라 알림 띠는 오른쪽 아래 */
+.mx-body:has(>.mx-pane:not([data-fold]) .sn[data-big]) .mx-win{position:absolute;z-index:8;left:var(--wx);top:var(--wy);width:var(--ww);height:var(--wh);box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line2);border-radius:10px;background:var(--bg);box-shadow:var(--shadow)}
+.mx-body:has(>.mx-pane:not([data-fold]) .sn[data-big]) .mx-win>.mx-win-head{flex:none;display:flex;align-items:center;gap:6px;height:36px;padding:0 4px 0 12px;border-bottom:1px solid var(--line);background:var(--panel);font-size:13px;cursor:move;touch-action:none;user-select:none}
+.mx-win>.mx-win-head>.btn{height:28px;min-height:0;padding:0 10px;font-size:12px}
+.mx-body:has(>.mx-pane:not([data-fold]) .sn[data-big]) .mx-win>.mx-win-grip{display:block;position:absolute;z-index:3;width:16px;height:16px;touch-action:none}
+.mx-win>[data-grip="nw"]{left:0;top:0;cursor:nwse-resize}
+.mx-win>[data-grip="se"]{right:0;bottom:0;cursor:nwse-resize;background:linear-gradient(135deg,transparent 50%,var(--line2) 50%,var(--line2) 60%,transparent 60%,transparent 75%,var(--line2) 75%,var(--line2) 85%,transparent 85%)}
+.mx-body:has(>.mx-pane:not([data-fold]) .sn[data-big]) .mx-win [data-map-ctl]{right:20px!important;bottom:8px!important;gap:4px!important}
+.mx-body:has(>.mx-pane:not([data-fold]) .sn[data-big]) .mx-win [data-map-ctl] .btn{height:28px;min-height:0;padding:0 8px!important;font-size:12px}
+.mx-body:has(>.mx-pane:not([data-fold]) .sn[data-big]) .mx-win>.mx-hint{top:44px;bottom:auto;max-width:calc(100% - 16px)}
+.mx-body:has(>.mx-pane:not([data-fold]) .sn[data-big]) .mx-win[data-fold]{left:auto;top:auto;right:var(--wr);bottom:var(--wb);width:auto;height:auto;border:0;background:none;box-shadow:none;overflow:visible}
+.mx-body:has(>.mx-pane:not([data-fold]) .sn[data-big]) .mx-win[data-fold]>:not(.mx-win-chip){display:none!important}   /* 지도 svg·단추 줄은 인라인 display 라 important */
+.mx-body:has(>.mx-pane:not([data-fold]) .sn[data-big]) .mx-win[data-fold]>.mx-win-chip{display:inline-flex;border-color:var(--accent);color:var(--accent);font-weight:600;box-shadow:var(--shadow)}
+/* SCEN-ONE-FLOW-R3 11-10 — 지도 창 아래 한 줄(고른 지점), 윗줄 «+ 지점» */
+.mx-body:has(>.mx-pane:not([data-fold]) .sn[data-big]) .mx-win>.mx-win-foot{display:block;flex:none;margin:0;padding:4px 24px 4px 12px;border-top:1px solid var(--line);background:var(--panel);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mx-win>.mx-win-head>.btn[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);background:var(--acc-bg)}
+/* RB-SCEN-START-LAYOUT 11-11 — 노드 크게 보기: 시나리오 머리 줄·창 머리 줄 단추를 32px 로 촘촘하게(눌림·이름 그대로), 시뮬 탭 카드는 80vh 대신 화면 높이까지(머리줄 59 + 위아래 여백 32 + 테두리 2 뺌, 넘치면 화면이 굴러감) — 노드 칸 = 남은 높이 */
+.mx:has(.sn[data-big]) .mx-bar{padding:4px 12px;gap:6px}
+.mx:has(.sn[data-big]) .mx-bar .btn,.mx-pane:has(.sn[data-big]) .mx-head .btn{min-height:32px;height:32px;padding:0 12px;font-size:13px}
+.mx-pane:has(.sn[data-big]) .mx-head{min-height:0;padding:4px 6px 4px 8px}
+.fh-main>[data-sim-places]:has(.sn[data-big]){height:calc(100vh - 93px)!important}   /* 인라인 height(maps.tsx SimPlaces) 위에 */
+
+/* ── 지도 탭 · 시안 u7_1 ~ u7_4 (11-28 · MAPS-DIFF-1128.md) ─────────────────
+   어두움 = proto/screens/u7_*.html 의 .side · .head · .site · .frow · .tag · .kv · .lay · .sw · .view 값. 밝음 = 같은 구조에 shell.css 토큰(--sh-*)만.
+   지도 그림 칸은 기존 MapView(테마 색) 그대로 */
+.mp{--mp-rowhi:rgba(255,255,255,.08);--mp-3d:#d9d3d0;--mp-3dshade:linear-gradient(180deg,rgba(12,15,20,.25),rgba(12,15,20,0) 20%,rgba(12,15,20,0) 80%,rgba(12,15,20,.35));--mp-3ddim:rgba(12,15,20,.25);--mp-thumb:#000;--mp-vink:#e8ebf0;--mp-vbg:rgba(18,22,28,.72);--mp-vline:rgba(255,255,255,.12);--mp-segink:#000;--mp-tog:rgba(127,127,127,.25);--mp-knob:#9aa19d;--mp-knobon:#fff;
+  --mp-on:rgba(0,195,137,.10);--mp-online:rgba(0,195,137,.45);--mp-av:#2a3340;--mp-row:rgba(255,255,255,.05);--mp-rowline:rgba(255,255,255,.14);--mp-tag:rgba(255,255,255,.08);--mp-tagink:#c9ced6;
+  --mp-view:radial-gradient(900px 600px at 50% 40%,#18202a,#000000 75%);--mp-stack:rgba(255,255,255,.035);--mp-stackline:rgba(255,255,255,.22)}
+/* 밝은 판 = 정본 foothold-brand app-tone-1126 DESIGN.md 「밝음 1」 표 값만(옛 브랜드 종이 · 잉크 · 청록 토큰 아님 · tests/maplight.test.js). 지도 · 3D 그림 색은 두 판 같음 */
+.fh.light .mp,.fh.light .mp-fl,.proto.light.u7 .view{--bg:#F6F7F6;--panel:#FFFFFF;--panel2:#F6F7F6;--text:#1F2421;--muted:#5E6662;--line:#DCE0DE;--line2:#DCE0DE;--accent:#0E7F63;--acc-bg:rgba(24,160,126,.12);--on-accent:#FFFFFF;--bad:#E04A2F;--warn:#D9A21F;--paper:#FFFFFF;--paper-2:#F6F7F6;--ink:#1F2421;--ink-2:#5E6662;--ink-3:#5E6662;--rule:#DCE0DE;--sh-text:#1F2421;--sh-mu2:#5E6662;--sh-line:#DCE0DE;--sh-pr:#18A07E;--sh-pr3:#18A07E;--sh-on-pr:#1F2421;--sh-tab-on:rgba(24,160,126,.12);--sh-btns:#FFFFFF;--sh-btns-line:#DCE0DE;--sh-btnp-shadow:0 6px 16px rgba(24,160,126,.25);--mp-rowhi:transparent;--mp-thumb:#F6F7F6;--mp-vink:#1F2421;--mp-vbg:rgba(255,255,255,.88);--mp-vline:#DCE0DE;--mp-segink:#1F2421;--mp-tog:#DCE0DE;--mp-knob:#FFFFFF;--mp-knobon:#FFFFFF;--mp-on:rgba(24,160,126,.10);--mp-online:#18A07E;--mp-av:#F6F7F6;--mp-row:#FFFFFF;--mp-rowline:#DCE0DE;--mp-tag:#F6F7F6;--mp-tagink:#5E6662;--mp-view:#F6F7F6;--mp-stack:#FFFFFF;--mp-stackline:#DCE0DE}
+.mp-fl,.u7 .view{--mp-rowhi:rgba(255,255,255,.08);--mp-3d:#d9d3d0;--mp-3dshade:linear-gradient(180deg,rgba(12,15,20,.25),rgba(12,15,20,0) 20%,rgba(12,15,20,0) 80%,rgba(12,15,20,.35));--mp-3ddim:rgba(12,15,20,.25);--mp-thumb:#000;--mp-vink:#e8ebf0;--mp-vbg:rgba(18,22,28,.72);--mp-vline:rgba(255,255,255,.12);--mp-segink:#000;--mp-tog:rgba(127,127,127,.25);--mp-knob:#9aa19d;--mp-knobon:#fff;
+  --mp-on:rgba(0,195,137,.10);--mp-online:rgba(0,195,137,.45);--mp-tag:rgba(255,255,255,.08);--mp-tagink:#c9ced6;--mp-view:radial-gradient(900px 600px at 50% 40%,#18202a,#000000 75%)}
+
+/* 틀: 왼쪽 300 · 사이 24 · 오른쪽 나머지(.side left 24 · width 300 · .head left 348) */
+.mx.mp{flex-direction:row;gap:24px;padding:24px;background:none}
+.mp-sites{flex:none;width:300px;display:flex;flex-direction:column;gap:4px;padding:20px 14px;overflow-y:auto}
+.mp-sites>.fh-row{padding:0 6px}
+.mp-sites h2{font-size:20px;font-weight:800;letter-spacing:-.02em}
+.mp-group>.lbl{font-size:12.5px;font-weight:700;color:var(--sh-mu2);margin:18px 6px 8px}
+.mp-site{display:flex;align-items:center;gap:12px;width:100%;padding:11px 12px;border:1px solid transparent;border-radius:14px;background:none;color:inherit;font:inherit;font-size:14.5px;font-weight:700;text-align:left;cursor:pointer}
+.mp-site:hover{background:var(--mp-row)}
+.mp-site[aria-pressed="true"]{background:var(--mp-on);border-color:var(--mp-online)}
+.mp-pin{width:38px;height:38px;border-radius:11px;background:var(--mp-av);display:flex;align-items:center;justify-content:center;flex:none}
+.mp-pin svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8}
+.mp-site[aria-pressed="true"] .mp-pin{background:var(--sh-pr3);color:var(--sh-on-pr)}
+.mp-sn{flex:1;min-width:0}.mp-sn b{display:block}
+.mp-sn small{display:block;font-size:12px;font-weight:600;color:var(--sh-mu2);margin-top:3px}
+.mp-cnt{font-size:13px;font-weight:700;color:var(--sh-mu2);font-variant-numeric:tabular-nums}
+.mp-foot{margin-top:auto;padding:12px 6px 0;font-size:12.5px}
+
+.mp-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:16px}
+.mp-head{flex:none;display:flex;align-items:center;gap:12px;min-height:56px}
+.mp-head h2{display:flex;align-items:baseline;gap:12px;font-size:28px;font-weight:800;letter-spacing:-.03em;margin:0}
+.mp-head h2 small{font-size:14px;font-weight:600;color:var(--sh-mu2);letter-spacing:0}
+.mp-seg>.btn{min-height:44px;padding:0 20px}
+.mp-new>summary{min-height:46px;padding:0 22px;border-radius:14px;background:var(--sh-pr3);color:var(--sh-on-pr);font-weight:800;border:0;box-shadow:var(--sh-btnp-shadow)}
+.mp-cols{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,620px) minmax(0,1fr);gap:24px}
+.mp-manage{grid-template-columns:minmax(0,760px) minmax(0,1fr)}
+.mp-cols>.lv-card,.mp-right>.lv-card{padding:22px 20px}
+.mp-cols h2,.mp-right h2{font-size:19px;font-weight:800;letter-spacing:-.02em}
+.mp-floors{display:flex;flex-direction:column;gap:12px;min-height:0;overflow-y:auto}
+.mp-rows{display:flex;flex-direction:column;gap:6px}
+.mp-row{display:flex;align-items:center;gap:16px;width:100%;padding:12px 14px;border:1px solid transparent;border-radius:16px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.mp-row[aria-pressed="true"]{background:var(--mp-row);border-color:var(--mp-rowline);box-shadow:inset 0 1px 0 var(--mp-rowhi)}
+.mp-row>.mx-thumb{width:150px;height:92px;flex:none;border-radius:12px;overflow:hidden;border:1px solid var(--sh-line)}
+.mp-rt{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.mp-rt b{font-size:16px;font-weight:800}
+.mp-rt small{font-size:12.5px;font-weight:600;color:var(--sh-mu2)}
+.mp-chev{font-size:22px;color:var(--sh-mu2)}
+.mp .lv-chip,.mp-fl .lv-chip{height:22px;padding:0 8px;border-radius:7px;font-size:11.5px;font-weight:700;background:var(--mp-tag);color:var(--mp-tagink);border:0}
+.mp .lv-chip.ok,.mp-fl .lv-chip.ok{background:color-mix(in srgb,var(--sh-pr3) 16%,transparent);color:var(--sh-pr3)}
+.mp-stack{margin-top:auto;width:100%;max-height:260px}
+.mp-stack path{fill:var(--mp-stack);stroke:var(--mp-stackline);stroke-width:1.2}
+.mp-stack path.on{fill:color-mix(in srgb,var(--sh-pr3) 55%,transparent);stroke:var(--sh-pr3)}
+.mp-stack text{font-size:15px;font-weight:700;fill:var(--sh-mu2)}
+.mp-stack text.on{fill:var(--sh-pr3)}
+.mp-cols>.mp-prev{position:relative;display:flex;flex-direction:column;padding:0;overflow:hidden;border-radius:22px}
+.mp-pv{position:relative;flex:1;min-height:320px;background:var(--mp-view)}
+.mp-pv>svg,.mp-pv [data-map]{position:absolute;inset:0;width:100%;height:100%}
+.mp-tag,.mp-vtag{position:absolute;z-index:3;left:20px;top:20px;display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:11px;font-size:13px;font-weight:700;color:var(--mp-vink);background:var(--mp-vbg);border:1px solid var(--mp-vline);backdrop-filter:blur(6px)}
+.mp-pf{display:flex;flex-direction:column;gap:12px;padding:20px 28px 26px}
+.mp-pt{font-size:28px;font-weight:800;letter-spacing:-.03em}
+.mp-facts{display:flex;flex-wrap:wrap;gap:8px 22px;margin:0;font-size:14px;font-weight:700;color:var(--sh-text)}
+.mp-pf .btn{min-height:52px;font-size:15px}
+.mp-right{display:flex;flex-direction:column;gap:20px;min-width:0}
+.mp-edit{overflow-y:auto;min-height:0}
+@media (max-width:1100px){.mx.mp{flex-direction:column}.mp-sites{width:auto}.mp-cols,.mp-manage{grid-template-columns:minmax(0,1fr)}}
+
+/* 층 화면(시안 u7_3 · u7_4): 왼쪽 300 칸 + 오른쪽 위 줄 · 지도 */
+.mp-fl{flex:1;min-height:0;display:flex;gap:24px;padding:24px}
+.mp-fside{flex:none;width:300px;display:flex;flex-direction:column;gap:6px;padding:20px 14px;overflow-y:auto}
+.mp-fseg{display:flex;flex-wrap:wrap;gap:8px;padding:0 4px 6px}
+.mp-fseg .mx-seg{padding:4px;border-radius:13px;background:var(--sh-btns);border:1px solid var(--sh-btns-line)}
+.mp-fseg .mx-seg>.btn{border:0;border-radius:10px;margin:0;min-height:38px;padding:0 18px;background:none}
+.mp-fseg .mx-seg>[aria-pressed="true"]{background:var(--sh-tab-on);color:var(--mp-segink)}
+.mp-fside .lbl{font-size:12.5px;font-weight:700;color:var(--sh-mu2);margin:14px 6px 6px}
+.mp-tog{display:flex;align-items:center;gap:10px;height:40px;padding:0 8px;border-radius:10px;font-size:13.5px;font-weight:600;cursor:pointer}
+.mp-tog>i{width:12px;height:12px;border-radius:3px;flex:none}
+.mp-tog input{appearance:none;-webkit-appearance:none;margin:0;width:34px;height:20px;border-radius:10px;background:var(--mp-tog);position:relative;flex:none;cursor:pointer}
+.mp-tog input::after{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:var(--mp-knob);transition:left .15s}
+.mp-tog input:checked{background:var(--sh-pr3)}
+.mp-tog input:checked::after{left:17px;background:var(--mp-knobon)}
+.mp-tog input:focus-visible{outline:2px solid var(--sh-pr3);outline-offset:2px}
+.mp-kv dl{display:grid;grid-template-columns:96px 1fr;row-gap:11px;margin:0;padding:0 6px;font-size:13.5px}
+.mp-kv dt{color:var(--sh-mu2);font-weight:600}.mp-kv dd{margin:0;font-weight:700}
+.mp-fside .mx-hist{border:1px solid var(--sh-btns-line);border-radius:14px;background:var(--sh-btns)}
+.mp-fside .mx-hist>summary{padding:12px 14px;font-weight:700}
+.mp-fr{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:16px}
+.mp-fr>.mx-bar{min-height:56px;padding:0;border:0;background:none;gap:12px}
+.mp-ftitle{display:inline-flex;align-items:center;gap:12px;font-size:28px;font-weight:800;letter-spacing:-.03em}
+.mp-fr>.mx-bar .btn{min-height:44px}
+.mp-fr>.mx-body{flex:1;min-height:0;border-radius:22px;overflow:hidden;border:1px solid var(--sh-line);background:var(--mp-view)}
+/* 지도 탭 데모 현장 3D(시안 u7_1 미리 보기 · u7_4 3D 보기 · screens/u7/site3d.tsx): 바탕 · 위아래 그늘은 시안 값 토큰(.mp · .mp-fl 줄 · 3D 그림 색이라 두 테마 같음) */
+.mp-3d{position:absolute;inset:0}
+.mp-3d>.vx-3d{background:var(--mp-3d)}
+.mp-3d>.vx-3d::after{content:'';position:absolute;inset:0;pointer-events:none;background:var(--mp-3dshade)}
+.mp-3d>.mp-hint3{position:absolute;left:50%;width:max-content;bottom:20px;transform:translateX(-50%);z-index:3;height:44px;padding:0 18px;border-radius:14px;display:flex;align-items:center;gap:18px;font-size:13px;font-weight:600;white-space:nowrap;color:var(--mp-vink);background:var(--mp-vbg);border:1px solid var(--mp-vline);backdrop-filter:blur(6px)}
+.mp-3d>.mp-hint3 button{all:unset;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.mp-3d>.mp-hint3 button:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:4px}
+.mp-3d>.mp-hint3 svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8}
+.mp-mini3{position:absolute;right:20px;top:20px;z-index:3;width:210px;height:132px;border-radius:14px;overflow:hidden;border:1px solid var(--mp-vline);background:var(--mp-vbg)}
+.mp-mini3 img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mp-mini3 i{position:absolute;border:2px solid var(--accent);border-radius:4px;box-shadow:0 0 0 999px var(--mp-3ddim)}
+.mp-pv>.mp-tag{padding:0 14px}   /* .proto * 초기화(padding 0)보다 앞서게 */
+.mp-3d>.mp-bot3{position:absolute;z-index:2;transform:translate(-50%,-100%);height:28px;padding:0 10px;border-radius:9px;display:inline-flex;align-items:center;font-size:14px;font-weight:800;white-space:nowrap;pointer-events:none;color:var(--mp-vink);background:var(--mp-vbg);border:1px solid var(--mp-vline)}   /* 3D 로봇 이름표(시안 u7_3 K-01) */

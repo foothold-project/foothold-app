@@ -1,5 +1,6 @@
 /* 폰 조종 화면(09 ADR-002 §3 — 03 UX §5.7, PC 조종 탭은 없앰). 색은 화면 틀 변수(brand.css 가 공식 토큰으로 덮음)만 쓴다.
-   영상 위 반투명 판은 원본 ui/src/screens/MDrive.view.tsx 의 .hud 값(rgba(8,11,14,.66)) 그대로. */
+   영상 위 반투명 판은 원본 ui/src/screens/MDrive.view.tsx 의 .hud 값(rgba(8,11,14,.66)) 그대로.
+   영상·무대 위 판·글자(.dv-stage 안 #05080A·rgba(8,11,14,…)·#E6EBEF)는 영상 위라 밝음 테마에서도 일부러 고정색. */
 .dv{display:flex;flex-direction:column;gap:10px;min-width:0;font-size:14px}
 .dv-line{gap:12px}
 .dv-line h2{margin:0;font-size:17px}
@@ -7,36 +8,85 @@
 .dv-body{display:flex;gap:12px;min-height:0}
 .dv-stage{position:relative;flex:1;min-width:0;height:min(62vh,640px);min-height:320px;border-radius:10px;overflow:hidden;background:#05080A}
 .dv-video{position:absolute;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 90%,#1A242B,#070A0C 70%);color:#9AA7B3;font-size:14px}
-.dv-video.depth{background:linear-gradient(180deg,#1b2a6b,#2a7a8c 45%,#c9a227 75%,#a3342a)}
-.dv-video.depth>span{color:#FFFFFF}
 .dv-map{position:absolute;inset:0;width:100%;height:100%}
 .dv-mini{position:absolute;right:12px;bottom:12px;width:220px;height:154px;padding:0;border:1.5px solid rgba(230,235,239,.45);border-radius:8px;overflow:hidden;background:#05080A}
 .dv-mini .dv-map,.dv-mini .dv-video{position:absolute;inset:0}
+/* W165: 자료 없는 지도 칸 = map 그림만(140 × 96 작은 칸 안에 들게) */
+.dv-video img.dv-map-none-art{max-width:86%;max-height:86%;height:auto}
+/* W171: 받은 그림 없는 카메라 · 깊이 칸 = 글 없이 흐린 카메라 꼴 하나(빈 검정 · 흰 판이 고장처럼 보이지 않게) · 색은 칸 글 색(밝은 판 --muted) */
+.dv-video>svg.dv-none-ic{width:clamp(28px,16%,64px);height:auto;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;opacity:.35;pointer-events:none}
 .dv-views{display:flex;flex-direction:column;gap:8px}
 .dv-views .btn[aria-pressed="true"]{border-color:var(--accent);background:var(--acc-bg)}
 .dv-back{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 14px;border-radius:8px;background:rgba(8,11,14,.8);color:#FFFFFF}
-.dv-ask{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:2;width:min(440px,calc(100% - 24px));box-sizing:border-box;display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--line2);border-radius:10px;background:var(--panel);color:var(--text);box-shadow:0 6px 24px rgba(0,0,0,.4)}
-.dv-ask p{margin:0}
+.dv-ask{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:2;width:min(440px,calc(100% - 24px));box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:16px 20px;border:1px solid var(--line2);border-radius:12px;background:var(--panel);color:var(--text);box-shadow:var(--shadow)}
+.dv-ask p{margin:0;font-size:14px;line-height:1.5;word-break:keep-all}.dv-ask>b{font-size:16px}
 .dv-bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
 .dv-bar>i{display:block;height:100%;background:var(--accent)}
 .dv-grow{flex:1;min-width:120px}
 .dv-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
 .dv-card{display:flex;flex-direction:column;gap:8px;padding:14px}
 .dv-card .lbl{font-size:14px}
+/* 서버 끊김 동안 카드 = 마지막 상태를 흐리게(.dv-map[data-dim] 의 .4 · STOP 회색의 grayscale · W164) · 단추 줄은 그대로 */
+.dv-card[data-dim]>.fh-row:first-child{opacity:.4;filter:grayscale(1)}
+@media (orientation:landscape) and (max-height:480px){/* W167(run15): 가로 폰 로봇 연결 화면 카드가 이름 줄 · 조종하는 사람 · 「보기만」 · 까닭 두 줄 · 「관리」 를 세로로 쌓아 화면보다 10 px(932 × 430) · 약 50 px(844 × 390) 큼.
+   「보기만/연결」 과 「관리」 를 한 줄에 나란히(dense: 까닭이 사이에 있어도 「관리」 가 단추 옆 빈칸으로) · 나머지는 칸 전체. 단추 높이 44 · 글 · 틈은 그대로. 「관리」 를 펴면 칸 전체 */
+.fh.phone .dv-card{display:grid;grid-template-columns:1fr 1fr;grid-auto-flow:row dense;align-content:start}
+.fh.phone .dv-card>*{grid-column:1/-1}
+.fh.phone .dv-card:has(>details.dv-fold)>button.btn,.fh.phone .dv-card>details.dv-fold:not([open]){grid-column:auto}
+}
+.dv-fold>summary{list-style:none;cursor:pointer}.dv-fold>summary::-webkit-details-marker{display:none}.dv-fold[open]>summary{margin-bottom:8px}
 
 /* 폰: 조종 화면은 화면 높이에 맞춤(띠·진행 막대가 있어도 조이스틱이 잘리지 않게). 영상이 남는 칸을 채우고(시안 A)
    상태 줄·단추는 영상 위 왼쪽 위 판에, STOP 은 머리줄 오른쪽 끝, 두 엄지 조이스틱은 아래 양쪽, 시트 단추 줄은 그 사이,
    작은 지도는 오른쪽 조이스틱 위. 시트는 영상 칸(.dv-stage) 안에서만 열려 머리줄(STOP)을 덮지 못한다 */
-.fh:has(.dv.ph){height:100dvh}
-.fh:has(.dv.ph) .fh-main{overflow:hidden}
+/* min-height:0 — .fh 의 100vh(Safari 막대가 숨었을 때 높이)가 이기면 막대가 보일 때 아래(조이스틱)가 막대 밑으로 내려간다 */
+.fh:has(.dv.ph){height:100dvh;min-height:0}
+.fh:has(.dv.ph) .fh-main{overflow:hidden;padding:0}
+/* 10-26 실폰: 영상 칸은 본문 끝까지(여백·모서리 없음). 노치·홈 막대 자리(.fh.phone safe-area 여백)와 페이지 바탕은 영상 칸 색으로 이어서
+   화면 전체가 영상 칸처럼 보이게 — 조작부(조이스틱·STOP·단추)는 그대로 safe-area 안쪽 */
+html:has(.dv.ph),.fh:has(.dv.ph){background:#05080A}
+/* 밝은 판(u11): 영상이 없을 때 영상 칸 · 페이지 바탕은 테마 바탕(어두운 고정색이면 밝음에서 화면 전체가 검게 보이고 영상 칸 밖 글자가 묻힌다). 영상 위 판은 아래 고정색 그대로 */
+html:has(.fh.light .dv.ph),.fh.light:has(.dv.ph){background:var(--bg)}
+.fh.light .dv-stage{background:var(--panel2)}
+.fh.light .dv-video{background:var(--panel2);color:var(--muted)}
+.fh.light .dv-mini{background:var(--panel);border-color:var(--line2)}
+.fh.phone .dv-stage:has(>[data-u1-camera]),.fh.phone .dv-stage:has(>[data-u1-camera])>.dv-video{background:#20262c}
+/* 밝음 · 영상 없음(영상 칸에 img · canvas · video 가 없음): 판 · 단추 · 조이스틱을 «지도 없음» 칸과 같은 결로 — 종이 바탕 · 가는 선 · 먹 글자(관제 색조: 색을 줄이고 가는 선) */
+.fh.light .dv-stage:not(:has(img,canvas,video)) .dv-hud .dv-line{background:var(--panel);border:1px solid var(--line2);color:var(--text)}
+.fh.light .dv-stage:not(:has(img,canvas,video)) .dv-hud .dv-note{background:var(--panel);border:1px solid var(--line2);color:var(--text)}
+.fh.light .dv-stage:not(:has(img,canvas,video)) .dv-hud .fh-why{color:var(--text)}
+.fh.light .dv-stage:not(:has(img,canvas,video)) .dv-hud .btn:not(.pri){background:var(--panel);border-color:var(--line2);color:var(--text)}
+.fh.light .dv-stage:not(:has(img,canvas,video)) .dv-sheets .btn{background:var(--panel);border-color:var(--line2);color:var(--text)}
+.fh.light .dv-stage:not(:has(img,canvas,video)) .dv-stick{background:var(--panel);border:1px solid var(--line2)}
+.fh.light .dv-stage:not(:has(img,canvas,video)) .dv-stick>i{background:var(--line2)}
+.fh.light .dv-stage:not(:has(img,canvas,video)) .dv-stick>span{color:var(--text)}
+.fh.light .dv-stage:not(:has(img,canvas,video)) .dv-arrows{stroke:var(--text)}
+/* 밝음 · 영상 있음: 어두운 scrim 판 그대로. 조이스틱만 판 값 .66(하얀 프레임 위 .5 면 글자 3.1:1 → 5.4:1) */
+.fh.light .dv-stage:has(img,canvas,video) .dv-stick{background:rgba(8,11,14,.66)}
+.dv.ph .dv-stage{border-radius:0}
+/* W74(팀장 14:23 · APK bd265a1e 사진 위 · 왼쪽 검은 띠): 폰 실기 조종 화면(.u1d)은 영상 칸이 화면 끝까지(노치 · 홈 막대 자리 포함 · 틀 safe-area 여백 0),
+   큰 보기 앞 카메라는 비율이 달라도 넘치는 쪽을 잘라 꽉 채운다. 단추 겹(.u1d)과 스캔 겹(.u142-over)은 safe-area 안쪽 상자 = 안의 시안 값(왼 12 · 위 12 …)이 그 상자 기준.
+   임무 지도가 큰 보기면 그 아래 영상은 숨김(노치 자리에 영상 조각이 비치지 않게). 작은 칸 · 깊이 · 라이다는 그대로 */
+.fh.phone:has(.dv-stage>.u1d){padding:0}
+.dv-stage>.proto.pv.u1d,.dv-stage>.proto.pv.u142.u142-over{inset:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+.dv.ph .dv-stage>img.dv-video[data-sd-cam]{object-fit:cover!important}
+.dv-stage:has(>.u1d .u1-mmap)>img.dv-video[data-sd-cam]{visibility:hidden}
+.dv.ph>:not(.dv-body){margin:0 8px 8px}
+/* 조종 화면: 조이스틱을 길게 눌러도 글자 선택·돋보기·길게 누르기 메뉴·끌기 그림자가 없게(iOS Safari 는 -webkit- 만 먹음). 입력란만 예외 */
+.fh:has(.dv.ph){-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.fh:has(.dv.ph) :is(input,textarea){-webkit-user-select:text;user-select:text}
+.fh:has(.dv.ph) :is(img,svg){-webkit-user-drag:none}
 .dv.ph{gap:6px;height:100%}
 .dv.ph .dv-body{flex:1}
 .dv.ph .dv-stage{height:auto;min-height:0}
 .dv-hud{position:absolute;top:8px;left:8px;right:8px;display:flex;flex-direction:column;gap:6px;z-index:1}
 .dv-hud .dv-line{gap:8px;padding:6px 10px;border-radius:8px;background:rgba(8,11,14,.66);color:#E6EBEF}
 .dv-hud .fh-why{color:#E6EBEF}
+.dv-hud .dv-note{background:rgba(8,11,14,.66);color:#E6EBEF}   /* 영상 칸 위 안내 — 판 색은 .dv-line 값 그대로 */
 .dv-hud .dv-views{flex-direction:row;align-self:flex-end;gap:6px}
 .dv-hud .dv-views .btn{min-width:56px;min-height:44px;background:rgba(8,11,14,.66);border-color:rgba(230,235,239,.45);color:#E6EBEF}
+/* 밝음 · 영상 위 판의 보통 단추(«조종 끝내기» 등): 판 색과 글자를 함께 고정(밝음 .btn 바탕 위에 영상 판 흰 글자가 얹히지 않게). 어두움은 기존 .btn 값 그대로 */
+.fh.light .dv-hud .btn:not(.pri){background:rgba(8,11,14,.66);border-color:rgba(230,235,239,.45);color:#E6EBEF}
 .dv.ph .dv-mini{width:100px;height:70px;right:12px;bottom:144px}
 .dv-stick{position:absolute;bottom:12px;width:120px;height:120px;border-radius:50%;border:1.5px solid rgba(230,235,239,.45);background:rgba(8,11,14,.5);display:grid;place-items:center;touch-action:none;user-select:none}
 .dv-stick.v{left:12px}.dv-stick.h{right:12px}
@@ -47,12 +97,148 @@
 .dv-sheets{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:1;display:flex;gap:6px}
 .dv-sheets .btn{min-width:56px;min-height:44px;white-space:nowrap;background:rgba(8,11,14,.66);border-color:rgba(230,235,239,.45);color:#E6EBEF}
 .dv-sheets .btn[aria-expanded="true"]{border-color:var(--accent)}
-.fh-sheet{position:absolute;left:8px;right:8px;bottom:8px;z-index:1;max-height:60%;overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--line2);border-radius:10px;background:var(--panel);color:var(--text);box-shadow:0 6px 24px rgba(0,0,0,.4)}
-.fh-sheet h2{margin:0;font-size:15px}
+.fh-sheet{position:absolute;left:8px;right:8px;bottom:8px;z-index:1;max-height:60%;overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:12px 16px 16px 20px;border:1px solid var(--line2);border-radius:12px;background:var(--panel);color:var(--text);box-shadow:var(--shadow)}
+.fh-sheet h2{margin:0;font-size:16px}
 @media (orientation:portrait){.dv-sheets{left:8px;right:8px;bottom:144px;transform:none;flex-wrap:wrap;justify-content:center}.dv-sheets .btn{padding:0 8px}.dv.ph .dv-mini{bottom:200px}}
 /* 낮은 세로 폰(320×568 등): 조이스틱을 줄이고 단추 줄을 내려 위 상태 판과 겹치지 않게 */
 @media (orientation:portrait) and (max-height:700px){.dv-stick{width:88px;height:88px;bottom:8px}.dv-stick>i{width:40px;height:40px}.dv-stick>span{bottom:2px}.dv-sheets{bottom:104px}.dv.ph .dv-mini{bottom:156px}}
 /* 가로 폰(낮은 높이): 상태 판과 조이스틱 사이에 작은 지도 자리가 없어 숨김(지도는 «지도» 보기 단추). 영상 칸을 넓히려고 조종 화면의 개발용 표시는 숨기고(영상·지도 칸에 «자리» 표시가 남음) 띠 여백을 줄임 */
 @media (max-height:480px){.fh:has(.dv.ph) .fh-dev{display:none}.fh:has(.dv.ph) .fh-band{padding:4px 8px;gap:2px}}
-@media (max-height:480px){.dv-hud{flex-direction:row;flex-wrap:wrap;align-items:center}.dv-hud .dv-line{flex:1}.dv-hud .dv-views{align-self:center}.dv-hud .dv-note{flex-basis:100%}
+/* 가로: 상태 판은 조이스틱(88 + 아래 8) 위까지만 — 안내가 많으면 판 안에서 스크롤(상태 줄·단추가 맨 위) */
+@media (max-height:480px){.dv-hud{flex-direction:row;flex-wrap:wrap;align-items:center;max-height:calc(100% - 112px);overflow-y:auto}.dv-hud .dv-line{flex:1;padding:4px 8px}.dv-hud .dv-views{align-self:center}.dv-hud .dv-note{flex-basis:100%;padding:4px 8px}
   .dv-stick{width:88px;height:88px;bottom:8px}.dv-stick>i{width:40px;height:40px}.dv-stick>span{bottom:2px}.dv.ph .dv-mini{display:none}}
+/* 시뮬 직결 조종(simdrive.tsx): 영상을 덜 가리게 — 왼쪽 위 작은 «시뮬·속도», 오른쪽 위 설정 단추(펼침 = 설정·정보·나가기),
+   아래 가운데 지금 눌러야 할 단추·안내만. 판 색은 .dv-hud 단추 값 그대로. 메뉴·시트는 영상 칸 안 — 머리줄 STOP 을 덮지 못한다 */
+/* 10-23 구도: 왼쪽 위 «<», 위 가운데 상태 알약, 오른쪽 위 설정, 아래 두 구석 조이스틱(상하·좌우 화살표), 왼쪽 조이스틱 옆 시나리오 단추 하나 → 가로 띠 */
+.dv-top{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:1;box-sizing:border-box;max-width:calc(100% - 120px);min-height:32px;display:flex;align-items:center;gap:4px;padding:4px 14px;border-radius:16px;background:rgba(8,11,14,.66);color:#E6EBEF;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.dv-top[data-tone="bad"]{box-shadow:inset 0 0 0 1px var(--bad)}
+/* 시뮬 직결 「다시 시작」 창: 상태 알약 아래끝(8 + 32) + 8 */
+[data-sim-drive] .dv-ask{top:48px}
+@media (orientation:portrait){[data-sim-drive] .dv-ask{top:80px}}   /* 세로: STOP(8 + 64) 아래끝 + 8 */
+.dv-leave{left:8px;right:auto}
+.dv-gear:disabled{opacity:.45;cursor:default}
+.dv-gear{position:absolute;top:8px;right:8px;z-index:2;width:44px;height:44px;box-sizing:border-box;display:grid;place-items:center;padding:0;border:1px solid rgba(230,235,239,.45);border-radius:22px;background:rgba(8,11,14,.66);color:#E6EBEF;cursor:pointer}
+.dv-gear[aria-expanded="true"]{border-color:var(--accent)}
+.dv-menu{position:absolute;left:140px;bottom:72px;z-index:2;max-height:calc(100% - 80px);overflow-y:auto;display:flex;flex-direction:column;align-items:stretch;gap:6px}
+.dv-menu .btn{min-height:44px;display:flex;align-items:center;gap:8px;justify-content:flex-start;background:rgba(8,11,14,.8);border-color:rgba(230,235,239,.45);color:#E6EBEF}
+.dv-act{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:1;width:max-content;max-width:calc(100% - 288px);display:flex;flex-direction:column;align-items:center;gap:6px}
+.dv-act .dv-note{padding:4px 8px;font-size:13px;background:none;color:#E6EBEF}
+/* 10-26 안내 카드 한 장(줄마다 판이던 것을 판 하나로): 판 색은 .dv-menu 단추 값 그대로. 닫으면(data-bare) 글이 빠지고 단추만 판 없이 남는다 */
+.dv-act:not([data-bare]){box-sizing:border-box;padding:6px 6px 8px 8px;border:1px solid rgba(230,235,239,.45);border-radius:12px;background:rgba(8,11,14,.8)}
+.dv-act-head{display:flex;align-items:flex-start;gap:4px;max-width:100%}
+.dv-act-t{flex:1;min-width:0;max-height:30vh;overflow-y:auto}
+.dv-act-t>.dv-note:first-child,.dv-act-t>.dv-note-row:first-child>.dv-note{font-weight:600}
+/* 알림 칸 «+N» (PHONE-CLUTTER 11-28): 접힌 등급 3~5 수 · 손가락 크기 44px · 색은 안내 줄 글 색 그대로 */
+.dv-note-row{display:flex;align-items:center;gap:4px}.dv-note-row>.dv-note{flex:1;min-width:0}
+.dv-more{flex:none;min-height:44px;min-width:44px;padding:0 12px;border:1px solid rgba(230,235,239,.35);border-radius:22px;background:rgba(8,11,14,.5);color:#E6EBEF;font:inherit;font-size:13px;white-space:nowrap;cursor:pointer}
+.dv-x{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;background:none;color:#E6EBEF;cursor:pointer}
+.dv-act .fh-row{justify-content:center}
+/* 시뮬 시험용 표시(limits.experimental): 10-26 영상 위에서 빼고 메뉴 맨 위 한 줄. 긴 문장은 설정 시트·aria-label */
+.dv-exp{margin:0;padding:4px 8px;border-radius:8px;background:rgba(8,11,14,.8);color:#E6EBEF;font-size:12px;white-space:nowrap;box-shadow:inset 0 0 0 1px var(--warn)}
+.dv-act .btn{min-height:44px}
+/* 영상 위 실행 줄의 보통 단추(취소·새 출입증 등): 판 색·테두리는 .dv-menu 단추 값 그대로(어두운 영상 위에서 꺼진 단추처럼 보이지 않게). 주 단추(.pri)는 그대로 */
+.dv-act .btn:not(.pri){background:rgba(8,11,14,.8);border-color:rgba(230,235,239,.45);color:#E6EBEF}
+.dv-act .btn:not(.pri):disabled{opacity:.45}
+.dv-resume{width:100%;min-height:56px;font-size:17px}
+@media (orientation:portrait){.dv-act{left:8px;right:8px;bottom:144px;transform:none;width:auto;max-width:none}}
+@media (orientation:portrait) and (max-height:700px){.dv-act{bottom:104px}}
+@media (max-height:480px){.dv-act{max-width:calc(100% - 208px)}}
+/* 시나리오 단추·띠: 판 색은 .dv-hud 단추 값 그대로, 단추는 .btn.pri 색. 띠는 단추 오른쪽에서 오른쪽 조이스틱 앞까지 */
+[data-sim-drive] .dv-stick>span{display:none}
+/* 화살표(simdrive Arrows): 선 값은 이전 배경 그림 그대로, 허용 안 된 방향(data-off)만 흐리게 */
+.dv-arrows{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:#E6EBEF;stroke-opacity:.7;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.dv-arrows [data-off]{stroke-opacity:.2}
+.dv-menu-btn{position:absolute;left:140px;bottom:12px;z-index:1;width:52px;height:52px;box-sizing:border-box;display:grid;place-items:center;padding:0;border:1px solid var(--accent);border-radius:26px;background:var(--accent);color:var(--on-accent);cursor:pointer}
+.dv-menu-btn[aria-expanded="true"]{box-shadow:0 0 0 3px rgba(230,235,239,.45)}
+.dv-strip{position:absolute;left:198px;right:140px;bottom:12px;z-index:1;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;padding:6px 8px;border:1px solid rgba(230,235,239,.45);border-radius:26px;background:rgba(8,11,14,.66);color:#E6EBEF}
+.dv-strip .dv-note{padding:2px 8px;font-size:13px;background:none;color:#E6EBEF}
+.dv-strip-row{display:flex;align-items:center;gap:6px;min-width:0}
+.dv-strip ul{list-style:none;margin:0;padding:0;flex:1;min-width:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin}
+.dv-strip .btn{min-height:44px;display:flex;align-items:center;gap:6px;white-space:nowrap;border-radius:22px;background:rgba(8,11,14,.66);border-color:rgba(230,235,239,.45);color:#E6EBEF}
+.dv-strip .btn[aria-pressed="true"]{border-color:var(--accent)}
+.dv-strip .btn b{font-size:12px;color:var(--accent)}
+.dv-strip .btn.pri[disabled]{background:var(--line);border-color:var(--line);color:var(--muted)}
+.dv-stage:has(.dv-menu-btn) .dv-act{bottom:76px}
+.dv-stage:has(.dv-strip) .dv-act{bottom:112px}
+@media (orientation:portrait){.dv-strip{left:8px;right:8px;bottom:144px}.dv-stage:has(.dv-menu-btn) .dv-act{bottom:144px}.dv-stage:has(.dv-strip) .dv-act{bottom:240px}}
+@media (orientation:portrait) and (max-height:700px){.dv-menu-btn,.dv-menu{left:108px}.dv-menu-btn{bottom:8px}.dv-menu{bottom:68px}.dv-strip{bottom:104px}.dv-stage:has(.dv-menu-btn) .dv-act{bottom:104px}.dv-stage:has(.dv-strip) .dv-act{bottom:200px}}
+@media (max-height:480px){.dv-menu-btn,.dv-menu{left:104px}.dv-menu-btn{bottom:8px}.dv-menu{bottom:68px;max-height:calc(100% - 76px)}.dv-strip{left:162px;right:104px;bottom:8px}.dv-stage:has(.dv-menu-btn) .dv-act{bottom:68px;max-width:calc(100% - 208px)}.dv-stage:has(.dv-strip) .dv-act{bottom:104px}}
+/* 시뮬 작은 지도(simmap.tsx): 오른쪽 위 설정 단추 아래(시나리오 띠·조이스틱·아래 안내와 떨어짐, 펼친 설정 메뉴가 위에 덮음). 가로 폰에서도 보임.
+   층 이름표·흐림(층 이동 중·확인 중)·다시 불러오기. 판 색은 .dv-hud 단추 값 그대로 */
+[data-sim-drive].dv.ph .dv-mini{display:block;top:80px;bottom:auto;right:8px;width:120px;height:84px;cursor:pointer}
+/* 가로 폰: 영상 칸이 낮아(Safari 막대·머리줄 띠) 설정 아래로는 오른쪽 조이스틱과 겹친다 → 위 줄 설정 단추 왼쪽, 오른쪽 조이스틱(오른쪽 12 + 90)보다 안쪽.
+   상태 알약은 양쪽 212(작은 지도·나가기) 사이만 쓴다 */
+@media (max-height:480px){[data-sim-drive].dv.ph .dv-mini{top:8px;right:112px;width:100px;height:70px}[data-sim-drive] .dv-top{max-width:calc(100% - 424px)}}
+.dv-map[data-dim]{opacity:.4}
+.dv-floor{position:absolute;left:4px;bottom:4px;padding:2px 6px;border-radius:6px;background:rgba(8,11,14,.66);color:#E6EBEF;font-size:12px;white-space:nowrap;pointer-events:none}
+.dv-stage>.dv-floor{left:8px;top:60px;bottom:auto;padding:4px 10px;font-size:13px}
+.dv-map-again{position:absolute;left:8px;top:96px;z-index:1;min-height:44px}
+.dv-spawn{min-height:44px;padding-right:12px}
+/* 10-26 사용자 «2번째 사진처럼 깔끔하게»(참고 Unitree 앱): 시뮬 조종 화면은 머리줄 없이 영상이 화면 끝까지(노치 자리 포함 — 틀 safe-area 여백 0).
+   조작부는 .dv-safe(safe-area 안쪽) 위에 그대로, STOP 은 머리줄에서 STOP 만 남겨 영상 위 오른쪽 위에 띄운다(fixed — 메뉴·띠·시트가 덮지 못함, 색·크기 그대로) */
+.fh.phone:has([data-sim-drive]){padding:0}
+.fh:has([data-sim-drive]) .fh-dev{display:none}   /* 접힌 개발용 표시도 빼서 영상이 맨 위부터(가로는 위 480px 규칙이 이미 숨김) */
+.dv-safe{position:absolute;inset:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);pointer-events:none}
+:where(.dv-safe)>*{pointer-events:auto}
+.fh.phone .fh-head[data-bare]{position:absolute;top:calc(8px + env(safe-area-inset-top,0px));right:calc(8px + env(safe-area-inset-right,0px));left:auto;min-height:0;padding:0;border:0;background:none}
+.fh-head[data-bare] .fh-stop{border-radius:32px}
+/* 조종 화면은 STOP 이 오른쪽 위에 떠 있다(112 + 8) · 띠 글이 그 아래로 가리지 않게 오른쪽 여백 */
+.fh.phone .fh-head[data-bare] ~ .fh-band{padding-right:calc(128px + env(safe-area-inset-right,0px))}
+/* 세로 폰: 위 줄이 좁아 가운데 알약이 STOP(112 + 8)에 닿는다 → «<»(8 + 44)와 STOP 사이 가운데 */
+@media (orientation:portrait){[data-sim-drive] .dv-top{left:60px;right:128px;width:fit-content;max-width:calc(100% - 188px);margin-inline:auto;transform:none}}
+/* 폰 시뮬 영상 고르기(외부 카메라 기본 · RGB) + 시점 끌기 이유 — 나가기 단추 아래. 끌기가 켜진 영상만 브라우저 스크롤·확대를 막는다 */
+.dv-cams{position:absolute;top:60px;left:8px;z-index:1;display:flex;gap:4px}
+.dv-cams>button{min-width:56px;height:40px;padding:0 12px;border:1px solid rgba(230,235,239,.45);border-radius:20px;background:rgba(8,11,14,.66);color:#E6EBEF;font-size:13px;font-weight:600;cursor:pointer}
+.dv-cams>button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
+.dv-orbit-why{position:absolute;top:108px;left:8px;z-index:1;max-width:min(320px,calc(100% - 120px));margin:0;padding:4px 10px;border-radius:12px;background:rgba(8,11,14,.66);color:#E6EBEF;font-size:12px;line-height:1.4;pointer-events:none}
+.dv-video[data-orbit]{touch-action:none;cursor:grab}
+.dv-video>span{padding:0 16px;text-align:center;line-height:1.45}
+.dv-stage:has(.dv-cams)>.dv-floor{top:108px}
+.dv-stage:has(.dv-cams) .dv-map-again{top:144px}
+/* 컴퓨터(마우스·키보드 기기 — MuJoCo 시뮬 mobile/sim 과 같은 기준)의 시뮬 조종은 조이스틱 대신 키: 조이스틱을 숨기고 오른쪽 조이스틱 자리에 키 안내. 실기 조종 화면은 그대로 */
+.dv-keys{display:none}
+@media (hover:hover) and (pointer:fine){
+  [data-sim-drive] .dv-stick{display:none}
+  [data-sim-drive] .dv-keys{display:block;position:absolute;right:12px;bottom:12px;max-width:96px;margin:0;padding:6px 10px;border-radius:8px;background:rgba(8,11,14,.5);color:#E6EBEF;font-size:13px;line-height:1.4}
+}
+/* 시뮬 보기 4칸(screens/sim.tsx, 10-30 «지도가 너무 작아»): 지도 칸을 맨 위 한 줄 전체 · 화면 높이 절반쯤, 나머지 셋은 그 아래 한 줄. 크게 보기도 지도는 더 높게 */
+[data-sim-quad] .qd:not(.f){grid-template-columns:repeat(3,minmax(0,1fr))}
+[data-sim-quad] .qd:not(.f) .qt[data-tile="map"]{grid-column:1/-1;order:-1}
+[data-sim-quad] .qd:not(.f) .qt[data-tile="map"] .qb{flex:none;aspect-ratio:auto;max-height:none;height:clamp(280px,50vh,640px)}
+[data-sim-quad] .qd.f .qt.on[data-tile="map"] .qb{height:min(78vh,900px)}
+@media (max-width:700px){[data-sim-quad] .qd:not(.f){grid-template-columns:repeat(2,minmax(0,1fr))}[data-sim-quad] .qd:not(.f) .qt[data-tile="map"] .qb{height:min(50vh,100vw)}}
+/* 폰 작은 지도는 화면 폭 기준(가로 폰 max-height:480 규칙은 그대로 위에서 덮음) */
+@media (min-height:481px){[data-sim-drive].dv.ph .dv-mini{width:clamp(120px,42vw,220px);height:auto;aspect-ratio:10/7}}
+
+/* MuJoCo 시뮬 띄우기(simstart.tsx): 지도 카드 격자 · 층 고르기 · 위에서 본 사진(눌러 시작 위치). 사진 바탕은 굽힌 그림과 같은 어두운 판 */
+.dv-maps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
+.dv-map-card{width:100%;display:flex;flex-direction:column;gap:6px;padding:6px 6px 8px;border:1px solid var(--line2);border-radius:10px;background:var(--panel2);color:var(--text);font-size:13px;font-weight:600;text-align:left;cursor:pointer}
+.dv-map-card[aria-pressed="true"]{border-color:var(--accent);background:var(--acc-bg);box-shadow:0 0 0 1px var(--accent)}
+.dv-map-card>img,.dv-map-card>i{display:block;width:100%;height:72px;object-fit:cover;border-radius:6px;background:#14171C}
+.dv-floors .btn[aria-pressed="true"]{border-color:var(--accent);background:var(--acc-bg)}
+.dv-start-map{display:block;align-self:center;width:100%;max-height:min(55vh,640px);border-radius:8px;background:#14171C;cursor:crosshair;touch-action:manipulation}
+.dv-depth{position:absolute;inset:0;container-type:size;background:#000;overflow:hidden}
+/* 깊이 보기(W122 · V2 판만 · 팀장 12/03 04:42 옛 주황 덮개 · 겹쳐 보기 · 범례 지움): 판(.dv-depth-frame) = 받은 그림 비율(--ar) · 가운데. 기본은 칸 안에 다(contain),
+   로봇 탭 큰 보기는 카메라와 같은 cover(u4.css) */
+.dv-depth-frame{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100cqw, 100cqh * var(--ar, 1.3333));aspect-ratio:var(--ar, 1.3333);overflow:hidden}
+.dv-depth-area{position:absolute;inset:0}
+.dv-depth-area>img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;image-rendering:auto}
+/* W122 depth_v2 거리 점: 그 자리에 작은 점 + 바로 위 「1.8 m」 */
+.dv-depth-pt{position:absolute;z-index:1;transform:translate(-50%,calc(-100% - 7px));padding:2px 6px;border-radius:6px;background:rgba(8,11,16,.62);color:#e9edf1;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none;backdrop-filter:blur(6px)}
+.dv-depth-pt::after{content:"";position:absolute;left:50%;bottom:-10px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.55)}
+/* 영상 보기 단추 옆 작은 점(팀장 11/30 13:02): 초록 받는 중 · 노랑 늦음 · 회색 끊김 · 마우스 올리면 title 한 줄 */
+.fd-dot{display:inline-block;flex:none;width:7px;height:7px;margin-left:6px;border-radius:50%;vertical-align:middle;background:#8a9198;font-style:normal}
+.fd-dot[data-feed-dot="live"]{background:#00c389}
+.fd-dot[data-feed-dot="late"]{background:#f2b705}
+/* 마우스 올림 한 줄: 점이 든 단추 아래 작은 말풍선(점 자리 기준) */
+.fd-dot{position:relative}
+:hover>.fd-dot[data-tip]::after{content:attr(data-tip);position:absolute;z-index:20;left:50%;top:calc(100% + 14px);transform:translateX(-50%);padding:4px 9px;border-radius:7px;background:rgba(12,15,20,.92);color:#eef1f4;font-size:11.5px;font-weight:600;font-style:normal;line-height:1.3;white-space:nowrap;pointer-events:none;box-shadow:0 4px 12px rgba(0,0,0,.35)}
+
+/* 앞 카메라 박스 (detect-2216): 그림 위 · 누르기는 그림으로 지나감. 선 · 글은 앱 강조색, 이름표 바탕은 칸 배경과 같은 검정 */
+.dv-detect{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;overflow:hidden}
+.dv-detect-box{fill:none;stroke:var(--accent);stroke-width:2}
+.dv-detect-tag{fill:#070A0Ccc}
+.dv-detect-text{fill:var(--accent);font-weight:600;font-family:inherit}
+/* 「따라와」 로 따라가는 사람 (12/06 04:32): 앱 주의 색 (u5 --u5-amb 와 같은 #f2b705) 으로 다른 박스와 가름 · 선 조금 굵게 */
+[data-detect-follow] .dv-detect-box{stroke:#f2b705;stroke-width:3}
+[data-detect-follow] .dv-detect-text{fill:#f2b705}

@@ -3,6 +3,24 @@
     "MapBuilding": {
       "additionalProperties": false,
       "properties": {
+        "archived_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Archived At"
+        },
+        "demo": {
+          "default": false,
+          "title": "Demo",
+          "type": "boolean"
+        },
         "floors": {
           "items": {
             "$ref": "#/$defs/MapFloor"
@@ -19,6 +37,18 @@
           "title": "Name",
           "type": "string"
         },
+        "sim_world_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sim World Id"
+        },
         "site_id": {
           "format": "uuid",
           "title": "Site Id",
@@ -29,7 +59,8 @@
         "id",
         "site_id",
         "name",
-        "floors"
+        "floors",
+        "demo"
       ],
       "title": "MapBuilding",
       "type": "object"
@@ -49,10 +80,35 @@
           ],
           "title": "Approved Version Id"
         },
+        "archived_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Archived At"
+        },
         "building_id": {
           "format": "uuid",
           "title": "Building Id",
           "type": "string"
+        },
+        "floor_z": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Floor Z"
         },
         "id": {
           "format": "uuid",
@@ -71,6 +127,27 @@
           "default": 0,
           "title": "Pending Count",
           "type": "integer"
+        },
+        "provenance": {
+          "default": "HUMAN",
+          "enum": [
+            "HUMAN",
+            "SIMULATION"
+          ],
+          "title": "Provenance",
+          "type": "string"
+        },
+        "terrain_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Terrain Id"
         }
       },
       "required": [
@@ -87,12 +164,30 @@
     "MapSite": {
       "additionalProperties": false,
       "properties": {
+        "archived_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Archived At"
+        },
         "buildings": {
           "items": {
             "$ref": "#/$defs/MapBuilding"
           },
           "title": "Buildings",
           "type": "array"
+        },
+        "demo": {
+          "default": false,
+          "title": "Demo",
+          "type": "boolean"
         },
         "id": {
           "format": "uuid",
@@ -102,12 +197,63 @@
         "name": {
           "title": "Name",
           "type": "string"
+        },
+        "purpose": {
+          "enum": [
+            "SIM",
+            "REAL"
+          ],
+          "title": "Purpose",
+          "type": "string"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "enum": [
+                "DOMESTIC",
+                "OVERSEAS",
+                "TEST"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Region"
+        },
+        "scan_plan": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scan Plan"
+        },
+        "sort_order": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sort Order"
         }
       },
       "required": [
         "id",
         "name",
-        "buildings"
+        "purpose",
+        "buildings",
+        "demo"
       ],
       "title": "MapSite",
       "type": "object"

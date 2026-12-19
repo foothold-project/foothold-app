@@ -1,0 +1,23 @@
+{
+  "$id": "fh-app/1/PushConfig",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "public_key": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Public Key"
+    }
+  },
+  "required": [
+    "public_key"
+  ],
+  "title": "PushConfig",
+  "type": "object"
+}

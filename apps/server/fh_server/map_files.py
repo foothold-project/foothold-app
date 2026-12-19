@@ -7,6 +7,7 @@ import zlib
 
 MAX_IMAGE = 8 * 1024 * 1024
 MAX_YAML = 16 * 1024
+MAX_MODEL = 64 * 1024 * 1024  # one GLB per map version (sim world sync and PUT .../model)
 MAX_DIMENSION = 4096
 MAX_DECODED = 32 * 1024 * 1024
 DECODE_CHUNK = 64 * 1024
@@ -257,3 +258,47 @@ def yaml_bytes(metadata, image_name):
 
 def sha256(data):
     return hashlib.sha256(data).digest()
+
+
+def cell_free(pixels, width, height, col, row, negate, free_thresh):
+    """ROS map_server trinary rule for one grid cell (row 0 = bottom of the map, image row 0 = top).
+    Shared by the simmgr spawn check and the server start-point check: unknown (205) counts as not free."""
+    value = pixels[(height - 1 - row) * width + col]
+    return (value if negate else 255 - value) / 255 <= free_thresh
+
+
+def gray_pixels(data):
+    """Decode only the generator's bounded noninterlaced 8-bit grayscale PNG."""
+    _, width, height = png_image(data)
+    if struct.unpack('!IIBBBBB', data[16:29])[2:] != (8, 0, 0, 0, 0):
+        raise ValueError('Static maps require 8-bit grayscale noninterlaced PNG')
+    offset, compressed = 8, bytearray()
+    while offset < len(data):
+        size = struct.unpack('!I', data[offset:offset + 4])[0]
+        if data[offset + 4:offset + 8] == b'IDAT':
+            compressed.extend(data[offset + 8:offset + 8 + size])
+        offset += size + 12
+    raw = zlib.decompress(compressed)  # png_image already checked decoded size.
+    pixels, prior = bytearray(), bytearray(width)
+    for y in range(height):
+        start = y * (width + 1)
+        filtering, row = raw[start], bytearray(raw[start + 1:start + width + 1])
+        for x in range(width):
+            a, b, c = row[x - 1] if x else 0, prior[x], prior[x - 1] if x else 0
+            if filtering == 0:
+                predictor = 0
+            elif filtering == 1:
+                predictor = a
+            elif filtering == 2:
+                predictor = b
+            elif filtering == 3:
+                predictor = (a + b) // 2
+            elif filtering == 4:
+                p = a + b - c
+                predictor = min(((abs(p - a), 0, a), (abs(p - b), 1, b), (abs(p - c), 2, c)))[2]
+            else:
+                raise ValueError('Invalid PNG filter')
+            row[x] = (row[x] + predictor) % 256
+        pixels.extend(row)
+        prior = row
+    return width, height, pixels

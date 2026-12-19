@@ -96,6 +96,29 @@
       "title": "PreviewSegment",
       "type": "object"
     },
+    "RehearsalBlocker": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "FLOOR_TRANSITION_UNSUPPORTED",
+            "MAP_PROOF_UNAVAILABLE"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "floor_id": {
+          "format": "uuid",
+          "title": "Floor Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "RehearsalBlocker",
+      "type": "object"
+    },
     "ScenarioPoint": {
       "additionalProperties": false,
       "properties": {
@@ -186,6 +209,13 @@
     "reachable": {
       "title": "Reachable",
       "type": "boolean"
+    },
+    "rehearsal_blockers": {
+      "items": {
+        "$ref": "#/$defs/RehearsalBlocker"
+      },
+      "title": "Rehearsal Blockers",
+      "type": "array"
     },
     "required_devices": {
       "items": {

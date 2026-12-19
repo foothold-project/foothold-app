@@ -1,0 +1,44 @@
+{
+  "$id": "fh-app/1/MappingRawStatus",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "files": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "title": "Files",
+      "type": "object"
+    },
+    "session_id": {
+      "format": "uuid",
+      "title": "Session Id",
+      "type": "string"
+    },
+    "state": {
+      "anyOf": [
+        {
+          "enum": [
+            "WAITING_UPLOAD",
+            "QUEUED",
+            "RUNNING",
+            "DONE",
+            "FAILED"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "State"
+    }
+  },
+  "required": [
+    "session_id",
+    "state",
+    "files"
+  ],
+  "title": "MappingRawStatus",
+  "type": "object"
+}

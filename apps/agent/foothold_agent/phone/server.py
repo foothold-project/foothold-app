@@ -4,10 +4,14 @@ import asyncio
 from collections import Counter
 from dataclasses import dataclass
 import json
+import logging
 import os
+import socket
 from urllib.parse import urlsplit
 
 from .hub import PhoneError, Peer
+from .origins import with_tunnel_origin
+from foothold_agent.discovery import Advertiser
 
 
 @dataclass(frozen=True)
@@ -57,14 +61,18 @@ class Settings:
             if not isinstance(origins, list) or not all(isinstance(v, str) for v in origins):
                 raise ValueError('invalid origins')
             return cls(env[names[0]], int(env[names[1]]), env[names[2]], env[names[3]], env[names[4]],
-                       env[names[5]], env[names[6]], env[names[7]] == '1', simulation == '1', tuple(origins))
+                       env[names[5]], env[names[6]], env[names[7]] == '1', simulation == '1',
+                       with_tunnel_origin(tuple(origins), env) if simulation == '1' else tuple(origins))
         except (KeyError, ValueError, TypeError):
             raise ValueError('set all phone host/port/key/policy environment variables') from None
 
 
 class Server:
-    def __init__(self, hub, settings, *, sock=None):
+    def __init__(self, hub, settings, *, sock=None, camera=None, media=None):
         self.hub, self.settings, self.sock = hub, settings, sock
+        self.camera = camera
+        self.media = media
+        self.media_generations = {}
         self.connections = {}
         self.addresses = {}
         self.hello_started = set()
@@ -99,6 +107,17 @@ class Server:
     async def _send(self, ws, value):
         await asyncio.wait_for(ws.send(json.dumps(value, allow_nan=False, separators=(',', ':'))), .2)
 
+    def _origin_request(self, connection, request):
+        from http import HTTPStatus
+        origins = request.headers.get_all('Origin')
+        if origins and (len(origins) != 1 or origins[0] not in self.settings.origins):
+            # Fixed reason only: do not echo an untrusted Origin/address to logs.
+            logging.getLogger(__name__).warning(
+                'PHONE_ORIGIN_NOT_ALLOWED: configure FOOTHOLD_PHONE_ORIGINS with the app server origin')
+            return connection.respond(HTTPStatus.FORBIDDEN,
+                'PHONE_ORIGIN_NOT_ALLOWED: check FOOTHOLD_PHONE_ORIGINS\n')
+        return None
+
     async def _states(self, ws, peer):
         while peer in self.hub.peers:
             if self.hub.peers[peer].user is not None:
@@ -106,6 +125,12 @@ class Server:
                     await self._send(ws, notification)
                 if peer in self.hub.peers:
                     await self._send(ws, self.hub.state(peer))
+                if (self.media is not None and peer in self.media_generations
+                        and self.media_generations[peer] != self.media.media.generation):
+                    generation = self.media.media.generation
+                    info = self.media.issue(peer)
+                    await self._send(ws, dict(t='media.update', robot=self.hub.robot, media=info))
+                    self.media_generations[peer] = generation
             await asyncio.sleep(.1)
 
     async def _read(self, ws, peer):
@@ -118,7 +143,19 @@ class Server:
             except (ValueError, TypeError, AttributeError, RecursionError):
                 pass  # Hub owns frame validation and authenticated STOP policy.
             result = self.hub.receive(peer, raw)
+            generation = None
+            if result.get('t') == 'hello':
+                result['camera_token'] = self.camera.issue(peer) if self.camera is not None else None
+                if self.media is not None:
+                    generation = self.media.media.generation
+                    info = self.media.issue(peer)
+                    if info is not None:
+                        result['media'] = info
             await self._send(ws, result)
+            if generation is not None:
+                # Updates start only after hello. Capture before the send so a
+                # binding change during that await is advertised next tick.
+                self.media_generations[peer] = generation
 
     def _address(self, ws):
         # Source host only: ephemeral ports must not bypass the per-address cap.
@@ -150,6 +187,16 @@ class Server:
 
     async def _handler(self, ws):
         from websockets.exceptions import ConnectionClosed
+        native_socket = getattr(ws, 'transport', None)
+        native_socket = native_socket.get_extra_info('socket') if native_socket is not None else None
+        if native_socket is not None:
+            native_socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        if ws.request.path == '/phone/media/ws' and self.media is not None:
+            await self.media.handler(ws)
+            return
+        if ws.request.path == '/phone/camera/ws' and self.camera is not None:
+            await self.camera.handler(ws)
+            return
         if ws.request.path != '/phone/ws':
             await ws.close(4403, 'PATH_INVALID')
             return
@@ -188,7 +235,9 @@ class Server:
                 self._failed(exc)
         finally:
             try:
-                self.hub.disconnect(peer, requester_withdrawal=primary is None and not self.stopping.is_set())
+                # 폰 소켓 끊김: 잠그지 않고 서기 (12/06 Codex NOLATCH3 2). 내부 오류로 끝난 연결은 그대로 STOP
+                self.hub.disconnect(peer, requester_withdrawal=primary is None and not self.stopping.is_set(),
+                                    hold=primary is None)
                 # STOP above precedes any asynchronous cleanup.
             except BaseException as error:
                 if primary is None:
@@ -197,9 +246,14 @@ class Server:
                     self._note(primary, error)
                 self._failed(primary if not isinstance(primary, asyncio.CancelledError) else error)
             finally:
+                if self.camera is not None:
+                    self.camera.forget(peer)
+                if self.media is not None:
+                    self.media.forget(peer)
                 self.connections.pop(peer, None)
                 self.addresses.pop(peer, None)
                 self.hello_started.discard(peer)
+                self.media_generations.pop(peer, None)
                 self.closing.discard(peer)
                 self.workers.pop(peer, None)
                 reader.cancel()
@@ -228,6 +282,7 @@ class Server:
 
     async def run(self):
         from websockets.asyncio.server import serve
+        advertisement = Advertiser.for_listener(self.settings.host, self.settings.port, rid=self.hub.robot)
         watchdog = waiter = None
         primary = None
         stopped = False
@@ -240,9 +295,11 @@ class Server:
                 'host': self.settings.host, 'port': self.settings.port}
             async with serve(self._handler, **kwargs, max_size=4096, max_queue=4,
                              origins=[None, *self.settings.origins],
+                             process_request=self._origin_request,
                              write_limit=4096, compression=None, ping_interval=None,
                              open_timeout=3, close_timeout=.2) as listener:
                 try:
+                    advertisement.start()
                     self.ready.set()
                     watchdog = asyncio.create_task(self._watchdog())
                     waiter = asyncio.create_task(self.stopping.wait())
@@ -257,6 +314,7 @@ class Server:
                         self._failed(error)
                     raise
                 finally:
+                    advertisement.close()
                     # Includes cancellation: stop BEFORE listener shutdown waits.
                     try:
                         stop_hub()

@@ -259,3 +259,83 @@ def test_pending_same_stamp_safety_edge_survives_newer_mailbox_state():
     h.loop.drain()
     assert h.session.core.out == Z and h.session.core.need_neutral
     assert h.sink._held
+
+
+def test_quick_unlock_during_stop_feedback_burst_is_kept_until_stop_is_confirmed():
+    """키를 누른 채 앱 STOP → 잠금이 보이자마자 「조종 시작」(VERIFY-CODEX 12/05 「빠른 STOP 해제」):
+    STOP 직후 시뮬이 같은 시각 상태를 잇달아 보내 브리지 보류(hold)가 거듭 서는 사이 해제가 오면
+    버리지 않고 기다렸다가, 진짜 STOP 확인 뒤 한 번에 푼다. 보류를 푸는 것은 여전히 STOP 확인뿐."""
+    h = Harness()
+    h.moving()
+    h.frame(t="stop")
+    h.feedback(True)
+    stamp = h.clock.t
+    h.cmd([1, 0, 0])  # 누른 채
+    # 같은 시각의 다른 상태(멈추는 중) → hold, 그 프레임의 STOP 확인은 앞 세대라 보류를 풀지 못함
+    h.inputs.state(state(sim_t=stamp, stop_requested=True, vx=0.1))
+    h.loop.drain()
+    h.sink.flush()
+    assert h.sink._held
+    h.out.clear()
+    h.unlock()  # 잠금이 보이자마자
+    assert ("resume",) not in h.out  # 보류 중에는 아직 풀지 않음
+    h.cmd([1, 0, 0])
+    h.feedback(True)  # 새 시각의 STOP 확인 → 기다리던 해제를 이어 감
+    assert ("resume",) in h.out
+    h.feedback(False)
+    assert not h.session.core.latch
+    assert h.session.core.resume_pending is None
+
+
+def test_waiting_unlock_is_dropped_by_new_stop_or_after_core_timeout():
+    for how in ("stop", "timeout"):
+        h = Harness()
+        h.moving()
+        h.frame(t="stop")
+        h.feedback(True)
+        stamp = h.clock.t
+        h.inputs.state(state(sim_t=stamp, stop_requested=True, vx=0.1))
+        h.loop.drain()
+        h.sink.flush()
+        assert h.sink._held
+        h.unlock()
+        if how == "stop":
+            h.frame(t="stop")
+        else:
+            h.clock.t += 3.5
+        h.out.clear()
+        h.feedback(True)
+        assert ("resume",) not in h.out, how
+
+
+def test_unlock_before_sim_confirms_stop_waits_and_then_resumes():
+    """잠금이 보이자마자(시뮬 STOP 확인 전) 「조종 시작」 = Core 가 sim_stop_unconfirmed 로 버리던 것(격리 실측 12/05 41 ms).
+    기다렸다가 시뮬이 STOP 을 확인하면 같은 세대로 푼다. 거절 까닭은 화면에 보내지 않는다."""
+    h = Harness()
+    h.session.core.stale_resume = True  # 시뮬 Hub(phone/hub.py)와 같게
+    h.moving()
+    h.frame(t="stop")
+    h.out.clear()
+    h.cmd([1, 0, 0])  # 누른 채
+    h.unlock()  # 시뮬 STOP 확인 전
+    assert ("resume",) not in h.out
+    assert h.session.unlock_refused is None
+    h.feedback(True)  # 시뮬이 STOP 확인
+    h.cmd([1, 0, 0])
+    assert ("resume",) in h.out
+    h.feedback(False)
+    assert not h.session.core.latch
+
+
+def test_unlock_waiting_for_sim_stop_expires_with_reason():
+    h = Harness()
+    h.session.core.stale_resume = True  # 시뮬 Hub(phone/hub.py)와 같게
+    h.moving()
+    h.frame(t="stop")
+    h.unlock()
+    h.clock.t += 3.5
+    h.out.clear()
+    h.feedback(True)
+    assert ("resume",) not in h.out
+    assert h.session.core.latch
+    assert h.session.unlock_refused["reason"] in ("STOP_UNCONFIRMED", "STILL_MOVING")

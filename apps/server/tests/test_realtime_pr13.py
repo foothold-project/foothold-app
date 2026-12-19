@@ -147,7 +147,9 @@ def test_audit_capacity_evicts_only_ordinary_and_retains_fifo_and_safety():
     asyncio.run(check())
 
 
-@pytest.mark.parametrize('viewers,delay', [(6, .3), (6, .45), (20, .45)])
+# 11/29: at most ReadAhead.INFLIGHT_CAP (2) reads overlap, so 0.45 s reads cannot stay under the 0.5 s
+# motion rule any more (fresh only up to ~0.33 s); see test_realtime_followup and test_readahead_cap.
+@pytest.mark.parametrize('viewers,delay', [(6, .25), (20, .25)])
 def test_batched_reads_reserve_control_and_agent_capacity_under_viewer_load(client, seeded, rt, viewers, delay):
     rid = str(seeded['robots']['mine'])
     counts = {'view': 0, 'control': 0, 'agent': 0}
@@ -185,7 +187,7 @@ def test_batched_reads_reserve_control_and_agent_capacity_under_viewer_load(clie
                                 role='OPERATOR', password_hash=password_hash))
                 robot_ids = [uuid4() for _ in range(9)]
                 for robot_id in robot_ids:
-                    db.add(Robot(id=robot_id, org_id=seeded['org'], name='review-' + str(robot_id), model='unitree_go2',
+                    db.add(Robot(id=robot_id, org_id=seeded['org'], name='review-' + str(robot_id), model='unitree_go2', simulation=True,
                         owner_user_id=seeded['users']['one'], agent_token_hash=digest('fake-test-' + str(robot_id))))
                 db.commit()
             for robot_id in robot_ids:
@@ -196,27 +198,60 @@ def test_batched_reads_reserve_control_and_agent_capacity_under_viewer_load(clie
         sockets = [stack.enter_context(slow_screen(client, app_token(client, name))) for name in usernames]
         stack.callback(lambda: run(client, stop_heartbeat))
         ws = sockets[0]
-        time.sleep(.7)
+        async def warmed():
+            # Observe readiness under load instead of guessing which part of
+            # the 50ms fresh window a fixed 700ms sleep will land in.
+            async with asyncio.timeout(5):
+                while not (rt.policy_cache and all(rt.clock() - p.checked < .5
+                        for p in rt.policy_cache.values()) and all(
+                        rt.clock() - rt.agents[r].auth_checked < .5 for r, _ in agents)):
+                    await asyncio.sleep(.002)
+        run(client, warmed)
         errors, retakes = [], []
-        def acquire():
-            for attempt in range(25):
-                answer = reply(ws, send(ws, 'lease.take', rid))
-                if not answer['ok']:
-                    errors.append(answer['error']['code'])
-                    assert answer['error']['code'] in ('POLICY_STALE', 'ROBOT_AUTH_PENDING'), answer
-                    time.sleep(.02)
-                    continue
-                receive(ag, 'lease')
-                receive(ag, 'stop')
-                async def confirmed():
+        async def acquire_async():
+            async def feedback():
+                # ACK the STOP actually delivered to the fake agent. Its 100ms
+                # heartbeat and synchronous portal round trips can miss the
+                # remaining 50ms of a 450ms authorization snapshot.
+                while True:
+                    packet = await ag._send_rx.receive()
+                    ag._raise_on_close(packet)
+                    frame = json.loads(packet.get('text', '{}'))
+                    if frame.get('t') == 'stop':
+                        await ag._receive_tx.send({'type': 'websocket.receive', 'text':
+                            json.dumps(state(3, stop_ref=frame['stop_ref']))})
+            responder = asyncio.create_task(feedback())
+            try:
+                for attempt in range(25):
+                    ident = f'take-{len(errors)}-{attempt}'
+                    await ws._receive_tx.send({'type': 'websocket.receive', 'text': json.dumps(
+                        {'t': 'lease.take', 'id': ident, 'robot': rid})})
+                    async with asyncio.timeout(2):
+                        while True:
+                            packet = await ws._send_rx.receive()
+                            ws._raise_on_close(packet)
+                            answer = json.loads(packet['text'])
+                            if answer.get('t') == 'reply' and answer.get('id') == ident:
+                                break
+                    if not answer['ok']:
+                        errors.append(answer['error']['code'])
+                        assert answer['error']['code'] in ('POLICY_STALE', 'ROBOT_AUTH_PENDING'), answer
+                        await asyncio.sleep(.02)
+                        continue
                     async with asyncio.timeout(1.5):
                         while rt.arbiter.robot(rid).holder is None and rt.arbiter.robot(rid).transfer:
-                            await asyncio.sleep(.01)  # heartbeat feeds actual causal reference
-                    return rt.arbiter.robot(rid).holder is not None
-                if run(client, confirmed):
-                    return receive(ws, 'lease', predicate=lambda m: bool(m.get('lease_id')))['lease_id']
-                errors.append('CONFIRM_CANCELED')
-            pytest.fail(f'No fresh take window: {errors}')
+                            await asyncio.sleep(.002)
+                    holder = rt.arbiter.robot(rid).holder
+                    if holder:
+                        return holder.lease_id
+                    errors.append('CONFIRM_CANCELED')
+                pytest.fail(f'No fresh take window: {errors}')
+            finally:
+                responder.cancel()
+                await asyncio.gather(responder, return_exceptions=True)
+        def acquire():
+            lease = run(client, acquire_async)
+            return receive(ws, 'lease', predicate=lambda m: m.get('lease_id') == lease)['lease_id']
         lease = acquire()
         answers, fresh = [], {r: 0 for r, _ in agents}
         for seq in range(20):
@@ -412,9 +447,14 @@ def test_live_rows_still_control_memoized_rights_and_session_validity(client, se
         db.commit()
     assert 'O_OWN' not in run(client, snapshot).rights[rid]
     with DBSession(client.app.state.engine) as db:
+        db.get(Robot, seeded['robots']['mine']).simulation = False
         db.get(User, seeded['users']['one']).role = 'ORG_ADMIN'
         db.commit()
-    assert 'O_OWN' in run(client, snapshot).rights[rid]
+    promoted = run(client, snapshot).rights[rid]
+    # 운영 결정 2026-11-28: 총괄 승격이 실기 조종을 막지 않는다. 서버 조종 꺼진 실기는 현장 폰 관문만 남는다.
+    assert 'ADMIN_NO_REAL_CONTROL' not in promoted and 'PHONE_DIRECT_REQUIRED' in promoted
+    assert 'O_OWN' not in promoted
+    assert 'ROBOT_READ' in promoted
     with DBSession(client.app.state.engine) as db:
         db.get(DBUserSession, actor.session).revoked_at = now()
         db.commit()
@@ -465,7 +505,7 @@ def test_known_agent_denial_cannot_confirm_a_new_take_during_close(client, seede
             async def close(self, **kwargs):
                 entered.set()
                 await release.wait()
-        peer = Peer(Socket(), auth_checked=rt.clock())
+        peer = Peer(Socket(), auth_checked=rt.clock(), simulation=True)
         rt.agents[rid] = peer
         rt.screens[actor.connection] = Peer(Sink(), actor=actor, policy=policy)
         alive = asyncio.create_task(asyncio.Event().wait())
@@ -516,7 +556,7 @@ def test_brief_agent_verifier_error_retries_before_revoking_fresh_authority(clie
     monkeypatch.setattr(rt, 'clock', lambda: 0)
     rid = str(seeded['robots']['mine'])
     async def check():
-        peer = Peer(Sink(), auth_checked=0)
+        peer = Peer(Sink(), auth_checked=0, simulation=True)
         rt.agents[rid] = peer
         actor = Actor(str(seeded['users']['one']), str(uuid4()), 'verifier')
         rt.arbiter.take(rid, actor)

@@ -4,13 +4,105 @@
   "additionalProperties": false,
   "properties": {
     "axes": {
-      "items": {
-        "maximum": 1,
-        "minimum": -1,
-        "type": "number"
-      },
+      "anyOf": [
+        {
+          "items": {
+            "maximum": 1,
+            "minimum": -1,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        {
+          "items": false,
+          "maxItems": 3,
+          "minItems": 3,
+          "prefixItems": [
+            {
+              "maximum": 1.5,
+              "minimum": -1.5,
+              "type": "number"
+            },
+            {
+              "maximum": 0.5,
+              "minimum": -0.5,
+              "type": "number"
+            },
+            {
+              "maximum": 1.2,
+              "minimum": -1.2,
+              "type": "number"
+            }
+          ],
+          "type": "array"
+        },
+        {
+          "enum": [
+            [
+              -1.5,
+              -1.0,
+              0.0
+            ],
+            [
+              -1.5,
+              1.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0,
+              -2.5
+            ],
+            [
+              0.0,
+              0.0,
+              2.5
+            ],
+            [
+              1.5,
+              -1.0,
+              0.0
+            ],
+            [
+              1.5,
+              0.0,
+              -2.5
+            ],
+            [
+              1.5,
+              0.0,
+              2.5
+            ],
+            [
+              1.5,
+              1.0,
+              0.0
+            ]
+          ],
+          "type": "array"
+        }
+      ],
       "maxItems": 3,
       "minItems": 3,
+      "prefixItems": [
+        {
+          "maximum": 1.5,
+          "minimum": -1.5,
+          "type": "number"
+        },
+        {
+          "maximum": 1.5,
+          "minimum": -1.5,
+          "type": "number"
+        },
+        {
+          "maximum": 2.5,
+          "minimum": -2.5,
+          "type": "number"
+        }
+      ],
       "title": "Axes",
       "type": "array"
     },
@@ -41,6 +133,23 @@
       "minimum": 0,
       "title": "Seq",
       "type": "integer"
+    },
+    "source": {
+      "anyOf": [
+        {
+          "enum": [
+            "keyboard",
+            "joystick",
+            "mobile"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Source"
     },
     "t": {
       "const": "cmd",

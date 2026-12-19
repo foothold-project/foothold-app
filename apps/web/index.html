@@ -4,10 +4,79 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>FOOTHOLD</title>
+<!-- 홈 화면에 추가하면 주소창 없이 열린다. 화면 방향은 설치 설정에서 가로로 요청한다. -->
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="./pwa/icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="FOOTHOLD">
 <link rel="stylesheet" href="./brand/tokens/foothold.tokens.css">
 <link rel="icon" type="image/svg+xml" href="./brand/assets/logo/v1/foothold-favicon.svg">
+<!-- 로고 그림과 사선 채움 마스크가 같은 요청으로 첫 화면 전에 준비되게 한다. -->
+<link rel="preload" as="image" href="./brand/assets/logo/v1/foothold-lockup-primary-dark.svg" crossorigin>
+<!-- W31d · 첫 화면 준비까지 같은 중앙 로고 안에서만 로딩을 표시한다. -->
+<style>
+#fh-splash{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:#0b0e11;pointer-events:none}
+#fh-splash[data-t="light"]{background:#edefea}
+#fh-splash[data-exit]{animation:fh-splash-out .24s ease-out forwards}
+.boot-lockup{position:relative;width:min(260px,60vw);filter:url(#fh-lit-d)}
+.boot-logo{display:block;width:100%;height:auto;aspect-ratio:868.345/180}
+#fh-splash[data-t="light"] .boot-lockup{filter:url(#fh-lit-l)}
+.boot-fill{position:absolute;inset:0;-webkit-mask:url('./brand/assets/logo/v1/foothold-lockup-primary-dark.svg') center/contain no-repeat;mask:url('./brand/assets/logo/v1/foothold-lockup-primary-dark.svg') center/contain no-repeat}
+/* 160°의 색 변화 방향과 직각인 경계는 수평에서 20° 기울어진다. */
+.boot-fill::before{content:"";position:absolute;inset:-100%;background:linear-gradient(160deg,var(--brand) 49%,transparent 51%);opacity:0;animation:fh-boot-fill 1.4s cubic-bezier(.24,.58,.42,1) .5s infinite}
+@keyframes fh-splash-out{to{opacity:0}}
+@keyframes fh-boot-fill{
+  0%{transform:translate(-10%,-24%)}
+  76%,100%{transform:translate(12%,32%)}
+  0%,76%{opacity:1}
+  100%{opacity:0}
+}
+@media (prefers-reduced-motion:reduce){#fh-splash[data-exit]{animation:none}.boot-fill::before{animation:none}}
+</style>
 </head>
 <body>
+<!-- BrandLogo의 lit 필터를 첫 HTML부터 쓴다. React도 이 문서의 같은 정의를 참조한다. -->
+<svg id="fh-lit-defs" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
+  <defs>
+    <filter id="fh-lit-d" x="-10%" y="-30%" width="120%" height="170%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation=".6" result="b"/>
+      <feSpecularLighting in="b" surfaceScale="2.4" specularConstant=".9" specularExponent="22" lighting-color="#ffffff" result="s"><feDistantLight azimuth="235" elevation="38"/></feSpecularLighting>
+      <feComposite in="s" in2="SourceAlpha" operator="in" result="s2"/>
+      <feComposite in="SourceGraphic" in2="s2" operator="arithmetic" k1="0" k2="1" k3=".75" k4="0" result="lit"/>
+      <feDropShadow in="lit" dx="0" dy="1.2" stdDeviation="1.2" flood-color="#000" flood-opacity=".55"/>
+    </filter>
+    <filter id="fh-lit-l" x="-10%" y="-30%" width="120%" height="170%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation=".6" result="b"/>
+      <feSpecularLighting in="b" surfaceScale="2.4" specularConstant=".9" specularExponent="22" lighting-color="#ffffff" result="s"><feDistantLight azimuth="235" elevation="38"/></feSpecularLighting>
+      <feComposite in="s" in2="SourceAlpha" operator="in" result="s2"/>
+      <feComposite in="SourceGraphic" in2="s2" operator="arithmetic" k1="0" k2="1" k3=".35" k4="0" result="lit"/>
+      <feDropShadow in="lit" dx="0" dy="1.2" stdDeviation="1.2" flood-color="#000" flood-opacity=".22"/>
+    </filter>
+  </defs>
+</svg>
+<div id="fh-splash" aria-hidden="true">
+  <div class="boot-lockup">
+    <img class="boot-logo" src="./brand/assets/logo/v1/foothold-lockup-primary-dark.svg" data-light="./brand/assets/logo/v1/foothold-lockup-primary-light.svg" crossorigin alt="">
+    <div class="boot-fill"></div>
+  </div>
+</div>
+<script>
+/* 바탕 = 이 기기에 고른 화면 밝기(theme.tsx fh.theme · 기기 설정 따름) · 고른 값이 없으면 현장 폰 밝음 · 관제 PC 어둠(theme.tsx defaultPref 와 같은 식 · W182) */
+(function () {
+  var s = document.getElementById('fh-splash'), p = null, mm = function (q) { return typeof matchMedia === 'function' && matchMedia(q).matches; };
+  if (!s) return;
+  try { p = localStorage.getItem('fh.theme'); } catch (e) { /* 못 읽으면 기기 기본 */ }
+  if (p !== 'dark' && p !== 'light' && p !== 'system') p = mm('(max-width: 767.98px), (pointer: coarse) and (orientation: landscape) and (max-height: 480px)') && mm('(pointer: coarse)') ? 'light' : 'dark';
+  var light = p === 'light' || (p === 'system' && mm('(prefers-color-scheme: light)'));
+  var tone = light ? 'light' : 'dark';
+  s.setAttribute('data-t', tone);
+  document.documentElement.dataset.theme = tone;
+  var logo = s.querySelector('img');
+  if (light) logo.src = logo.dataset.light;
+})();
+</script>
 <div id="root"></div>
 <script type="module" src="./src/main.tsx"></script>
 </body>

@@ -31,9 +31,14 @@ def test_screen_server_ping_without_subscription_does_not_extend_lease(client, s
 
 @pytest.mark.parametrize('accepted', [False, True])
 def test_requester_cancel_closes_both_dialogs_and_blocks_late_grant(client, seeded, rt, accepted):
+    # Distinct-user handoff remains available on simulated robots.
+    with DBSession(client.app.state.engine) as db:
+        db.get(Robot, seeded['robots']['mine']).simulation = True
+        db.commit()
     rid = str(seeded['robots']['mine'])
-    own, admin = app_token(client), app_token(client, 'admin')
-    with agent(client, seeded) as ag, screen(client, own) as holder, screen(client, admin) as requester, screen(client, admin) as other_tab:
+    # 요청자는 비담당 운영자, 답하는 쪽은 총괄 (팀장 11/29 18:04). 총괄이 쥐면 그 총괄 화면에 묻는다.
+    own, other = app_token(client, 'admin'), app_token(client, 'two')
+    with agent(client, seeded) as ag, screen(client, own) as holder, screen(client, other) as requester, screen(client, other) as other_tab:
         lease = take(holder, ag, rid)
         assert reply(requester, send(requester, 'lease.request', rid))['ok']
         req = receive(holder, 'lease.requested')
@@ -69,9 +74,13 @@ def test_requester_cancel_closes_both_dialogs_and_blocks_late_grant(client, seed
 
 @pytest.mark.parametrize('accepted', [False, True])
 def test_request_cancel_survives_archive_admission_closed(client, seeded, rt, monkeypatch, accepted):
+    # Distinct-user handoff remains available on simulated robots.
+    with DBSession(client.app.state.engine) as db:
+        db.get(Robot, seeded['robots']['mine']).simulation = True
+        db.commit()
     rid = str(seeded['robots']['mine'])
-    with agent(client, seeded) as ag, screen(client, app_token(client, 'one')) as holder, \
-            screen(client, app_token(client, 'admin')) as requester:
+    with agent(client, seeded) as ag, screen(client, app_token(client, 'admin')) as holder, \
+            screen(client, app_token(client, 'two')) as requester:  # 답하는 쪽은 총괄 (11/29 18:04)
         lease = take(holder, ag, rid)
         assert reply(requester, send(requester, 'lease.request', rid))['ok']
         req = receive(holder, 'lease.requested')
@@ -170,9 +179,11 @@ def test_warm_stop_bypasses_slots_only_inside_250ms(client, seeded, rt, monkeypa
     from apps.server.fh_server import realtime as module
     at = [0.]
     monkeypatch.setattr(rt, 'clock', lambda: at[0])
-    monkeypatch.setattr(module, 'DB_READ_TIMEOUT', .02)
     rid, headers = str(seeded['robots']['mine']), app_token(client)
+    # Seed the cache with the normal cold-read budget. The short timeout only
+    # bounds the deliberately occupied-slot probe, not this setup DB read.
     assert client.post(f'/api/v1/robots/{rid}/stop', headers=headers).status_code == 202
+    monkeypatch.setattr(module, 'DB_READ_TIMEOUT', .02)
     at[0] = age
     async def occupy():
         for _ in range(12):
@@ -221,13 +232,27 @@ def test_stop_invalidation_journal_overflow_fails_closed(client, seeded, rt):
 def test_archived_robot_name_reuse_preserves_ids_history_and_active_uniqueness(client, seeded, rt):
     headers = app_token(client, 'admin')
     path = '/api/v1/robots'
-    old = client.post(path, headers=headers, json={'name': 'reusable'}).json()['robot']['id']
-    assert client.delete(f'{path}/{old}', headers=headers).status_code == 204
-    new = client.post(path, headers=headers, json={'name': 'reusable'})
-    assert new.status_code == 201
-    new_id = new.json()['robot']['id']
+    from .test_pairing import paired
+    owner = app_token(client)
+    old = paired(client, owner, name='reusable', serial='1-100')[0]['id']
+    assert client.delete(f'{path}/{old}', headers=owner).status_code == 204
+    new = paired(client, owner, name='reusable', serial='1-101')[0]
+    new_id = new['id']
     assert new_id != old
-    assert client.post(path, headers=headers, json={'name': 'reusable'}).status_code == 409
+    pending = client.post('/api/v1/pairing/start', json={
+        'model': 'unitree_go2', 'robot_serial': '1-102'}).json()
+    assert client.post('/api/v1/pairing/claim', headers=owner, json={'code': pending['code']}).status_code == 200
+    # 5ee8d9b2e (팀장 12/05 18:11): 활성 이름과 겹치는 등록은 막지 않고 꼬리 -<pairing id 앞 4> 를 붙인 새 로봇
+    third = client.post('/api/v1/pairing/' + pending['pairing_id'] + '/confirm',
+        headers=owner, json={'name': 'reusable'})
+    assert third.status_code == 200
+    third_id = third.json()['id']
+    assert third_id not in (old, new_id)
+    with DBSession(client.app.state.engine) as db:
+        assert db.get(Robot, UUID(third_id)).name == 'reusable-' + UUID(pending['pairing_id']).hex[:4]
+        assert db.get(Robot, UUID(new_id)).name == 'reusable'
+        active = db.scalars(select(Robot.id).where(Robot.name == 'reusable', Robot.archived_at.is_(None))).all()
+        assert [str(x) for x in active] == [new_id]
     assert client.patch(f"{path}/{seeded['robots']['mine']}", headers=headers, json={'name': 'reusable'}).status_code == 409
     with DBSession(client.app.state.engine) as db:
         assert db.get(Robot, UUID(old)).archived_at
@@ -374,7 +399,7 @@ def test_policy_freshness_and_loop_delay_under_real_clock_flood(client, seeded, 
 
 def test_screen_ping_bypasses_private_delivery_waiting_for_policy(client, seeded, rt, monkeypatch):
     from apps.server.fh_server.leases import Actor
-    from apps.server.fh_server.realtime import Peer, Policy
+    from apps.server.fh_server.realtime import Peer, Policy, SCREEN_READ_STALE_S
     from apps.server.fh_server.models import now
     from datetime import timedelta
     async def check():
@@ -387,7 +412,7 @@ def test_screen_ping_bypasses_private_delivery_waiting_for_policy(client, seeded
         rid = str(seeded['robots']['mine'])
         actor = Actor('one', 's', 'c')
         peer = Peer(Socket(), actor=actor)
-        peer.policy = Policy(rights={}, settings=C.OrgSettings(), checked=rt.clock() - 1,
+        peer.policy = Policy(rights={}, settings=C.OrgSettings(), checked=rt.clock() - SCREEN_READ_STALE_S - 1,
             expires_at=now() + timedelta(days=1))
         entered = asyncio.Event()
         async def blocked(peer):
@@ -449,6 +474,10 @@ def test_sub_refreshes_snapshot_after_robot_write_and_missing_keeps_connection(c
     mine = str(seeded['robots']['mine'])
     other = str(seeded['robots']['theirs'])
     forced = []
+    if change in ('assign', 'delete'):
+        with DBSession(client.app.state.engine) as db:
+            db.get(Robot, seeded['robots']['theirs']).simulation = False
+            db.commit()
     with screen(client, headers) as ws:
         assert reply(ws, send(ws, 'sub', robots=[mine], streams=['state']))['ok']
         original = rt.refresh_policy
@@ -458,19 +487,18 @@ def test_sub_refreshes_snapshot_after_robot_write_and_missing_keeps_connection(c
                 await original(peer, after=after)
         monkeypatch.setattr(rt, 'refresh_policy', hold_old_until_requested)
         if change == 'register':
-            response = client.post('/api/v1/robots', headers=admin, json={'name': 'immediate-sub'})
-            assert response.status_code == 201
-            rid = response.json()['robot']['id']
+            from .test_pairing import paired
+            rid = paired(client, app_token(client), name='immediate-sub')[0]['id']
             assert rid not in next(iter(rt.screens.values())).policy.rights
         elif change == 'assign':
             rid = other
             assert 'ROBOT_READ' not in next(iter(rt.screens.values())).policy.rights[rid]
-            assert client.patch('/api/v1/robots/' + rid, headers=admin,
+            assert client.patch('/api/v1/robots/' + rid, headers=app_token(client, 'admin'),  # 담당 바꾸기는 총괄만 (A9)
                 json={'owner_user_id': str(seeded['users']['one'])}).status_code == 200
         else:
             rid = other
             assert rid in next(iter(rt.screens.values())).policy.rights
-            assert client.delete('/api/v1/robots/' + rid, headers=admin).status_code == 204
+            assert client.delete('/api/v1/robots/' + rid, headers=app_token(client, 'two')).status_code == 204
         result = reply(ws, send(ws, 'sub', robots=[rid], streams=['state']))
         assert len(forced) == 1
         peer = next(iter(rt.screens.values()))

@@ -1,0 +1,24 @@
+{
+  "$id": "fh-app/1/SimRemove",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "generation": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Generation",
+      "type": "integer"
+    },
+    "request_nonce": {
+      "format": "uuid",
+      "title": "Request Nonce",
+      "type": "string"
+    }
+  },
+  "required": [
+    "generation",
+    "request_nonce"
+  ],
+  "title": "SimRemove",
+  "type": "object"
+}

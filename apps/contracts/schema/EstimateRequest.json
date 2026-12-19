@@ -1,0 +1,90 @@
+{
+  "$id": "fh-app/1/EstimateRequest",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "exclude_slot_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Exclude Slot Id"
+    },
+    "gait": {
+      "anyOf": [
+        {
+          "enum": [
+            "classic",
+            "sport",
+            "start",
+            "ame2"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "생략하면 로봇 default_gait, 그것도 없으면 start.",
+      "title": "Gait"
+    },
+    "robot_id": {
+      "format": "uuid",
+      "title": "Robot Id",
+      "type": "string"
+    },
+    "scenario_id": {
+      "format": "uuid",
+      "title": "Scenario Id",
+      "type": "string"
+    },
+    "scenario_version": {
+      "anyOf": [
+        {
+          "maximum": 2147483647,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Scenario Version"
+    },
+    "start": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Start"
+    },
+    "tz": {
+      "default": "Asia/Seoul",
+      "description": "혼잡 시간 (OrgSettings.busy_hours, 현장 벽시계) 을 읽을 시간대.",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Tz",
+      "type": "string"
+    }
+  },
+  "required": [
+    "scenario_id",
+    "robot_id"
+  ],
+  "title": "EstimateRequest",
+  "type": "object"
+}

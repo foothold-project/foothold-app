@@ -2,6 +2,40 @@
   "$id": "fh-app/1/MapZone",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "NO_GO"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "max_speed_mps"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "AREA"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "max_speed_mps"
+          ]
+        }
+      }
+    }
+  ],
   "properties": {
     "id": {
       "maxLength": 128,
@@ -9,6 +43,20 @@
       "pattern": "\\S",
       "title": "Id",
       "type": "string"
+    },
+    "max_speed_mps": {
+      "anyOf": [
+        {
+          "maximum": 1.5,
+          "minimum": 0.3,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Max Speed Mps"
     },
     "name": {
       "maxLength": 128,
@@ -39,7 +87,8 @@
     "type": {
       "enum": [
         "NO_GO",
-        "SLOW"
+        "SLOW",
+        "AREA"
       ],
       "title": "Type",
       "type": "string"

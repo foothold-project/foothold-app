@@ -1,12 +1,143 @@
 {
+  "$defs": {
+    "BusyHour": {
+      "additionalProperties": false,
+      "properties": {
+        "day": {
+          "enum": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "title": "Day",
+          "type": "string"
+        },
+        "end": {
+          "description": "같은 날 start 보다 늦은 HH:MM. 자정을 넘는 구간은 두 줄로 나눈다.",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "title": "End",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "start": {
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "title": "Start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "day",
+        "start",
+        "end",
+        "label"
+      ],
+      "title": "BusyHour",
+      "type": "object"
+    },
+    "SiteNetwork": {
+      "additionalProperties": false,
+      "description": "현장 네트워크 한 줄 (설정 탭 「네트워크 추가」, 11/29 D22 · D23). 실기로 보내지 않고 저장 · 조회만 한다.\n\n비밀번호 칸은 없다: 받지도 저장하지도 응답에 싣지도 않는다 (모르는 칸은 계약이 거부).",
+      "properties": {
+        "apn": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "LTE 만 값, 다른 종류는 null. 칸은 늘 보낸다.",
+          "title": "Apn"
+        },
+        "kind": {
+          "enum": [
+            "WIFI",
+            "LTE",
+            "ETHERNET"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "note": {
+          "maxLength": 64,
+          "title": "Note",
+          "type": "string"
+        },
+        "priority": {
+          "description": "작을수록 먼저.",
+          "maximum": 99,
+          "minimum": 1,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "ssid": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "WIFI 만 값, 다른 종류는 null. 칸은 늘 보낸다.",
+          "title": "Ssid"
+        }
+      },
+      "required": [
+        "kind",
+        "ssid",
+        "apn",
+        "priority",
+        "note"
+      ],
+      "title": "SiteNetwork",
+      "type": "object"
+    }
+  },
   "$id": "fh-app/1/OrgSettingsPatch",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "alert_sound": {
+      "title": "Alert Sound",
+      "type": "boolean"
+    },
+    "battery_critical_pct": {
+      "maximum": 30,
+      "minimum": 3,
+      "title": "Battery Critical Pct",
+      "type": "integer"
+    },
     "battery_low_pct": {
       "maximum": 50,
       "minimum": 5,
       "title": "Battery Low Pct",
+      "type": "integer"
+    },
+    "busy_hours": {
+      "items": {
+        "$ref": "#/$defs/BusyHour"
+      },
+      "maxItems": 64,
+      "title": "Busy Hours",
+      "type": "array"
+    },
+    "clip_retention_days": {
+      "title": "Clip Retention Days",
       "type": "integer"
     },
     "deviation_m": {
@@ -15,10 +146,78 @@
       "title": "Deviation M",
       "type": "number"
     },
+    "dup_inspect_min": {
+      "maximum": 1440,
+      "minimum": 30,
+      "title": "Dup Inspect Min",
+      "type": "integer"
+    },
+    "input_joystick_enabled": {
+      "title": "Input Joystick Enabled",
+      "type": "boolean"
+    },
+    "input_keyboard_enabled": {
+      "title": "Input Keyboard Enabled",
+      "type": "boolean"
+    },
+    "input_mobile_enabled": {
+      "title": "Input Mobile Enabled",
+      "type": "boolean"
+    },
+    "joint_temp_caution_c": {
+      "maximum": 100,
+      "minimum": 30,
+      "title": "Joint Temp Caution C",
+      "type": "integer"
+    },
+    "joint_temp_danger_c": {
+      "maximum": 110,
+      "minimum": 30,
+      "title": "Joint Temp Danger C",
+      "type": "integer"
+    },
+    "joint_temp_outlier_alert": {
+      "title": "Joint Temp Outlier Alert",
+      "type": "boolean"
+    },
+    "joint_temp_outlier_c": {
+      "maximum": 50,
+      "minimum": 5,
+      "title": "Joint Temp Outlier C",
+      "type": "integer"
+    },
+    "joint_temp_spike_alert": {
+      "title": "Joint Temp Spike Alert",
+      "type": "boolean"
+    },
+    "joint_temp_spike_c": {
+      "maximum": 50,
+      "minimum": 3,
+      "title": "Joint Temp Spike C",
+      "type": "integer"
+    },
+    "joint_temp_spike_window_s": {
+      "maximum": 600,
+      "minimum": 30,
+      "title": "Joint Temp Spike Window S",
+      "type": "integer"
+    },
+    "joint_temp_warning_c": {
+      "maximum": 100,
+      "minimum": 30,
+      "title": "Joint Temp Warning C",
+      "type": "integer"
+    },
     "lease_request_timeout_s": {
       "maximum": 30,
       "minimum": 5,
       "title": "Lease Request Timeout S",
+      "type": "integer"
+    },
+    "lidar_view_m": {
+      "maximum": 30,
+      "minimum": 1,
+      "title": "Lidar View M",
       "type": "integer"
     },
     "link_loss_wait_s": {
@@ -27,11 +226,155 @@
       "title": "Link Loss Wait S",
       "type": "integer"
     },
+    "model_overrides": {
+      "additionalProperties": {
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": "object"
+      },
+      "title": "Model Overrides",
+      "type": "object"
+    },
+    "networks": {
+      "items": {
+        "$ref": "#/$defs/SiteNetwork"
+      },
+      "maxItems": 32,
+      "title": "Networks",
+      "type": "array"
+    },
+    "real_max_vx": {
+      "maximum": 1.5,
+      "minimum": 0,
+      "title": "Real Max Vx",
+      "type": "number"
+    },
+    "real_max_vx_back": {
+      "maximum": 1.5,
+      "minimum": 0,
+      "title": "Real Max Vx Back",
+      "type": "number"
+    },
+    "real_max_vy": {
+      "maximum": 1.0,
+      "minimum": 0,
+      "title": "Real Max Vy",
+      "type": "number"
+    },
+    "real_max_wz": {
+      "maximum": 2.5,
+      "minimum": 0,
+      "title": "Real Max Wz",
+      "type": "number"
+    },
+    "real_no_fast_server_drive": {
+      "title": "Real No Fast Server Drive",
+      "type": "boolean"
+    },
     "run_min_battery_pct": {
       "maximum": 90,
       "minimum": 10,
       "title": "Run Min Battery Pct",
       "type": "integer"
+    },
+    "shift_change_times": {
+      "items": {
+        "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+        "type": "string"
+      },
+      "maxItems": 2,
+      "title": "Shift Change Times",
+      "type": "array"
+    },
+    "shift_handover_min": {
+      "maximum": 120,
+      "minimum": 0,
+      "title": "Shift Handover Min",
+      "type": "integer"
+    },
+    "show_demo_label": {
+      "title": "Show Demo Label",
+      "type": "boolean"
+    },
+    "sim_default_gait": {
+      "enum": [
+        "classic",
+        "sport",
+        "start",
+        "ame2"
+      ],
+      "title": "Sim Default Gait",
+      "type": "string"
+    },
+    "sim_key_vx": {
+      "maximum": 1.5,
+      "minimum": 0.1,
+      "title": "Sim Key Vx",
+      "type": "number"
+    },
+    "sim_max_vx": {
+      "maximum": 1.5,
+      "minimum": 0.2,
+      "title": "Sim Max Vx",
+      "type": "number"
+    },
+    "sim_max_vy": {
+      "maximum": 0.5,
+      "minimum": 0.0,
+      "title": "Sim Max Vy",
+      "type": "number"
+    },
+    "sim_max_wz": {
+      "maximum": 1.2,
+      "minimum": 0.0,
+      "title": "Sim Max Wz",
+      "type": "number"
+    },
+    "sim_min_vx": {
+      "maximum": 0.5,
+      "minimum": 0.0,
+      "title": "Sim Min Vx",
+      "type": "number"
+    },
+    "sim_runner_vx": {
+      "maximum": 1.5,
+      "minimum": 0.1,
+      "title": "Sim Runner Vx",
+      "type": "number"
+    },
+    "sim_runner_wz": {
+      "maximum": 1.0,
+      "minimum": 0.1,
+      "title": "Sim Runner Wz",
+      "type": "number"
+    },
+    "stick_deadzone": {
+      "maximum": 0.5,
+      "minimum": 0.0,
+      "title": "Stick Deadzone",
+      "type": "number"
+    },
+    "voice_reply_output": {
+      "enum": [
+        "body",
+        "app"
+      ],
+      "title": "Voice Reply Output",
+      "type": "string"
     }
   },
   "title": "OrgSettingsPatch",

@@ -42,7 +42,10 @@ def test_n2_stale_free_is_retried_after_snapshot_refresh(client, seeded, rt, mon
             rt.policy_cache[peer.actor.session] = peer.policy
         run(client, age)
         begin = time.monotonic()
-        ag.close()
+        # mai 12/01 01:36: 에이전트가 끊겨도 USER 조종권은 둔다. 비는 알림은 실제 회수 (인증 철회) 로 만든다.
+        async def free():
+            rt.retire_agent(rid, rt.agents[rid])
+        run(client, free)
         result = receive_open(ws, 'lease', predicate=lambda x: x['holder'] is None, timeout=2)
         assert result['holder'] is None
         assert .5 < time.monotonic() - begin < 2
@@ -111,7 +114,7 @@ def test_n5_overflow_free_follows_entire_accepted_effect_batch(client, seeded, r
         policy = Policy({rid: frozenset({'ROBOT_READ', 'O_OWN'})}, C.OrgSettings(), now() + timedelta(hours=1), rt.clock())
         a, b = Peer(Sink(), actor=one, policy=policy, subscriptions={rid: set()}), Peer(Sink(), actor=two, policy=policy, subscriptions={rid: set()})
         rt.screens = {one.connection: a, two.connection: b}
-        rt.agents = {rid: Peer(Sink(), auth_checked=rt.clock())}
+        rt.agents = {rid: Peer(Sink(), auth_checked=rt.clock(), simulation=True)}
         rt.audit = AuditQueue(1)
         rt.audit.put_nowait(Effect('audit', rid, {'op': 'TAKE'}))
         try:
@@ -122,7 +125,7 @@ def test_n5_overflow_free_follows_entire_accepted_effect_batch(client, seeded, r
             arb.respond(rid, one, arb.robot(rid).request.id, True)
             rt.apply(arb.state(rid, True, [0, 0, 0], 2, stop_ref=2))
             for peer in (a, b):
-                frames = [peer.queue.get_nowait()['_delivery'] for _ in range(peer.queue.qsize())]
+                frames = [(lambda q: q.get('_delivery') or q.get('_notice'))(peer.queue.get_nowait()) for _ in range(peer.queue.qsize())]  # 11/29 D11: lease frames go as '_notice'
                 accepted = next(i for i, frame in enumerate(frames) if frame.get('result') == 'ACCEPTED')
                 free = max(i for i, frame in enumerate(frames) if frame['t'] == 'lease' and frame['holder'] is None)
                 assert accepted < free
@@ -233,7 +236,6 @@ def test_n7_unknown_ownership_frees_but_keeps_stop_and_rechecks(client, seeded, 
 def test_n8_run_takeover_has_no_duplicate_release(client, seeded, rt):
     run_id, rid = str(uuid4()), str(seeded['robots']['mine'])
     with agent(client, seeded, run={'run_id': run_id, 'status': 'PAUSED', 'step': 0}) as ag, screen(client, app_token(client)) as ws:
-        receive(ag, 'run.control')
         ag.send_json(state(2, stop_ref=ag.stop_ref))
         receive_open(ag, 'lease')
         take(ws, ag, rid, gen=3)
@@ -281,6 +283,8 @@ def test_n7_stale_policy_revokes_motion_but_preserves_stop_during_retry(client, 
     rid = str(seeded['robots']['mine'])
     with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
         take(ws, ag, rid)
+        # 실기 0.5 초 계약을 본다. 시뮬 유예 (DB_RETRY_GRACE) 는 test_sim_policy_stale_grace 가 본다 (11/28).
+        monkeypatch.setattr(rt, 'sim_stale_spare', lambda peer: frozenset())
         original = rt.load_policy_batch
         failures = []
         def unavailable(actor):
@@ -308,6 +312,8 @@ def test_n7_stale_agent_auth_blocks_authority_but_stop_is_still_forwarded(client
     rid = str(seeded['robots']['mine'])
     with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
         take(ws, ag, rid)
+        # 실기 0.5 초 계약을 본다. 시뮬 유예 (DB_RETRY_GRACE) 는 test_sim_policy_stale_grace 가 본다 (11/28).
+        monkeypatch.setattr(rt, 'agent_auth_stale', lambda peer, age: age > .5)
         original = rt.load_agent_batch
         def unavailable():
             raise temporary_db_error()
@@ -353,6 +359,8 @@ def test_n7_retry_grace_is_bounded_and_closes_temporarily(client, seeded, rt, mo
         monkeypatch.setattr(rt, 'load_agent_batch', unavailable)
         async def expired():
             await asyncio.sleep(.15)
+            # 실기 연결만 유예 뒤 닫는다. 시뮬은 다음 갱신을 기다린다 (test_sim_policy_stale_grace · 12/04 8830 1013).
+            rt.agents[rid].simulation = False
             rt.agents[rid].auth_checked = rt.clock() - 6
         run(client, expired)
         with pytest.raises(WebSocketDisconnect) as error:
@@ -364,6 +372,8 @@ def test_n7_stale_successful_read_is_not_a_permanent_authorization_denial(client
     rid = str(seeded['robots']['mine'])
     with agent(client, seeded) as ag, screen(client, app_token(client)) as ws:
         take(ws, ag, rid)
+        # 실기 0.5 초 계약을 본다. 시뮬 유예 (DB_RETRY_GRACE) 는 test_sim_policy_stale_grace 가 본다 (11/28).
+        monkeypatch.setattr(rt, 'sim_stale_spare', lambda peer: frozenset())
         original = rt.refresh_policy
         async def old_snapshot(peer):
             await asyncio.sleep(.01)

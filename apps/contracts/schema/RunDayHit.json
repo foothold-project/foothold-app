@@ -1,0 +1,40 @@
+{
+  "$id": "fh-app/1/RunDayHit",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+    },
+    "robots": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Robots",
+      "type": "array"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    },
+    "x": {
+      "title": "X",
+      "type": "number"
+    },
+    "y": {
+      "title": "Y",
+      "type": "number"
+    }
+  },
+  "required": [
+    "at",
+    "robots",
+    "text",
+    "x",
+    "y"
+  ],
+  "title": "RunDayHit",
+  "type": "object"
+}

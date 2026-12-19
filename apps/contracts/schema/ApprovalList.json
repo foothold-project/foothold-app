@@ -64,7 +64,9 @@
         "kind": {
           "enum": [
             "MAP_REVISION",
-            "MAP_ROLLBACK"
+            "MAP_ROLLBACK",
+            "SCENARIO_ASSIGNMENT",
+            "LEASE_REQUEST"
           ],
           "title": "Kind",
           "type": "string"
@@ -112,13 +114,24 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "format": "uuid",
-          "title": "Id",
-          "type": "string"
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Id"
         },
         "type": {
-          "const": "map_version",
           "default": "map_version",
+          "enum": [
+            "map_version",
+            "assignment",
+            "robot"
+          ],
           "title": "Type",
           "type": "string"
         }
