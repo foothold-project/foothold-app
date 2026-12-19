@@ -1,11 +1,3 @@
-<!--
-분류: 공개 README (foothold-app · release/demo-1210)
-작성: Claude 작업자 (오흥재 지시, task_5ca367ec6f20) · 2026-12-19 20:3x
-근거: 최종 발표 덱 (12/10) 대본 · 시연 영상 demo-20e · apps/agent 코드 주석 (setup/runtime.py 66 줄 · voice/runner.py 418 줄 · installer) · deploy/README.md · 태그 demo-1210-*
-요지: 웹 관제 앱 · 관제 서버 · Jetson 에이전트로 실기 Go2 X 와 시뮬 로봇을 같은 화면에서 부리는 FOOTHOLD 서비스 저장소. 이 가지는 12/10 발표 판
-상태: 초안 · 이전 README 는 git 이력에 있음
--->
-
 # FOOTHOLD · App
 
 **사족보행 로봇에게 임무를 맡기고 지켜보는 관제 플랫폼**
@@ -42,7 +34,7 @@ Web fleet console, control server and Jetson on-robot agent for the FOOTHOLD Go2
 | Classic | Unitree 순정 제어기 | 없음 |
 | Sports | Unitree 순정 제어기 (빠른 걸음) | 없음 |
 | START | 우리 강화학습 정책 · 명령대로 걷기 | 정본 START m20500 (Gamp3s2 m250 · 누적 20,900) · 지도 켬 · 끔 둘. 실기 Go2 X 보행 검증 |
-| AME-2 | 우리 강화학습 정책 · 지형을 보고 넘기 | 정본 AME-2 m30001 은 서버 시뮬 로봇이 씀 (브라우저 시뮬은 앞 저장본 m14999). 실기에는 student · mapper ONNX 까지 Jetson 에 올려 깊이 처리를 돌렸고, START 에서 AME-2 로 넘어가는 연결과 실기 보행 검증은 못 함. 발표 때는 이 모드를 꺼 둠 |
+| AME-2 | 우리 강화학습 정책 · 지형을 보고 넘기 | teacher m30001 은 시뮬 전용으로 서버 시뮬 로봇이 씀 (브라우저 시뮬은 앞 저장본 m14999). 실기 Jetson 에는 이 teacher 로 증류한 student m20000 과 mapper 를 올려 깊이 처리를 돌렸음 (12/03). START 에서 AME-2 로 넘어가는 전환 연결과 실기 보행 검증은 못 함. 12/09 시연에서는 꺼 둠 |
 
 정책 학습은 [foothold-lab](https://github.com/foothold-project/foothold-lab), 정책 묶음과 실기 이식 계약은 [foothold-go2](https://github.com/foothold-project/foothold-go2) 에 있습니다. 걸음 계산은 로봇 안 Jetson 에서만 돌고, 서버와 웹은 명령과 상태만 주고받습니다.
 
