@@ -131,7 +131,7 @@ Jetson 설치 순서는 [apps/agent/installer/INSTALL-KO.md](apps/agent/installe
 
 ## 산출물
 
-- 최종 발표 (12/10): [발표 덱 html](https://foothold-project.vercel.app/assets/final-deck-1210/deck.html) · [안내 쪽](https://foothold-project.vercel.app/deliverable-final-presentation.html) · [최종 보고서](https://foothold-project.vercel.app/deliverable-final-report.html) · [전체 산출물](https://foothold-project.vercel.app/deliverables.html)
+- 최종 발표 (12/10): [발표 덱 html](https://foothold-project.vercel.app/assets/final-deck-1210/deck.html) · [안내 쪽](https://foothold-project.vercel.app/deliverable-final-presentation.html) · [최종 보고서 (강화학습 실험 종합 보고서 PDF)](https://foothold-project.vercel.app/assets/deliverables/final-07-rl-experiment-report.pdf) · [전체 산출물](https://foothold-project.vercel.app/deliverables.html)
 - 만든 팀: 인공지능사관학교 7 기 실증 02 팀 FOOTHOLD (팀장 오흥재 · 팀원 오현민 · 이민우 · 임석헌)
 - 이전 README (개발 기록) 는 git 이력에 있습니다.
 
