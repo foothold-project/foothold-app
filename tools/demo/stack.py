@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""채용 데모 스택: 올리기 · 내리기 · 처음 상태로 되돌리기 · 처음 상태 묶기 · 시뮬 로봇 채우기.
+
+이 PC 의 127.0.0.1 에서만 돈다. tools/local_up.py --no-docker --sim mujoco 를 데모 값으로 부른다.
+  python3 tools/demo/stack.py up [--plain]   # --plain: 데모 모드 없이 (샘플 자료 만들 때만)
+  python3 tools/demo/stack.py down
+  python3 tools/demo/stack.py reset          # 내림 → 데이터 폴더를 처음 상태 묶음으로 바꿔 끼움 → 올림 (게이트웨이가 30 분마다 부름)
+  python3 tools/demo/stack.py snapshot       # 지금 데이터 폴더를 처음 상태 묶음으로 (내렸다 올림)
+  python3 tools/demo/stack.py ensure         # 시뮬 로봇 FH_SIM_SLOTS 대가 다 떠 있게
+  python3 tools/demo/stack.py status
+경로 · 값은 셸 환경이나 FH_DEMO_ENV_FILE (기본 /home/jay/data/foothold-demo/stack.env, KEY=VALUE · 경로만) 에서 읽는다.
+비밀번호 · 키 값은 계정 파일 (600) 에만 있고 이 도구는 출력하지 않는다.
+"""
+import http.cookiejar
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+HOME = Path.home()
+
+
+def settings():
+    env_file = Path(os.environ.get('FH_DEMO_ENV_FILE', '/home/jay/data/foothold-demo/stack.env'))
+    file = {}
+    if env_file.exists():
+        for line in env_file.read_text().splitlines():
+            if '=' in line and not line.lstrip().startswith('#'):
+                key, value = line.split('=', 1)
+                file[key.strip()] = value.strip()
+    get = lambda key, default=None: os.environ.get(key) or file.get(key) or default
+    root = Path(get('FH_DEMO_ROOT', '/home/jay/data/foothold-demo'))
+    return {
+        'root': root, 'data': root / 'live', 'pristine': root / 'pristine', 'logs': root / 'logs',
+        'secrets': Path(get('FH_DEMO_SECRETS', str(HOME / '.config/foothold-demo/accounts.env'))),
+        'python': get('FH_DEMO_PYTHON', sys.executable),
+        'api': int(get('FH_DEMO_API_PORT', '18950')),
+        'slots': get('FH_SIM_SLOTS', '3'),
+        'period': get('FH_DEMO_PERIOD_SECONDS', '1800'),
+        'sim': {key: get(key) for key in ('FH_SIM_SRC', 'FH_SIM_ORT_NODE', 'FH_SIM_POLICY_DIR') if get(key)},
+    }
+
+
+S = settings()
+UNIT = 'fh-demo-api'
+# .env 에 꼭 있어야 하는 값 (local_up 은 .env 를 셸보다 앞세운다). 실명 · 실기 이름을 넣지 않는다.
+ENV_VALUES = {'FH_API_PORT': str(S['api']), 'FH_ORG_NAME': "'데모 조직'", 'FH_BOOTSTRAP_DISPLAY_NAME': "'데모 총괄'",
+              'FH_SEED': '1', 'FH_ROBOT_INSTALLER_ENABLED': '0'}
+DEMO_USER, DEMO_NAME = 'local-demo-operator-3', '데모 방문자'
+
+
+def log(*args):
+    print(time.strftime('%H:%M:%S'), *args, flush=True)
+
+
+def check_env_file():
+    path = REPO / '.env'
+    if not path.exists():
+        sys.exit(f'{path} 가 없습니다. .env.example 을 복사해 포트 (API {S["api"]} · DB · SIM · WEB) 를 빈 값으로 채우세요.')
+    lines, seen = path.read_text().splitlines(), set()
+    for i, line in enumerate(lines):
+        key = line.split('=', 1)[0]
+        if key in ENV_VALUES:
+            lines[i], seen = f'{key}={ENV_VALUES[key]}', seen | {key}
+    lines += [f'{key}={value}' for key, value in ENV_VALUES.items() if key not in seen]
+    path.write_text('\n'.join(lines) + '\n')
+    os.chmod(path, 0o600)
+
+
+def scope_pids(unit=UNIT):
+    procs = Path(f'/sys/fs/cgroup/user.slice/user-{os.getuid()}.slice/user@{os.getuid()}.service/bg.slice/{unit}.scope/cgroup.procs')
+    return [int(x) for x in procs.read_text().split()] if procs.exists() else []
+
+
+def api(path, method='GET', body=None, opener=None, headers=None, timeout=10):
+    request = urllib.request.Request(f'http://127.0.0.1:{S["api"]}/api/v1{path}', method=method,
+                                     data=None if body is None else json.dumps(body).encode(),
+                                     headers={'content-type': 'application/json', **(headers or {})})
+    try:
+        with (opener or urllib.request.build_opener()).open(request, timeout=timeout) as response:
+            raw = response.read()
+            return response.status, json.loads(raw) if raw else None
+    except urllib.error.HTTPError as error:
+        return error.code, None
+    except OSError:
+        return 0, None
+
+
+def wait_up(limit=120):
+    start = time.monotonic()
+    while time.monotonic() - start < limit:
+        if api('/auth/session')[0] == 401:
+            return round(time.monotonic() - start, 1)
+        time.sleep(0.5)
+    raise SystemExit('API 가 응답하지 않습니다 (기록: logs/api.log)')
+
+
+def psql(sql):
+    values = dict(line.split('=', 1) for line in (REPO / '.env').read_text().splitlines() if '=' in line and not line.startswith('#'))
+    secret = next(line.split('=', 1)[1].strip() for line in S['secrets'].read_text().splitlines() if line.startswith('FH_DB_PASSWORD='))
+    binary = Path(S['python']).parent.parent / 'lib'
+    psql_bin = next(binary.glob('python3*/site-packages/pgserver/pginstall/bin/psql'))
+    out = subprocess.run([str(psql_bin), '-h', '127.0.0.1', '-p', values['FH_DB_PORT'], '-U', values['FH_DB_USER'].strip("'"),
+                          '-d', values['FH_DB_NAME'].strip("'"), '-At', '-c', sql],
+                         env={**os.environ, 'PGPASSWORD': secret}, capture_output=True, text=True, timeout=30)
+    if out.returncode:
+        raise SystemExit('psql 실패: ' + out.stderr.strip()[:200])
+    return out.stdout.strip()
+
+
+def up(demo=True):
+    if scope_pids():
+        log('이미 떠 있음'); return
+    check_env_file()
+    S['logs'].mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, **S['sim'], 'FH_LOCAL_DATA': str(S['data']), 'FH_LOCAL_SECRETS': str(S['secrets']),
+           'FH_SIM_SLOTS': S['slots'], 'FH_SIM_MAX_PER_OWNER': S['slots'], 'FH_SIM_RUNTIME_SECONDS': '86400',
+           'ORT_DISABLE_TELEMETRY': '1'}
+    if demo:
+        env.update({'FH_DEMO_MODE': '1', 'FH_DEMO_PERIOD_SECONDS': S['period'], 'FH_DEMO_USERNAME': DEMO_USER,
+                    'FH_DEMO_STATE_FILE': str(S['data'] / 'demo-state.json')})
+    else:
+        env.pop('FH_DEMO_MODE', None)
+    started = time.monotonic()
+    with open(S['logs'] / 'api.log', 'ab') as out:
+        subprocess.Popen(['systemd-run', '--user', '--slice=bg.slice', '--scope', f'--unit={UNIT}', '--quiet', '--',
+                          S['python'], str(REPO / 'tools/local_up.py'), '--no-docker', '--sim', 'mujoco'],
+                         cwd=REPO, env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+    waited = wait_up()
+    psql(f"UPDATE users SET display_name = '{DEMO_NAME}' WHERE username = '{DEMO_USER}' AND display_name <> '{DEMO_NAME}'")
+    log(f'API 응답까지 {waited} 초 (데모 모드 {"켬" if demo else "끔"})')
+    if demo:
+        ensure()
+    log(f'올림 끝 {round(time.monotonic() - started, 1)} 초')
+
+
+def down():
+    pids = scope_pids()
+    for pid in pids:
+        try:
+            if 'uvicorn' in Path(f'/proc/{pid}/cmdline').read_text():
+                os.kill(pid, 15)
+        except OSError:
+            pass
+    time.sleep(1.5)
+    subprocess.run([S['python'], str(REPO / 'tools/local_up.py'), '--stop'], cwd=REPO,
+                   env={**os.environ, 'FH_LOCAL_DATA': str(S['data'])}, capture_output=True)
+    for _ in range(20):
+        if not scope_pids():
+            break
+        time.sleep(0.5)
+    if scope_pids():
+        subprocess.run(['systemctl', '--user', 'stop', f'{UNIT}.scope'], capture_output=True)
+    log('내림', 'scope 남은 프로세스', len(scope_pids()))
+
+
+def swap_in(src, dst):
+    assert dst.parent == S['root'] and dst.name in ('live', 'pristine'), dst   # 데모 폴더 밖은 지우지 않는다
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst, symlinks=True)
+
+
+def reset():
+    if not S['pristine'].exists():
+        raise SystemExit('처음 상태 묶음이 없습니다 (snapshot 먼저)')
+    started = time.monotonic()
+    flag = S['root'] / 'resetting'
+    flag.write_text(str(time.time()))
+    try:
+        down()
+        swap_in(S['pristine'], S['data'])
+        up(demo=True)
+    finally:
+        flag.unlink(missing_ok=True)
+    log(f'되돌리기 끝 {round(time.monotonic() - started, 1)} 초')
+
+
+def snapshot(demo_after=True):
+    down()
+    swap_in(S['data'], S['pristine'])
+    (S['pristine'] / 'demo-state.json').unlink(missing_ok=True)
+    log('처음 상태 묶음', S['pristine'])
+    up(demo=demo_after)
+
+
+def ensure():
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    status, me = api('/demo/session?system=1', 'POST', opener=opener)
+    if status != 200:
+        log('데모 세션 실패', status); return
+    head = {'x-fh-csrf': me['csrf_token']}
+    _, worlds = api('/simulation/worlds', opener=opener)
+    _, running = api('/simulation/robots', opener=opener)
+    have = {item['robot_id'] for item in (running or {}).get('items', [])}
+    world = worlds['worlds'][0]['id']
+    for slot in worlds.get('slots', []):
+        if slot not in have:
+            status, _ = api('/simulation/robots', 'POST', {'world_id': world, 'robot_id': slot}, opener=opener, headers=head, timeout=120)
+            log('시뮬 로봇 시작', slot[:8], status)
+    api('/auth/logout', 'POST', opener=opener, headers=head)
+
+
+def status():
+    _, info = api('/demo')
+    print(json.dumps({'api_pids': len(scope_pids()), 'demo': info, 'resetting': (S['root'] / 'resetting').exists(),
+                      'pristine': S['pristine'].exists()}, ensure_ascii=False))
+
+
+if __name__ == '__main__':
+    command = sys.argv[1] if len(sys.argv) > 1 else 'status'
+    {'up': lambda: up(demo='--plain' not in sys.argv), 'down': down, 'reset': reset, 'snapshot': snapshot,
+     'ensure': ensure, 'status': status}[command]()
