@@ -34,7 +34,7 @@
 
 &nbsp;
 
-웹 관제 앱 · 관제 서버 · 로봇 안 Jetson 에이전트가 한 저장소에 있습니다. 같은 화면에서 실기 Go2 X 와 시뮬 로봇을 다루고, 두 쪽 모두 [foothold-lab](https://github.com/foothold-project/foothold-lab) 에서 학습해 [foothold-go2](https://github.com/foothold-project/foothold-go2) 가 묶은 정책 파일로 걷습니다. 2026-12-10 최종 발표에서 이 앱으로 발표장의 실기 Go2 X 를 움직였고, 시뮬 로봇 16 대를 약 120 시간 이 플랫폼에서 운용했습니다.
+웹 관제 앱 · 관제 서버 · 로봇 안 Jetson 에이전트가 한 저장소에 있습니다. 같은 화면에서 실기 Go2 X 와 시뮬 로봇을 다루고, 두 쪽 모두 [foothold-lab](https://github.com/foothold-project/foothold-lab) 에서 학습해 [foothold-go2](https://github.com/foothold-project/foothold-go2) 가 묶은 정책 파일로 걷습니다. 2026-12-10 최종 발표에서 이 앱으로 발표장의 실기 Go2 X 를 움직였고, 발표 전 12/03 06:21 ~ 12/08 09:52 (벽시계 약 120 시간) 에는 시뮬 로봇 16 대가 이 서버의 일정으로 임무 2,237 개를 받아 1,525 개를 끝냈습니다. 그 사이 서버 재시작이 있어 끊김 없는 연속 운행은 아닙니다.
 
 | | |
 |---|---|

@@ -34,7 +34,7 @@
 
 &nbsp;
 
-The web control app, the control server and the Jetson agent inside the robot live in one repository. The same screens handle the real Go2 X and simulated robots, and both walk on policy files trained in [foothold-lab](https://github.com/foothold-project/foothold-lab) and packaged by [foothold-go2](https://github.com/foothold-project/foothold-go2). At the final presentation on 2026-12-10 this app drove the real Go2 X on stage, and 16 simulated robots ran on the platform for about 120 hours.
+The web control app, the control server and the Jetson agent inside the robot live in one repository. The same screens handle the real Go2 X and simulated robots, and both walk on policy files trained in [foothold-lab](https://github.com/foothold-project/foothold-lab) and packaged by [foothold-go2](https://github.com/foothold-project/foothold-go2). At the final presentation on 2026-12-10 this app drove the real Go2 X on stage, Before that, from 12/03 06:21 to 12/08 09:52 (about 120 hours of wall-clock time), 16 simulated robots took 2,237 missions from this server's schedule and completed 1,525. The server restarted during that time, so it was not one unbroken run.
 
 | | |
 |---|---|
