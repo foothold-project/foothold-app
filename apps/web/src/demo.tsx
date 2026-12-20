@@ -71,22 +71,22 @@ export const GUIDE_SEEN = 'fh-demo.guide';
 type Step = { hash: string; sel: string[]; text: string };
 /** 설계안 6 절 초안을 실제 화면 요소에 맞춘 단계. sel 은 앞에서부터 처음 보이는 요소를 가리킨다 */
 export const STEPS: Step[] = [
-  { hash: '#/control', sel: ['[data-demo-anchor="control"]', '.proto .tabs [data-href="#/control"]'],
+  { hash: '#/control', sel: ['.proto .wall[aria-label="로봇 타일"]', '[data-sum]'],
     text: '여러 대를 한 화면에서 봅니다. 배터리 · 상태 · 임무를 비교해 보세요. 다른 방문자의 로봇도 함께 보입니다.' },
-  { hash: '#/fleet', sel: ['.proto .tabs [data-href="#/fleet"]'],
-    text: '로봇 탭에서 맡은 시뮬 로봇을 고릅니다. 이름 옆 「시뮬」 표시가 시뮬 로봇입니다.' },
-  { hash: '#/fleet', sel: ['[data-demo-anchor="sensors"]'],
-    text: '지도와 라이다 · 관절 상태입니다. 시뮬 로봇은 카메라 영상을 보내지 않아 라이다만 보입니다.' },
-  { hash: '#/fleet', sel: ['[data-demo-anchor="drive"]', '.proto .bar .allstop'],
-    text: '「조종 시작」 으로 조종권을 받고 W · S · A · D 나 스틱으로 움직여 봅니다. 정지 (Space) 는 언제나 먼저입니다.' },
-  { hash: '#/missions', sel: ['[data-demo-anchor="schedule"]', '.proto .tabs [data-href="#/missions"]'],
-    text: '임무 탭에서 빈 시간에 임무를 넣습니다.' },
-  { hash: '#/missions', sel: ['[data-demo-anchor="rehearse"]'],
+  { hash: '#/control', sel: ['.proto .tile.sim'],
+    text: '시뮬 로봇 타일입니다. 타일을 누르면 로봇 탭에서 그 로봇을 자세히 봅니다.' },
+  { hash: '#/fleet', sel: ['[data-u4-metrics]', '.views[aria-label="로봇 보기"]'],
+    text: '센서 흐름과 지도 · 라이다입니다. 시뮬 로봇은 카메라 영상을 보내지 않아 라이다만 보입니다.' },
+  { hash: '#/fleet', sel: ['[data-u4-drive]'],
+    text: '「조종 시작」 으로 조종권을 받고 W · S · A · D 로 움직여 봅니다. 정지 (Space) 는 언제나 먼저입니다. 다 쓰면 「조종 끝내기」 를 누릅니다.' },
+  { hash: '#/missions', sel: ['.pane.tl[aria-label="오늘 일정"]', '[data-schedule-add]'],
+    text: '임무 탭의 오늘 일정입니다. 빈 시간에 임무를 넣습니다.' },
+  { hash: '#/missions', sel: ['[data-day-rehearse-open]'],
     text: '「하루 모의 실행」 으로 맡기기 전에 하루를 미리 돌려 봅니다. 모의 실행 중에는 실제 로봇이 움직이지 않습니다.' },
-  { hash: '#/history', sel: ['[data-demo-anchor="report"]', '.proto .tabs [data-href="#/history"]'],
+  { hash: '#/history', sel: ['[data-open-report]', '[data-open-run-report]', '.u8-rows'],
     text: '지난 모의 실행 보고서에서 걸린 곳과 까닭을 봅니다.' },
   { hash: '#/history', sel: ['[data-demo-sample]'],
-    text: '지난 사건을 다시 봅니다. 띠에 적힌 시각에 이 체험은 처음 상태로 돌아갑니다. 처음부터 보려면 가이드를 다시 누르세요.' },
+    text: '이 기록은 샘플입니다. 띠에 적힌 시각에 이 체험은 처음 상태로 돌아갑니다. 처음부터 보려면 가이드를 다시 누르세요.' },
 ];
 
 const visible = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight; };

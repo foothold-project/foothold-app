@@ -11,7 +11,6 @@
 경로 · 값은 셸 환경이나 FH_DEMO_ENV_FILE (기본 /home/jay/data/foothold-demo/stack.env, KEY=VALUE · 경로만) 에서 읽는다.
 비밀번호 · 키 값은 계정 파일 (600) 에만 있고 이 도구는 출력하지 않는다.
 """
-import http.cookiejar
 import json
 import os
 import shutil
@@ -50,7 +49,10 @@ def settings():
 S = settings()
 UNIT = 'fh-demo-api'
 # .env 에 꼭 있어야 하는 값 (local_up 은 .env 를 셸보다 앞세운다). 실명 · 실기 이름을 넣지 않는다.
-ENV_VALUES = {'FH_API_PORT': str(S['api']), 'FH_ORG_NAME': "'데모 조직'", 'FH_BOOTSTRAP_DISPLAY_NAME': "'데모 총괄'",
+GATEWAY = os.environ.get('FH_DEMO_GATEWAY_PORT', '18960')
+# FH_WS_ORIGIN: 브라우저 WS 출처 = 게이트웨이 주소 (공개 주소를 붙이면 그 주소를 쉼표로 더한다, 팀장 결정)
+ENV_VALUES = {'FH_API_PORT': str(S['api']), 'FH_WS_ORIGIN': f'http://127.0.0.1:{GATEWAY}',
+              'FH_ORG_NAME': "'데모 조직'", 'FH_BOOTSTRAP_DISPLAY_NAME': "'데모 총괄'",
               'FH_SEED': '1', 'FH_ROBOT_INSTALLER_ENABLED': '0'}
 DEMO_USER, DEMO_NAME = 'local-demo-operator-3', '데모 방문자'
 
@@ -190,22 +192,33 @@ def snapshot(demo_after=True):
     up(demo=demo_after)
 
 
+def demo_cookie():
+    """시스템 데모 세션 (방문으로 세지 않음). 쿠키는 Secure 라 http 127.0.0.1 에서 직접 싣는다."""
+    request = urllib.request.Request(f'http://127.0.0.1:{S["api"]}/api/v1/demo/session?system=1', method='POST')
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            body = json.loads(response.read())
+            cookie = next(v.split(';', 1)[0] for k, v in response.getheaders() if k.lower() == 'set-cookie' and v.startswith('fh_s='))
+            return {'cookie': cookie, 'x-fh-csrf': body['csrf_token']}
+    except (OSError, StopIteration, ValueError, KeyError):
+        return None
+
+
 def ensure():
-    jar = http.cookiejar.CookieJar()
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-    status, me = api('/demo/session?system=1', 'POST', opener=opener)
-    if status != 200:
-        log('데모 세션 실패', status); return
-    head = {'x-fh-csrf': me['csrf_token']}
-    _, worlds = api('/simulation/worlds', opener=opener)
-    _, running = api('/simulation/robots', opener=opener)
+    head = demo_cookie()
+    if head is None:
+        log('데모 세션 실패'); return
+    _, worlds = api('/simulation/worlds', headers=head)
+    _, running = api('/simulation/robots', headers=head)
+    if not worlds:
+        log('시뮬 월드 목록 실패'); return
     have = {item['robot_id'] for item in (running or {}).get('items', [])}
     world = worlds['worlds'][0]['id']
     for slot in worlds.get('slots', []):
         if slot not in have:
-            status, _ = api('/simulation/robots', 'POST', {'world_id': world, 'robot_id': slot}, opener=opener, headers=head, timeout=120)
+            status, _ = api('/simulation/robots', 'POST', {'world_id': world, 'robot_id': slot}, headers=head, timeout=120)
             log('시뮬 로봇 시작', slot[:8], status)
-    api('/auth/logout', 'POST', opener=opener, headers=head)
+    api('/auth/logout', 'POST', headers=head)
 
 
 def status():

@@ -76,9 +76,8 @@ function staticFrom(base, rel, res, inject) {
 }
 
 const forwardHeaders = (req) => {
-  const h = { ...req.headers, host: `127.0.0.1:${API}`, 'x-forwarded-for': req.socket.remoteAddress || 'unknown' };
-  if (h.origin) h.origin = `http://127.0.0.1:${PORT}`;
-  return h;
+  // Origin 은 그대로 넘긴다: 서버가 FH_WS_ORIGIN (게이트웨이 주소) 과 견준다 (바꿔 넘기면 남의 쪽 WS 도 통과한다)
+  return { ...req.headers, host: `127.0.0.1:${API}`, 'x-forwarded-for': req.socket.remoteAddress || 'unknown' };
 };
 
 const server = http.createServer((req, res) => {
@@ -122,16 +121,17 @@ const getDemo = () => new Promise((ok) => {
   r.on('error', () => ok(null)); r.on('timeout', () => { r.destroy(); ok(null); });
 });
 const run = (cmd) => new Promise((ok) => { const p = spawn(PY, [join(REPO, 'tools/demo/stack.py'), cmd], { cwd: REPO, stdio: 'inherit' }); p.on('exit', ok); });
-let lastEnsure = 0;
+let lastEnsure = 0, resetRetryAt = 0;   // 되돌리기가 실패하면 (처음 상태 묶음 없음 등) 5 분 뒤에 다시 한다
 async function tick() {
   const info = await getDemo();
   upstreamOk = !!info?.demo;
-  if (info?.reset_at && Date.now() >= Date.parse(info.reset_at) && !resetBusy) {
+  if (info?.reset_at && Date.now() >= Date.parse(info.reset_at) && !resetBusy && Date.now() >= resetRetryAt) {
     resetBusy = resetting = true;
     console.log(new Date().toTimeString().slice(0, 8), '초기화 시작', info.reset_at);
-    await run('reset');
+    const code = await run('reset');
     resetting = resetBusy = false; lastEnsure = Date.now();
-    console.log(new Date().toTimeString().slice(0, 8), '초기화 끝');
+    if (code !== 0) resetRetryAt = Date.now() + 300_000;
+    console.log(new Date().toTimeString().slice(0, 8), code === 0 ? '초기화 끝' : `초기화 실패 (${code}), 5 분 뒤 다시`);
   } else if (upstreamOk && !resetBusy && Date.now() - lastEnsure > 300_000) {
     lastEnsure = Date.now(); await run('ensure');
   }
