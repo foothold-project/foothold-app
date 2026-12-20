@@ -121,7 +121,11 @@ def install(app, settings, DB, fail, event, user_object):
         return C.DemoInfo(demo=True, reset_at=window.reset_at(), period_s=settings.demo_period_seconds)
 
     @app.post(PREFIX + '/demo/session', response_model=C.LoginResponse)
-    def demo_session(response: Response, db: DB):
+    def demo_session(request: Request, response: Response, db: DB, system: bool = False):
+        # system=1: 이 PC 의 스택 도구가 로봇을 띄울 때 (127.0.0.1 직접 · 게이트웨이를 거치지 않음 = X-Forwarded-For 없음).
+        # 방문으로 세지 않아 30 분 창을 열지 않는다. 게이트웨이를 거친 요청은 늘 방문이다.
+        system = system and request.client is not None and request.client.host == '127.0.0.1' \
+            and 'x-forwarded-for' not in request.headers
         if not limiter.allow():
             fail(429, 'RATE_LIMITED', '데모 시작 요청이 많습니다. 잠시 뒤 다시 시도하세요.')
         user = db.scalar(select(User).where(User.org_id == settings.org_id, User.username == settings.demo_username,
@@ -134,7 +138,8 @@ def install(app, settings, DB, fail, event, user_object):
                        device_label='demo', expires_at=now() + timedelta(seconds=settings.web_session_seconds),
                        csrf_hash=digest(csrf)))
         event(db, user.org_id, 'LOGIN', user.id, {'demo': True})
-        window.mark()
+        if not system:
+            window.mark()
         result = C.LoginResponse(**user_object(db, user).model_dump())
         result.csrf_token = csrf
         response.headers['Cache-Control'] = 'no-store'

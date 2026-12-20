@@ -1843,7 +1843,7 @@ export const EN: Record<string, string> = {
   '실기를 연결하거나 시뮬을 띄우면 여기에 보입니다': 'Connect a robot or start a sim to see it here', '연결 코드로 실기를 등록하거나 총괄에게 담당을 요청하세요': 'Pair a robot with a code, or ask an Admin to assign one',
   '폰에 뜬 QR 을 로봇 카메라에 보여 주세요': 'Show the QR on your phone to the robot camera',
   '폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 연결됩니다. 연결하면 여기에 보입니다.': 'Show the QR on your phone to the robot front camera to connect. Connected robots show up here.',
-  '임무가 없습니다': 'No missions yet', '새 임무를 눌러 만드세요': 'Press New mission to make one', '빈 곳을 누르거나 임무를 끌어 놓아 일정 넣기': 'Tap an empty slot or drop a mission to schedule', '로봇 탭에서 로봇을 등록하면 줄이 생깁니다.': 'Register robots in the Robots tab to get rows.', '로그인 중': 'Logging in', '바꾸는 중': 'Changing',
+  '임무가 없습니다': 'No missions yet', '새 임무를 눌러 만드세요': 'Press New mission to make one', '빈 곳을 누르거나 임무를 끌어 놓아 일정 넣기': 'Tap an empty slot or drop a mission to schedule', '로봇 탭에서 로봇을 등록하면 줄이 생깁니다.': 'Register robots in the Robots tab to get rows.', '로그인 중': 'Logging in', '계정 없이 공용 데모 계정으로 들어갑니다. 시뮬 로봇만 있고 실제 로봇에는 연결하지 않습니다.': 'Enter with the shared demo account, no sign-up. Only simulated robots, no real robot is connected.', '가이드': 'Guide', '모의 기체 · 실제 로봇 미연결': 'Simulated robots · no real robot connected', '이 기록은 샘플입니다': 'These records are samples', '영상으로 보기': 'Watch the video', '바꾸는 중': 'Changing',
   // 설정 > 시스템(TABS 11/30): 노트북 연결 프로그램 판
   '받기': 'Download', '로봇 연결 프로그램': 'Robot connector program',
   // W119 목표점 이동(goalpick.ts · goal.ts)

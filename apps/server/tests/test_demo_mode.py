@@ -124,3 +124,9 @@ def test_real_robot_agent_is_refused_sim_agent_is_not(demo, seeded):
         db.commit()
     engine.dispose()
     assert rt.agent_auth({'authorization': 'Bearer fake-agent-token'}) == (str(seeded['robots']['mine']), True)
+
+
+def test_system_session_does_not_open_the_window_and_forwarded_is_a_visit(demo):
+    # TestClient 의 손님 주소는 testclient 라 system 이 아니다 (방문으로 셈)
+    assert demo.post('/api/v1/demo/session?system=1').status_code == 200
+    assert demo.get('/api/v1/demo').json()['reset_at'] is not None
