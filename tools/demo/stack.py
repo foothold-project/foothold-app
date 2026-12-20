@@ -41,6 +41,7 @@ def settings():
         'python': get('FH_DEMO_PYTHON', sys.executable),
         'api': int(get('FH_DEMO_API_PORT', '18950')),
         'slots': get('FH_SIM_SLOTS', '3'),
+        'world': get('FH_SIM_WORLD', 'warehouse'),   # 가상 「작은 창고」: 씨앗 임무가 이 지도 위에 있다
         'period': get('FH_DEMO_PERIOD_SECONDS', '1800'),
         'sim': {key: get(key) for key in ('FH_SIM_SRC', 'FH_SIM_ORT_NODE', 'FH_SIM_POLICY_DIR') if get(key)},
     }
@@ -122,7 +123,7 @@ def up(demo=True):
     check_env_file()
     S['logs'].mkdir(parents=True, exist_ok=True)
     env = {**os.environ, **S['sim'], 'FH_LOCAL_DATA': str(S['data']), 'FH_LOCAL_SECRETS': str(S['secrets']),
-           'FH_SIM_SLOTS': S['slots'], 'FH_SIM_MAX_PER_OWNER': S['slots'], 'FH_SIM_RUNTIME_SECONDS': '86400',
+           'FH_SIM_SLOTS': S['slots'], 'FH_SIM_WORLD': S['world'], 'FH_SIM_MAX_PER_OWNER': S['slots'], 'FH_SIM_RUNTIME_SECONDS': '86400',
            'ORT_DISABLE_TELEMETRY': '1'}
     if demo:
         env.update({'FH_DEMO_MODE': '1', 'FH_DEMO_PERIOD_SECONDS': S['period'], 'FH_DEMO_USERNAME': DEMO_USER,
@@ -216,9 +217,10 @@ def ensure():
     world = worlds['worlds'][0]['id']
     for slot in worlds.get('slots', []):
         if slot not in have:
-            status, _ = api('/simulation/robots', 'POST', {'world_id': world, 'robot_id': slot}, headers=head, timeout=120)
+            # demo=True: 그 월드의 현장이 지도 · 임무 탭에 보이는 데모 로봇 (maps.py site.demo). 여전히 simulation=True
+            status, _ = api('/simulation/robots', 'POST', {'world_id': world, 'robot_id': slot, 'demo': True}, headers=head, timeout=120)
             log('시뮬 로봇 시작', slot[:8], status)
-    api('/auth/logout', 'POST', headers=head)
+    # 로그아웃하지 않는다: system 세션은 2 분 뒤 끝나고, 로그아웃은 기록 탭에 줄을 남긴다
 
 
 def status():

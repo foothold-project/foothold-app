@@ -49,6 +49,9 @@ def blocked(method, path):
     return any((methods is ANY or method in methods) and rule.fullmatch(path) for methods, rule in _COMPILED)
 
 
+SYSTEM_SECONDS = 120
+
+
 class StartWindow:
     """첫 「데모 시작」 시각. 파일에 두어 서버를 다시 띄워도 이어지고, 초기화가 데이터 폴더째 바꾸면 사라진다."""
 
@@ -135,10 +138,12 @@ def install(app, settings, DB, fail, event, user_object):
         access = token()
         csrf = web_csrf(access)
         db.add(Session(org_id=user.org_id, user_id=user.id, client='web', token_hash=digest(access),
-                       device_label='demo', expires_at=now() + timedelta(seconds=settings.web_session_seconds),
+                       device_label='demo', expires_at=now() + timedelta(seconds=SYSTEM_SECONDS if system else settings.web_session_seconds),
                        csrf_hash=digest(csrf)))
-        event(db, user.org_id, 'LOGIN', user.id, {'demo': True})
+        # 스택 도구의 system 세션은 방문이 아니다: 창을 열지 않고, 기록에 로그인 줄을 남기지 않고, 2 분 뒤 스스로 끝난다
+        # (로그아웃을 부르면 그 줄이 기록 탭에 쌓인다)
         if not system:
+            event(db, user.org_id, 'LOGIN', user.id, {'demo': True})
             window.mark()
         result = C.LoginResponse(**user_object(db, user).model_dump())
         result.csrf_token = csrf

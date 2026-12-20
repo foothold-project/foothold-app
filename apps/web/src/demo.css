@@ -1,12 +1,14 @@
 /* 채용 데모 조각 (demo.tsx). 새 색을 들이지 않는다: 띠는 임무 화면 「모의 실행」 띠(.u6 .band) 값,
    말풍선은 머리줄(.bar) 바탕 · 선 · 글자 변수, 고리는 강조색 변수(--sh-pr3) 를 그대로 쓴다. */
-.proto .fh-demo-band{position:absolute;left:0;right:0;top:64px;height:28px;z-index:7;display:flex;align-items:center;justify-content:center;gap:12px;
-  font-size:13px;font-weight:800;color:#4c9bff;background:linear-gradient(180deg,rgba(159,182,255,.16),rgba(159,182,255,.06));border-bottom:1.5px solid rgba(159,182,255,.6)}
+.proto .fh-demo-band{position:absolute;left:0;right:0;top:64px;height:16px;z-index:7;display:flex;align-items:center;justify-content:center;gap:12px;
+  font-size:11px;line-height:16px;font-weight:800;color:#4c9bff;background:linear-gradient(180deg,rgba(159,182,255,.16),rgba(159,182,255,.06));border-bottom:1.5px solid rgba(159,182,255,.6)}
 .fh-demo-band span{font-weight:600;color:var(--sh-mu2,var(--muted))}
 .fh-demo-band a{color:inherit;text-underline-offset:3px}
-.fh-demo-band .btn{height:22px;min-height:22px;padding:0 10px;font-size:12px}
+.fh-demo-band .btn{height:16px;min-height:16px;padding:0 10px;font-size:11px;line-height:14px}
 .proto .fh-demo-band [data-demo-guide]{position:absolute;left:24px}
 .proto .fh-demo-band [data-demo-video]{position:absolute;right:24px}
+/* 높이 16px: 탭들의 내용은 머리줄 (64px) 아래 80~88px 에서 시작한다 (12/21 잼). 모의 실행 화면은 제 띠 (.u6 .band, 64~108px) 가 있어 그 아래로 */
+body:has(.u6 .band) .proto .fh-demo-band{top:108px}
 .fh-demo-band[data-phone]{position:fixed;left:0;right:0;bottom:0;z-index:40;min-height:36px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 10px;padding:6px 10px;
   font-size:12px;font-weight:800;color:#4c9bff;background:var(--sh-bar);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:1.5px solid rgba(159,182,255,.6)}
 .fh-demo-band[data-phone] span{display:none}

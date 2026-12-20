@@ -26,10 +26,11 @@ const READ = ['/demo', '/auth/session', '/me', '/robots(/.*)?', '/dashboard(/.*)
   '/sites(/.*)?', '/zones(/.*)?', '/missions(/.*)?', '/mission-reports(/.*)?', '/scenarios(/.*)?', '/schedule(/.*)?', '/runs(/.*)?',
   '/run-day(/.*)?', '/assignments(/.*)?', '/approvals(/.*)?', '/events(/.*)?', '/notifications(/.*)?', '/records(/.*)?',
   '/simulation(/.*)?', '/terrains(/.*)?', '/org(/.*)?', '/users', '/push/config', '/trash(/.*)?', '/day-rehearsals?(/.*)?',
-  '/rehearsals?(/.*)?', '/precheck(/.*)?', '/stop-requests(/.*)?', '/handover(/.*)?', '/photos(/.*)?', '/sensor-logs(/.*)?'];
+  '/rehearsals?(/.*)?', '/precheck(/.*)?', '/stop-requests(/.*)?', '/handover(/.*)?', '/photos(/.*)?', '/sensor-logs(/.*)?', '/actions'];
 const WRITE = ['/demo/session', '/auth/logout', `/robots/${ID}/(stop|stop-requests(/.*)?|lease(/.*)?|mode|gait|voice|precheck(/.*)?|mission(/.*)?|sim(/.*)?)`,
   '/missions(/.*)?', '/scenarios(/.*)?', '/schedule(/.*)?', '/assignments(/.*)?', '/runs(/.*)?', '/run-day(/.*)?', '/simulation(/.*)?',
-  '/day-rehearsals?(/.*)?', '/rehearsals?(/.*)?', '/notifications(/.*)?', '/events(/.*)?', '/stop-requests(/.*)?', '/precheck(/.*)?'];
+  '/day-rehearsals?(/.*)?', '/rehearsals?(/.*)?', '/notifications(/.*)?', '/events(/.*)?', '/stop-requests(/.*)?', '/precheck(/.*)?',
+  '/estimates', '/mission-reports', `/floors/${ID}/zone-overlaps`];   // 셋은 apps/web/src/api.ts 와 대조해 더함 (예상 · 예행 보고서 저장 · 구역 겹침 계산)
 const WS = ['/ws', `/robots/${ID}/drive-media/lidar`];
 const rx = (list) => new RegExp(`^/api/v1(?:${list.join('|')})/?$`);
 const READ_RX = rx(READ), WRITE_RX = rx(WRITE), WS_RX = rx(WS);

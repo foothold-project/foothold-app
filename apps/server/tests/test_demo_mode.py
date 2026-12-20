@@ -130,3 +130,27 @@ def test_system_session_does_not_open_the_window_and_forwarded_is_a_visit(demo):
     # TestClient 의 손님 주소는 testclient 라 system 이 아니다 (방문으로 셈)
     assert demo.post('/api/v1/demo/session?system=1').status_code == 200
     assert demo.get('/api/v1/demo').json()['reset_at'] is not None
+
+
+def test_local_system_session_is_silent_and_short(seeded, tmp_path):
+    # 이 PC 의 스택 도구 (127.0.0.1 · X-Forwarded-For 없음): 창을 열지 않고 LOGIN 줄을 남기지 않으며 2 분 세션
+    from sqlalchemy import func, select
+    from apps.server.fh_server.models import Event, Session
+    gc.collect()
+    app = create_app(Settings(seeded['urls']['app'], seeded['org'], demo_mode=True, demo_username='one',
+                              demo_state_file=str(tmp_path / 'demo-state.json'), web_session_seconds=1800))
+    engine = create_engine(seeded['urls']['app'])
+    count = lambda db: db.scalar(select(func.count()).select_from(Event).where(Event.code == 'LOGIN'))
+    with DBSession(engine) as db:
+        before = count(db)
+    with TestClient(app, base_url='https://testserver', client=('127.0.0.1', 50000)) as http:
+        response = http.post('/api/v1/demo/session?system=1')
+        assert response.status_code == 200, response.text
+        assert http.get('/api/v1/demo').json()['reset_at'] is None
+        with DBSession(engine) as db:
+            assert count(db) == before
+            row = db.scalars(select(Session).where(Session.device_label == 'demo').order_by(Session.expires_at.desc())).first()
+            left = (row.expires_at.replace(tzinfo=timezone.utc) if row.expires_at.tzinfo is None else row.expires_at) - datetime.now(timezone.utc)
+            assert timedelta(seconds=60) < left <= timedelta(seconds=121)
+    app.state.engine.dispose()
+    engine.dispose()
