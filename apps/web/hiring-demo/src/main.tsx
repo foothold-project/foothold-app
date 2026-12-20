@@ -8,9 +8,8 @@ import './demo.css';
 import { Shell, type Route } from './shell';
 import { Landing } from './landing';
 import { VideoPage } from './video';
-import { TryPage } from './try';
 
-const routeOf = (hash: string): Route => (hash.startsWith('#/video') ? 'video' : hash.startsWith('#/try') ? 'try' : 'home');
+const routeOf = (hash: string): Route => (hash.startsWith('#/video') ? 'video' : 'home');
 
 function App() {
   const [route, setRoute] = useState<Route>(() => routeOf(location.hash));
@@ -20,7 +19,7 @@ function App() {
     return () => removeEventListener('hashchange', on);
   }, []);
   return <Shell route={route}>
-    {route === 'video' ? <VideoPage /> : route === 'try' ? <TryPage /> : <Landing tryReady />}
+    {route === 'video' ? <VideoPage /> : <Landing />}
   </Shell>;
 }
 

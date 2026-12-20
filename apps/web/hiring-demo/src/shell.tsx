@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { logoDark } from './media';
 
-export type Route = 'home' | 'video' | 'try';
+export type Route = 'home' | 'video';
 export const go = (r: Route) => { location.hash = r === 'home' ? '#/' : `#/${r}`; };
 
 export function Shell({ route, children, right }: { route: Route; children: ReactNode; right?: ReactNode }) {
@@ -13,7 +13,7 @@ export function Shell({ route, children, right }: { route: Route; children: Reac
       <a href="#/" className="hd-logo" aria-label="FOOTHOLD 채용 데모 첫 화면"><img src={logoDark} alt="FOOTHOLD" height={18} /></a>
       <nav className="fh-tabs hd-nav" aria-label="데모 화면">
         <a className={`tab${route === 'home' ? ' cur' : ''}`} href="#/">처음</a>
-        <a className={`tab${route === 'try' ? ' cur' : ''}`} href="#/try">채용 데모 체험</a>
+        <a className="tab" href="/" data-live-link>채용 데모 체험</a>
         <a className={`tab${route === 'video' ? ' cur' : ''}`} href="#/video">영상으로 보기</a>
       </nav>
       <div className="fh-rt hd-rt">{right}</div>
@@ -29,7 +29,7 @@ export function MockBand() {
   return <div className="hd-band" role="note" data-mock-band>
     <span className="hd-band-dot" aria-hidden />
     <b>모의 기체 · 실제 로봇 미연결</b>
-    <span>이 쪽은 운영 서버 · 로봇 · 카메라에 연결하지 않습니다. 바꾸는 값은 이 브라우저 탭 안에만 남습니다.</span>
+    <span>이 쪽은 녹화와 스틸만 보여 주며 운영 서버 · 로봇 · 카메라에 연결하지 않습니다.</span>
   </div>;
 }
 
