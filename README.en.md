@@ -215,7 +215,7 @@ Other `<work folder>/...` paths are test-data locations or evidence notes in com
 |---|---|
 | The mode switch from START to AME-2 and a real AME-2 walking test. Student and mapper went onto the Jetson on 12/03, but the AME-2 bridge kept 60 % of the Jetson's cores busy, so AME-2 was switched off for the 12/09 demo | Wire the switch in the mode manager, share cores with START, then start with a suspended-robot test |
 | Comparing the START release test vectors in the browser and in a Worker (only the Node WASM build was run on 11/29) | Add the browser comparison to the tests |
-| Five web tests and 33 agent tests on main disagree with the demo build | Align test expectations with demo-build behavior |
+| Five web tests and 33 agent tests fail on main (cause not confirmed; they look out of step with the demo build) | Confirm the cause, then align test expectations with demo-build behavior |
 | HiPAN goal navigation has only run on simulated robots; no real-robot test on record | Test HiPAN goal navigation on the real robot |
 
 ## Repositories · team · deliverables
