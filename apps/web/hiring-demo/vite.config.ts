@@ -12,7 +12,7 @@ export default defineConfig({
   base: './',
   publicDir: 'public',
   plugins: [react()],
-  build: { outDir: 'dist', emptyOutDir: true, assetsInlineLimit: 0, sourcemap: false },
+  build: { outDir: 'dist', emptyOutDir: true, assetsInlineLimit: 0, sourcemap: false, modulePreload: { polyfill: false } },   // 미리 읽기 보조 코드(fetch)도 싣지 않는다
   server: { host: '127.0.0.1', port: 18931, strictPort: true, fs: { allow: [here, fileURLToPath(new URL('../../../', import.meta.url))] } },
   test: { root: here, environment: 'jsdom', include: ['tests/**/*.test.ts?(x)'] },
 });

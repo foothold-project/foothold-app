@@ -7,14 +7,15 @@ html, body { margin: 0; min-height: 100%; }
 .hd-mu { color: var(--sh-mu2); font-size: 13px; font-weight: 600; white-space: nowrap; }
 
 /* 머리줄: 운영 앱 .fh-head 와 같은 높이 · 같은 탭 */
-.hd-head { display: flex; align-items: center; position: sticky; top: 0; z-index: 10; }
+.hd-top { position: sticky; top: 0; z-index: 10; }   /* 머리줄과 띠가 함께 붙어 있어 스크롤해도 띠가 늘 보인다 */
+.hd-head { display: flex; align-items: center; }
 .hd-logo { display: flex; align-items: center; line-height: 0; }
 .hd-nav .tab { text-decoration: none; }
 .hd-rt { margin-left: auto; }
 
 /* 전 화면 띠 = 화면설계서 4.5 「모의 실행 중 · 실제 로봇은 움직이지 않습니다」 띠와 같은 자리(머리줄 바로 아래) */
-.hd-band { display: flex; align-items: center; gap: 10px; padding: 9px 24px; font-size: 13.5px; line-height: 1.45;
-  background: color-mix(in srgb, var(--note-soft, #332710) 88%, transparent); color: var(--note-ink, #dc9a30); border-bottom: 1px solid rgba(220,154,48,.28); }
+.hd-band { backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); display: flex; align-items: center; gap: 10px; padding: 9px 24px; font-size: 13.5px; line-height: 1.45;
+  background: color-mix(in srgb, var(--note-soft, #332710) 94%, transparent); color: var(--note-ink, #dc9a30); border-bottom: 1px solid rgba(220,154,48,.28); }
 .hd-band b { font-weight: 800; white-space: nowrap; }
 .hd-band span:last-child { color: var(--sh-mu2); }
 .hd-band-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
@@ -146,7 +147,7 @@ html, body { margin: 0; min-height: 100%; }
 .hd-slot:focus-visible { outline: 2px solid var(--sh-pr3); }
 .hd-run { height: 8px; border-radius: 4px; background: rgba(255,255,255,.08); overflow: hidden; }
 .hd-run i { display: block; height: 100%; width: var(--v); background: repeating-linear-gradient(90deg, #8fd3ff 0 10px, rgba(143,211,255,.5) 10px 16px); }
-.hd-route { position: relative; border-radius: 12px; border: 1px solid var(--sh-line); background: #0b0d10; aspect-ratio: 16 / 7; overflow: hidden; }
+.hd-route { position: relative; border-radius: 12px; border: 1px solid var(--sh-line); background: #0b0d10; aspect-ratio: 100 / 44; overflow: hidden; max-height: 380px; }
 .hd-route svg { width: 100%; height: 100%; display: block; }
 .hd-report { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .hd-report div { padding: 12px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid var(--sh-line); display: flex; flex-direction: column; gap: 4px; }
@@ -155,7 +156,7 @@ html, body { margin: 0; min-height: 100%; }
 .hd-report span { color: var(--sh-mu2); font-size: 13px; line-height: 1.45; }
 
 /* 기록 */
-.hd-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow: auto; }
+.hd-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 440px; overflow: auto; }
 .hd-log button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 70px 1fr; gap: 10px; padding: 9px 10px; border-radius: 10px; cursor: pointer; font-size: 13.5px; min-height: 40px; }
 .hd-log button[aria-pressed="true"] { background: var(--sh-tab-on); color: var(--sh-pr3); }
 .hd-log button:focus-visible { outline: 2px solid var(--sh-pr3); }
@@ -171,15 +172,16 @@ html, body { margin: 0; min-height: 100%; }
   .hd-head { flex-wrap: wrap; height: auto !important; min-height: 0 !important; padding: 10px 14px !important; gap: 8px 14px !important; }
   .hd-nav { order: 3; width: 100%; overflow-x: auto !important; }
   .hd-nav .tab { height: 36px; padding: 0 12px; font-size: 14px; }
-  .hd-band { padding: 8px 14px; flex-wrap: wrap; }
   .hd-hero h1 { font-size: 24px; }
   .hd-flow-row { grid-template-columns: 70px 1fr; }
   .hd-flow-row p { grid-column: 1 / -1; }
   .hd-try, .hd-grid2, .hd-drive { grid-template-columns: 1fr; }
-  .hd-steps { position: static; flex-direction: row; overflow-x: auto; }
-  .hd-steps button { grid-template-columns: auto; min-width: 120px; }
-  .hd-steps .hd-mu { grid-row: auto; }
-  .hd-steps hr { display: none; }
+  .hd-band { padding: 7px 14px; }
+  .hd-band span:last-child { display: none; }   /* 좁은 화면은 띠 한 줄: 「모의 기체 · 실제 로봇 미연결」 만 */
+  .hd-steps { position: static; flex-direction: row; overflow-x: auto; padding: 6px; }
+  .hd-steps button { grid-template-columns: auto; min-width: 104px; padding: 8px 10px; gap: 2px; }
+  .hd-steps .hd-mu { grid-row: auto; font-size: 12px; }
+  .hd-steps small, .hd-steps hr, .hd-steps > .hd-note { display: none !important; }
   .hd-report { grid-template-columns: 1fr; }
   .hd-sched { grid-template-columns: 48px repeat(6, minmax(0, 1fr)); font-size: 11px; }
 }

@@ -8,6 +8,7 @@ export const go = (r: Route) => { location.hash = r === 'home' ? '#/' : `#/${r}`
 
 export function Shell({ route, children, right }: { route: Route; children: ReactNode; right?: ReactNode }) {
   return <div className="fh hd" data-layout="pc">
+    <div className="hd-top">
     <header className="fh-head hd-head">
       <a href="#/" className="hd-logo" aria-label="FOOTHOLD 채용 데모 첫 화면"><img src={logoDark} alt="FOOTHOLD" height={18} /></a>
       <nav className="fh-tabs hd-nav" aria-label="데모 화면">
@@ -18,6 +19,7 @@ export function Shell({ route, children, right }: { route: Route; children: Reac
       <div className="fh-rt hd-rt">{right}</div>
     </header>
     <MockBand />
+    </div>
     <main className="hd-main">{children}</main>
   </div>;
 }
