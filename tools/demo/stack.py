@@ -215,10 +215,12 @@ def ensure():
         log('시뮬 월드 목록 실패'); return
     have = {item['robot_id'] for item in (running or {}).get('items', [])}
     world = worlds['worlds'][0]['id']
-    for slot in worlds.get('slots', []):
+    slots = worlds.get('slots', [])
+    for n, slot in enumerate(slots):
         if slot not in have:
-            # demo=True: 그 월드의 현장이 지도 · 임무 탭에 보이는 데모 로봇 (maps.py site.demo). 여전히 simulation=True
-            status, _ = api('/simulation/robots', 'POST', {'world_id': world, 'robot_id': slot, 'demo': True}, headers=head, timeout=120)
+            # 앞 슬롯은 demo=True: 그 월드의 현장이 지도 · 임무 탭에 보이는 데모 로봇 (maps.py site.demo).
+            # 마지막 슬롯은 demo=False 시뮬 로봇: 「하루 모의 실행」 은 시뮬 로봇으로만 돈다 (missionsu6run rehearsalSims). 모두 simulation=True
+            status, _ = api('/simulation/robots', 'POST', {'world_id': world, 'robot_id': slot, 'demo': n < len(slots) - 1}, headers=head, timeout=120)
             log('시뮬 로봇 시작', slot[:8], status)
     # 로그아웃하지 않는다: system 세션은 2 분 뒤 끝나고, 로그아웃은 기록 탭에 줄을 남긴다
 
