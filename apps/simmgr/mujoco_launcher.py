@@ -41,7 +41,9 @@ SIM_KEYS = ('FH_SIM_SRC', 'FH_SIM_NODE', 'FH_SIM_SEED', 'FH_SIM_BATTERY_START', 
             'FOOTHOLD_VOICE_PLAYBACK', 'FOOTHOLD_VOICE_WAKE_MODEL', 'FOOTHOLD_VOICE_THREADS', 'FOOTHOLD_VOICE_REPLIES',
             'FOOTHOLD_VOICE_THRESHOLD', 'FOOTHOLD_VOICE_STT', 'FOOTHOLD_VOICE_CPUS', 'FOOTHOLD_VOICE_NICE',  # STT: auto · local · server (A25 · Codex 7 차 P2)
             'FH_SIM_MAPS_DIR',  # maps outside the repository (world.mjs): maps.json + <id>/, e.g. obstacle-arena
-            'FH_HIPAN_MODEL')  # START 목표 길 HiPAN 정본 폴더 (policy/hipan.py). 없으면 HIPAN_DEFAULT
+            'FH_HIPAN_MODEL',
+            # onnxruntime 원격 측정 끄기 (docs/Privacy.md: 초기화 전에 ORT_DISABLE_TELEMETRY=1). 준 스택만, 없으면 키도 없음
+            'ORT_DISABLE_TELEMETRY')  # START 목표 길 HiPAN 정본 폴더 (policy/hipan.py). 없으면 HIPAN_DEFAULT
 # 12/05 Codex final4 막음 1: 설정 없이 띄운 시뮬도 START 목표를 HiPAN 정본으로 간다. 12/06 13:57 팀장: 정본 E m5750.
 # 되돌리기: FH_HIPAN_MODEL=/home/jay/data/foothold/hipan-m3200-onnx (앞 정본 ctrl m3200) 를 주면 그 판으로 돈다.
 # 이 폴더도 없으면 넣지 않는다: 에이전트가 격자 길로 가며 NAV_SELECT why=hipan_not_installed 와 화면 까닭을 남긴다.

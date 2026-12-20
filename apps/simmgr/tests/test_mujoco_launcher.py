@@ -787,3 +787,13 @@ def test_sim_agent_gets_the_hipan_canon_folder_by_default(tmp_path, monkeypatch)
     assert given.base_env['FH_HIPAN_MODEL'] == '/given/model'
     monkeypatch.setattr(ml, 'HIPAN_DEFAULT', str(tmp_path/'missing'))
     assert 'FH_HIPAN_MODEL' not in MujocoLauncher(cfg, env={'FH_SIM_SRC': str(tmp_path)}).base_env
+
+
+def test_ort_telemetry_switch_reaches_child_only_when_given(tmp_path):
+    """데모 스택이 준 ORT_DISABLE_TELEMETRY 만 시뮬 자식까지 간다. 안 주면 키도 없다 (운영 그대로)."""
+    from apps.simmgr import mujoco_launcher as ml
+    cfg = settings(tmp_path)
+    assert 'ORT_DISABLE_TELEMETRY' in ml.SIM_KEYS
+    assert 'ORT_DISABLE_TELEMETRY' not in MujocoLauncher(cfg, env={'FH_SIM_SRC': str(tmp_path)}).base_env
+    given = MujocoLauncher(cfg, env={'FH_SIM_SRC': str(tmp_path), 'ORT_DISABLE_TELEMETRY': '1'})
+    assert given.base_env['ORT_DISABLE_TELEMETRY'] == '1'
