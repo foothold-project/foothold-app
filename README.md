@@ -33,7 +33,7 @@ Web fleet console, control server and Jetson on-robot agent for the FOOTHOLD Go2
 |---|---|---|
 | Classic | Unitree 순정 제어기 | 없음 |
 | Sports | Unitree 순정 제어기 (빠른 걸음) | 없음 |
-| START | 우리 강화학습 정책 · 명령대로 걷기 | 정본 START m20500 (Gamp3s2 m250 · 누적 20,900) · 지도 켬 · 끔 둘. 실기 Go2 X 보행 검증 |
+| START | 우리 강화학습 정책 · 명령대로 걷기 | 정본 START m20900 (Gamp3s2 m250 raw · 누적 PPO 학습 20,900 회) · 지도 켬 · 끔 둘. 실기 Go2 X 보행 검증 |
 | AME-2 | 우리 강화학습 정책 · 지형을 보고 넘기 | teacher m30001 은 시뮬 전용으로 서버 시뮬 로봇이 씀 (브라우저 시뮬은 앞 저장본 m14999). 실기 Jetson 에는 이 teacher 로 증류한 student m20000 과 mapper 를 올려 깊이 처리를 돌렸음 (12/03). START 에서 AME-2 로 넘어가는 전환 연결과 실기 보행 검증은 못 함. 12/09 시연에서는 꺼 둠 |
 
 정책 학습은 [foothold-lab](https://github.com/foothold-project/foothold-lab), 정책 묶음과 실기 이식 계약은 [foothold-go2](https://github.com/foothold-project/foothold-go2) 에 있습니다. 걸음 계산은 로봇 안 Jetson 에서만 돌고, 서버와 웹은 명령과 상태만 주고받습니다.
