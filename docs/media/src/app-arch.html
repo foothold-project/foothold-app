@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="UTF-8"><title>foothold-app 구조</title>
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@500&family=Noto+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>body{margin:0;background:#f6f5f1}svg{display:block}</style></head>
+<body>
+<svg viewBox="0 0 1040 380" width="1040" height="380" role="img" xmlns="http://www.w3.org/2000/svg">
+<title>foothold-app 구조</title>
+<desc>웹 앱이 관제 서버를 거쳐 Jetson 에이전트로 명령을 보내고, 에이전트가 ONNX 실행기로 Go2 X 의 12 관절을 움직인다. 관제 서버는 같은 정책 파일로 시뮬 로봇도 돌린다.</desc>
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4a5566"/></marker>
+<marker id="ara" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0e7a6e"/></marker>
+</defs>
+<rect width="1040" height="380" fill="#f6f5f1"/>
+<g font-family="Noto Sans KR, sans-serif">
+<line x1="240" y1="128" x2="296" y2="128" stroke="#4a5566" stroke-width="1.5" marker-end="url(#ar)"/>
+<line x1="500" y1="128" x2="556" y2="128" stroke="#4a5566" stroke-width="1.5" marker-end="url(#ar)"/>
+<line x1="760" y1="128" x2="816" y2="128" stroke="#0e7a6e" stroke-width="2" marker-end="url(#ara)"/>
+<line x1="400" y1="176" x2="400" y2="244" stroke="#4a5566" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#ar)"/>
+<g font-family="Geist Mono, Noto Sans KR, monospace" font-size="11" fill="#4a5566" text-anchor="middle">
+<rect x="242" y="78" width="52" height="34" fill="#f6f5f1"/><text x="268" y="92">HTTPS</text><text x="268" y="107">WS</text>
+<rect x="502" y="96" width="52" height="18" fill="#f6f5f1"/><text x="528" y="109">WSS</text>
+<rect x="762" y="96" width="52" height="18" fill="#f6f5f1"/><text x="788" y="109" fill="#0e7a6e">LowCmd</text>
+<rect x="412" y="200" width="96" height="18" fill="#f6f5f1"/><text x="460" y="213">같은 정책 파일</text>
+</g>
+<g>
+<rect x="40" y="80" width="200" height="96" rx="6" fill="#ffffff" stroke="#161c26" stroke-width="1.2"/>
+<text x="60" y="110" font-size="16" font-weight="700" fill="#161c26">웹 앱</text>
+<text x="60" y="134" font-size="13" fill="#161c26">관제 · 조종 · 임무 · 음성</text>
+<text x="60" y="158" font-size="11.5" fill="#4a5566" font-family="Geist Mono, Noto Sans KR, monospace">apps/web</text>
+</g>
+<g>
+<rect x="300" y="80" width="200" height="96" rx="6" fill="#ffffff" stroke="#161c26" stroke-width="1.2"/>
+<text x="320" y="110" font-size="16" font-weight="700" fill="#161c26">관제 서버</text>
+<text x="320" y="134" font-size="13" fill="#161c26">발표 운영 포트 8830</text>
+<text x="320" y="158" font-size="11.5" fill="#4a5566" font-family="Geist Mono, Noto Sans KR, monospace">apps/server</text>
+</g>
+<g>
+<rect x="560" y="80" width="200" height="96" rx="6" fill="#e0f0ed" stroke="#0e7a6e" stroke-width="2"/>
+<text x="580" y="110" font-size="16" font-weight="700" fill="#0b6459">Jetson 에이전트</text>
+<text x="580" y="134" font-size="13" fill="#161c26">모드 관리자 · 안전 Core · 음성</text>
+<text x="580" y="158" font-size="11.5" fill="#0b6459" font-family="Geist Mono, Noto Sans KR, monospace">apps/agent · runner_cpp</text>
+</g>
+<g>
+<rect x="820" y="80" width="180" height="96" rx="6" fill="#161c26" stroke="#161c26"/>
+<text x="840" y="110" font-size="16" font-weight="700" fill="#f6f5f1">Go2 X</text>
+<text x="840" y="134" font-size="13" fill="#e9e7e1">실기 · Jetson Orin NX</text>
+<text x="840" y="158" font-size="11.5" fill="#adb5c1" font-family="Geist Mono, Noto Sans KR, monospace">12 관절</text>
+</g>
+<g>
+<rect x="300" y="248" width="200" height="72" rx="6" fill="#f6f5f1" stroke="#4a5566" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="320" y="274" font-size="14" font-weight="600" fill="#161c26">시뮬 로봇 (MuJoCo)</text>
+<text x="320" y="298" font-size="11.5" fill="#4a5566" font-family="Geist Mono, Noto Sans KR, monospace">apps/simmgr · simagent</text>
+</g>
+<text x="580" y="226" font-size="12.5" fill="#4a5566">모드 Classic · Sports · START · AME-2</text>
+<text x="580" y="248" font-size="12.5" fill="#4a5566">걸음 계산은 로봇 안 Jetson 에서만 돈다</text>
+<text x="40" y="44" font-size="13" fill="#4a5566">어디서 온 명령이든 에이전트의 모드 관리자 하나를 거친다</text>
+</g>
+</svg></body></html>
