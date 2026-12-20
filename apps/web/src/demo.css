@@ -1,0 +1,21 @@
+/* 채용 데모 조각 (demo.tsx). 새 색을 들이지 않는다: 띠는 임무 화면 「모의 실행」 띠(.u6 .band) 값,
+   말풍선은 머리줄(.bar) 바탕 · 선 · 글자 변수, 고리는 강조색 변수(--sh-pr3) 를 그대로 쓴다. */
+.proto .fh-demo-band{position:absolute;left:0;right:0;top:64px;height:28px;z-index:7;display:flex;align-items:center;justify-content:center;gap:12px;
+  font-size:13px;font-weight:800;color:#4c9bff;background:linear-gradient(180deg,rgba(159,182,255,.16),rgba(159,182,255,.06));border-bottom:1.5px solid rgba(159,182,255,.6)}
+.fh-demo-band span{font-weight:600;color:var(--sh-mu2,var(--muted))}
+.fh-demo-band a{color:inherit;text-underline-offset:3px}
+.fh-demo-band .btn{height:22px;min-height:22px;padding:0 10px;font-size:12px}
+.proto .fh-demo-band [data-demo-guide]{position:absolute;left:24px}
+.proto .fh-demo-band [data-demo-video]{position:absolute;right:24px}
+.fh-demo-band[data-phone]{position:fixed;left:0;right:0;bottom:0;z-index:40;min-height:36px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 10px;padding:6px 10px;
+  font-size:12px;font-weight:800;color:#4c9bff;background:var(--sh-bar);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:1.5px solid rgba(159,182,255,.6)}
+.fh-demo-band[data-phone] span{display:none}
+.fh-demo-sample{color:#f2b705}
+.fh-demo-ring{position:fixed;z-index:1000;border:2px solid var(--sh-pr3);border-radius:12px;pointer-events:none}
+.fh-demo-tip{position:fixed;z-index:1001;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-radius:12px;
+  background:var(--sh-bar);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid var(--sh-line);color:var(--sh-text);font-size:14px;line-height:1.55}
+.fh-demo-tip p{margin:0}
+.fh-demo-tip-row{display:flex;gap:8px;flex-wrap:wrap}
+.fh-demo-tip-row .btn{min-height:36px}
+.fh-demo-start{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding-top:12px;border-top:1px solid var(--sh-line,var(--line))}
+.fh-demo-start p{margin:0;font-size:13px;line-height:1.5;color:var(--sh-mu2,var(--muted))}

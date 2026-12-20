@@ -1,6 +1,7 @@
 // 로그인 칸 보기(u10_3 · U11-03): 오류 띠(위) · 틀린 칸 빨간 테(.inp[aria-invalid] 기존 frame.css) · 초점 · 비밀번호 보기 단추.
 // 보기만 맡는다: 제출 · 로그인 요청 · 세션 처리는 session.tsx Login 그대로. 어느 칸이 틀렸는지(bad)도 Login 이 정한다.
 // 서버 401 은 계정 · 비밀번호를 가르지 않으므로(api.py login) Login 은 서버 거절에 두 칸 모두(both)를 고른다(REVIEW-PR580 G1). 글은 받은 그대로 보인다.
+import { DemoStart, demoMarker } from './demo';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { api, type ApiFail } from './api';
@@ -110,5 +111,6 @@ export function LoginFields({ msg, bad, tick, busy, note }: { msg?: string; bad:
         </button>
       </span></label>
     <button type="submit" className="btn pri" disabled={busy}>{busy ? '로그인 중' : '로그인'}</button>
+    {demoMarker() && <DemoStart />}   {/* 채용 데모 게이트웨이가 넣은 표지가 있을 때만 · 운영 화면은 그대로 */}
   </>;
 }
