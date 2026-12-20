@@ -2131,6 +2131,8 @@ class Realtime:
                        if hmac.compare_digest(robot.agent_token_hash or b'\x00' * 32, candidate)]
             if len(matches) != 1:
                 raise self.api_error(403, 'FORBIDDEN', '에이전트 인증을 확인하세요.')
+            if getattr(self.settings, 'demo_mode', False) and matches[0].simulation is not True:
+                raise self.api_error(403, 'DEMO_SIM_ONLY', '채용 데모 서버는 시뮬 로봇만 받습니다.')
             if matches[0].disconnected_at is not None:
                 # 「연결 끊기」 한 시뮬 · 데모 로봇 (11/29): 다시 연결할 때까지 받지 않는다. 4403 은 에이전트가 영구 포기하므로
                 # 부르는 쪽은 이것을 1013 (나중에 다시) 으로 닫아 「다시 연결」 뒤 같은 연결 키로 돌아오게 한다.

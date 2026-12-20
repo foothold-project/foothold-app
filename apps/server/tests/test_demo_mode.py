@@ -1,0 +1,126 @@
+"""채용 데모 모드 (FH_DEMO_MODE=1, demo_mode.py). 끄면 운영 그대로, 켜면 단추 한 번 세션 · 막음 · 실기 거절."""
+import gc
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session as DBSession
+
+from apps.server.fh_server.api import Settings, create_app
+from apps.server.fh_server.demo_mode import BLOCKED, blocked
+from apps.server.fh_server.models import Robot
+from .conftest import login
+
+
+@pytest.fixture
+def demo(seeded, tmp_path):
+    gc.collect()
+    app = create_app(Settings(seeded['urls']['app'], seeded['org'], demo_mode=True, demo_username='one',
+                              demo_state_file=str(tmp_path / 'demo-state.json'), web_session_seconds=1800,
+                              demo_sessions_per_minute=3))
+    with TestClient(app, base_url='https://testserver') as http:
+        yield http
+    app.state.engine.dispose()
+
+
+def start(http):
+    response = http.post('/api/v1/demo/session')
+    assert response.status_code == 200, response.text
+    return response
+
+
+def test_off_is_production_unchanged(client):
+    assert client.get('/api/v1/demo').status_code == 404
+    assert client.post('/api/v1/demo/session').status_code in (404, 405)
+    assert login(client).status_code == 200
+    features = client.get('/api/v1/auth/session').json()['features']
+    assert 'demo' not in features
+    assert not any(getattr(r, 'path', '').startswith('/api/v1/demo') for r in client.app.routes)
+
+
+def test_one_button_session_is_thirty_minutes_and_starts_the_window(demo):
+    info = demo.get('/api/v1/demo').json()
+    assert info == {'demo': True, 'reset_at': None, 'period_s': 1800}
+    response = start(demo)
+    assert response.json()['username'] == 'one' and response.json()['role'] == 'OPERATOR'
+    assert response.json()['csrf_token']
+    cookie = response.headers['set-cookie']
+    assert 'Max-Age=1800' in cookie and 'HttpOnly' in cookie and 'Path=/api/v1' in cookie
+    assert demo.get('/api/v1/auth/session').json()['features']['demo'] is True
+    reset_at = datetime.fromisoformat(demo.get('/api/v1/demo').json()['reset_at'].replace('Z', '+00:00'))
+    assert abs(reset_at - (datetime.now(timezone.utc) + timedelta(seconds=1800))) < timedelta(seconds=30)
+    # 두 번째 방문자는 창을 다시 열지 않는다 (마지막 초기화 뒤 첫 시작에서 잰다)
+    start(demo)
+    assert demo.get('/api/v1/demo').json()['reset_at'] == reset_at.isoformat().replace('+00:00', 'Z')
+
+
+def test_session_rate_limit(demo):
+    for _ in range(3):
+        start(demo)
+    assert demo.post('/api/v1/demo/session').status_code == 429
+
+
+def test_admin_account_is_never_the_demo_account(seeded, tmp_path):
+    app = create_app(Settings(seeded['urls']['app'], seeded['org'], demo_mode=True, demo_username='admin',
+                              demo_state_file=str(tmp_path / 's.json')))
+    with TestClient(app, base_url='https://testserver') as http:
+        assert http.post('/api/v1/demo/session').status_code == 503
+    app.state.engine.dispose()
+
+
+SAMPLES = [
+    ('POST', '/api/v1/auth/login'), ('POST', '/api/v1/auth/refresh'),
+    ('POST', '/api/v1/robots'), ('DELETE', '/api/v1/robots/r1'),
+    ('POST', '/api/v1/robots/r1/agent-token'), ('POST', '/api/v1/robots/r1/connection'),
+    ('DELETE', '/api/v1/robots/r1/connection'), ('POST', '/api/v1/robots/r1/restore'),
+    ('POST', '/api/v1/robots/r1/phone-pass'), ('POST', '/api/v1/robots/r1/phone-state'),
+    ('POST', '/api/v1/robots/r1/records/mark-now'), ('POST', '/api/v1/robots/r1/external-camera/start'),
+    ('POST', '/api/v1/robots/r1/slam/start'), ('POST', '/api/v1/pairing/start'), ('GET', '/api/v1/pairing/wifi-networks'),
+    ('GET', '/api/v1/system/apps/agent'), ('GET', '/api/v1/robot-installer/info'),
+    ('POST', '/api/v1/uploads'), ('POST', '/api/v1/floors/f1/map-versions'), ('POST', '/api/v1/floors/f1/voxel-maps'),
+    ('PUT', '/api/v1/map-versions/v1/model'), ('PATCH', '/api/v1/map-versions/v1/meta'),
+    ('PATCH', '/api/v1/me'), ('POST', '/api/v1/me/password'),
+    ('POST', '/api/v1/users'), ('PATCH', '/api/v1/users/u1'), ('DELETE', '/api/v1/users/u1/sessions/s1'),
+    ('PATCH', '/api/v1/org/settings'), ('POST', '/api/v1/push/subscribe'), ('DELETE', '/api/v1/push/subscribe'),
+]
+
+
+def test_every_blocked_rule_has_a_sample():
+    import re
+    for methods, pattern in BLOCKED:
+        assert any((methods is None or m in methods) and re.fullmatch('/api/v1' + pattern + '/?', p) for m, p in SAMPLES), pattern
+
+
+@pytest.mark.parametrize('method,path', SAMPLES)
+def test_blocked_paths_are_403_even_with_a_session(demo, method, path):
+    start(demo)
+    response = demo.request(method, path, json={})
+    assert response.status_code == 403
+    assert response.json()['error']['code'] == 'DEMO_BLOCKED'
+
+
+def test_reads_and_demo_writes_stay_open(demo):
+    start(demo)
+    assert not blocked('GET', '/api/v1/robots') and not blocked('POST', '/api/v1/robots/r1/stop')
+    assert not blocked('GET', '/api/v1/me') and not blocked('POST', '/api/v1/auth/logout')
+    assert demo.get('/api/v1/robots').status_code == 200
+    assert demo.get('/api/v1/me').status_code == 200
+
+
+def test_real_robot_agent_is_refused_sim_agent_is_not(demo, seeded):
+    from apps.server.fh_server.security import digest
+    rt = demo.app.state.realtime
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        for key in ('theirs', 'foreign'):
+            db.get(Robot, seeded['robots'][key]).agent_token_hash = digest('fake-other-' + key)
+        db.commit()
+    with pytest.raises(rt.api_error) as error:
+        rt.agent_auth({'authorization': 'Bearer fake-agent-token'})
+    assert error.value.code == 'DEMO_SIM_ONLY'
+    with DBSession(engine) as db:
+        db.get(Robot, seeded['robots']['mine']).simulation = True
+        db.commit()
+    engine.dispose()
+    assert rt.agent_auth({'authorization': 'Bearer fake-agent-token'}) == (str(seeded['robots']['mine']), True)
