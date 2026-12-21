@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type DependencyList, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type DependencyList, type FormEvent, type ReactNode } from 'react';
 import type { BusyHour, Event as FhEvent, OrgSettingsPatch } from '../../../contracts/ts';
 import { ApiFail, api, notBuilt, type OrgNet, type SiteNetwork } from '../api';
 import type { AppDownload, SystemInfo } from '../../../contracts/ts';
@@ -270,6 +270,22 @@ const DAYS: [BusyHour['day'], string][] = [['mon', '월'], ['tue', '화'], ['wed
 const H0 = 6, H1 = 24, PX_H = 1400 / (H1 - H0);
 /** 혼잡 칸 이름 폭 어림(12.5 px 굵은 한글 한 자 ≈ 13 px · 칸 안 여백 8 px 둘) */
 export const crowdLabelW = (s: string) => [...s].reduce((n, ch) => n + (/[가-힣]/.test(ch) ? 13 : 7.5), 0) + 16;
+/** 칸보다 긴 이름을 쓸 자리(한 요일 · px): 오른쪽 → 왼쪽 → 아래 → 위 가운데 다른 칸 · 먼저 쓴 이름과 겹치지 않는 첫 자리. in = 칸 안에 들어감.
+ *  오른쪽만 보면 붙은 칸 위에 이름이 겹쳤다(06:30 아침 교대 · 07:00 출근 집중, 12/21) */
+export type CrowdSpot = { at: 'in' | 'right' | 'left' | 'below' | 'above'; x: number };
+export function crowdSpots(cells: { l: number; w: number; need: number }[], width = 1400): CrowdSpot[] {
+  const used: [string, number, number][] = [], hit = (a: number, b: number, c: number, d: number) => a < d && b > c;
+  return cells.map(({ l, w, need }, i) => {
+    if (w >= need) return { at: 'in', x: l };
+    const free = (a: number) => a >= 0 && a + need <= width && !cells.some((o, k) => k !== i && hit(a, a + need, o.l, o.l + o.w));
+    const mid = Math.max(0, Math.min(width - need, l + w / 2 - need / 2));
+    const all: [CrowdSpot['at'], number, boolean][] = [['right', l + w + 6, free(l + w + 6)], ['left', l - 6 - need, free(l - 6 - need)], ['below', mid, true], ['above', mid, true]];
+    const line = (at: string) => at === 'left' || at === 'right' ? 'row' : at;
+    const [at, x] = all.find(([k, a, ok]) => ok && !used.some(([u, c, d]) => u === line(k) && hit(a, a + need, c, d))) ?? all[2];
+    used.push([line(at), x, x + need]);
+    return { at, x };
+  });
+}
 /** 혼잡 시간 기본 이름(서버 shift.py 정본 busy_hours): 사용자가 넣은 이름이 아니라 영어 판에서 사전으로 바꿈. 다른 이름은 사용자 글이라 translate="no"(FIX-LIST 다듬기 38) */
 export const BUSY_DEFAULT = ['아침 교대', '출근 집중', '점심 집중', '저녁 교대'];
 const busyLab = (label: string) => BUSY_DEFAULT.includes(label) ? <span>{label}</span> : <span translate="no">{label}</span>;
@@ -323,17 +339,25 @@ export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cance
       onClick={() => list ? edit(null) : setWhy(NO_CROWD)}><svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}}><path d="M5 12h14" /><path d="M12 5v14" /></svg>시간 추가</button></span></div>
     {!mobile && <div style={{position:"relative",height:"22px",marginBottom:"8px"}}>{Array.from({ length: (H1 - H0) / 2 + 1 }, (_, i) => <span key={i} style={{position:"absolute",left:`${48 + i * 2 * PX_H}px`,transform:"translateX(-50%)",fontSize:"12.5px",fontWeight:600,color:"#9aa19d"}}>{two(H0 + i * 2)}:00</span>)}</div>}
     {!mobile && DAYS.map(([d, name]) => <div key={d} className="row" style={{gap:"20px",marginBottom:"10px"}}><span style={{width:"28px",fontSize:"15px",fontWeight:800}}>{name}</span>
-      <div className="tl2" style={{width:"1400px"}}>{(list ?? []).filter((x) => x.day === d).map((x) => {
-        const a = Math.max(H0, hours(x.start)), b = Math.min(H1, hours(x.end)), l = (a - H0) * PX_H, w = (b - a) * PX_H, canEdit = admin && hours(x.start) >= H0 && hours(x.end) <= H1;
-        // C6(팀장 12/02 14:30 · 12/03 그림 「아…」 「저…」): 칸이 이름보다 좁으면 이름을 칸 밖 옆에 다 씀(줄임표 없음 · 끝 쪽이면 왼쪽)
-        const shown = lang === 'en' && BUSY_DEFAULT.includes(x.label) ? en(x.label) ?? x.label : x.label;   // 칸 넓이는 보이는 글로 잼
-        const out = w < crowdLabelW(shown), left = l + w + 6 + crowdLabelW(shown) > 1400;
+      <div className="tl2" style={{width:"1400px"}}>{(() => {
+        const cells = (list ?? []).filter((x) => x.day === d).map((x) => {
+          const a = Math.max(H0, hours(x.start)), b = Math.min(H1, hours(x.end));
+          const shown = lang === 'en' && BUSY_DEFAULT.includes(x.label) ? en(x.label) ?? x.label : x.label;   // 칸 넓이는 보이는 글로 잼
+          return { x, l: (a - H0) * PX_H, w: (b - a) * PX_H, need: crowdLabelW(shown) };
+        }).filter((c) => c.w > 0), spots = crowdSpots(cells);
+        return cells.map(({ x, l, w, need }, i) => {
+        const canEdit = admin && hours(x.start) >= H0 && hours(x.end) <= H1;
+        // C6(팀장 12/02 14:30 · 12/03 그림 「아…」 「저…」): 칸이 이름보다 좁으면 이름을 칸 밖에 다 씀(줄임표 없음 · 자리는 crowdSpots)
+        const { at, x: sx } = spots[i], out = at !== 'in';
+        const pos: CSSProperties = at === 'left' ? { right: `${1400 - l + 6}px` } : at === 'right' ? { left: `${l + w + 6}px` }
+          : { left: `${sx}px`, width: `${need}px`, justifyContent: 'center', lineHeight: '14px', ...(at === 'below' ? { top: 'calc(100% - 5px)', bottom: 'auto' } : { top: 'auto', bottom: 'calc(100% - 5px)' }) };
         const lab = busyLab(x.label), key = `${x.start}-${x.end}-${x.label}`;
-        return b > a && <Fragment key={key}><b style={{left:`${l}px`,width:`${w}px`}} title={`${x.start} ~ ${x.end}`} data-crowd-out={out || undefined}>
+        return <Fragment key={key}><b style={{left:`${l}px`,width:`${w}px`}} title={`${x.start} ~ ${x.end}`} data-crowd-out={out || undefined}>
           {canEdit ? <button className="st-crowd-edit" type="button" aria-label={`${x.label} 고치기`} disabled={org.busy} onClick={() => edit(x)}>{out ? null : lab}</button> : out ? null : lab}</b>
-          {out && (canEdit ? <button type="button" className="st-crowd-lab" style={left ? { right: `${1400 - l + 6}px` } : { left: `${l + w + 6}px` }} tabIndex={-1} aria-hidden="true" disabled={org.busy} onClick={() => edit(x)} data-crowd-lab>{lab}</button>
-            : <span className="st-crowd-lab" style={left ? { right: `${1400 - l + 6}px` } : { left: `${l + w + 6}px` }} data-crowd-lab>{lab}</span>)}</Fragment>;
-      })}</div></div>)}
+          {out && (canEdit ? <button type="button" className="st-crowd-lab" style={pos} tabIndex={-1} aria-hidden="true" disabled={org.busy} onClick={() => edit(x)} data-crowd-lab={at}>{lab}</button>
+            : <span className="st-crowd-lab" style={pos} data-crowd-lab={at}>{lab}</span>)}</Fragment>;
+        });
+      })()}</div></div>)}
     {scheduleRows.length > 0 && <ul className="st-crowd-rows">
       {scheduleRows.map((entry) => <li className="rw" key={`${entry.day}-${entry.start}-${entry.end}-${entry.label}`} data-busy>
         <span>{DAYS.find(([day]) => day === entry.day)?.[1]}{' '}{entry.start} ~ {entry.end}</span>{' '}
