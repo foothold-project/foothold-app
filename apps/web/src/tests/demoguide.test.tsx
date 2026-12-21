@@ -32,7 +32,7 @@ it('inside: 가리킨 요소 안의 빈 칸에 놓는다', () => {
 it('데모 시작 설명과 영상 링크는 PC · 폰이 같다', () => {
   for (const phone of [false, true]) {
     const html = renderToStaticMarkup(<DemoStart phone={phone} />);
-    expect(html).toContain('실제 로봇에는 연결하지 않습니다.'); expect(html).toContain('href="/video/"');
+    expect(html).toContain('실제 로봇에는 연결하지 않습니다.'); expect(html).toContain('href="https://foothold-project.vercel.app/hiring-demo#/video"');
   }
 });
 

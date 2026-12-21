@@ -26,12 +26,12 @@ describe('데모 묶음은 운영 코드 경로를 들여오지 않는다', () =
       expect(text, f).not.toMatch(/\bfetch\s*\(|XMLHttpRequest|new\s+WebSocket|EventSource|sendBeacon|document\.cookie|localStorage|indexedDB|serviceWorker|postMessage/);
     }
   });
-  it('주소는 공개 저장소(github.com) 링크만 품는다', () => {
+  it('주소는 공개 저장소(github.com)와 공개 데모 링크만 품는다', () => {
     const urls = code.flatMap(({ text }) => [...text.matchAll(/https?:\/\/[^\s'"`)]+/g)].map((m) => new URL(m[0]).host));
-    expect(new Set(urls)).toEqual(new Set(['github.com']));
+    expect(new Set(urls)).toEqual(new Set(['github.com', 'demo.foothold-project.dev']));
   });
   it('운영 주소 · 포트 · 사설 IP 를 품지 않는다', () => {
-    for (const { f, text } of src) expect(text, f).not.toMatch(/foothold-project\.dev|:8830|:8840|:18810|192\.168\.|10\.\d+\.\d+\.\d+|100\.\d+\.\d+\.\d+/);
+    for (const { f, text } of src) expect(text, f).not.toMatch(/(?<!https:\/\/demo\.)foothold-project\.dev|:8830|:8840|:18810|192\.168\.|10\.\d+\.\d+\.\d+|100\.\d+\.\d+\.\d+/);
   });
 });
 

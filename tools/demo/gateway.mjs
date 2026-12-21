@@ -82,7 +82,7 @@ const waitPage = (why) => `<!doctype html><html lang="ko"><head><meta charset="u
 <body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#000;color:#fff;font:16px/1.6 system-ui,sans-serif">
 <main style="max-width:520px;padding:24px;text-align:center"><h1 style="font-size:22px">다시 준비하는 중입니다</h1>
 <p style="color:rgba(255,255,255,.7)">${why} 잠시 뒤 이 쪽이 저절로 다시 열립니다.</p>
-<p><a href="/video/" style="color:#fff">영상으로 보기</a></p></main></body></html>`;
+<p><a href="https://foothold-project.vercel.app/hiring-demo#/video" style="color:#fff">영상으로 보기</a></p></main></body></html>`;
 
 function sendFile(res, file, inject) {
   const type = TYPES[extname(file)] || 'application/octet-stream';

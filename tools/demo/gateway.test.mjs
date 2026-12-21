@@ -76,6 +76,6 @@ test('늦은 답 한 번은 503 이 아니다. 서버가 없어지면 503, 이�
   assert.doesNotMatch(existsSync(join(ROOT, 'calls')) ? readFileSync(join(ROOT, 'calls'), 'utf8') : '', /reset/, '늦은 답을 「방문 없음」 으로 보고 되돌리지 않는다');
   api.close(); api.closeAllConnections();
   assert.ok(await until(async () => (await ask('/api/v1/me')).status === 503, 8000));
-  const page = await ask('/'); assert.equal(page.status, 503); assert.match(page.body, /영상으로 보기/);
+  const page = await ask('/'); assert.equal(page.status, 503); assert.match(page.body, /foothold-project\.vercel\.app\/hiring-demo#\/video"[^>]*>영상으로 보기/);
   assert.ok(await until(() => /reset/.test(readFileSync(join(ROOT, 'calls'), 'utf8')), 20_000));
 });

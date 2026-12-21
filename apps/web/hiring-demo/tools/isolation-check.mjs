@@ -31,7 +31,7 @@ try {
   const shot = (n) => v.shot(join(out, n));
   await v.goto(base); await shot('01-home-desktop.png');
   const liveHref = await v.evaluate('document.querySelector("[data-cta=try]").getAttribute("href")');
-  check('첫 화면: 「채용 데모 체험」 은 같은 출처 / 로 (게이트웨이의 데모 앱)', liveHref === '/', liveHref);
+  check('첫 화면: 「채용 데모 체험」 은 공개 데모 주소로', liveHref === 'https://demo.foothold-project.dev', liveHref);
   await v.click('[data-cta="video"]'); await v.sleep(800); await shot('02-video-desktop.png');
   const bandAll = await v.evaluate('document.querySelectorAll("[data-mock-band]").length');
   check('데스크톱: 띠 「모의 기체 · 실제 로봇 미연결」 하나', bandAll === 1, { bandAll });
@@ -94,7 +94,7 @@ try {
 
   // 묶음 글자 검사: 운영 주소 · 네트워크 API 가 빌드 결과에 없는지
   const { readdir } = await import('node:fs/promises');
-  const js = (await Promise.all((await readdir(join(root, 'assets'))).filter((n) => n.endsWith('.js')).map((n) => readFile(join(root, 'assets', n), 'utf8')))).join('\n');
+  const js = (await Promise.all((await readdir(join(root, 'assets'))).filter((n) => n.endsWith('.js')).map((n) => readFile(join(root, 'assets', n), 'utf8')))).join('\n').replaceAll('https://demo.foothold-project.dev', '');   // 공개 데모 링크는 뺀다
   const hits = Object.fromEntries(['foothold-project.dev', 'fetch(', 'XMLHttpRequest', 'new WebSocket', 'EventSource', '/api/', 'localStorage', 'document.cookie', '8830'].map((k) => [k, js.split(k).length - 1]));
   check('빌드 묶음: 운영 주소 · 네트워크 API 글자 0', Object.values(hits).every((n) => n === 0), hits);
 
