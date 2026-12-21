@@ -771,7 +771,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         chip={<BarChip robot={tab === 'fleet' ? robot ?? null : null} me={user.id} driving={chipPool(pool).filter((r) => r.holder?.driving === true).map((r) => r.name)} held={chipPool(pool).filter((r) => r.holder?.driving !== true).map((r) => r.name)}
           cut={chipCut(chipPool(pool).map((r) => rt.get(r.id).state?.connection ?? null), rt.link().at)} />}
         menu={<>{logout && <button type="button" className="btn" onClick={logout}>로그아웃</button>}<ThemeNav /></>} />
-      <Guard quiet><DemoChrome phone={false} /></Guard>   {/* 채용 데모 서버만 (features.demo) · 운영은 그리지 않음 */}
+      {/* 채용 데모 서버만 (features.demo) · 운영은 그리지 않음. 주석을 같은 줄에 두면 사이 공백이 글자 마디로 남는다 */}
+      <Guard quiet><DemoChrome phone={false} /></Guard>
       {/* 정지 고르기: 제 겹(.ap-pick)만 알림 위로. 화면 겹(.ap-in · 옛 탭 .old 는 불투명 본문)은 올리지 않음(Codex a58b14f9 P2) · 머리줄 바로 뒤(본문보다 앞 · 읽는 차례 · Codex P2) */}
       {pickEl && <div className={`fh ap-in ap-pick${light ? ' light' : ''}`}>{pickEl}</div>}
       {proto5 ? <><Guard key="u5"><Control5 {...ctx!} stop={stopOne} mayStop={(id) => stops.some((r) => r.id === id)} /></Guard>
@@ -859,7 +860,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     <Guard quiet><GiveWin robots={robots} /></Guard>
     <Guard quiet><DurationWin robots={borrow ? [borrow] : pool} /></Guard>
     {!phone && !inApp() && <Guard quiet><SimWindow /></Guard>}
-    {phone && <Guard quiet><DemoChrome phone /></Guard>}   {/* 채용 데모 서버만 (features.demo) */}
+    {/* 채용 데모 서버만 (features.demo) */}
+    {phone && <Guard quiet><DemoChrome phone /></Guard>}
   </div></DemoIncidents.Provider>;
 }
 

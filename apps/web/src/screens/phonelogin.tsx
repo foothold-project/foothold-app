@@ -45,7 +45,8 @@ export function PhoneLogin({ msg, bad, tick, busy, note, light, submit, done, re
       </div>
       <button type="submit" className="prim" style={{ marginTop: '15px' }} id="go-login" disabled={busy}>{busy ? '로그인 중' : '로그인'}</button>
       <button ref={link} type="button" className="link u13-pw" id="go-pw" data-pw-link aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>비밀번호 바꾸기</button>
-      {demoMarker() && <DemoStart phone />}   {/* 채용 데모 게이트웨이가 넣은 표지가 있을 때만 · 운영 화면은 그대로 */}
+      {/* 채용 데모 게이트웨이가 넣은 표지가 있을 때만 · 운영 화면은 그대로 */}
+      {demoMarker() && <DemoStart phone />}
     </form>
     {changed && !msg && <p className="msg ok" role="status" data-pw-changed style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', top: '10px', zIndex: 3, whiteSpace: 'nowrap',
       ...(light ? {} : { color: '#8af5cd', backgroundColor: '#172d29' }) }}>

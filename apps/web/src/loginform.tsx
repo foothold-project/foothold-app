@@ -111,6 +111,7 @@ export function LoginFields({ msg, bad, tick, busy, note }: { msg?: string; bad:
         </button>
       </span></label>
     <button type="submit" className="btn pri" disabled={busy}>{busy ? '로그인 중' : '로그인'}</button>
-    {demoMarker() && <DemoStart />}   {/* 채용 데모 게이트웨이가 넣은 표지가 있을 때만 · 운영 화면은 그대로 */}
+    {/* 채용 데모 게이트웨이가 넣은 표지가 있을 때만 · 운영 화면은 그대로 */}
+    {demoMarker() && <DemoStart />}
   </>;
 }
