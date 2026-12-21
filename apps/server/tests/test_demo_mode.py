@@ -37,6 +37,12 @@ def test_off_is_production_unchanged(client):
     features = client.get('/api/v1/auth/session').json()['features']
     assert 'demo' not in features
     assert not any(getattr(r, 'path', '').startswith('/api/v1/demo') for r in client.app.routes)
+    # 조종권 · 일정기 · 실시간 층의 메서드를 하나도 감싸지 않는다 (감싸면 인스턴스에 이름이 생긴다)
+    state = client.app.state
+    assert not hasattr(state, 'demo_shared') and not hasattr(state, 'demo_window')
+    assert not {'take', 'unlock', 'stop', 'preempt'} & set(vars(state.realtime.arbiter))
+    assert not {'tick', 'unready', 'latch_kind'} & set(vars(state.scheduler))
+    assert not {'send_action', 'send_posture', 'send_goal', 'send_gait', 'send_run'} & set(vars(state.realtime))
 
 
 def test_one_button_session_is_thirty_minutes_and_starts_the_window(demo):
@@ -243,3 +249,134 @@ def test_tour_keeps_going_across_seven_in_the_morning(client, seeded):
     tour.plan(rid, at, True)
     assert [c['slot_id'] for c in claim_due(factory, seeded['org'], at)] == [slot(second).id]
     engine.dispose()
+
+
+class SharedRig:
+    """진짜 조종권 규칙 (Arbiter) 위의 데모 규칙. 시각은 손으로 넘긴다."""
+
+    def __init__(self):
+        from types import SimpleNamespace
+        from apps.server.fh_server.demo_mode import Shared
+        from apps.server.fh_server.leases import Actor, Arbiter
+        self.at, self.sent = 1000.0, []
+        self.rt = SimpleNamespace(arbiter=Arbiter(lambda: self.at), clock=lambda: self.at, screens={}, agents={}, goals={}, scheduled_runs={},
+                                  apply=self.sent.extend, **{n: (lambda rid, *a, **k: None) for n in
+                                  ('send_action', 'send_posture', 'send_goal', 'send_gait', 'send_run')})
+        from apps.server.fh_server.scheduler import Scheduler
+        self.sched = SimpleNamespace(rt=self.rt, unready=lambda rid, preempt=False: None,
+                                     user_holds=lambda rid: self.rt.arbiter.robot(rid).holder is not None)
+        self.sched.latch_kind = lambda rid, peer: Scheduler.latch_kind(self.sched, rid, peer)
+        self.shared = Shared(self.sched)
+        self.one, self.two = Actor('demo', 's1', 'c1'), Actor('demo', 's2', 'c2')
+        self.one_tab2 = Actor('demo', 's1', 'c1b')
+        self.rt.screens.update(c1=1, c2=2, c1b=3)
+
+    def drive(self, actor, **kw):
+        a = self.rt.arbiter
+        a.take('r', actor, owner=True, **kw)
+        a.state('r', False, [0, 0, 0], 1, stop_ref=a.robot('r').stop_ref)
+        assert a.robot('r').holder.actor == actor
+
+    def later(self, seconds):
+        """0.5 초마다 화면 심장 박동 (0 입력) 이 오는 채로 흐른다."""
+        h = self.rt.arbiter.robot('r').holder
+        for _ in range(int(seconds * 2)):
+            self.at += .5
+            if h is not None and h.actor and h.actor.connection in self.rt.screens and self.rt.arbiter.robot('r').holder is h:
+                h.heartbeat = self.at
+            self.shared.tick()
+
+
+def test_another_visitor_cannot_take_control_but_the_same_visitor_can():
+    from apps.server.fh_server.leases import LeaseError
+    rig = SharedRig()
+    rig.drive(rig.one)
+    for handover in (False, True):   # 화면의 가져오기 (handover) 를 직접 보내도 거절
+        with pytest.raises(LeaseError) as error:
+            rig.rt.arbiter.take('r', rig.two, owner=True, handover=handover)
+        assert (error.value.code, error.value.message) == ('LEASE_HELD', '다른 방문자가 조종하고 있습니다.')
+        assert error.value.detail['other_visitor'] is True and 'same_user' not in error.value.detail
+    assert rig.rt.arbiter.robot('r').holder.actor == rig.one and rig.sent == []
+    assert rig.sched.unready('r', preempt=True) == ('SKIPPED', 'LEASE_HELD')   # 다른 방문자가 넣은 일정 칸도 끊지 못한다
+    rig.drive(rig.one_tab2, handover=True)   # 같은 방문자의 다른 탭은 운영과 같다
+
+
+def test_a_resumed_mission_can_still_be_paused_from_the_screen():
+    from apps.server.fh_server.leases import Holder
+    rig = SharedRig()
+    rig.rt.arbiter.robot('r').holder = Holder(None, 'run-lease', 0, 0, 'RUN')
+    rig.rt.scheduled_runs['r'] = {'run_id': 'run-1', 'slot_id': 's', 'preempt': True}   # scheduler.relink 가 적는 모양
+    rig.shared.tick()
+    assert rig.rt.scheduled_runs['r']['lease_id'] == 'run-lease'
+
+
+def test_control_frees_when_the_visitor_leaves_or_gives_no_input_for_two_minutes():
+    rig = SharedRig()
+    rig.drive(rig.one)
+    del rig.rt.screens['c1']
+    rig.later(rig.shared.GONE_S - 1)
+    assert rig.rt.arbiter.robot('r').holder.actor == rig.one   # 새로 고침이면 이 안에 다시 붙는다
+    rig.later(2)
+    assert rig.rt.arbiter.robot('r').holder is None
+    rig.drive(rig.two)
+    rig.later(100)
+    rig.rt.arbiter.robot('r').holder.last_drive = rig.at   # 걷기 입력
+    rig.later(100)
+    rig.rt.send_posture('r', rig.two, None)   # 자세 단추도 입력이다
+    rig.later(119)
+    assert rig.rt.arbiter.robot('r').holder.actor == rig.two
+    rig.sent.clear()
+    rig.later(2)
+    assert rig.rt.arbiter.robot('r').holder is None
+    assert [e.body['cause'] for e in rig.sent if e.target == 'c2' and e.body.get('cause')] == ['lease_period_end']
+    rig.drive(rig.one_tab2)
+
+
+def test_a_persons_stop_releases_after_two_minutes_without_control_in_the_demo_only():
+    import asyncio
+    from types import SimpleNamespace
+    rig = SharedRig()
+    a, r = rig.rt.arbiter, rig.rt.arbiter.robot('r')
+    peer = SimpleNamespace(simulation=True, closing=False, state={'latched': True, 'latch_reason': 'USER_STOP',
+                           'reported_run': {'run_id': 'run-1', 'status': 'PAUSED'}})
+    rig.rt.agents['r'] = peer
+    rig.shared.scheduled = lambda rid, run_id: True
+    kind = lambda: rig.sched.latch_kind('r', peer)   # noqa: E731
+
+    def later(seconds):
+        for _ in range(int(seconds)):
+            rig.at += 1
+            rig.shared.tick()
+            asyncio.run(rig.shared.release_stops())
+
+    def stop(gen):
+        a.stop('r', rig.two)
+        a.state('r', True, [0, 0, 0], gen, stop_ref=r.stop_ref)
+
+    stop(5)
+    later(119)
+    assert kind() == 'USER' and r.user_stop and 'relinked_runs' not in rig.rt.__dict__
+    stop(6)   # 다시 누르면 처음부터 다시 잰다
+    later(119)
+    assert kind() == 'USER'
+    later(2)
+    assert kind() == 'AUTO' and rig.rt.relinked_runs['r'][0] == 'run-1' and r.transfer is not None   # 일정기가 풀고 이어 간다
+    r.transfer = None
+    stop(7)   # 푸는 도중 누른 정지가 이긴다
+    assert kind() == 'USER' and r.user_stop_release_gen is None
+    peer.state['robot_info'] = {'fallen': True}   # 넘어진 로봇은 풀지 않는다
+    later(300)
+    assert kind() == 'USER'
+    peer.state['robot_info'] = {}
+    peer.simulation = False   # 실기는 풀지 않는다
+    later(300)
+    assert kind() == 'USER'
+    peer.simulation = True
+    rig.drive(rig.one)   # 누가 쥐고 있는 동안은 그 방문자의 것이다
+    r.user_stop = True
+    later(60)
+    assert kind() == 'USER'
+    a.state('r', False, [0, 0, 0], 8, stop_ref=r.stop_ref)
+    peer.state.update(latched=False, latch_reason=None)
+    later(1)
+    assert 'r' not in rig.shared.stopped and 'r' not in rig.shared.releasing

@@ -153,3 +153,21 @@ describe('넘겨받기 · 되는 쪽', () => {
     for (const t of [...Object.values(HANDOVER_ASK), ...Object.values(HANDED), '가져오기']) expect(en(t)).not.toBe(t);
   });
 });
+
+describe('채용 데모: 다른 방문자가 쥔 로봇 (서버 detail.other_visitor)', () => {
+  const visitor = { ok: false, error: { code: 'LEASE_HELD', message: '다른 방문자가 조종하고 있습니다.', detail: { client_kind: 'web', other_visitor: true } } };
+  it('PC · 폰: 알리기만 하고 가져오기를 보내지 않는다 · 조종권이 비면 창이 스스로 닫힌다', () => {
+    for (const small of [false, true]) {
+      if (small) { act(() => root?.unmount()); box.remove(); phone(); } else { mount('u-park', ON(), false, '#/fleet'); serve('r7'); }
+      reply = (m) => (m.t === 'lease.take' ? visitor : { ok: true });
+      act(() => rt.take('r7', true, 'u-park'));
+      expect(dlg()?.textContent).toContain('다른 방문자가 조종하고 있습니다');
+      expect($('[data-handover-btn="take"]')).toBeNull();
+      act(() => { w.recv(kindLease(PARK, null, 'web')); });
+      expect(dlg()).not.toBeNull();
+      act(() => { w.recv(kindLease(null, null)); });
+      expect(dlg()).toBeNull();
+      expect(takes().filter((m) => m.handover)).toHaveLength(0);
+    }
+  });
+});

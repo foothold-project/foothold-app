@@ -7,7 +7,7 @@ import type { Device } from '../../../contracts/ts';
 import { ASK_APPROVAL, DURATIONS, DURATION_NAME, HANDOVER_ASK, approvalRoute, chiefAsk, durTail, rt, useLive, useRt, type Link, type Live } from '../rt';
 import { REPORT_STALE_MS } from '../go2model';
 import { ROLE_NAME, type Role } from '../fake';
-import { GivePick, HandoverAsk, TakeoverAsk as PhoneAsk } from '../screens/takeover';
+import { GivePick, HandoverAsk, TakeoverAsk as PhoneAsk, VisitorDriving } from '../screens/takeover';
 import './u11.css';
 
 const I = (w: number, d: ReactNode) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${w}px`, height: `${w}px` }}>{d}</svg>;
@@ -62,6 +62,7 @@ export function HandoverWin({ robots, me }: { robots: readonly { id: string }[];
   useRt();
   const r = robots.find((x) => !!rt.get(x.id).handover), h = r && rt.get(r.id).handover;
   if (!r || !h) return null;
+  if (h.visitor) return <VisitorDriving close={() => rt.keepOther(r.id)} />;
   return <HandoverAsk text={HANDOVER_ASK[h.kind]} take={() => rt.handover(r.id, me)} cancel={() => rt.keepOther(r.id)} />;
 }
 

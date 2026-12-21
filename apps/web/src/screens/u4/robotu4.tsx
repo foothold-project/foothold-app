@@ -8,7 +8,7 @@ import { EN_ACTION } from '../../lang.en';
 import { RobotDemoIncident } from '../../demoIncidents';
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as KEv, type PointerEvent as PEv, type ReactElement, type ReactNode } from 'react';
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
-import { api, fallbackText, voiceFeature } from '../../api';
+import { api, demoFeature, fallbackText, voiceFeature } from '../../api';
 import { VOICE_NO_SERVER, useVoice, useVoicePref } from '../../voice';
 import { RobotWakeSwitch, VoiceModal } from '../voice-guide';
 import { keptMission } from '../keep';
@@ -131,8 +131,10 @@ export const minutesLeft = (b: unknown) => { const m = (b as { minutes_left?: un
 /** 조종 단추 글: 내 조종권 = 「조종 중」(리모컨 우선이어도 조종권은 내 것) · 그 밖 = 「조종 시작」.
  *  D11 한 규칙(lead 16:00): 조종권 일(요청 · 요청 취소 · 회수 · 돌려주기)은 서버 lease_actions 를 따르는 조종권 단추 하나에만 — 조종 단추는 조종만 */
 /** 조종 단추 이름: 쥐고 있으면 누르면 끝나는 일 그대로(팀장 · mai 11/30 01:38 「조종 중」 이 상태처럼 보임). 영어는 사전 End control */
-export const driveLabel = (o: { mine: boolean; other?: boolean }) => (o.mine ? '조종 끝내기' : o.other ? TAKE_BACK : '조종 시작');
+export const driveLabel = (o: { mine: boolean; other?: boolean }) => (o.mine ? '조종 끝내기' : o.other && !demoFeature.get() ? TAKE_BACK : '조종 시작');
 /** 같은 계정의 다른 화면(다른 탭 · 기기)이 조종권을 쥠(팀장 12/06 19:57): 3D 섬 · 조종 단추 · 목록이 한 말 */
+/** 채용 데모는 방문자가 모두 같은 계정이라 이 화면이 쥐지 않은 「나」 는 다른 방문자다 */
+const otherScreen = (short = false) => (demoFeature.get() ? (short ? '다른 방문자' : '다른 방문자가 조종 중') : short ? OTHER_SCREEN_SHORT : OTHER_SCREEN);
 export const OTHER_SCREEN = '다른 화면에서 조종 중', TAKE_BACK = '가져오기', OTHER_SCREEN_SHORT = '다른 화면';   // W133 결정 (나)(mai 03:56): 이름은 「조종 시작 / 조종 끝내기」 하나(폰 · 스캔 · 안내 글과 같게) · 쥐면 같은 자리
 export { BarChip, barChipText } from './barchip';   // 머리줄 칩은 barchip.tsx(11-29: 관제 묶음이 로봇 탭 없이 쓰게)
 
@@ -161,7 +163,7 @@ export function railLine(x: Robot, me: string, demo = false, word?: string | nul
   // 서버 실시간 끊김 · 첫 연결 중(W157 · 12-07 00:50): 끊김 글은 섬 「서버 연결 끊김 · 다시 연결 중」 한 곳 · 줄은 종류 · 「연결 중」 만(마지막 상태를 모름)
   if (x.unknown === 'link' || (x.unknown && rt.link().at === 'connecting')) return `${kind} · 연결 중`;
   const meHere = (u: { id: string | null } | null) => !!u && u.id === me && !!live.lease;   // 같은 계정이어도 이 화면이 쥔 것만 「나」 · 다른 화면이면 「다른 화면」(팀장 12/06 19:57)
-  const meName = (u: { id: string | null; name?: string } | null) => (meHere(u) ? '나' : u?.id === me ? OTHER_SCREEN_SHORT : u?.name || '');
+  const meName = (u: { id: string | null; name?: string } | null) => (meHere(u) ? '나' : u?.id === me ? otherScreen(true) : u?.name || '');
   const who = h?.type === 'USER' ? meName(h) : '';
   if (word) {
     const note = h?.type === 'USER' && word !== '조종 중' ? (x.holder?.driving === true ? '조종 중' : '조종권') : '';   // 조종 중 = 서버 lease.driving(입력 2 초 안 · 팀장 01:4x) · 내 조종권도 같은 기준(Codex UI3 2)
@@ -1671,7 +1673,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 화면 가득은 보던 시점(앞 · 뒤) 그대로 확대만 하고 돌아와도 그 시점(팀장 12/07 02:10 「카메라 그대로 확대만」 · 옛 뒤 2 m 전환 뺌)
   const soc = cut || (s && !online) ? null : s?.battery?.soc ?? (sim ? null : r.battery);   // W121: 끊기면(서버 끊김 · 로봇 state 가 OFFLINE) 마지막 값 대신 「없음」 · 첫 state 전은 목록 값 그대로
   const hotJ = temps && temps.hot >= 0 ? temps.joints[temps.hot] : null;
-  const holder = holderOf(r), who = /* 실시간 lease 를 받았으면 그 값(null 포함 · 낡은 목록 RUN 을 쓰지 않음 · A3 22:50) */ holder?.type === 'USER' ? (holder.id === c.user.id ? (mine ? '나' : OTHER_SCREEN_SHORT) : holder.name || NONE) : EMPTY;
+  const holder = holderOf(r), who = /* 실시간 lease 를 받았으면 그 값(null 포함 · 낡은 목록 RUN 을 쓰지 않음 · A3 22:50) */ holder?.type === 'USER' ? (holder.id === c.user.id ? (mine ? '나' : otherScreen(true)) : holder.name || NONE) : EMPTY;
   const a = s?.applied ?? null, sp = s?.speed;
   const moving = live && sp != null && sp >= WALK_MIN_SPEED;   // 관제 타일과 같은 문턱(proto/u5 WALK_MIN_SPEED)
   const located = online && s?.location?.x != null, aligned = located && !!onMap(s?.location);   // 위치는 오는데 floor_id 없음 = 지도 위치 맞추기 전
@@ -2246,7 +2248,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 점검 · 로봇 설정 탭(팀장 X4 「옛 문구 삭제」 · 12/07 02:31): 조종 단추가 없는 칸이라 조종 안내(조종하려면 … 누르세요 · 조종권 까닭 · 동작 단추 까닭)는 섬에 쓰지 않음(driveTab 은 위 holdEl 자리). 리모컨 · 경고 · 끊김 줄은 그대로
   const keyWhyRow = driveTab && keyWhyIsle && !linkSaid && !leadHeads.has(headKey(keyWhyIsle)) ? keyWhyIsle : '', actWhyRow = driveTab && actWhyShown && !linkSaid && !leadHeads.has(headKey(actWhyShown)) ? actWhyShown : '';
   const leaseEl = remote ? <b data-u4-whyb="drive">{REMOTE_LINE}</b> : !driveTab ? null : mine ? (zoom ? null : <b>{r.holder?.driving === true ? LEASE_MINE : LEASE_HELD}</b>)
-    : holder?.type === 'USER' && holder.id === c.user.id ? <b data-u4-other-screen>{OTHER_SCREEN}</b>
+    : holder?.type === 'USER' && holder.id === c.user.id ? <b data-u4-other-screen>{otherScreen()}</b>
     : holder?.type === 'USER' ? <b><span translate="no">{holder.name || NONE}</span> <span>조종 중</span></b>
     : !holder && can && !d.off && !zoom ? <b data-u4-isle-start>{START_NEXT}</b> : null;   // 큰 보기는 키 안내 알약 「조종 시작 전」 이 같은 말   // 아무도 안 쥔 로봇(시뮬 등)도 남이 쥔 로봇과 같은 섬 한 줄(팀장 12/02 14:30 A1)
   // 알약은 보일 줄이 있을 때만(W118 · 팀장 「조종 시작 전 아래 빈 알약」): 주의가 덧말(d.notes)뿐이면 알약 꼴에서 덧말을 숨기므로 빈 알약이 됐음 → 조종권 줄로, 그것도 없으면 섬 없음

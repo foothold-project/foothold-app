@@ -1,7 +1,7 @@
 // 채용 데모 조각: 말풍선 자리 (가리킨 요소 · 머리줄을 덮지 않음) · 로그인 두 판의 설명과 영상 링크
 import { afterEach, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { DemoStart, find, PHONE_STEPS, spot, STEPS } from '../demo';
+import { DemoStart, find, PHONE_STEPS, spot, STEPS, STOPPED } from '../demo';
 
 const put = (cls: string, x: number, y: number, w: number, h: number) => {
   const e = document.createElement('div'); e.className = cls;
@@ -56,4 +56,19 @@ it('폰 2 단계: 말풍선이 조종할 로봇의 칸 (이름 · 조종) 을 �
   const s = spot({ x: 99, y: 331, w: 310, h: 36 }, 340, 224, PHONE_STEPS[1].keep?.replace('{bot}', 'r3'));
   expect(hits(s, 340, 224, 13, 222, 409, 155)).toBe(false);
   expect(s.top + 224).toBeLessThanOrEqual(390);
+});
+
+it('조종 단계: 다른 방문자가 조종 중이면 가져오기 대신 기다리거나 다른 로봇을 보게 한다', () => {
+  const say = STEPS[3].text as (n: { at: null; busy: boolean; mine: boolean; taken?: boolean }) => string;
+  const taken = say({ at: null, busy: false, mine: false, taken: true });
+  expect(taken).toContain('다른 방문자가 조종하고 있습니다'); expect(taken).toContain('2 분'); expect(taken).toContain('데모 로봇 1 · 2');
+  expect(say({ at: null, busy: true, mine: false, taken: false })).toContain('지금 임무 중입니다');
+});
+
+it('정지로 선 로봇을 임무 중이라고 쓰지 않고, 정지 안내는 운영에서는 사람이 푼다고 함께 쓴다', () => {
+  for (const steps of [STEPS, PHONE_STEPS]) for (const s of steps) if (typeof s.text !== 'string') for (const busy of [true, false])
+    expect(s.text({ at: null, busy, mine: false, still: true })).not.toMatch(/임무 중입니다|임무 중인/);
+  const step = STEPS[3].text as (n: { at: null; busy: boolean; mine: boolean; still?: boolean }) => string;
+  expect(step({ at: null, busy: true, mine: false, still: true })).toContain('정지해 있습니다');
+  expect(STOPPED).toContain('데모에서는 2 분 뒤'); expect(STOPPED).toContain('운영에서는 사람이 풀 때까지 유지');
 });

@@ -50,6 +50,21 @@ export function HandoverAsk({ text, take, cancel }: { text: string; take: MouseE
   </div>;
 }
 
+/** 채용 데모: 다른 방문자가 조종 중인 로봇에서 「조종 시작」 뒤. 가져오기 없이 알리기만 한다(데모 서버도 거절) */
+export function VisitorDriving({ close }: { close: MouseEventHandler }) {
+  const light = useTheme()[1];
+  return <div className={`proto pv u135${light ? ' light' : ''}`} role="dialog" aria-labelledby="visitor-t" aria-live="assertive" data-handover="visitor">
+    <div className="veil" />
+    <div className="g" style={{ left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: 'min(600px, calc(100vw - 32px))', padding: '18px 20px', borderRadius: '22px', zIndex: 6 }}>
+      <div id="visitor-t" style={{ fontSize: '15.5px', fontWeight: 800 }}>다른 방문자가 조종하고 있습니다</div>
+      <div style={{ fontSize: '12.5px', fontWeight: 600, marginTop: '2px' }}>그 방문자가 떠나거나 2 분 동안 입력이 없으면 조종할 수 있습니다.</div>
+      <div style={{ display: 'flex', gap: '10px', marginTop: '14px' }}>
+        <button type="button" className="prim" style={{ flex: '1 1 0' }} data-handover-btn="cancel" onClick={close}>확인</button>
+      </div>
+    </div>
+  </div>;
+}
+
 /** 넘겨주기 받을 사람 고르기(12/05): 이 로봇을 지금 보는 다른 사람. 고르면 7 초 창이 그 사람에게 간다. people null = 묻는 중 */
 export function GivePick({ robot, people, pick, close }: { robot: string; people: { id: string; display_name: string; role: string; client_kind: string }[] | null; pick: (i: number) => void; close: MouseEventHandler }) {
   const light = useTheme()[1];

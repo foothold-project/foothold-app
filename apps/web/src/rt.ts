@@ -5,7 +5,7 @@ import { phoneNotify } from './phonenotify';
 import { noteLink } from './linklog';
 import { useSyncExternalStore } from 'react';
 import type { ErrorBody, RobotSummary, RouteRecoveryRequest, RunSnapshot, ScreenRunStart, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked, ScreenVoiceCommand, VoiceResult } from '../../contracts/ts';
-import { api, ApiFail, expireAuth, onRestOk } from './api';
+import { api, ApiFail, demoFeature, expireAuth, onRestOk } from './api';
 import { type Holder, type Robot, type Status, type Tone } from './fake';
 import { iGa } from './josa';
 import { holdReload } from './chunkreload';
@@ -98,7 +98,7 @@ export type Live = {
   /** 서버가 이 사람에게 주는 조종권 단추(lease 프레임 lease_actions · D11). 모르는 값 · 옛 서버 = null(단추 없음). 웹은 규칙을 따로 계산하지 않는다 */
   actions: LeaseAction | null;
   /** 같은 사람이 다른 기기에서 쥠(서버 409 LEASE_HELD · 넘겨받기 mai 20:09). 「가져오기」 확인 창 · kind = 쥔 기기(서버 client_kind · 모르면 none) */
-  handover?: { kind: DeviceKind } | null;
+  handover?: { kind: DeviceKind; visitor?: boolean } | null;   // visitor = 채용 데모의 다른 방문자가 쥠(데모 서버만 detail.other_visitor 를 싣음 · 가져오기 없음)
   /** REMOTE_HELD 거절을 받음(state.remote_held false 가 오면 지움) */
   remote?: boolean;
   /** 「조종권 요청」 을 눌러 기간 창이 열림(App 한 곳이 그림) */
@@ -164,6 +164,8 @@ export const ASK_APPROVAL = '조종권을 요청했습니다', CHIEF_DECLINED = 
 export type Duration = 'URGENT' | 'H1' | 'TODAY' | 'PERMANENT';
 export const DURATIONS: readonly Duration[] = ['URGENT', 'H1', 'TODAY', 'PERMANENT'];
 export const DURATION_NAME: Record<Duration, string> = { URGENT: '긴급 · 조종을 마치면 바로 반납', H1: '1 시간', TODAY: '오늘 23:59 까지', PERMANENT: '계속 · 담당자를 나로 바꿈(총괄 결재)' };
+/** 채용 데모(demo_mode.Shared): 2 분 입력이 없어 데모 서버가 조종권을 푼 화면 */
+export const DEMO_IDLE = '2 분 동안 입력이 없어 조종이 끝났습니다. 「조종 시작」 으로 다시 조종할 수 있습니다';
 export const PERIOD_END = '요청한 기간이 끝나 조종권이 담당자에게 돌아갔습니다';
 const durationOf = (v: unknown): Duration | null => (typeof v === 'string' && (DURATIONS as readonly string[]).includes(v) ? v as Duration : null);
 export const chiefAsk = (q: NonNullable<Live['incoming']>, robot: string) => {
@@ -736,8 +738,8 @@ function onLease(m: ScreenLeaseUpdate) {
   const l = get(m.robot), lease = m.lease_id && !gone.has(m.lease_id) ? m.lease_id : null, p: Partial<Live> = { holder, lease, actions: leaseAction(x.lease_actions) };
   if (x.cause === 'owner_takeover' && !lease) p.notice = '담당자가 조종권을 되찾았습니다. 보는 중입니다.';
   if (x.cause === 'same_user_handover' && !lease) p.notice = HANDED[holder?.kind ?? 'none'];   // 같은 사람 다른 기기가 가져감(admin_takeover 와 다른 사유 · app-lx 20:11 가안)
-  if (lease) p.handover = null;
-  if (x.cause === 'lease_period_end' && !lease) p.notice = PERIOD_END;
+  if (lease || (!holder && l.handover?.visitor)) p.handover = null;
+  if (x.cause === 'lease_period_end' && !lease) p.notice = demoFeature.get() ? DEMO_IDLE : PERIOD_END;
   // 음성 자세 명령이 잠깐 가져감(서버 6d2a1eb51 · cause voice_takeover) → 돌려받으면 한 번 「돌아왔습니다」(덤 · 조정 12/04 01:48)
   if (x.cause === 'voice_takeover' && !lease) { p.notice = VOICE_TAKE; voiceTook.add(m.robot); }   // A4: H1 · TODAY 기간 끝(서버가 0 으로 세우고 푼다)
   if (x.cause === 'screen_hidden' && !lease) p.notice = HIDDEN_BACK;   // 탭을 숨겨 hidden 으로 돌려줌(정지 · 잠김) → 돌아오면 보이는 안내(app-lx 18:25 · 서버 틀 그대로)   // D11 · 서버는 원인 없는 방송 뒤 옛 조종권자에게만 cause 를 붙여 다시 보냄(Codex P2)
@@ -980,8 +982,9 @@ export const rt = {
       if (r.ok) return;
       set(id, { busy: null });
       // 넘겨받기(mai 20:09): 같은 사람이 다른 기기에서 쥠 → 요청 대신 「가져오기」 확인 창. 쥔 사람 · 기기는 409 본문(없으면 lease 프레임 값)
-      const d = (r.error?.detail ?? {}) as { holder?: { user?: { id?: unknown } | null; user_id?: unknown; client_kind?: unknown } | null; client_kind?: unknown; same_user?: unknown }, held = get(id).holder;
+      const d = (r.error?.detail ?? {}) as { holder?: { user?: { id?: unknown } | null; user_id?: unknown; client_kind?: unknown } | null; client_kind?: unknown; same_user?: unknown; other_visitor?: unknown }, held = get(id).holder;
       const who = d.holder?.user?.id ?? d.holder?.user_id ?? held?.id;
+      if (r.error?.code === 'LEASE_HELD' && d.other_visitor === true) return set(id, { handover: { kind: 'web', visitor: true } });
       if (!handover && r.error?.code === 'LEASE_HELD' && (d.same_user === true || (!!me && who === me))) return set(id, { handover: { kind: deviceKind(d.holder?.client_kind ?? d.client_kind ?? held?.kind) } });
       if (ask && r.error?.code === 'LEASE_HELD' && get(id).holder?.type === 'USER') return rt.request(id);
       // 담당이 바뀐 뒤 옛 담당(A9 · 서버 LEASE_REQUEST_REQUIRED): 목록이 새로 오기 전에도 [조종권 요청] 단추를 바로 보인다
