@@ -1,6 +1,6 @@
 // 채용 데모 화면 조각 (데모 서버에서만 그린다).
 // - 로그인 화면 「데모 시작」: 데모 게이트웨이가 index.html 에 넣는 <meta name="fh-demo"> 가 있을 때만. 운영 빌드 · 운영 주소에는 이 표지가 없어 요청도 그림도 없다.
-// - 띠 · 가이드 · 기록 샘플 줄: 서버 세션 features.demo 가 true 일 때만 (운영 서버는 이 칸을 싣지 않는다).
+// - 띠 · 가이드 · 기록 탭 안내 줄: 서버 세션 features.demo 가 true 일 때만 (운영 서버는 이 칸을 싣지 않는다).
 // 모양은 운영 앱의 띠(.u6 .band) · 단추(.btn) · 색 변수를 그대로 쓴다.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
@@ -48,7 +48,7 @@ function useResetAt(on: boolean) {
 
 const useHash = () => useSyncExternalStore((f) => { addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, () => location.hash);
 
-/** 데모 띠 · 가이드 · 기록 샘플 줄. features.demo 가 아니면 아무것도 그리지 않는다.
+/** 데모 띠 · 가이드 · 기록 탭 안내 줄. features.demo 가 아니면 아무것도 그리지 않는다.
  *  PC 는 무대(.proto) 머리줄 안 탭과 오른쪽 묶음 사이 빈 곳 (화면 배치를 밀지 않는다), 폰은 화면 아래에 붙는다. 말풍선은 무대 배율 밖(body)에 그린다 */
 export function DemoChrome({ phone }: { phone: boolean }) {
   const on = useSyncExternalStore(demoFeature.sub, demoFeature.get);
@@ -61,7 +61,7 @@ export function DemoChrome({ phone }: { phone: boolean }) {
       <button type="button" className="btn" data-demo-guide aria-expanded={open} onClick={() => setOpen((o) => !o)}>가이드</button>
       <b>모의 기체 · 실제 로봇 미연결</b>
       <span data-demo-reset>{at ? `${at} 에 처음 상태로` : '30 분 뒤 처음 상태로'}</span>
-      {hash.startsWith('#/history') && <b className="fh-demo-sample" data-demo-sample>이 기록은 샘플입니다</b>}
+      {hash.startsWith('#/history') && <b className="fh-demo-sample" data-demo-sample>이 기록도 그때 지워집니다</b>}
       <a href={VIDEO} data-demo-video>영상으로 보기</a>
     </div>
     {open && createPortal(<Guide steps={phone ? PHONE_STEPS : STEPS} at={at} close={() => setOpen(false)} />, document.body)}
