@@ -12,7 +12,13 @@
 <p align="center"><b>한국어</b> · <a href="README.en.md">English</a></p>
 
 <p align="center">
-  <a href="https://app.foothold-project.dev"><img src="https://img.shields.io/badge/live%20app-app.foothold--project.dev-0e7a6e" alt="Live app"></a>
+  <b>채용 데모</b> (계정 불필요 · 모의 기체) ·
+  <a href="https://demo.foothold-project.dev"><b>바로 체험</b></a> ·
+  <a href="https://foothold-project.vercel.app/hiring-demo#/video"><b>영상으로 보기</b></a>
+</p>
+
+<p align="center">
+  <a href="https://app.foothold-project.dev"><img src="https://img.shields.io/badge/operations%20app-login%20required-4a5566" alt="Operations app (login required)"></a>
   <a href="https://foothold-project.vercel.app/assets/final-deck-1210/deck.html"><img src="https://img.shields.io/badge/final%20deck-2026--12--10-161c26" alt="Final deck"></a>
   <a href="https://foothold-project.vercel.app"><img src="https://img.shields.io/badge/research%20log-foothold--project.vercel.app-161c26" alt="Research log"></a>
   <img src="https://img.shields.io/badge/release-demo--1210-4a5566" alt="Release">
@@ -40,7 +46,8 @@
 |---|---|
 | 과정 | 인공지능사관학교 7 기 실증 02 팀 FOOTHOLD. 2026-12-10 최종 발표에서 정보통신산업진흥원장상 (우수상) |
 | 기간 | 2026-08-07 저장소 시작 · 08-20 착수 · 09-30 MVP 중간 발표 · 12-01 산출물 제출 · 12-10 최종 발표 |
-| 공개 앱 | [app.foothold-project.dev](https://app.foothold-project.dev) |
+| 채용 데모 | [demo.foothold-project.dev](https://demo.foothold-project.dev) (계정 불필요 · 모의 기체) · [영상으로 보기](https://foothold-project.vercel.app/hiring-demo#/video) |
+| 운영 앱 | [app.foothold-project.dev](https://app.foothold-project.dev) (로그인 필요) |
 | 발표 | [최종 발표 덱 (12/10)](https://foothold-project.vercel.app/assets/final-deck-1210/deck.html) · [안내 쪽](https://foothold-project.vercel.app/deliverable-final-presentation.html) |
 | 발표 판 | 태그 `demo-1210-agent` · `demo-1210-server` · `demo-1210-web` ([아래](#발표-판-태그)) |
 

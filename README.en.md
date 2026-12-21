@@ -12,7 +12,13 @@
 <p align="center"><a href="README.md">한국어</a> · <b>English</b></p>
 
 <p align="center">
-  <a href="https://app.foothold-project.dev"><img src="https://img.shields.io/badge/live%20app-app.foothold--project.dev-0e7a6e" alt="Live app"></a>
+  <b>Hiring demo</b> (no account needed · simulated robots) ·
+  <a href="https://demo.foothold-project.dev"><b>Try it</b></a> ·
+  <a href="https://foothold-project.vercel.app/hiring-demo#/video"><b>Watch the recordings</b></a> (Korean)
+</p>
+
+<p align="center">
+  <a href="https://app.foothold-project.dev"><img src="https://img.shields.io/badge/operations%20app-login%20required-4a5566" alt="Operations app (login required)"></a>
   <a href="https://foothold-project.vercel.app/assets/final-deck-1210/deck.html"><img src="https://img.shields.io/badge/final%20deck-2026--12--10-161c26" alt="Final deck"></a>
   <a href="https://foothold-project.vercel.app"><img src="https://img.shields.io/badge/research%20log-foothold--project.vercel.app-161c26" alt="Research log"></a>
   <img src="https://img.shields.io/badge/release-demo--1210-4a5566" alt="Release">
@@ -40,7 +46,8 @@ The web control app, the control server and the Jetson agent inside the robot li
 |---|---|
 | Program | AI Academy cohort 7, demonstration team 02, FOOTHOLD. Excellence Award (President of NIPA) at the final presentation on 2026-12-10 |
 | Timeline | 2026-08-07 repository start · 08-20 kickoff · 09-30 MVP review · 12-01 deliverables · 12-10 final presentation |
-| Live app | [app.foothold-project.dev](https://app.foothold-project.dev) |
+| Hiring demo | [demo.foothold-project.dev](https://demo.foothold-project.dev) (no account needed · simulated robots) · [recordings](https://foothold-project.vercel.app/hiring-demo#/video) (Korean) |
+| Operations app | [app.foothold-project.dev](https://app.foothold-project.dev) (login required) |
 | Presentation | [Final deck (12/10)](https://foothold-project.vercel.app/assets/final-deck-1210/deck.html) · [overview page](https://foothold-project.vercel.app/deliverable-final-presentation.html) (Korean) |
 | Demo build | Tags `demo-1210-agent` · `demo-1210-server` · `demo-1210-web` ([below](#demo-build-tags)) |
 
