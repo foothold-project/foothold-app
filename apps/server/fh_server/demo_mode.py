@@ -4,14 +4,19 @@
 - GET  /api/v1/demo          인증 없음. 데모 서버인지, 다음 초기화 시각 (첫 「데모 시작」 + 주기)
 - POST /api/v1/demo/session  비밀번호 없이 공용 데모 계정 (FH_DEMO_USERNAME, OPERATOR) 의 웹 세션
 - 막음: 기체 등록 · 연결 · 파일 쓰기 · 계정 변경 · 비밀번호 로그인 (설계안 4 절) 은 403 DEMO_BLOCKED
+- 임무 순찰: 떠 있는 시뮬 로봇은 모두 배정된 임무를 차례로, 끝나면 바로 다음 것을 수행한다 (Tour)
 초기화 자체는 이 서버 밖 (tools/demo) 이 데이터 폴더를 바꿔 끼워 한다. 여기서는 첫 시작 시각만 파일에 남긴다.
 """
+import asyncio
 import json
+import logging
+import math
 import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from uuid import UUID
 
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
@@ -19,6 +24,7 @@ from sqlalchemy import select
 
 from apps.contracts import models as C
 
+log = logging.getLogger(__name__)
 PREFIX = '/api/v1'
 ANY = None
 # (메서드 묶음 또는 ANY, /api/v1 뒤 경로 정규식). 버튼 숨김에 기대지 않고 서버가 거절한다.
@@ -103,6 +109,104 @@ class Limiter:
             return True
 
 
+class Tour:
+    """관제에 늘 임무 수행 중인 시뮬 로봇이 보이게 한다. 임무는 운영과 같은 일정 칸으로 돈다 (scheduler.claim_due 가 시작).
+
+    여기서는 칸만 넣고 옮긴다: 로봇마다 다음 칸 하나를 미리 두고, 로봇이 비면 그 칸을 지금으로 당긴다.
+    사람이 쥐었거나 멈춘 (USER_STOP) 로봇은 건드리지 않고 다음 칸을 뒤로 민다. 칸은 상시 걷기 표시 (shift.FIXED_MEMO) 라
+    방문자가 넣은 칸이 오면 일정기가 비켜 준다 (yield_fixed)."""
+    AHEAD, PUSH, RETRY = timedelta(minutes=2), timedelta(minutes=5), timedelta(seconds=60)
+    WALK_MPS = .5   # 일정표에 그릴 칸 길이에만 쓴다 (시뮬 걷기 약 0.57 m/s, 12/21 잼). 실제 끝은 로봇이 끝낸 때
+
+    def __init__(self, sched):
+        self.sched, self.opened, self.steady = sched, {}, {}
+
+    def free(self, rid):
+        """임무를 바로 시작할 수 있는가: 일정기의 관문 (unready) 에 shift.fixed_walk 의 조건 (사람이 쥠 · 넘어짐 · 자세) 을 더한 것."""
+        sched = self.sched
+        if sched.user_holds(rid) or sched.unready(rid, preempt=True) is not None:
+            return False
+        state = sched.rt.agents[rid].state
+        info = state.get('robot_info') or {}
+        return not (info.get('fallen') is True or info.get('sim_heat_rest') is True
+                    or (state.get('posture') or {}).get('state') not in (None, 'STANDING')
+                    or any(str(p.get('robot_id')) == rid for p in sched.pending.values()))
+
+    def robots(self):
+        from .models import Robot
+        with self.sched.factory() as db:
+            return [str(i) for i in db.scalars(select(Robot.id).where(Robot.org_id == self.sched.org_id, Robot.simulation.is_(True),
+                Robot.sim_state == 'ACTIVE', Robot.archived_at.is_(None)))]
+
+    async def tick(self, at):
+        for rid in await asyncio.to_thread(self.robots):
+            # 데모 아닌 시뮬 (시뮬 로봇 3) 에는 운영의 상시 걷기도 80 분 칸을 연다. 칸을 넣는 곳은 여기 하나여야 한다 (방금 본 것으로 적어 쉬게)
+            self.sched.__dict__.setdefault('fixed_seen', {})[rid] = at
+            # 막 붙은 로봇은 상태가 끊겨 오다 이어진다: 세 틱 이어서 비어 있어야 시작한다 (되돌린 직후 MISSED ROBOT_OFFLINE, 12/21)
+            self.steady[rid] = self.steady.get(rid, 0) + 1 if self.free(rid) else 0
+            await asyncio.to_thread(self.plan, rid, at, self.steady[rid] >= 3)
+
+    def plan(self, rid, at, free):
+        from .models import Assignment, Robot, ScenarioVersion, ScheduleSlot
+        from .shift import FIXED_MEMO
+        org = self.sched.org_id
+        with self.sched.factory() as db, db.begin():
+            rows = db.scalars(select(ScheduleSlot).where(ScheduleSlot.org_id == org, ScheduleSlot.robot_id == UUID(rid),
+                ScheduleSlot.kind == 'CONFIRMED').order_by(ScheduleSlot.start_at).with_for_update()).all()
+            mine = [r for r in rows if r.memo == FIXED_MEMO]
+            running = next((r for r in rows if r.run_state in ('STARTING', 'STARTED')), None)
+            past = [r for r in mine if r.run_state is not None]
+            following = next((r for r in mine if r.run_state is None), None)
+            if following is None:
+                tours = db.execute(select(Assignment, ScenarioVersion).join(ScenarioVersion,
+                    (ScenarioVersion.org_id == Assignment.org_id) & (ScenarioVersion.id == Assignment.scenario_version_id))
+                    .where(Assignment.org_id == org, Assignment.robot_id == UUID(rid), Assignment.status == 'ACTIVE')
+                    .order_by(Assignment.created_at, Assignment.id)).all()
+                owner = db.scalar(select(Robot.owner_user_id).where(Robot.org_id == org, Robot.id == UUID(rid)))
+                if not tours or owner is None:
+                    return
+                ids = [a.id for a, _ in tours]
+                turn = (ids.index(past[-1].assignment_id) + 1) % len(ids) if past and past[-1].assignment_id in ids else 0
+                assignment, version = tours[turn]
+                start = max([at + self.PUSH, *(r.end_at for r in rows)])
+                length = timedelta(minutes=5 * math.ceil((version.est_distance_m or 300) / self.WALK_MPS / 300))
+                following = ScheduleSlot(org_id=org, robot_id=UUID(rid), kind='CONFIRMED', start_at=start, end_at=start + length,
+                    scenario_id=version.scenario_id, scenario_version=version.number, gait='start', assignment_id=assignment.id,
+                    memo=FIXED_MEMO, confirmed_by=owner, created_by=owner)
+                db.add(following)
+            length = following.end_at - following.start_at
+            theirs = any(r.memo != FIXED_MEMO and r.run_state is None and r.end_at > at and r.start_at <= at + self.RETRY for r in rows)
+            wait = self.RETRY if past and past[-1].run_state != 'DONE' else timedelta(0)
+            if running is None and free and not theirs and at - self.opened.get(rid, at - self.RETRY) >= wait:
+                for r in past:   # 예정보다 일찍 끝난 칸은 끝난 때까지만 그린다
+                    if r.end_at > at > r.start_at:
+                        r.end_at = at
+                following.start_at, following.end_at = at, at + length
+                self.opened[rid] = at
+                return
+            if running is not None and running.memo == FIXED_MEMO and running.end_at < at + self.RETRY:
+                running.end_at = at + self.PUSH   # 예정보다 오래 걷는 중
+            start = max(following.start_at, running.end_at if running is not None else at)
+            if start < at + self.AHEAD:
+                start = at + self.PUSH
+            if start != following.start_at:
+                following.start_at, following.end_at = start, start + length
+
+
+def install_tour(app):
+    """일정기의 한 틱 바로 앞에서 순찰 칸을 맞춘다. 순찰이 실패해도 일정기는 그대로 돈다."""
+    sched = app.state.scheduler
+    tour, tick = Tour(sched), sched.tick
+
+    async def with_tour():
+        try:
+            await tour.tick(sched.clock())
+        except Exception:
+            log.warning('Demo tour tick failed; retrying', exc_info=True)
+        await tick()
+    sched.tick = with_tour
+
+
 def install(app, settings, DB, fail, event, user_object):
     from .models import Session, User, now
     from .security import digest, token, web_csrf
@@ -110,6 +214,7 @@ def install(app, settings, DB, fail, event, user_object):
     window = StartWindow(settings.demo_state_file, settings.demo_period_seconds)
     limiter = Limiter(settings.demo_sessions_per_minute)
     app.state.demo_window = window
+    install_tour(app)
 
     @app.middleware('http')
     async def demo_block(request: Request, call_next):

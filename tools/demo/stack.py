@@ -7,7 +7,7 @@
   python3 tools/demo/stack.py reset          # 내림 → 데이터 폴더를 처음 상태 묶음으로 바꿔 끼움 → 올림 (게이트웨이가 30 분마다 부름)
   python3 tools/demo/stack.py snapshot       # 지금 데이터 폴더를 처음 상태 묶음으로 (내렸다 올림)
   python3 tools/demo/stack.py ensure         # 시뮬 로봇 FH_SIM_SLOTS 대가 다 떠 있게
-  python3 tools/demo/stack.py settle         # 방문자가 처음 보는 상태로 (일정을 오늘 · 지금 뒤로, 준비하며 생긴 사건 비움)
+  python3 tools/demo/stack.py settle         # 방문자가 처음 보는 상태로 (준비하며 생긴 사건 비움)
   python3 tools/demo/stack.py status
 경로 · 값은 셸 환경이나 FH_DEMO_ENV_FILE (기본 /home/jay/data/foothold-demo/stack.env, KEY=VALUE · 경로만) 에서 읽는다.
 비밀번호 · 키 값은 계정 파일 (600) 에만 있고 이 도구는 출력하지 않는다.
@@ -237,20 +237,18 @@ def ensure():
 
 
 def settle(wait=False):
-    """방문자가 처음 보는 상태: 오늘 일정은 지금부터 45~55 분 뒤 (체험 30 분 안에는 저절로 시작하지 않는다), 기록에는 예행 보고서만.
+    """방문자가 처음 보는 상태: 기록에는 지금 도는 임무의 줄과 예행 보고서만 남긴다.
 
-    일정은 칸 사이 간격 · 길이를 그대로 두고 함께 옮긴다. 지난 칸을 그대로 두면 서버가 실행하거나 「시작 시간 초과」 를 남긴다 (scheduler.py).
-    로봇을 띄우고 붙는 동안의 사건 · 조종권 줄을 지운다. 예행 보고서는 mission_reports 라 남는다. 방문이 없을 때 게이트웨이가 5 분마다 부른다.
+    로봇을 띄우고 붙는 동안의 사건 · 조종권 줄과 알림을 지운다. 오늘 일정은 demo_mode.Tour 가 넣고 옮기는 임무 칸이라 건드리지 않는다.
+    예행 보고서는 mission_reports 라 남는다. 방문이 없을 때 게이트웨이가 5 분마다 부른다.
     """
     limit = time.monotonic() + 30
     while wait and time.monotonic() < limit and int(psql("SELECT count(*) FROM robots WHERE sim_state = 'ACTIVE'")) < int(S['slots']):
         time.sleep(0.5)
     psql("""BEGIN;
-UPDATE schedule_slots SET start_at = start_at + d.by, end_at = end_at + d.by, run_state = NULL, run_id = NULL, run_code = NULL, run_at = NULL
-  FROM (SELECT date_bin('10 minutes', now() + interval '55 minutes', timestamptz '2026-01-01') - min(start_at) AS by FROM schedule_slots) d;
-DELETE FROM notifications; DELETE FROM events; DELETE FROM lease_log;
+DELETE FROM notifications; DELETE FROM events WHERE category <> 'RUN'; DELETE FROM lease_log;
 COMMIT""")
-    log('처음 상태: 일정 옮김 · 준비하며 생긴 사건 비움')
+    log('처음 상태: 준비하며 생긴 사건 비움')
 
 
 def status():

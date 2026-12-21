@@ -154,3 +154,53 @@ def test_local_system_session_is_silent_and_short(seeded, tmp_path):
             assert timedelta(seconds=60) < left <= timedelta(seconds=121)
     app.state.engine.dispose()
     engine.dispose()
+
+
+def test_tour_opens_the_next_mission_when_the_robot_is_free(client, seeded):
+    """임무 순찰: 칸을 당겨 일정기가 시작하게 하고, 끝나면 다음 임무 · 사람이 쥐면 뒤로 민다."""
+    from sqlalchemy import select
+    from sqlalchemy.orm import sessionmaker
+    from apps.server.fh_server.demo_mode import Tour
+    from apps.server.fh_server.models import ScheduleSlot
+    from apps.server.fh_server.shift import FIXED_MEMO
+    from .test_run_relay import synthetic_assignment
+    first, second = synthetic_assignment(seeded), synthetic_assignment(seeded)
+    engine = create_engine(seeded['urls']['migrate'])
+    factory = sessionmaker(engine, expire_on_commit=False)
+    rid, at = str(seeded['robots']['mine']), datetime(2026, 12, 21, 5, tzinfo=timezone.utc)
+    tour = Tour(type('Sched', (), {'factory': staticmethod(factory), 'org_id': seeded['org']})())
+
+    def slots():
+        with DBSession(engine) as db:
+            return [(str(s.assignment_id), s.start_at, s.end_at, s.run_state) for s in db.scalars(
+                select(ScheduleSlot).where(ScheduleSlot.memo == FIXED_MEMO).order_by(ScheduleSlot.start_at))]
+
+    def mark(state):
+        with DBSession(engine) as db:
+            row = db.scalars(select(ScheduleSlot).where(ScheduleSlot.memo == FIXED_MEMO).order_by(ScheduleSlot.start_at)).all()
+            row = [r for r in row if r.run_state != 'DONE'][0]
+            row.run_state, row.run_at = state, at
+            db.commit()
+
+    tour.plan(rid, at, False)   # 아직 안 붙음: 칸만 두고 시작 시각은 뒤
+    assert [s[0] for s in slots()] == [first['assignment_id']] and slots()[0][1] >= at + Tour.AHEAD
+    tour.plan(rid, at + timedelta(minutes=4), False)   # 사람이 쥔 채 시각이 다가오면 다시 민다 (조종권을 뺏지 않게)
+    assert slots()[0][1] >= at + timedelta(minutes=4) + Tour.AHEAD
+    at += timedelta(minutes=5)
+    tour.plan(rid, at, True)
+    assert slots()[0][1] == at and len(slots()) == 1
+    mark('STARTED')
+    tour.plan(rid, at + timedelta(seconds=5), False)   # 도는 동안 다음 임무가 일정표 뒤에 있다
+    a, b = slots()
+    assert b[0] == second['assignment_id'] and b[1] >= a[2] and b[3] is None
+    late = a[2] - timedelta(seconds=30)
+    tour.plan(rid, late, False)   # 예정보다 오래 걸리면 칸을 늘이고 다음 칸을 민다
+    a, b = slots()
+    assert a[2] > late + Tour.RETRY and b[1] >= a[2]
+    mark('DONE')
+    done = late + timedelta(seconds=30)
+    tour.plan(rid, done, True)   # 끝나면 바로 다음 임무
+    a, b = slots()
+    assert a[2] == done and b[1] == done
+    engine.dispose()
+

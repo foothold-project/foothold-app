@@ -2,7 +2,8 @@
 // - 정적: 운영 웹 빌드 (apps/web/dist) 를 / 에, 영상 쪽 (apps/web/hiring-demo/dist) 을 /video/ 에. index.html 에 <meta name="fh-demo"> 를 넣는다
 // - API · WS: 허용 목록만 데모 서버 (127.0.0.1:FH_DEMO_API_PORT) 로 넘긴다. /api/v1/agent/* 와 목록 밖은 404
 // - 데모 서버가 죽었거나 되돌리는 중이면 「다시 준비하는 중입니다」 와 영상 쪽 링크
-// - 30 분 초기화: 서버의 reset_at (마지막 초기화 뒤 첫 데모 시작 + 주기) 이 지나면 stack.py reset 을 부른다. 아무도 안 오면 reset_at 이 없다
+// - 30 분 초기화: 서버의 reset_at (마지막 초기화 뒤 첫 데모 시작 + 주기) 이 지나면 stack.py reset 을 부른다.
+//   아무도 안 오면 reset_at 이 없고, 그때는 25 분마다 되돌린다: 순찰하는 시뮬 로봇의 배터리가 줄고 (약 40 %/시간) 기록이 쌓이기 때문
 //   node tools/demo/gateway.mjs            (FH_DEMO_GATEWAY_PORT 기본 18960)
 import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
@@ -124,20 +125,23 @@ const getDemo = () => new Promise((ok) => {
   r.on('error', () => ok(null)); r.on('timeout', () => { r.destroy(); ok(null); });
 });
 const run = (cmd) => new Promise((ok) => { const p = spawn(PY, [join(REPO, 'tools/demo/stack.py'), cmd], { cwd: REPO, stdio: 'inherit' }); p.on('exit', ok); });
+const IDLE_MS = Number(process.env.FH_DEMO_IDLE_RESET_SECONDS || 1500) * 1000;
+let freshAt = Date.now();   // 마지막 되돌리기 (또는 이 게이트웨이 시작)
 let lastEnsure = 0, resetRetryAt = 0;   // 되돌리기가 실패하면 (처음 상태 묶음 없음 등) 5 분 뒤에 다시 한다
 async function tick() {
   const info = await getDemo();
   upstreamOk = !!info?.demo;
-  if (info?.reset_at && Date.now() >= Date.parse(info.reset_at) && !resetBusy && Date.now() >= resetRetryAt) {
+  const due = info?.reset_at ? Date.now() >= Date.parse(info.reset_at) : upstreamOk && Date.now() - freshAt >= IDLE_MS;
+  if (due && !resetBusy && !resettingNow() && Date.now() >= resetRetryAt) {
     resetBusy = resetting = true;
-    console.log(new Date().toTimeString().slice(0, 8), '초기화 시작', info.reset_at);
+    console.log(new Date().toTimeString().slice(0, 8), '초기화 시작', info.reset_at || '방문 없음');
     const code = await run('reset');
-    resetting = resetBusy = false; lastEnsure = Date.now();
+    resetting = resetBusy = false; lastEnsure = Date.now(); if (code === 0) freshAt = Date.now();
     if (code !== 0) resetRetryAt = Date.now() + 300_000;
     console.log(new Date().toTimeString().slice(0, 8), code === 0 ? '초기화 끝' : `초기화 실패 (${code}), 5 분 뒤 다시`);
   } else if (upstreamOk && !resetBusy && !resettingNow() && Date.now() - lastEnsure > 300_000) {
     lastEnsure = Date.now(); await run('ensure');
-    if (!(await getDemo())?.reset_at) await run('settle');   // 아직 아무도 안 왔으면 일정을 지금 뒤로 옮기고, 채우기가 남긴 로그인 줄을 지운다
+    if (!(await getDemo())?.reset_at) await run('settle');   // 아직 아무도 안 왔으면 채우기가 남긴 줄을 지운다
   }
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

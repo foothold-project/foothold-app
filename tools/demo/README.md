@@ -24,7 +24,7 @@ python3 tools/demo/stack.py up        # 데모 모드로 올림 (로봇 3 대까
 python3 tools/demo/stack.py status
 python3 tools/demo/stack.py reset     # 처음 상태로 되돌림
 python3 tools/demo/stack.py down
-python3 tools/demo/stack.py settle    # 일정을 지금부터 45~55 분 뒤로, 준비하며 생긴 사건 비움 (up · reset 이 저절로 부름)
+python3 tools/demo/stack.py settle    # 준비하며 생긴 사건 비움, 지금 도는 임무의 사건은 둠 (up · reset 이 저절로 부름)
 # 게이트웨이는 systemd 가 부모인 서비스로 띄운다. --scope 로 띄우면 부른 세션이 끝날 때 함께 꺼진다 (12/21 겪음)
 systemd-run --user --slice=bg.slice --unit=fh-demo-gateway --collect --setenv=PATH="$PATH" --setenv=FH_DEMO_PYTHON=<서버 venv python> --working-directory="$PWD" -- "$(command -v node)" tools/demo/gateway.mjs
 systemctl --user stop fh-demo-gateway
@@ -37,7 +37,7 @@ systemctl --user stop fh-demo-gateway
 - `GET /api/v1/demo` (인증 없음): 데모 여부 · 다음 되돌림 시각 · 주기. 데모 모드가 꺼진 서버는 404.
 - `POST /api/v1/demo/session`: 비밀번호 없이 공용 데모 계정 (운영자 권한, 표시 이름 「데모 방문자」) 세션 30 분. 서버 전체 분당 30 회, 게이트웨이는 주소마다 분당 5 회. 비밀번호 로그인은 닫힌다.
 - 설계안 4 절 「막음」 경로는 403 `DEMO_BLOCKED` (`apps/server/fh_server/demo_mode.py` 의 `BLOCKED`). 시뮬이 아닌 로봇의 에이전트 접속은 403 `DEMO_SIM_ONLY`.
-- 마지막 되돌림 뒤 첫 「데모 시작」 에서 30 분이 지나면 게이트웨이가 `stack.py reset` 을 부른다. 아무도 오지 않으면 되돌리지 않는다. 되돌리는 동안 (약 20 초) 게이트웨이는 「다시 준비하는 중입니다」 와 영상 쪽 링크를 준다.
+- 마지막 되돌림 뒤 첫 「데모 시작」 에서 30 분이 지나면 게이트웨이가 `stack.py reset` 을 부른다. 아무도 오지 않으면 25 분마다 (`FH_DEMO_IDLE_RESET_SECONDS`) 되돌린다. 임무를 도는 시뮬 로봇의 배터리가 한 시간에 약 40 % 줄고 기록이 쌓이기 때문이다. 되돌리는 동안 (약 27 초) 게이트웨이는 「다시 준비하는 중입니다」 와 영상 쪽 링크를 준다.
 
 ## 로봇 3 대
 
@@ -49,13 +49,15 @@ systemctl --user stop fh-demo-gateway
 
 ## 처음 상태
 
-- 샘플 자료는 데모 스택에서 만들었다: 「큰 공장」 지도 1 장과 임무 5 개 등록 (`up --plain`, 총괄 계정), 일정 3 개 (임무 탭 「일정에 추가」), 「하루 모의 실행」 끝까지 돌려 예행 보고서 1 개. 다시 만들려면 같은 흐름을 돈 뒤 `stack.py snapshot`.
+- 샘플 자료는 데모 스택에서 만들었다: 「큰 공장」 지도 1 장과 임무 5 개 등록 (`up --plain`, 총괄 계정), 임무 배정 7 개 (로봇마다 아래 순서), 「하루 모의 실행」 끝까지 돌려 예행 보고서 1 개. 다시 만들려면 같은 흐름을 돈 뒤 `stack.py snapshot`.
 - 지도 그림은 저장소에 넣지 않는다 (데모 DB 와 데이터 폴더에만).
-- 되돌릴 때마다, 그리고 방문이 없으면 5 분마다 `settle` 이 일정을 지금부터 45~55 분 뒤로 옮긴다. 체험 30 분 안에는 일정이 저절로 시작하지 않는다. 기록 탭에는 예행 보고서만 남고 사건은 비어 있다.
+- 세 대는 늘 임무 중이다. `demo_mode.Tour` 가 로봇마다 배정된 임무를 차례로 일정 칸 (운영과 같은 `schedule_slots`, memo 「상시 시뮬 · 걷기」) 으로 넣고, 로봇이 비면 다음 칸을 지금으로 당긴다. 시작 · 걷기 · 끝은 운영 일정기와 시뮬이 그대로 한다. 순서는 배정을 만든 순서: 데모 로봇 1 가스 점검 → 공정 순찰 B, 데모 로봇 2 게이지 읽기 → 공정 순찰 A, 시뮬 로봇 3 공정 순찰 C → B → A.
+- 사람이 쥐었거나 「정지」 로 잠근 로봇에는 새 임무를 시작하지 않는다 (다음 칸을 뒤로 민다). 실패 · 취소로 끝나면 60 초 뒤 다음 임무로 간다.
+- 기록 탭에는 예행 보고서와 지금 도는 임무의 줄이 있다. 방문이 없으면 5 분마다 `settle` 이 그 밖의 줄을 지운다.
 
 ## 알려진 한계
 
-- 운영일은 07:00 에 바뀐다. 06:05~07:00 쯤에는 옮긴 일정이 다음 운영일로 넘어가 「오늘 일정」 이 비어 보일 수 있다 (재지 않음).
+- 운영일은 07:00 에 바뀐다. 07:00 를 걸친 임무 칸이 「오늘 일정」 에 어떻게 보이는지는 재지 않았다.
 - 예행 보고서의 날짜는 만든 날 (12/21) 그대로다.
 - 로봇은 방문자끼리 함께 쓴다. 한 사람이 조종하는 동안 다른 사람은 그 로봇을 조종하지 못한다.
 - 그래픽 가속이 없는 브라우저에서는 3D 가 느려 키 입력이 늦게 나간다 (소프트웨어 렌더링 headless 에서 W 5 초에 0.1 m, 가속 있으면 6.6 m).

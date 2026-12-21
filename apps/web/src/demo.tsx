@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { demoFeature } from './api';
+import { rt, useRt } from './rt';
 
 export const demoMarker = () => typeof document !== 'undefined' && !!document.querySelector('meta[name="fh-demo"]');
 const VIDEO = '/video/';
@@ -63,47 +64,57 @@ export function DemoChrome({ phone }: { phone: boolean }) {
       {hash.startsWith('#/history') && <b className="fh-demo-sample" data-demo-sample>이 기록은 샘플입니다</b>}
       <a href={VIDEO} data-demo-video>영상으로 보기</a>
     </div>
-    {open && createPortal(<Guide steps={phone ? PHONE_STEPS : STEPS} close={() => setOpen(false)} />, document.body)}
+    {open && createPortal(<Guide steps={phone ? PHONE_STEPS : STEPS} at={at} close={() => setOpen(false)} />, document.body)}
   </>;
 }
 
 export const GUIDE_SEEN = 'fh-demo.guide';
-type Step = { hash: string; sel: string[]; text: string; keep?: string; inside?: boolean };
+/** 글에 넣는 지금 값: at = 되돌리는 시각, busy = 조종해 볼 로봇이 임무 중, mine = 지금 조종하는 중 */
+type Now = { at: string | null; busy: boolean; mine: boolean };
+/** sel 의 {bot} = 방문자가 조종해 볼 로봇 (시뮬 로봇 3) 의 id. bot: 이 단계는 로봇 탭에서 그 로봇을 고른 채 연다. drive: 임무 중이면 말풍선에 「임무 멈추고 조종하기」 를 둔다 */
+type Step = { hash: string; sel: string[]; text: string | ((now: Now) => string); keep?: string; inside?: boolean; bot?: boolean; drive?: boolean };
+/** 마지막 단계: 되돌리는 시각을 글 안에 넣는다 (머리줄 글은 앱 알림이 뜨는 동안 숨는다) */
+const LAST = ({ at }: Now) => `로봇이 하는 임무와 방금 하신 조작이 이 목록에 기록으로 남습니다. 이 체험 환경은 ${at ? `${at} 에` : '30 분마다'} 처음 상태로 돌아가고, 그때 이 기록도 지워집니다. 처음부터 다시 보려면 「가이드」 를 누르세요.`;
+const KEYS = 'W · S 는 앞뒤, A · D 는 돌기, 정지는 Space 이고 언제나 먼저입니다.';
+export const STOP_AND_DRIVE = '임무 멈추고 조종하기';
 /** 말풍선은 머리줄과 가리킨 요소를 덮지 않는다. keep: 함께 비킬 요소. inside: 가리킨 요소가 화면을 거의 다 차지해 그 안의 빈 곳 (keep 밖) 에 놓는다.
  *  설계안 6 절 초안을 실제 화면 요소에 맞춘 단계. sel 은 앞에서부터 처음 보이는 요소를 가리킨다 */
 export const STEPS: Step[] = [
   { hash: '#/control', sel: ['.proto .wall[aria-label="로봇 타일"]', '[data-sum]'], keep: '.proto .tile', inside: true,
-    text: '여러 대를 한 화면에서 봅니다. 배터리 · 상태 · 임무를 비교해 보세요. 다른 방문자의 로봇도 함께 보입니다.' },
+    text: '여러 대를 한 화면에서 봅니다. 데모 로봇 1 · 2 는 임무 중인 로봇입니다. 임무를 수행하며 움직이는 모습과 배터리 · 상태를 여기서 볼 수 있습니다. 다른 방문자의 로봇도 함께 보입니다.' },
   { hash: '#/control', sel: ['.proto .tile.sim'], keep: '.proto .tile',
-    text: '시뮬 로봇 타일입니다. 타일을 누르면 로봇 탭에서 그 로봇을 자세히 봅니다.' },
-  { hash: '#/fleet', sel: ['[data-u4-metrics]', '.views[aria-label="로봇 보기"]'],
+    text: '시뮬 로봇 3 은 직접 조종해 볼 수 있는 로봇입니다. 타일을 두 번 누르면 로봇 탭에서 열립니다. 조종은 다음 단계들에서 해 봅니다.' },
+  { hash: '#/fleet', sel: ['[data-u4-metrics]', '.views[aria-label="로봇 보기"]'], bot: true,
     text: '센서 흐름과 지도 · 라이다입니다. 카메라 화면은 시뮬 로봇이 모의 공장에서 보는 장면입니다.' },
-  { hash: '#/fleet', sel: ['[data-u4-drive]'], keep: '.joybig',
-    text: '「조종 시작」 으로 조종권을 받고 걸어 보세요. W · S 는 앞뒤, A · D 는 돌기, 정지는 Space 이고 언제나 먼저입니다. 다 쓰면 「조종 끝내기」 로 놓습니다.' },
+  { hash: '#/fleet', sel: ['[data-u4-drive]'], keep: '.joybig', bot: true, drive: true,
+    text: ({ busy, mine }) => (busy ? `시뮬 로봇 3 은 지금 임무 중입니다. 아래 「${STOP_AND_DRIVE}」 를 누르면 임무를 멈추고 조종권을 받습니다.`
+      : mine ? `시뮬 로봇 3 을 조종하고 있습니다. ${KEYS} 다 쓰면 「조종 끝내기」 를 누르고 「임무 이어 하기」 를 고르세요. 로봇이 임무로 돌아갑니다.`
+      : `「조종 시작」 으로 조종권을 받고 걸어 보세요. ${KEYS} 다 쓰면 「조종 끝내기」 로 놓습니다.`) },
   { hash: '#/missions', sel: ['.pane.tl[aria-label="오늘 일정"]', '[data-schedule-add]'],
     text: '임무 탭의 오늘 일정입니다. 빈 시간에 임무를 넣습니다.' },
   { hash: '#/missions', sel: ['[data-day-rehearse-open]'], keep: '.pane.tl, .pane.u6-schedule-side',
     text: '「하루 모의 실행」 으로 맡기기 전에 하루를 미리 돌려 봅니다. 모의 실행 중에는 실제 로봇이 움직이지 않습니다.' },
   { hash: '#/history', sel: ['[data-open-report]', '[data-open-run-report]', '.u8-rows'], keep: '[data-open-run-report], .u8-rows > *',
     text: '지난 모의 실행 보고서에서 걸린 곳과 까닭을 봅니다.' },
-  { hash: '#/history', sel: ['[data-demo-sample]'],
-    text: '이 기록은 샘플입니다. 띠에 적힌 시각에 이 체험은 처음 상태로 돌아갑니다. 처음부터 보려면 가이드를 다시 누르세요.' },
+  { hash: '#/history', sel: ['.u8-rows [data-ev]', '[data-tile]'],
+    text: LAST },
 ];
 
 /** 폰 (조종 · 스캔 · 기록 범위) 은 폰 화면의 요소를 가리키는 따로 된 단계 */
 export const PHONE_STEPS: Step[] = [
   { hash: '#/home', sel: ['[data-p4-cell="fleet"]'],
-    text: '로봇 칸에서 맡은 로봇을 봅니다. 「데모」 · 「시뮬」 표시가 붙은 로봇은 모두 모의 기체입니다.' },
-  { hash: '#/fleet', sel: ['[data-p4-drive]'],
-    text: '「조종」 을 누르면 출발 전 점검을 거쳐 조종 화면이 열립니다. 거기서 「조종」 을 누른 뒤 왼쪽 스틱으로 걷고 오른쪽 스틱으로 돕니다. 정지는 언제나 먼저입니다.' },
+    text: '로봇 칸에서 맡은 로봇을 봅니다. 데모 로봇 1 · 2 는 임무 중인 로봇이고, 시뮬 로봇 3 은 직접 조종해 볼 수 있습니다. 「데모」 · 「시뮬」 표시가 붙은 로봇은 모두 모의 기체입니다.' },
+  { hash: '#/fleet', sel: ['[data-p4-bot="{bot}"] [data-p4-drive]', '[data-p4-drive]'],
+    text: '시뮬 로봇 3 의 「조종」 을 누르면 출발 전 점검을 거쳐 조종 화면이 열립니다. 거기서 「조종」 을 누르고 임무 중이면 「일시정지하고 조종」 을 누른 뒤, 왼쪽 스틱으로 걷고 오른쪽 스틱으로 돕니다. 정지는 언제나 먼저입니다.' },
   { hash: '#/history', sel: ['[data-tile]'], keep: '[data-tile]',
     text: '기록에서 지난 사건을 봅니다.' },
-  { hash: '#/history', sel: ['[data-demo-sample]'],
-    text: '이 기록은 샘플입니다. 띠에 적힌 시각에 이 체험은 처음 상태로 돌아갑니다. 처음부터 보려면 가이드를 다시 누르세요.' },
+  { hash: '#/history', sel: ['.u8-rows [data-ev]', '[data-tile]'],
+    text: LAST },
 ];
 
-const visible = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight; };
-const find = (sel: string[]) => { for (const s of sel) { const e = [...document.querySelectorAll(s)].find(visible); if (e) return e; } return null; };
+// 크기가 있어도 숨긴 것 (visibility) 은 가리키지 않는다: 알림이 뜬 동안 빈 자리를 가리켰다 (12/21)
+const visible = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && getComputedStyle(e).visibility !== 'hidden'; };
+export const find = (sel: string[]) => { for (const s of sel) { const e = [...document.querySelectorAll(s)].find(visible); if (e) return e; } return null; };
 
 type Box = { x: number; y: number; w: number; h: number };
 const rectOf = (e: Element): Box => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
@@ -123,19 +134,43 @@ export function spot(box: Box | null, W: number, H: number, keep?: string, insid
   return best;
 }
 
-function Guide({ steps, close }: { steps: Step[]; close: () => void }) {
+/** 방문자가 조종해 볼 로봇 = 데모 표시가 없는 시뮬 로봇 (시뮬 로봇 3) */
+function useBot() {
+  const [id, setId] = useState('');
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/v1/robots', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null))
+      .then((d: { items?: { id: string; simulation?: boolean; demo?: boolean }[] } | null) => { const x = d?.items?.find((b) => b.simulation && !b.demo); if (alive && x) setId(x.id); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  return id;
+}
+
+function Guide({ steps, at, close }: { steps: Step[]; at: string | null; close: () => void }) {
   const [i, setI] = useState(() => Number(sessionStorage.getItem(GUIDE_SEEN + '.step')) || 0);
   const [box, setBox] = useState<Box | null>(null);
-  const step = steps[Math.min(i, steps.length - 1)];
+  const step = steps[Math.min(i, steps.length - 1)], bot = useBot();
+  useRt();
+  const live = bot ? rt.get(bot) : null, busy = live?.holder?.type === 'RUN', run = live?.state?.run?.run_id;
+  const picked = useRef(false), going = useRef(0);   // going: 임무를 멈춘 뒤 앱의 「조종 시작」 이 열리기를 기다리는 끝 시각
+  useEffect(() => { picked.current = false; going.current = 0; }, [step]);
   useEffect(() => { sessionStorage.setItem(GUIDE_SEEN + '.step', String(i)); if (!location.hash.startsWith(step.hash)) location.hash = step.hash; }, [i, step.hash]);
   useLayoutEffect(() => {
     let alive = true;
-    const place = () => { if (!alive) return; const e = find(step.sel); setBox(e ? rectOf(e) : null); };
+    const place = () => {
+      if (!alive) return;
+      const card = step.bot && bot && !picked.current ? document.querySelector<HTMLElement>(`[data-robot-row="${bot}"]`) : null;
+      if (card) { picked.current = true; if (!card.classList.contains('on')) card.click(); }
+      const go = going.current ? document.querySelector<HTMLElement>('[data-u4-drive="take"]') : null;
+      if (go && go.getAttribute('aria-disabled') !== 'true') { going.current = 0; go.click(); }
+      else if (going.current && Date.now() > going.current) going.current = 0;
+      const e = find(step.sel.map((x) => x.replace('{bot}', bot))); setBox(e ? rectOf(e) : null);
+    };
     place();
     const t = setInterval(place, 400);
     addEventListener('resize', place);
     return () => { alive = false; clearInterval(t); removeEventListener('resize', place); };
-  }, [step]);
+  }, [step, bot]);
   // 말풍선 높이는 글 길이에 따라 다르다: 그린 뒤 재서 자리를 다시 고른다
   const tip = useRef<HTMLDivElement>(null), [H, setH] = useState(170);
   useLayoutEffect(() => { const h = tip.current?.offsetHeight; if (h && h !== H) setH(h); });
@@ -146,7 +181,10 @@ function Guide({ steps, close }: { steps: Step[]; close: () => void }) {
     {box && <div className="fh-demo-ring" aria-hidden style={{ left: box.x - 4, top: box.y - 4, width: box.w + 8, height: box.h + 8 }} />}
     <div ref={tip} className="fh-demo-tip" role="dialog" aria-label="데모 가이드" data-demo-tip={i + 1} style={{ left, top, width: W }}>
       <span className="mu2">{`${i + 1} / ${steps.length}`}</span>
-      <p>{step.text}</p>
+      <p>{typeof step.text === 'function' ? step.text({ at, busy, mine: !!live?.lease }) : step.text}</p>
+      {step.drive && busy && run && <div className="fh-demo-tip-row">
+        <button type="button" className="btn pri" data-demo-stop-drive onClick={() => { if (rt.pauseRun(bot, run)) going.current = Date.now() + 10_000; }}>{STOP_AND_DRIVE}</button>
+      </div>}
       <div className="fh-demo-tip-row">
         <button type="button" className="btn" disabled={i === 0} onClick={() => setI(i - 1)} data-demo-prev>이전</button>
         {i < steps.length - 1
