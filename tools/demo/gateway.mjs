@@ -16,6 +16,7 @@ const PORT = Number(process.env.FH_DEMO_GATEWAY_PORT || 18960);
 const API = Number(process.env.FH_DEMO_API_PORT || 18950);
 const ROOT = process.env.FH_DEMO_ROOT || '/home/jay/data/foothold-demo';
 const WEB = join(REPO, 'apps/web/dist'), VIDEO = join(REPO, 'apps/web/hiring-demo/dist');
+const ASSETS = process.env.FH_DEMO_ASSETS || join(ROOT, 'assets');   // 저장소 밖 그림 · 3D (/proto-assets/, 운영 공개 빌드에 든 것만 복사해 둠)
 const PY = process.env.FH_DEMO_PYTHON || 'python3';
 const BLOCKED_PORTS = new Set([5180, 5183, 5195, 8810, 8830, 8840, 18810, 18811]);
 if (BLOCKED_PORTS.has(PORT)) throw new Error(`운영 포트 ${PORT} 는 쓰지 않습니다`);
@@ -49,7 +50,7 @@ const rateOk = (ip) => { const now = Date.now(), list = (hits.get(ip) || []).fil
 let upstreamOk = false, resetting = false, resetBusy = false;
 const resettingNow = () => resetting || existsSync(join(ROOT, 'resetting'));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png',
-  '.webp': 'image/webp', '.gif': 'image/gif', '.json': 'application/json', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.ico': 'image/x-icon',
+  '.webp': 'image/webp', '.gif': 'image/gif', '.json': 'application/json', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary', '.jpg': 'image/jpeg', '.wasm': 'application/wasm', '.ico': 'image/x-icon',
   '.mp4': 'video/mp4', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
 const HEAD = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };
 
@@ -101,6 +102,7 @@ const server = http.createServer((req, res) => {
   }
   if (resettingNow() || !upstreamOk) { res.writeHead(503, { ...HEAD, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(waitPage(resettingNow() ? '체험을 처음 상태로 되돌리고 있습니다.' : '데모 서버가 응답하지 않습니다.')); return; }
   if (path === '/' || path === '/index.html') { sendFile(res, join(WEB, 'index.html'), true); return; }
+  if (path.startsWith('/proto-assets/')) { if (!staticFrom(ASSETS, path.slice('/proto-assets'.length), res, false)) res.writeHead(404, HEAD).end(); return; }   // 없으면 404: 첫 쪽을 주면 앱이 3D 파일로 읽다 빈 칸이 된다
   if (!staticFrom(WEB, path, res, true)) sendFile(res, join(WEB, 'index.html'), true);   // 화면 주소 (#/ 는 서버로 안 옴) 외 모르는 길 = 첫 쪽
 });
 

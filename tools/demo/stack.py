@@ -41,7 +41,7 @@ def settings():
         'python': get('FH_DEMO_PYTHON', sys.executable),
         'api': int(get('FH_DEMO_API_PORT', '18950')),
         'slots': get('FH_SIM_SLOTS', '3'),
-        'world': get('FH_SIM_WORLD', 'warehouse'),   # 가상 「작은 창고」: 씨앗 임무가 이 지도 위에 있다
+        'world': get('FH_SIM_WORLD', 'factory_site/f1'),   # 「공장 터」. 층까지 적어야 서버가 승인 지도를 묶어 보내고 키 · 스틱으로 걷는다 (simulation.py bindings)
         'period': get('FH_DEMO_PERIOD_SECONDS', '1800'),
         'sim': {key: get(key) for key in ('FH_SIM_SRC', 'FH_SIM_ORT_NODE', 'FH_SIM_POLICY_DIR') if get(key)},
     }
@@ -55,6 +55,8 @@ GATEWAY = os.environ.get('FH_DEMO_GATEWAY_PORT', '18960')
 ENV_VALUES = {'FH_API_PORT': str(S['api']), 'FH_WS_ORIGIN': f'http://127.0.0.1:{GATEWAY}',
               'FH_ORG_NAME': "'데모 조직'", 'FH_BOOTSTRAP_DISPLAY_NAME': "'데모 총괄'",
               'FH_SEED': '1', 'FH_ROBOT_INSTALLER_ENABLED': '0'}
+# 로봇마다 다른 시작 자리 (x, y, yaw): 「공정 순찰」 임무 경로 위의 지점. 없으면 셋이 월드 기본 자리에 겹쳐 선다
+STARTS = {'factory_site/f1': [(350.0, -284.5, 0.0), (475.0, -209.0, 0.0), (310.0, -130.0, 1.57)]}
 DEMO_USER, DEMO_NAME = 'local-demo-operator-3', '데모 방문자'
 
 
@@ -121,6 +123,9 @@ def up(demo=True):
     if scope_pids():
         log('이미 떠 있음'); return
     check_env_file()
+    stale = S['data'] / 'pg/postmaster.pid'   # 강제로 꺼졌으면 남는다. 그대로면 local_up 이 DB 가 떠 있다고 본다
+    if stale.exists() and not Path('/proc/' + stale.read_text().split('\n', 1)[0].strip()).exists():
+        stale.unlink()
     S['logs'].mkdir(parents=True, exist_ok=True)
     env = {**os.environ, **S['sim'], 'FH_LOCAL_DATA': str(S['data']), 'FH_LOCAL_SECRETS': str(S['secrets']),
            'FH_SIM_SLOTS': S['slots'], 'FH_SIM_WORLD': S['world'], 'FH_SIM_MAX_PER_OWNER': S['slots'], 'FH_SIM_RUNTIME_SECONDS': '86400',
@@ -220,7 +225,10 @@ def ensure():
         if slot not in have:
             # 앞 슬롯은 demo=True: 그 월드의 현장이 지도 · 임무 탭에 보이는 데모 로봇 (maps.py site.demo).
             # 마지막 슬롯은 demo=False 시뮬 로봇: 「하루 모의 실행」 은 시뮬 로봇으로만 돈다 (missionsu6run rehearsalSims). 모두 simulation=True
-            status, _ = api('/simulation/robots', 'POST', {'world_id': world, 'robot_id': slot, 'demo': n < len(slots) - 1}, headers=head, timeout=120)
+            body = {'world_id': world, 'robot_id': slot, 'demo': n < len(slots) - 1}
+            if n < len(STARTS.get(world, [])):
+                body['start'] = dict(zip(('x', 'y', 'yaw'), STARTS[world][n]))
+            status, _ = api('/simulation/robots', 'POST', body, headers=head, timeout=120)
             log('시뮬 로봇 시작', slot[:8], status)
     # 로그아웃하지 않는다: system 세션은 2 분 뒤 끝나고, 로그아웃은 기록 탭에 줄을 남긴다
 
