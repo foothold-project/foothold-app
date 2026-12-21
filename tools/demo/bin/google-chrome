@@ -1,0 +1,5 @@
+#!/bin/sh
+# 데모 스택 전용 Chrome 감싸개 (stack.py 가 PATH 앞에 둔다). 시뮬 카메라 그림을 그리는 headless Chrome 이
+# 뜰 때마다 구글 서비스에 붙는다 (12/21 잼). 이름 풀이를 127.0.0.1 밖으로 못 나가게 해 바깥 연결을 0 으로 만든다.
+exec "${FH_DEMO_CHROME:-/usr/bin/google-chrome}" --host-resolver-rules='MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost' \
+  --disable-background-networking --disable-component-update --disable-sync --no-first-run "$@"

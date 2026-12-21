@@ -78,7 +78,7 @@ export const STEPS: Step[] = [
     text: '시뮬 로봇 타일입니다. 타일을 누르면 로봇 탭에서 그 로봇을 자세히 봅니다.' },
   { hash: '#/fleet', sel: ['[data-u4-metrics]', '.views[aria-label="로봇 보기"]'],
     text: '센서 흐름과 지도 · 라이다입니다. 카메라 화면은 시뮬 로봇이 모의 공장에서 보는 장면입니다.' },
-  { hash: '#/fleet', sel: ['[data-u4-drive]'],
+  { hash: '#/fleet', sel: ['[data-u4-drive]'], keep: '.joybig',
     text: '「조종 시작」 으로 조종권을 받고 걸어 보세요. W · S 는 앞뒤, A · D 는 돌기, 정지는 Space 이고 언제나 먼저입니다. 다 쓰면 「조종 끝내기」 로 놓습니다.' },
   { hash: '#/missions', sel: ['.pane.tl[aria-label="오늘 일정"]', '[data-schedule-add]'],
     text: '임무 탭의 오늘 일정입니다. 빈 시간에 임무를 넣습니다.' },
@@ -114,8 +114,8 @@ export function spot(box: Box | null, W: number, H: number, keep?: string, insid
   const hard = [...document.querySelectorAll(['.proto > .bar', '.fh-demo-band[data-phone]', keep].filter(Boolean).join(','))].filter(visible).map(rectOf);
   if (!inside) hard.push(box);
   const G = 12, gap = (a: number, al: number, b: number, bl: number) => Math.max(0, b - (a + al), a - (b + bl));
-  let best = last, cost = Infinity;
-  for (let top = G; top <= innerHeight - H - G; top += 8) for (let left = G; left <= innerWidth - W - G; left += 8) {
+  let best = last, cost = Infinity;   // 폰 화면의 제목 줄은 60px 위에 있다
+  for (let top = document.querySelector('.fh-demo-band[data-phone]') ? 60 : G; top <= innerHeight - H - G; top += 8) for (let left = G; left <= innerWidth - W - G; left += 8) {
     if (hard.some((o) => left < o.x + o.w + G && left + W + G > o.x && top < o.y + o.h + G && top + H + G > o.y)) continue;
     const c = Math.hypot(gap(left, W, box.x, box.w), gap(top, H, box.y, box.h)) * 10 + Math.hypot(left + W / 2 - box.x - box.w / 2, top + H / 2 - box.y - box.h / 2);
     if (c < cost) { cost = c; best = { left, top }; }

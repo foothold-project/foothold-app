@@ -130,7 +130,8 @@ def up(demo=True):
     S['logs'].mkdir(parents=True, exist_ok=True)
     env = {**os.environ, **S['sim'], 'FH_LOCAL_DATA': str(S['data']), 'FH_LOCAL_SECRETS': str(S['secrets']),
            'FH_SIM_SLOTS': S['slots'], 'FH_SIM_WORLD': S['world'], 'FH_SIM_MAX_PER_OWNER': S['slots'], 'FH_SIM_RUNTIME_SECONDS': '86400',
-           'ORT_DISABLE_TELEMETRY': '1'}
+           'ORT_DISABLE_TELEMETRY': '1',
+           'PATH': str(Path(__file__).resolve().parent / 'bin') + os.pathsep + os.environ.get('PATH', os.defpath)}   # 시뮬 카메라 Chrome 의 바깥 연결 막기
     if demo:
         env.update({'FH_DEMO_MODE': '1', 'FH_DEMO_PERIOD_SECONDS': S['period'], 'FH_DEMO_USERNAME': DEMO_USER,
                     'FH_DEMO_STATE_FILE': str(S['data'] / 'demo-state.json')})
@@ -241,9 +242,8 @@ def settle(wait=False):
     일정은 칸 사이 간격 · 길이를 그대로 두고 함께 옮긴다. 지난 칸을 그대로 두면 서버가 실행하거나 「시작 시간 초과」 를 남긴다 (scheduler.py).
     로봇을 띄우고 붙는 동안의 사건 · 조종권 줄을 지운다. 예행 보고서는 mission_reports 라 남는다. 방문이 없을 때 게이트웨이가 5 분마다 부른다.
     """
-    limit = time.monotonic() + 60
-    while wait and time.monotonic() < limit and int(psql(
-            "SELECT count(DISTINCT data->>'robot_id') FROM events WHERE code = 'SIM_ROBOT_REGISTERED' AND at > now() - interval '3 minutes'")) < int(S['slots']):
+    limit = time.monotonic() + 30
+    while wait and time.monotonic() < limit and int(psql("SELECT count(*) FROM robots WHERE sim_state = 'ACTIVE'")) < int(S['slots']):
         time.sleep(0.5)
     psql("""BEGIN;
 UPDATE schedule_slots SET start_at = start_at + d.by, end_at = end_at + d.by, run_state = NULL, run_id = NULL, run_code = NULL, run_at = NULL
