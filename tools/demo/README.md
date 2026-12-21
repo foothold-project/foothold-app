@@ -42,7 +42,7 @@ journalctl --user -u fh-demo-gateway -n 50                   # 되돌림 기록
 - 세션 한도는 터널이 붙인 `CF-Connecting-IP` 로 방문자마다 센다 (분당 10 번, IPv6 는 /64 묶음). 포트가 127.0.0.1 에만 있어 밖에서 이 머리글을 꾸밀 수 없다. 방문자 주소는 기록에 남기지 않는다.
 - 요청 글은 256 KB 까지. 모든 응답에 `X-Robots-Tag: noindex, nofollow`.
 - 세션 쿠키 `fh_s` 는 `Domain` 이 없어 이 주소에만 간다. 운영 주소의 쿠키와 섞이지 않는다.
-- 이 PC 나 터널이 꺼지면 Cloudflare 오류 쪽이 뜬다. 그때는 「영상으로 보기」 도 열리지 않는다.
+- 이 PC 나 터널이 꺼지면 Cloudflare 오류 쪽이 뜬다. 「영상으로 보기」 링크는 이 PC 와 무관한 정적 호스팅 (https://foothold-project.vercel.app/hiring-demo#/video) 으로 간다. `/video/` 도 그대로 있지만 이 PC 와 함께 꺼진다.
 
 경로 값은 `FH_DEMO_ENV_FILE` (기본 `/home/jay/data/foothold-demo/stack.env`, 경로만) 에서 읽는다. 계정 비밀번호는 `~/.config/foothold-demo/accounts.env` (600) 에만 있고 도구는 출력하지 않는다.
 

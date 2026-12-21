@@ -24,10 +24,24 @@ export const SOURCE_NOTE: Record<Source, string> = {
   sim: '샘플 일정을 걷기 속도표로 빠르게 재생한 계산 결과입니다. 실제 로봇은 움직이지 않습니다.',
 };
 
+/** 직접 체험하는 곳. 이 쪽은 데모와 다른 호스팅에도 올라가므로 늘 온전한 주소를 쓴다 (링크만, 요청은 보내지 않는다) */
+export const DEMO_URL = 'https://demo.foothold-project.dev';
+
+/** 채용 검토용 영상. 파일은 저장소에 두지 않고 호스팅에 올린다: 파일을 함께 올리는 빌드에만 VITE_REVIEW_VIDEO=1 을 준다. 없으면 자리도 그리지 않는다 */
+export const REVIEW = import.meta.env.VITE_REVIEW_VIDEO === '1'
+  ? { src: `${import.meta.env.BASE_URL}review/foothold-hiring-demo.mp4`, poster: `${import.meta.env.BASE_URL}review/poster.jpg`,
+    scenes: [   // 영상 자막 그대로
+      { at: '0:00', text: '관제: 모의 기체 3대의 임무 진행 상태와 위치 확인' },
+      { at: '0:15', text: '시뮬 로봇 3: 카메라, 라이다, 지도 화면 확인' },
+      { at: '0:32', text: '시뮬 로봇 3: 임무를 일시정지하고 키보드로 직접 조종' },
+      { at: '0:48', text: '시뮬 로봇 3: 조종을 끝내고 일시정지한 임무로 복귀' },
+      { at: '0:58', text: '하루 모의 실행: 오늘 일정을 미리 계산하고 보고서와 기록 조회' },
+    ] } : null;
+
 export type Still = { src: string; caption: string };
 export type Clip = { id: string; title: string; summary: string; gif: string; seconds: number; stills: Still[] };
 
-const still = (name: string, caption: string): Still => ({ src: `./stills/${name}.webp`, caption });
+const still = (name: string, caption: string): Still => ({ src: `${import.meta.env.BASE_URL}stills/${name}.webp`, caption });
 
 export const CLIPS: Clip[] = [
   {
@@ -62,5 +76,5 @@ export const EVIDENCE = [
   { label: '예행 계산 (dayrehearse.ts)', href: `${REPO}/blob/main/apps/web/src/screens/dayrehearse.ts` },
   { label: '조종권 · 정지 규칙 (serverdrive.tsx)', href: `${REPO}/blob/main/apps/web/src/serverdrive.tsx` },
   { label: '기록 다시 보기 (historyu8.tsx)', href: `${REPO}/blob/main/apps/web/src/screens/historyu8.tsx` },
-  { label: '이 데모의 코드', href: `${REPO}/tree/feature/hiring-demo/apps/web/hiring-demo` },
+  { label: '이 데모의 코드', href: `${REPO}/tree/main/apps/web/hiring-demo` },
 ];

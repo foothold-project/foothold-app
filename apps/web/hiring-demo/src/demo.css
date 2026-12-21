@@ -58,6 +58,9 @@ html, body { margin: 0; min-height: 100%; }
 .hd-clip h2 { font-size: 19px; font-weight: 800; }
 .hd-clip > p { color: var(--sh-mu2); }
 .hd-gif { width: 100%; max-width: 960px; aspect-ratio: 720 / 406; border-radius: 12px; border: 1px solid var(--sh-line); background: #0b0d10; }
+.hd-clip video { aspect-ratio: 16 / 9; }
+.hd-scenes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 14px; line-height: 1.5; }
+.hd-scenes li { display: grid; grid-template-columns: 44px 1fr; align-items: baseline; }
 .hd-stills { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
 .hd-stills li { display: flex; flex-direction: column; gap: 8px; }
 .hd-stills img { width: 100%; aspect-ratio: 720 / 406; object-fit: cover; border-radius: 10px; border: 1px solid var(--sh-line); background: #0b0d10; }

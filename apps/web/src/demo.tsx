@@ -8,7 +8,7 @@ import { demoFeature } from './api';
 import { rt, useRt } from './rt';
 
 export const demoMarker = () => typeof document !== 'undefined' && !!document.querySelector('meta[name="fh-demo"]');
-const VIDEO = '/video/';
+const VIDEO = 'https://foothold-project.vercel.app/hiring-demo#/video';   // 데모 PC 가 꺼져도 열리는 독립 호스팅 (foothold-site)
 
 /** 로그인 화면 「데모 시작」: 공용 데모 계정 세션을 받고 다시 연다 (세션 쿠키는 서버가 건다) */
 export function DemoStart({ phone = false }: { phone?: boolean }) {
