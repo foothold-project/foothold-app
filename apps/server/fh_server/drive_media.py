@@ -227,6 +227,8 @@ class Relay:
             if len(matching) != 1:
                 self.auth_cache.pop(key, None)
                 raise ValueError('agent authentication rejected')
+            if getattr(self.rt.settings, 'demo_mode', False) and matching[0].simulation is not True:
+                raise ValueError('demo server accepts simulation robots only')
             self.require_eligible(matching[0], channel)
             rid = str(matching[0].id)
         for old, (stamp, _) in list(self.auth_cache.items()):

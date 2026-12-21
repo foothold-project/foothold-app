@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../fake';
 import { api } from '../api';
 import { Settings } from '../screens/settings';
+import { crowdSpots } from '../screens/field-settings';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const KIM: User = { id: 'a1', name: '김총괄', role: 'ORG_ADMIN' };
@@ -39,5 +40,20 @@ describe('폰 설정 현장 혼잡 시간(W4 ①)', () => {
     const q = await open(BASE);
     expect(q.textContent).not.toContain('서버에 값 없음');
     expect(q.textContent).toContain('혼잡 시간을 저장하는 서버 기능이 아직 없습니다.');
+  });
+});
+
+describe('혼잡 시간 칸 밖 이름 자리(12/21 · 아침 교대가 출근 집중 위에 겹침)', () => {
+  const H = 1400 / 18, need = 75.5, cell = (from: number, to: number) => ({ l: (from - 6) * H, w: (to - from) * H, need });
+  it('기본 혼잡 시간: 아침 교대만 칸 아래로, 출근 · 점심은 칸 안, 저녁 교대는 오른쪽 그대로', () => {
+    const s = crowdSpots([cell(6.5, 7), cell(7, 8.5), cell(11.75, 13), cell(18.5, 19)]);
+    expect(s.map((x) => x.at)).toEqual(['below', 'in', 'in', 'right']);
+    expect(s[0].x).toBeGreaterThanOrEqual(0);
+  });
+  it('왼쪽이 비면 왼쪽, 줄 끝도 왼쪽, 붙은 좁은 칸 셋은 서로 다른 자리', () => {
+    expect(crowdSpots([cell(10, 10.5), cell(10.5, 13)])[0].at).toBe('left');
+    expect(crowdSpots([cell(23.5, 24)])[0].at).toBe('left');
+    expect(crowdSpots([cell(6, 6.5), cell(6.5, 7), cell(7, 7.5), cell(7.5, 10)]).map((x) => x.at)).toEqual(['below', 'above', 'below']
+      .concat('in'));
   });
 });

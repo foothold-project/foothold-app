@@ -104,3 +104,8 @@ def test_terrain_dir_is_the_same_for_server_and_simmgr():
     assert local_up.server_env(values, {}, '/d', sim)['FH_SIM_TERRAIN_DIR'] == '/data/terrains'
     no_dir = {k: v for k, v in sim.items() if k != 'FH_SIM_TERRAIN_DIR'}
     assert 'FH_SIM_TERRAIN_DIR' not in local_up.server_env(values, {}, '/d', no_dir)
+
+
+def test_ort_telemetry_switch_is_a_policy_key():
+    """ORT_DISABLE_TELEMETRY 는 POLICY_KEYS 로 simmgr 환경까지 간다 (없으면 키도 없음)."""
+    assert 'ORT_DISABLE_TELEMETRY' in local_up.POLICY_KEYS

@@ -713,6 +713,12 @@ export interface Dashboard {
   operators: OperatorCount[];
 }
 
+export interface DemoInfo {
+  demo: boolean;
+  reset_at: string | null;
+  period_s: number;
+}
+
 export interface Device {
   key: string;
   kind: "CAMERA_RGB" | "CAMERA_DEPTH" | "LIDAR" | "BATTERY" | "OTHER";
@@ -5738,6 +5744,7 @@ export interface Session {
 export interface SessionFeatures {
   voice: boolean;
   measure_vy?: boolean;
+  demo?: boolean;
 }
 
 export interface SessionInfo {

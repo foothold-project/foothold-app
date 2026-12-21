@@ -1,0 +1,76 @@
+/* 채용 데모 배치. 색 · 글꼴 · 카드 · 단추는 운영 앱의 shell.css(.fh · .lv-card · .btn)와 공식 토큰을 그대로 쓰고,
+   여기에는 이 쪽에만 있는 배치만 둔다. 어두운 판 고정(밝은 판은 이 데모에 없음). */
+html, body { margin: 0; min-height: 100%; }
+.hd { min-height: 100vh; display: flex; flex-direction: column; }
+.hd a { color: inherit; }
+.hd h1, .hd h2, .hd h3, .hd p { margin: 0; }
+.hd-mu { color: var(--sh-mu2); font-size: 13px; font-weight: 600; white-space: nowrap; }
+
+/* 머리줄: 운영 앱 .fh-head 와 같은 높이 · 같은 탭 */
+.hd-top { position: sticky; top: 0; z-index: 10; }   /* 머리줄과 띠가 함께 붙어 있어 스크롤해도 띠가 늘 보인다 */
+.hd-head { display: flex; align-items: center; }
+.hd-logo { display: flex; align-items: center; line-height: 0; }
+.hd-nav .tab { text-decoration: none; }
+.hd-rt { margin-left: auto; }
+
+/* 전 화면 띠 = 화면설계서 4.5 「모의 실행 중 · 실제 로봇은 움직이지 않습니다」 띠와 같은 자리(머리줄 바로 아래) */
+.hd-band { backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); display: flex; align-items: center; gap: 10px; padding: 9px 24px; font-size: 13.5px; line-height: 1.45;
+  background: color-mix(in srgb, var(--note-soft, #332710) 94%, transparent); color: var(--note-ink, #dc9a30); border-bottom: 1px solid rgba(220,154,48,.28); }
+.hd-band b { font-weight: 800; white-space: nowrap; }
+.hd-band span:last-child { color: var(--sh-mu2); }
+.hd-band-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+
+.hd-main { flex: 1; padding: 24px; max-width: 1280px; width: 100%; box-sizing: border-box; margin: 0 auto; }
+.hd-page { display: flex; flex-direction: column; gap: 20px; }
+.hd-pagehead { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.hd-pagehead h1 { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
+.hd-pagehead p { color: var(--sh-mu2); margin-top: 6px; }
+.hd .btn { min-height: 44px; padding: 0 18px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; cursor: pointer; font: inherit; font-weight: 700; }
+.hd .btn[aria-disabled="true"], .hd .btn:disabled { opacity: .55; cursor: not-allowed; }
+.hd-big { min-height: 52px !important; padding: 0 26px !important; font-size: 16px; }
+
+/* 출처 표지 셋: 합성 · 녹화 · 시뮬. 색 말고 글로도 구분한다 */
+.hd-src { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 7px; font-size: 12px; font-weight: 800; white-space: nowrap; border: 1px solid; vertical-align: middle; }
+.hd-src::before { content: ""; width: 6px; height: 6px; border-radius: 2px; background: currentColor; }
+.hd-src[data-src="synthetic"] { color: #9fb4ff; border-color: rgba(159,180,255,.35); background: rgba(159,180,255,.08); }
+.hd-src[data-src="recording"] { color: var(--sh-pr3); border-color: rgba(0,195,137,.35); background: rgba(0,195,137,.08); }
+.hd-src[data-src="sim"] { color: #8fd3ff; border-color: rgba(143,211,255,.4); background: rgba(143,211,255,.08); border-style: dashed; }
+.hd-note { color: var(--sh-mu2); font-size: 14px; line-height: 1.6; }
+.hd-warn { color: var(--note-ink, #dc9a30); font-size: 14px; font-weight: 600; }
+
+/* 첫 화면 */
+.hd-landing { gap: 28px; padding-top: 24px; }
+.hd-hero { max-width: 860px; display: flex; flex-direction: column; gap: 14px; }
+.hd-kicker { color: var(--sh-pr3); font-weight: 700; font-size: 14px; }
+.hd-hero h1 { font-size: 34px; line-height: 1.3; font-weight: 800; letter-spacing: -.025em; }
+.hd-hero > p:not(.hd-kicker) { color: var(--sh-mu2); font-size: 16px; line-height: 1.6; }
+.hd-cta { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.hd-flow { padding: 6px 22px; display: grid; }
+.hd-flow-row { display: grid; grid-template-columns: 92px 110px 1fr; gap: 14px; align-items: baseline; padding: 14px 0; border-bottom: 1px solid var(--sh-line); }
+.hd-flow-row:last-child { border-bottom: 0; }
+.hd-flow-row p { color: var(--sh-mu2); line-height: 1.5; }
+.hd-foot { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; font-size: 14px; }
+.hd-foot a { color: var(--sh-text); text-underline-offset: 3px; }
+
+/* 영상 */
+.hd-clip { padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.hd-clip header { display: flex; align-items: baseline; gap: 12px; }
+.hd-clip h2 { font-size: 19px; font-weight: 800; }
+.hd-clip > p { color: var(--sh-mu2); }
+.hd-gif { width: 100%; max-width: 960px; aspect-ratio: 720 / 406; border-radius: 12px; border: 1px solid var(--sh-line); background: #0b0d10; }
+.hd-stills { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.hd-stills li { display: flex; flex-direction: column; gap: 8px; }
+.hd-stills img { width: 100%; aspect-ratio: 720 / 406; object-fit: cover; border-radius: 10px; border: 1px solid var(--sh-line); background: #0b0d10; }
+.hd-stills p { font-size: 14px; line-height: 1.5; color: var(--sh-text); }
+
+@media (max-width: 900px) {
+  .hd-main { padding: 16px; }
+  .hd-head { flex-wrap: wrap; height: auto !important; min-height: 0 !important; padding: 10px 14px !important; gap: 8px 14px !important; }
+  .hd-nav { order: 3; width: 100%; overflow-x: auto !important; }
+  .hd-nav .tab { height: 36px; padding: 0 12px; font-size: 14px; }
+  .hd-hero h1 { font-size: 24px; }
+  .hd-flow-row { grid-template-columns: 70px 1fr; }
+  .hd-flow-row p { grid-column: 1 / -1; }
+  .hd-band { padding: 7px 14px; }
+  .hd-band span:last-child { display: none; }   /* 좁은 화면은 띠 한 줄: 「모의 기체 · 실제 로봇 미연결」 만 */
+}

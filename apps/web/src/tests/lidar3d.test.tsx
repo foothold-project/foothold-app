@@ -586,6 +586,12 @@ describe('W73 라이다 3D 시점 = 로봇 탭 가운데 3D 와 같은 규칙(or
     expect(nums('l3At')[0]).toBeCloseTo(c1 && 1 + 30 * 0.05 + 1.5, 1);   // 보는 곳은 로봇(2.5) 앞 1.5 m 를 따라감
     expect($('[data-u4-home3d]')!.textContent).toBe(REAR_LABEL);
   });
+  it('새 판 + 새 관절이 오면 다음 판 갱신(500 ms) 전에도 로봇 모형과 카메라가 함께 옮김(로봇이 화면 아래로 튀지 않음 · 12/21)', () => {
+    put(at(1, 1)); run(50);
+    act(() => { root!.render(<Lidar3D feed={at(2, 2)} small={false} views={false} go2={{ q: JOINTS.map(() => 0.1), wxyz: [1, 0, 0, 0] }} onFail={() => {}} />); });   // 시간을 보내지 않음
+    expect(nums('l3At')[0]).toBeCloseTo(2 + AHEAD, 1);
+    expect(nums('l3Bot')[0]).toBeCloseTo(2, 1);
+  });
   it('로봇이 돌면 손댄 몫도 같이 돎(뒤에서 본 각 그대로)', () => {
     put(at(1, 1, 0)); run(50); drag(80);
     const c1 = nums('l3Cam');

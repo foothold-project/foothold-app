@@ -1,0 +1,36 @@
+/* 채용 데모 조각 (demo.tsx). 새 색을 들이지 않는다: 띠 · 말풍선은 머리줄(.bar) 바탕 · 선 · 글자 변수, 고리는 강조색 변수(--sh-pr3) 를 그대로 쓴다. */
+.proto .fh-demo-band{position:absolute;left:556px;top:0;width:664px;height:64px;z-index:45;display:flex;align-items:center;gap:14px;overflow:hidden;white-space:nowrap;
+  font-size:14px;font-weight:700;color:var(--sh-text,var(--text))}
+.fh-demo-band span{font-weight:600;color:var(--sh-mu2,var(--muted))}
+.fh-demo-band a{color:inherit;text-underline-offset:3px}
+.proto .fh-demo-band .btn{flex:none;height:36px;min-height:36px;padding:0 14px;font-size:14px;font-weight:700;border:1px solid color-mix(in srgb,currentColor 32%,transparent);border-radius:12px;color:inherit;background:color-mix(in srgb,currentColor 7%,transparent);cursor:pointer}
+/* 머리줄(.bar 0~64px) 의 빈 곳: 탭은 539 에서 끝나고 오른쪽 묶음은 1386 (조종 중 1238) 에서 시작한다 (1920 무대에서 12/21 잼). 화면 배치를 밀지 않는다.
+   가운데에 앱 알림(정지 결과 · 스캔 · 모의 실행)이 뜨는 동안 글을 거둔다. 가이드 단추는 알림 왼쪽이라 남는다 */
+.proto:has(> .line1, > .ap-top [data-app-isle]) .fh-demo-band > :not(.btn){visibility:hidden}
+.fh-demo-band[data-phone]{position:fixed;left:0;right:0;bottom:0;z-index:40;height:22px;display:flex;flex-wrap:nowrap;align-items:center;justify-content:center;gap:10px;padding:0 10px;overflow:hidden;white-space:nowrap;
+  font-size:11px;font-weight:800;color:var(--sh-text,var(--text));background:var(--sh-bar);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:1.5px solid rgba(159,182,255,.6)}
+/* 폰 화면은 아래 단추가 바닥에서 약 33px 위에서 끝난다 (844 × 390 잼): 띠는 22px 한 줄, 좁으면 안내 글만 줄인다 */
+.fh-demo-band[data-phone] .btn{height:18px;min-height:18px;padding:0 8px;font-size:11px;line-height:16px;border-radius:9px}
+.fh-demo-band[data-phone] span{font-weight:600;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.fh-demo-sample{color:#f2b705}
+.light .fh-demo-sample{color:inherit}   /* 밝은 판에서는 노란 글이 흐려 본문 색 */
+/* 폰 조종 화면은 동작 이름 (앉기 · 인사 …) 이 바닥에서 18px 위에서 끝난다 (844 × 390 잼) */
+body:has([data-act]) .fh-demo-band[data-phone]{height:18px}
+body:has([data-act]) .fh-demo-band[data-phone] .btn{height:16px;min-height:16px;line-height:14px}
+.fh-demo-ring{position:fixed;z-index:1000;border:2px solid var(--sh-pr3);border-radius:12px;pointer-events:none}
+.fh-demo-tip{position:fixed;z-index:1001;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-radius:12px;
+  background:var(--sh-bar);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid var(--sh-line);color:var(--sh-text);font-size:14px;line-height:1.55}
+.fh-demo-tip p{margin:0}
+.fh-demo-tip-row{display:flex;gap:8px;flex-wrap:wrap}
+.fh-demo-tip-row .btn{min-height:36px}
+.fh-demo-start{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding-top:12px;border-top:1px solid var(--sh-line,var(--line))}
+.fh-demo-start p{margin:0;font-size:13px;line-height:1.5;color:var(--sh-mu2,var(--muted))}
+/* 영상 링크 = 옆 「비밀번호 바꾸기」(login.css [data-pw-link] · u13.app.css .u13-pw) 와 같은 색 · 굵기 */
+.fh-demo-start a{color:#00c389;font-weight:700}
+.light .fh-demo-start a{color:#0E7F63}
+/* 폰 카드(844 × 390): 설명 두 줄이 들어가게 여백만 줄인다. 데모 표지가 있을 때만 */
+.u13[data-u13="login"] form.g:has([data-demo-start]){padding:14px 25px 12px !important;max-height:calc(100% - 8px)}
+.u13[data-u13="login"] form.g:has([data-demo-start]) .u13-fields{margin-top:14px !important}
+.u13[data-u13="login"] form.g:has([data-demo-start]) .prim{margin-top:10px !important}
+.u13 .fh-demo-start{gap:8px;margin-top:10px;padding-top:0}
+.u13 .fh-demo-start p{font-size:12px;line-height:1.4}

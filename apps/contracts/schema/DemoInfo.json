@@ -1,0 +1,35 @@
+{
+  "$id": "fh-app/1/DemoInfo",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "demo": {
+      "title": "Demo",
+      "type": "boolean"
+    },
+    "period_s": {
+      "title": "Period S",
+      "type": "integer"
+    },
+    "reset_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reset At"
+    }
+  },
+  "required": [
+    "demo",
+    "reset_at",
+    "period_s"
+  ],
+  "title": "DemoInfo",
+  "type": "object"
+}

@@ -8,7 +8,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:demo": "tsc -p hiring-demo --noEmit && vite build --config hiring-demo/vite.config.ts",
+    "test:demo": "vitest run --config hiring-demo/vite.config.ts",
+    "serve:demo": "node hiring-demo/serve.mjs"
   },
   "dependencies": {
     "@fontsource/inter-tight": "5.3.0",

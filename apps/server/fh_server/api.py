@@ -173,6 +173,12 @@ class Settings:
     server_drive_enabled: bool | None = None
     robot_installer_enabled: bool = True
     schedule_runner_enabled: bool = False  # 일정 칸 예약 실행 (from_env 기본 켬, 시험은 직접 tick)
+    # 채용 데모 서버 (FH_DEMO_MODE=1, demo_mode.py). 끄면 데모 경로 · 막음 · 거절이 하나도 붙지 않는다.
+    demo_mode: bool = False
+    demo_username: str = 'local-demo-operator-3'
+    demo_state_file: str | None = None
+    demo_period_seconds: int = 1800
+    demo_sessions_per_minute: int = 30
     sim_low_battery_pairs: tuple[tuple[UUID, UUID], ...] = ()
     # 단위 5 (12/03): 실시간 사건 클립 (incident_capture). ffmpeg 가 있으면 켠다 (FH_INCIDENT_CLIPS=0 으로 끔).
     # incident_render = (MuJoCo 가 깔린 python, Go2 자산 FH_SIM_SRC): 카메라 없는 사건을 관절로 그린다. 없으면 카메라 클립만.
@@ -207,7 +213,12 @@ class Settings:
         from .sim_low_battery import parse_pairs
         from .detect import enabled as detect_enabled
 
+        demo = os.environ.get('FH_DEMO_MODE') == '1'
+        demo_period = int(os.environ.get('FH_DEMO_PERIOD_SECONDS', '1800'))
         return cls(os.environ['FH_DATABASE_URL'], UUID(os.environ['FH_ORG_ID']),
+                   **({'demo_mode': True, 'web_session_seconds': demo_period, 'demo_period_seconds': demo_period,
+                       'demo_username': os.environ.get('FH_DEMO_USERNAME', 'local-demo-operator-3'),
+                       'demo_state_file': os.environ.get('FH_DEMO_STATE_FILE') or None} if demo else {}),
                    ws_origin=os.environ.get('FH_WS_ORIGIN'),
                    files_root=os.environ.get('FH_FILES_ROOT', '/var/lib/foothold/files'),
                    phone_pass_keys=os.environ.get('FH_PHONE_PASS_KEYS'),
@@ -817,7 +828,7 @@ def create_app(settings: Settings | None = None):
         voice = getattr(app.state.realtime, 'voice', None)
         return C.SessionInfo(client=session.client, csrf_token=csrf,
                              features=C.SessionFeatures(voice=bool(voice is not None and voice.available()),
-                                                       measure_vy=True))
+                                                       measure_vy=True, demo=settings.demo_mode))
 
     @app.post(prefix + '/auth/logout', status_code=204)
     def logout(response: Response, auth: Identity, db: DB):
@@ -1531,4 +1542,7 @@ def create_app(settings: Settings | None = None):
     phone_telemetry.install(app, DB, Identity, fail, authorize, issuer, find_robot)
     from . import pairing
     pairing.install(app, DB, Identity, fail, authorize, settings, find_robot, robot_event, issuer, check_owner)
+    if settings.demo_mode:
+        from . import demo_mode
+        demo_mode.install(app, settings, DB, fail, event, user_object)
     return app

@@ -99,7 +99,13 @@ export const featuresOf = (r: Partial<Pick<SessionInfo, 'features'>> | null | un
   setVoiceOn(r?.features?.voice === true);
   const m = (r?.features as { measure_vy?: boolean } | undefined)?.measure_vy === true;   // 계약 칸(선택 · 없으면 false) · 생성물에 오기 전
   if (m !== measureOn) { measureOn = m; measureSubs.forEach((f) => f()); }
+  const d = (r?.features as { demo?: boolean } | undefined)?.demo === true;
+  if (d !== demoOn) { demoOn = d; demoSubs.forEach((f) => f()); }
 };
+/** 채용 데모 서버: SessionInfo.features.demo 가 true 일 때만 (운영 서버는 칸을 싣지 않음 · demo.tsx) */
+let demoOn = false;
+const demoSubs = new Set<() => void>();
+export const demoFeature = { get: () => demoOn, sub: (f: () => void) => { demoSubs.add(f); return () => { demoSubs.delete(f); }; } };
 export const voiceFeature = { get: () => voiceOn, sub: (f: () => void) => { voiceSubs.add(f); return () => { voiceSubs.delete(f); }; }, off: () => setVoiceOn(false) };
 let authLost = (_why?: string) => {};
 /** 로그인·세션 확인 밖의 요청이 401 이면 부른다 — 화면은 로그인으로. why = 로그인 화면에 보일 이유(없으면 기본 문구) */

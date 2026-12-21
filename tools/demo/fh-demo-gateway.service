@@ -1,0 +1,17 @@
+# 채용 데모 (사용자 단위). 게이트웨이가 데모 서버를 올리고, 죽으면 다시 올리고, 30 분마다 되돌린다. 켜기 · 끄기는 README
+[Unit]
+Description=FOOTHOLD hiring demo gateway (127.0.0.1:18960)
+StartLimitIntervalSec=0
+
+[Service]
+Slice=bg.slice
+WorkingDirectory=%h/mai/wt/foothold-app/demo-srv
+EnvironmentFile=%h/data/foothold-demo/stack.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+UnsetEnvironment=DISPLAY WAYLAND_DISPLAY XAUTHORITY
+ExecStart=/usr/bin/node tools/demo/gateway.mjs
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
