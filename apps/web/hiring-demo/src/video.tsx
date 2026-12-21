@@ -11,7 +11,7 @@ export function VideoPage() {
     <div className="hd-pagehead">
       <div>
         <h1 id="hd-video-t">영상으로 보기</h1>
-        <p>발표 판 앱을 녹화한 두 편입니다. 합쳐 48 초이고, 소리는 없습니다.</p>
+        <p>{REVIEW ? '채용 검토용 영상과 발표 판 앱 녹화 두 편입니다. 모두 소리가 없습니다.' : '발표 판 앱을 녹화한 두 편입니다. 합쳐 48 초이고, 소리는 없습니다.'}</p>
         <p>직접 체험: <a href={DEMO_URL} data-demo-link>{DEMO_URL}</a></p>
       </div>
       <button type="button" className="btn hd-btn" aria-pressed={stillsOnly} onClick={() => setStillsOnly((v) => !v)}>
@@ -19,8 +19,12 @@ export function VideoPage() {
       </button>
     </div>
     {REVIEW && <article className="lv-card hd-clip" data-review>
-      <header><h2>채용 검토용 영상</h2></header>
+      <header><h2>채용 검토용 영상 (80 초)</h2></header>
+      <p>채용 데모 화면을 녹화한 영상입니다. 소리는 없습니다.</p>
       <video className="hd-gif" src={REVIEW.src} poster={REVIEW.poster} controls muted playsInline preload="metadata" />
+      <ol className="hd-scenes">
+        {REVIEW.scenes.map((s) => <li key={s.at}><span className="hd-mu">{s.at}</span> {s.text}</li>)}
+      </ol>
     </article>}
     <p className="hd-note"><SourceTag kind="recording" label={SOURCE_LABEL.recording} /> {SOURCE_NOTE.recording} 실기 Go2 X 의 몸을 찍은 녹화는 공개 자료 정리 전이라 여기 넣지 않았습니다.</p>
     {CLIPS.map((c) => <ClipView key={c.id} clip={c} stillsOnly={stillsOnly} />)}

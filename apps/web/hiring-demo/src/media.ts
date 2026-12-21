@@ -29,7 +29,14 @@ export const DEMO_URL = 'https://demo.foothold-project.dev';
 
 /** 채용 검토용 영상. 파일은 저장소에 두지 않고 호스팅에 올린다: 파일을 함께 올리는 빌드에만 VITE_REVIEW_VIDEO=1 을 준다. 없으면 자리도 그리지 않는다 */
 export const REVIEW = import.meta.env.VITE_REVIEW_VIDEO === '1'
-  ? { src: `${import.meta.env.BASE_URL}review/foothold-hiring-demo.mp4`, poster: `${import.meta.env.BASE_URL}review/poster.jpg` } : null;
+  ? { src: `${import.meta.env.BASE_URL}review/foothold-hiring-demo.mp4`, poster: `${import.meta.env.BASE_URL}review/poster.jpg`,
+    scenes: [   // 영상 자막 그대로
+      { at: '0:00', text: '관제: 모의 기체 3대의 임무 진행 상태와 위치 확인' },
+      { at: '0:15', text: '시뮬 로봇 3: 카메라, 라이다, 지도 화면 확인' },
+      { at: '0:32', text: '시뮬 로봇 3: 임무를 일시정지하고 키보드로 직접 조종' },
+      { at: '0:48', text: '시뮬 로봇 3: 조종을 끝내고 일시정지한 임무로 복귀' },
+      { at: '0:58', text: '하루 모의 실행: 오늘 일정을 미리 계산하고 보고서와 기록 조회' },
+    ] } : null;
 
 export type Still = { src: string; caption: string };
 export type Clip = { id: string; title: string; summary: string; gif: string; seconds: number; stills: Still[] };
