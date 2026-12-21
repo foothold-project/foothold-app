@@ -10,7 +10,7 @@ export const demoMarker = () => typeof document !== 'undefined' && !!document.qu
 const VIDEO = '/video/';
 
 /** 로그인 화면 「데모 시작」: 공용 데모 계정 세션을 받고 다시 연다 (세션 쿠키는 서버가 건다) */
-export function DemoStart() {
+export function DemoStart({ phone = false }: { phone?: boolean }) {
   const [busy, setBusy] = useState(false), [why, setWhy] = useState('');
   const go = async () => {
     setBusy(true); setWhy('');
@@ -22,8 +22,9 @@ export function DemoStart() {
     setBusy(false);
   };
   return <div className="fh-demo-start" data-demo-start>
-    <button type="button" className="btn pri" disabled={busy} onClick={go}>{busy ? '여는 중' : '데모 시작'}</button>
-    <p>계정 없이 공용 데모 계정으로 들어갑니다. 시뮬 로봇만 있고 실제 로봇에는 연결하지 않습니다. <a href={VIDEO}>영상으로 보기</a></p>
+    {/* 폰 (844 × 390 카드) 은 로그인 단추와 같은 .prim 한 줄만: 설명 글까지 넣으면 카드가 화면 높이를 넘는다 */}
+    <button type="button" className={phone ? 'prim' : 'btn pri'} disabled={busy} onClick={go}>{busy ? '여는 중' : '데모 시작'}</button>
+    {!phone && <p>계정 없이 공용 데모 계정으로 들어갑니다. 시뮬 로봇만 있고 실제 로봇에는 연결하지 않습니다. <a href={VIDEO}>영상으로 보기</a></p>}
     {why && <p role="alert">{why}</p>}
   </div>;
 }
@@ -63,7 +64,7 @@ export function DemoChrome({ phone }: { phone: boolean }) {
       {hash.startsWith('#/history') && <b className="fh-demo-sample" data-demo-sample>이 기록은 샘플입니다</b>}
       <a href={VIDEO} data-demo-video>영상으로 보기</a>
     </div>
-    {open && createPortal(<Guide close={() => setOpen(false)} />, document.body)}
+    {open && createPortal(<Guide steps={phone ? PHONE_STEPS : STEPS} close={() => setOpen(false)} />, document.body)}
   </>;
 }
 
@@ -89,13 +90,25 @@ export const STEPS: Step[] = [
     text: '이 기록은 샘플입니다. 띠에 적힌 시각에 이 체험은 처음 상태로 돌아갑니다. 처음부터 보려면 가이드를 다시 누르세요.' },
 ];
 
+/** 폰 (조종 · 스캔 · 기록 범위) 은 폰 화면의 요소를 가리키는 따로 된 단계 */
+export const PHONE_STEPS: Step[] = [
+  { hash: '#/home', sel: ['[data-p4-cell="fleet"]'],
+    text: '로봇 칸에서 맡은 로봇을 봅니다. 「데모」 · 「시뮬」 표시가 붙은 로봇은 모두 모의 기체입니다.' },
+  { hash: '#/fleet', sel: ['[data-p4-drive]'],
+    text: '「조종」 을 누르면 출발 전 점검이 열리고, 「조종 시작」 으로 조종권을 받아 스틱으로 움직입니다. 정지는 언제나 먼저입니다.' },
+  { hash: '#/history', sel: ['[data-tile]'],
+    text: '기록에서 지난 사건을 봅니다.' },
+  { hash: '#/history', sel: ['[data-demo-sample]'],
+    text: '이 기록은 샘플입니다. 띠에 적힌 시각에 이 체험은 처음 상태로 돌아갑니다. 처음부터 보려면 가이드를 다시 누르세요.' },
+];
+
 const visible = (e: Element) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight; };
 const find = (sel: string[]) => { for (const s of sel) { const e = [...document.querySelectorAll(s)].find(visible); if (e) return e; } return null; };
 
-function Guide({ close }: { close: () => void }) {
+function Guide({ steps, close }: { steps: Step[]; close: () => void }) {
   const [i, setI] = useState(() => Number(sessionStorage.getItem(GUIDE_SEEN + '.step')) || 0);
   const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
-  const step = STEPS[Math.min(i, STEPS.length - 1)];
+  const step = steps[Math.min(i, steps.length - 1)];
   useEffect(() => { sessionStorage.setItem(GUIDE_SEEN + '.step', String(i)); if (!location.hash.startsWith(step.hash)) location.hash = step.hash; }, [i, step.hash]);
   useLayoutEffect(() => {
     let alive = true;
@@ -114,11 +127,11 @@ function Guide({ close }: { close: () => void }) {
   return <div className={`fh${light}`} style={{ display: 'contents' }}>
     {box && <div className="fh-demo-ring" aria-hidden style={{ left: box.x - 4, top: box.y - 4, width: box.w + 8, height: box.h + 8 }} />}
     <div className="fh-demo-tip" role="dialog" aria-label="데모 가이드" data-demo-tip={i + 1} style={{ left, top, width: W }}>
-      <span className="mu2">{`${i + 1} / ${STEPS.length}`}</span>
+      <span className="mu2">{`${i + 1} / ${steps.length}`}</span>
       <p>{step.text}</p>
       <div className="fh-demo-tip-row">
         <button type="button" className="btn" disabled={i === 0} onClick={() => setI(i - 1)} data-demo-prev>이전</button>
-        {i < STEPS.length - 1
+        {i < steps.length - 1
           ? <button type="button" className="btn pri" onClick={() => setI(i + 1)} data-demo-next>다음</button>
           : <button type="button" className="btn pri" onClick={() => { setI(0); close(); }} data-demo-done>끝</button>}
         <button type="button" className="btn" onClick={close} data-demo-close>닫기</button>
