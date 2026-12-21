@@ -165,10 +165,11 @@ let lastEnsure = 0, resetRetryAt = 0;   // 되돌리기가 실패하면 (처음 
 async function tick() {
   const info = await getDemo();
   misses = info?.demo ? 0 : misses + 1;
+  if (info === null) console.log(new Date().toTimeString().slice(0, 8), '데모 서버 답이 늦음', misses);
   if (!misses) goneAt = 0; else goneAt ||= Date.now();
   // 한 번 늦은 답으로 모든 방문자에게 503 을 내지 않는다 (12/21 15:59 에 20 초). 연결이 거절되면 바로, 늦은 답은 세 번 이어지면
   upstreamOk = !misses || (upstreamOk && info === null && misses < 3);
-  const due = !upstreamOk ? Date.now() - goneAt >= 10_000 : info?.reset_at ? Date.now() >= Date.parse(info.reset_at) : Date.now() - freshAt >= IDLE_MS;
+  const due = !upstreamOk ? Date.now() - goneAt >= 10_000 : !info ? false : info.reset_at ? Date.now() >= Date.parse(info.reset_at) : Date.now() - freshAt >= IDLE_MS;
   if (due && !resetBusy && !resettingNow() && Date.now() >= resetRetryAt) {
     resetBusy = resetting = true;
     console.log(new Date().toTimeString().slice(0, 8), '초기화 시작', info?.reset_at || (upstreamOk ? '방문 없음' : '데모 서버 없음'));

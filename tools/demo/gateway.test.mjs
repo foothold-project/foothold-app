@@ -2,7 +2,7 @@
 //   node --test tools/demo/gateway.test.mjs
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -17,7 +17,7 @@ let gw, port, late = 0;
 const api = http.createServer((req, res) => {
   seen.push(req);
   if (req.url === '/api/v1/demo' && late > 0) { late--; return; }   // 답을 주지 않는다 (게이트웨이가 3 초 뒤 그만둔다)
-  req.resume(); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ demo: true, reset_at: null }));
+  req.resume(); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ demo: true, reset_at: '2099-01-01T00:00:00Z' }));
 });
 api.on('upgrade', (req, s) => { seen.push(req); s.on('error', () => {}); s.end('HTTP/1.1 101 Switching Protocols\r\n\r\n'); });
 const listen = (s, p = 0) => new Promise((ok) => s.listen(p, '127.0.0.1', () => ok(s.address().port)));
@@ -33,7 +33,7 @@ const session = (ip) => ask('/api/v1/demo/session', { method: 'POST', headers: {
 before(async () => {
   const apiPort = await listen(api), probe = net.createServer(); port = await listen(probe); await new Promise((ok) => probe.close(ok));
   gw = spawn(process.execPath, [fileURLToPath(new URL('./gateway.mjs', import.meta.url))], { stdio: 'inherit',
-    env: { ...process.env, FH_DEMO_GATEWAY_PORT: port, FH_DEMO_API_PORT: apiPort, FH_DEMO_ROOT: ROOT, FH_DEMO_PYTHON: PY } });
+    env: { ...process.env, FH_DEMO_GATEWAY_PORT: port, FH_DEMO_API_PORT: apiPort, FH_DEMO_ROOT: ROOT, FH_DEMO_PYTHON: PY, FH_DEMO_IDLE_RESET_SECONDS: 0.001 } });
   assert.ok(await until(() => ask('/api/v1/demo').then((r) => r.status === 200, () => false), 5000));
 });
 after(() => { gw.kill(); api.closeAllConnections(); api.close(); rmSync(ROOT, { recursive: true, force: true }); });
@@ -73,8 +73,9 @@ test('늦은 답 한 번은 503 이 아니다. 서버가 없어지면 503, 이�
   late = 1; const end = Date.now() + 9000;
   while (Date.now() < end) { assert.notEqual((await ask('/api/v1/me')).status, 503); await sleep(300); }
   assert.equal(late, 0);
+  assert.doesNotMatch(existsSync(join(ROOT, 'calls')) ? readFileSync(join(ROOT, 'calls'), 'utf8') : '', /reset/, '늦은 답을 「방문 없음」 으로 보고 되돌리지 않는다');
   api.close(); api.closeAllConnections();
   assert.ok(await until(async () => (await ask('/api/v1/me')).status === 503, 8000));
   const page = await ask('/'); assert.equal(page.status, 503); assert.match(page.body, /영상으로 보기/);
-  assert.ok(await until(() => existsSync(join(ROOT, 'calls')), 20_000));
+  assert.ok(await until(() => /reset/.test(readFileSync(join(ROOT, 'calls'), 'utf8')), 20_000));
 });
