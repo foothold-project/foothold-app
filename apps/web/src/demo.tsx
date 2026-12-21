@@ -71,7 +71,7 @@ export function DemoChrome({ phone }: { phone: boolean }) {
 export const GUIDE_SEEN = 'fh-demo.guide';
 /** 글에 넣는 지금 값: at = 되돌리는 시각, busy = 조종해 볼 로봇이 임무 중, mine = 지금 조종하는 중 */
 type Now = { at: string | null; busy: boolean; mine: boolean };
-/** sel 의 {bot} = 방문자가 조종해 볼 로봇 (시뮬 로봇 3) 의 id. bot: 이 단계는 로봇 탭에서 그 로봇을 고른 채 연다. drive: 임무 중이면 말풍선에 「임무 멈추고 조종하기」 를 둔다 */
+/** sel · keep 의 {bot} = 방문자가 조종해 볼 로봇 (시뮬 로봇 3) 의 id. bot: 이 단계는 로봇 탭에서 그 로봇을 고른 채 연다. drive: 임무 중이면 말풍선에 「임무 멈추고 조종하기」 를 둔다 */
 type Step = { hash: string; sel: string[]; text: string | ((now: Now) => string); keep?: string; inside?: boolean; bot?: boolean; drive?: boolean };
 /** 마지막 단계: 되돌리는 시각을 글 안에 넣는다 (머리줄 글은 앱 알림이 뜨는 동안 숨는다) */
 const LAST = ({ at }: Now) => `로봇이 하는 임무와 방금 하신 조작이 이 목록에 기록으로 남습니다. 이 체험 환경은 ${at ? `${at} 에` : '30 분마다'} 처음 상태로 돌아가고, 그때 이 기록도 지워집니다. 처음부터 다시 보려면 「가이드」 를 누르세요.`;
@@ -104,7 +104,7 @@ export const STEPS: Step[] = [
 export const PHONE_STEPS: Step[] = [
   { hash: '#/home', sel: ['[data-p4-cell="fleet"]'],
     text: '로봇 칸에서 맡은 로봇을 봅니다. 데모 로봇 1 · 2 는 임무 중인 로봇이고, 시뮬 로봇 3 은 직접 조종해 볼 수 있습니다. 「데모」 · 「시뮬」 표시가 붙은 로봇은 모두 모의 기체입니다.' },
-  { hash: '#/fleet', sel: ['[data-p4-bot="{bot}"] [data-p4-drive]', '[data-p4-drive]'],
+  { hash: '#/fleet', sel: ['[data-p4-bot="{bot}"] [data-p4-drive]', '[data-p4-drive]'], keep: '[data-p4-bot="{bot}"]',
     text: '시뮬 로봇 3 의 「조종」 을 누르면 출발 전 점검을 거쳐 조종 화면이 열립니다. 거기서 「조종」 을 누르고 임무 중이면 「일시정지하고 조종」 을 누른 뒤, 왼쪽 스틱으로 걷고 오른쪽 스틱으로 돕니다. 정지는 언제나 먼저입니다.' },
   { hash: '#/history', sel: ['[data-tile]'], keep: '[data-tile]',
     text: '기록에서 지난 사건을 봅니다.' },
@@ -175,7 +175,7 @@ function Guide({ steps, at, close }: { steps: Step[]; at: string | null; close: 
   const tip = useRef<HTMLDivElement>(null), [H, setH] = useState(170);
   useLayoutEffect(() => { const h = tip.current?.offsetHeight; if (h && h !== H) setH(h); });
   const W = Math.min(340, innerWidth - 24);
-  const { left, top } = spot(box, W, H, step.keep, step.inside);
+  const { left, top } = spot(box, W, H, step.keep?.replace('{bot}', bot), step.inside);
   const light = document.querySelector('.proto.light, .fh.light') ? ' light' : '';
   return <div className={`fh${light}`} style={{ display: 'contents' }}>
     {box && <div className="fh-demo-ring" aria-hidden style={{ left: box.x - 4, top: box.y - 4, width: box.w + 8, height: box.h + 8 }} />}

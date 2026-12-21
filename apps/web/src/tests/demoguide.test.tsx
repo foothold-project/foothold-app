@@ -49,3 +49,11 @@ it('마지막 단계는 되돌리는 시각을 글 안에 넣고 만든 말을 �
     for (const s of steps) expect(typeof s.text === 'string' ? s.text : s.text({ at: '14:31', busy: true, mine: false })).not.toMatch(/띠|샘플/);
   }
 });
+
+it('폰 2 단계: 말풍선이 조종할 로봇의 칸 (이름 · 조종) 을 덮지 않는다', () => {
+  Object.assign(window, { innerWidth: 844, innerHeight: 390 });
+  const cell = put('p4-bot', 13, 222, 409, 155); cell.dataset.p4Bot = 'r3'; document.body.append(cell);
+  const s = spot({ x: 99, y: 331, w: 310, h: 36 }, 340, 224, PHONE_STEPS[1].keep?.replace('{bot}', 'r3'));
+  expect(hits(s, 340, 224, 13, 222, 409, 155)).toBe(false);
+  expect(s.top + 224).toBeLessThanOrEqual(390);
+});
