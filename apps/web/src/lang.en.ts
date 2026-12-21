@@ -698,6 +698,9 @@ export const EN: Record<string, string> = {
   '받을 사람을 찾는 중입니다': 'Looking for people to hand over to', '지금 이 로봇 화면을 보는 다른 사람이 없습니다': 'Nobody else is viewing this robot now',
   '이름 없음': 'No name', '조종권을 받았습니다. 잠겨 있으면 조종 시작을 누르세요.': 'You have control. If it is latched, press Start driving.',
   '넘겨주기가 취소되었습니다.': 'The handover was canceled.',
+  '다른 방문자': 'Another visitor', '다른 방문자가 조종 중': 'Another visitor is driving', '다른 방문자가 조종하고 있습니다': 'Another visitor is driving',
+  '그 방문자가 떠나거나 2 분 동안 입력이 없으면 조종할 수 있습니다.': 'You can drive once they leave or give no input for 2 minutes.',
+  '2 분 동안 입력이 없어 조종이 끝났습니다. 「조종 시작」 으로 다시 조종할 수 있습니다': 'Driving ended after 2 minutes without input. Press Start driving to drive again',
   '가져오기': 'Take control', '조종권 가져오기': 'Take control here', '다른 화면': 'Other screen', '다른 화면에서 조종 중': 'Driving on another screen', '다른 화면이 조종권을 가져갔습니다': 'Another screen took control', '다른 기기에서 조종 중입니다.': 'Another of your devices has control.',
   // A4 요청 기간
   '얼마 동안 조종할까요?': 'How long do you need control?', '긴급 · 조종을 마치면 바로 반납': 'Urgent · returned when you stop driving', '1 시간': '1 hour', '오늘 23:59 까지': 'Until 23:59 today',

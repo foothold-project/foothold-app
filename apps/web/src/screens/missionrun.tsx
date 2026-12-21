@@ -3,7 +3,7 @@
 // 그리고 state.run 이 실제로 바뀐 뒤에만 성공 문구. STOP 은 머리줄 그대로(이 칸은 STOP 자리를 쓰지 않는다).
 import { useEffect, useRef, useState } from 'react';
 import type { Assignment, Event, RouteRecoveryRequest, RouteRecoveryResponse, RunHistory, RunPrecheckResult, RunSnapshot, Scenario } from '../../../contracts/ts';
-import { api, ApiFail } from '../api';
+import { api, ApiFail, demoFeature } from '../api';
 import type { Robot, User } from '../fake';
 import { leaseAction, routeFailed, routeRecoverySay, rt, runSay, useLive, type Live, type RunReq } from '../rt';
 import { DupAskBox, RestartAskBox, useRestartAsk } from '../robotact';
@@ -98,7 +98,7 @@ export function leaseGate(l: Live, robot: Robot, user?: User | null): Gate | nul
   if (l.lease || l.holder?.type === 'RUN') return null;
   const held = l.holder?.type === 'USER' && l.holder.id !== user?.id;
   if (!user) return held ? { op: 'request', label: '조종권 요청', busy: !!l.outgoing } : { op: 'take', label: '조종권 잡기', busy: l.busy === 'take' };
-  if (l.holder?.type === 'USER' && l.holder.id === user.id) return { op: 'take', label: '조종권 가져오기', busy: l.busy === 'take' };   // 내 다른 기기가 쥠 = 넘겨받기(담당 · 총괄 · 빌린 운영자 같음 · app-lx 20:42 서버 take)
+  if (l.holder?.type === 'USER' && l.holder.id === user.id) return { op: 'take', label: demoFeature.get() ? '조종 시작' : '조종권 가져오기', busy: l.busy === 'take' };   // 내 다른 기기가 쥠 = 넘겨받기(담당 · 총괄 · 빌린 운영자 같음 · app-lx 20:42 서버 take)
   if (user.role === 'ORG_ADMIN') {
     const a = l.actions ?? leaseAction(robot.leaseActions);
     if (a === 'recall') return { op: 'recall', label: '조종권 회수', busy: l.busy === 'take' };

@@ -57,3 +57,10 @@ it('폰 2 단계: 말풍선이 조종할 로봇의 칸 (이름 · 조종) 을 �
   expect(hits(s, 340, 224, 13, 222, 409, 155)).toBe(false);
   expect(s.top + 224).toBeLessThanOrEqual(390);
 });
+
+it('조종 단계: 다른 방문자가 조종 중이면 가져오기 대신 기다리거나 다른 로봇을 보게 한다', () => {
+  const say = STEPS[3].text as (n: { at: null; busy: boolean; mine: boolean; taken?: boolean }) => string;
+  const taken = say({ at: null, busy: false, mine: false, taken: true });
+  expect(taken).toContain('다른 방문자가 조종하고 있습니다'); expect(taken).toContain('2 분'); expect(taken).toContain('데모 로봇 1 · 2');
+  expect(say({ at: null, busy: true, mine: false, taken: false })).toContain('지금 임무 중입니다');
+});

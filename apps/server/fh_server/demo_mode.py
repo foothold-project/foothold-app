@@ -4,6 +4,7 @@
 - GET  /api/v1/demo          인증 없음. 데모 서버인지, 다음 초기화 시각 (첫 「데모 시작」 + 주기)
 - POST /api/v1/demo/session  비밀번호 없이 공용 데모 계정 (FH_DEMO_USERNAME, OPERATOR) 의 웹 세션
 - 막음: 기체 등록 · 연결 · 파일 쓰기 · 계정 변경 · 비밀번호 로그인 (설계안 4 절) 은 403 DEMO_BLOCKED
+- 조종권: 방문자는 모두 같은 계정이라 로그인 세션으로 가른다. 다른 방문자의 조종은 가져올 수 없고, 떠나거나 2 분 입력이 없으면 풀린다 (Shared)
 - 임무 순찰: 떠 있는 시뮬 로봇은 모두 배정된 임무를 차례로, 끝나면 바로 다음 것을 수행한다 (Tour)
 초기화 자체는 이 서버 밖 (tools/demo) 이 데이터 폴더를 바꿔 끼워 한다. 여기서는 첫 시작 시각만 파일에 남긴다.
 """
@@ -23,6 +24,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
 from apps.contracts import models as C
+
+from .leases import PERIOD_END, Effect, LeaseError
 
 log = logging.getLogger(__name__)
 PREFIX = '/api/v1'
@@ -193,12 +196,84 @@ class Tour:
                 following.start_at, following.end_at = start, start + length
 
 
+class Shared:
+    """한 데모를 여러 방문자가 함께 쓴다. 이 서버의 조종권 (Arbiter) · 일정기 인스턴스의 메서드만 감싼다 (운영 코드는 그대로).
+
+    - 다른 방문자 (같은 계정, 다른 로그인 세션) 가 쥔 조종권은 가져오기 (handover) · 일정 칸 (preempt) 으로도 끊지 못한다. 정지는 누구나 누른다.
+    - 쥔 방문자가 떠났거나 (연결 끊김 GONE_S) 입력 없이 IDLE_S 가 지나면 조종권을 푼다."""
+    IDLE_S, GONE_S = 120, 5   # GONE_S: 새로 고침한 같은 방문자가 다시 붙을 (Arbiter.rebind) 틈
+
+    def __init__(self, sched):
+        self.sched, self.rt = sched, sched.rt
+        self.active, self.gone = {}, {}   # 로봇 -> 마지막으로 사람이 조종한 때 · (끊긴 연결, 처음 본 때)
+        arbiter = self.rt.arbiter
+        take, unlock, unready = arbiter.take, arbiter.unlock, sched.unready
+
+        def guarded_take(robot, actor, **kw):
+            r = arbiter.robot(robot)
+            other = r.holder.actor if r.holder else r.transfer.actor if r.transfer else None
+            if other is not None and other.session != actor.session:
+                raise LeaseError('LEASE_HELD', '다른 방문자가 조종하고 있습니다.', detail={'client_kind': other.client, 'other_visitor': True})
+            return take(robot, actor, **kw)
+
+        def seen_unlock(robot, *args):
+            effects = unlock(robot, *args)
+            self.touch(robot)
+            return effects
+
+        def guarded_unready(rid, preempt=False):
+            if preempt and sched.user_holds(rid):
+                return 'SKIPPED', 'LEASE_HELD'
+            return unready(rid, preempt=preempt)
+
+        arbiter.take, arbiter.unlock, sched.unready = guarded_take, seen_unlock, guarded_unready
+        for name in ('send_action', 'send_posture', 'send_goal', 'send_gait', 'send_run'):
+            setattr(self.rt, name, self.touching(getattr(self.rt, name)))
+
+    def touch(self, rid):
+        self.active[rid] = self.rt.clock()
+
+    def touching(self, send):
+        def sent(rid, *args, **kw):
+            self.touch(rid)
+            return send(rid, *args, **kw)
+        return sent
+
+    def tick(self):
+        now, arbiter = self.rt.clock(), self.rt.arbiter
+        for rid, r in list(arbiter.robots.items()):
+            h = r.holder
+            if h is None or h.actor is None or h.holder_type != 'USER':
+                self.gone.pop(rid, None)
+                continue
+            if self.rt.__dict__.get('goals', {}).get(rid):   # 찍은 목표로 걷는 중
+                self.touch(rid)
+            last = self.active[rid] = max(h.since, h.last_drive, self.active.get(rid, h.since))
+            connection = h.actor.connection
+            if connection in self.rt.screens:
+                self.gone.pop(rid, None)
+            elif self.gone.get(rid, (None,))[0] != connection:
+                self.gone[rid] = connection, now
+            left = rid in self.gone and now - self.gone[rid][1] >= self.GONE_S
+            if left or now - last >= self.IDLE_S:
+                self.gone.pop(rid, None)
+                # 「조종 끝내기」 와 같은 길 (임무가 돌고 있으면 임무로). 화면에는 까닭을 한 번 더 붙여 보낸다.
+                # revoke 의 notice 로 넣으면 기록 탭에 「요청한 기간이 끝나」 라는 틀린 사건이 남는다
+                effects = arbiter.release(rid, h.actor)
+                self.rt.apply([*effects, Effect(connection, rid, {**arbiter.announce(rid).body, 'cause': PERIOD_END})])
+
+
 def install_tour(app):
-    """일정기의 한 틱 바로 앞에서 순찰 칸을 맞춘다. 순찰이 실패해도 일정기는 그대로 돈다."""
+    """일정기의 한 틱 바로 앞에서 조종권을 살피고 순찰 칸을 맞춘다. 실패해도 일정기는 그대로 돈다."""
     sched = app.state.scheduler
     tour, tick = Tour(sched), sched.tick
+    shared = app.state.demo_shared = Shared(sched)
 
     async def with_tour():
+        try:
+            shared.tick()
+        except Exception:
+            log.warning('Demo lease tick failed; retrying', exc_info=True)
         try:
             await tour.tick(sched.clock())
         except Exception:
