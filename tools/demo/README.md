@@ -3,32 +3,46 @@
 - 분류: 도구 안내 (채용 데모 2 차)
 - 작성: 2026-12-21, 가지 `feature/hiring-demo`
 - 근거: H4 · H5 지시 (데모 2 차와 고침), 설계안 `/home/jay/data/foothold/hiring-demo-1221/DESIGN.md`
-- 요지: 운영 앱과 같은 화면을 데모 전용 서버 · DB · 시뮬 로봇 3 대로 이 PC 의 127.0.0.1 에서만 띄운다
-- 상태: 미배포 (공개 주소 · 터널 · DNS 없음)
+- 요지: 운영 앱과 같은 화면을 데모 전용 서버 · DB · 시뮬 로봇 3 대로 띄운다. 포트는 이 PC 의 127.0.0.1 에만 열고, 공개는 Cloudflare 터널이 게이트웨이로 넘긴다
+- 상태: 공개 준비됨 (https://demo.foothold-project.dev 의 출처를 받음). 터널 · DNS 는 이 저장소 밖
 
 ## 무엇이 도는가
 
 | 조각 | 자리 | 하는 일 |
 |---|---|---|
 | `stack.py` | systemd `bg.slice` scope `fh-demo-api` | `tools/local_up.py --no-docker --sim mujoco` 를 데모 값으로 띄운다. 서버는 `FH_DEMO_MODE=1` |
-| `gateway.mjs` | 서비스 `fh-demo-gateway`, `127.0.0.1:18960` | 웹 빌드에 데모 표지를 넣어 주고, 허용 목록의 API 만 넘긴다. 30 분 되돌리기를 부른다 |
+| `gateway.mjs` | 사용자 단위 `fh-demo-gateway.service`, `127.0.0.1:18960` | 웹 빌드에 데모 표지를 넣어 주고, 허용 목록의 API 만 넘긴다. 30 분 되돌리기를 부른다 |
 | 데모 서버 | `127.0.0.1:18950` · DB `55595` · 시뮬 관리자 `9438` | 운영 포트 (8830 · 5195 등) 와 따로 |
 | 데이터 | `/home/jay/data/foothold-demo/live` | 처음 상태 묶음은 `pristine` |
 
 운영 서버 · 운영 DB · 실기 · Jetson 에는 접속하지 않는다. 시뮬 자식에는 `ORT_DISABLE_TELEMETRY=1` 을 준다 (onnxruntime `docs/Privacy.md`). 시뮬 카메라가 띄우는 headless Chrome 은 `bin/google-chrome` 감싸개를 거쳐 127.0.0.1 밖 이름 풀이를 하지 않는다 (PATH 앞에 둔다).
 
-## 쓰는 법
+## 켜기 · 끄기 · 되돌리기
+
+단위 하나 (`fh-demo-gateway.service`) 만 켜면 된다. 게이트웨이가 데모 서버가 없는 것을 보고 10 초 뒤 처음 상태로 올린다 (전체 약 40 초). 게이트웨이나 데모 서버가 죽어도, PC 를 다시 켜도 같은 길로 되살아난다. PC 를 켤 때 로그인 없이 뜨려면 `loginctl show-user $USER -p Linger` 가 `yes` 여야 한다 (아니면 `sudo loginctl enable-linger $USER`).
 
 ```sh
-python3 tools/demo/stack.py up        # 데모 모드로 올림 (로봇 3 대까지 채움)
+# 처음 한 번 (단위 파일을 고쳤을 때도)
+cp tools/demo/fh-demo-gateway.service ~/.config/systemd/user/ && systemctl --user daemon-reload
+systemctl --user enable --now fh-demo-gateway                # 켜기
+systemctl --user disable --now fh-demo-gateway && python3 tools/demo/stack.py down   # 끄기: 게이트웨이를 먼저 (안 그러면 10 초 뒤 되살린다)
+python3 tools/demo/stack.py reset                            # 처음 상태로 되돌리기 (약 27 초 동안 기다리는 쪽이 보인다)
+python3 tools/demo/stack.py snapshot                         # 지금 상태를 처음 상태로 묶기
 python3 tools/demo/stack.py status
-python3 tools/demo/stack.py reset     # 처음 상태로 되돌림
-python3 tools/demo/stack.py down
-python3 tools/demo/stack.py settle    # 준비하며 생긴 사건 비움, 지금 도는 임무의 사건은 둠 (up · reset 이 저절로 부름)
-# 게이트웨이는 systemd 가 부모인 서비스로 띄운다. --scope 로 띄우면 부른 세션이 끝날 때 함께 꺼진다 (12/21 겪음)
-systemd-run --user --slice=bg.slice --unit=fh-demo-gateway --collect --setenv=PATH="$PATH" --setenv=FH_DEMO_PYTHON=<서버 venv python> --working-directory="$PWD" -- "$(command -v node)" tools/demo/gateway.mjs
-systemctl --user stop fh-demo-gateway
+journalctl --user -u fh-demo-gateway -n 50                   # 되돌림 기록
 ```
+
+단위는 스택 사본 (`~/mai/wt/foothold-app/demo-srv`) 의 코드를 돌린다. 이전 판으로 되돌리려면 그 사본을 이전 커밋으로 `git checkout --detach <커밋>` 하고 웹을 빌드한 뒤 `systemctl --user restart fh-demo-gateway` 와 `stack.py reset`. 로봇 채우기 (`ensure`) 와 사건 비우기 (`settle`) 는 게이트웨이와 `up` 이 저절로 부른다.
+
+시험: `node --test tools/demo/gateway.test.mjs` (가짜 데모 서버로 돌아 빌드 · DB 가 필요 없다).
+
+## 공개 주소에서
+
+- WS 출처는 `http://127.0.0.1:18960` 과 `https://demo.foothold-project.dev` 둘만 받는다 (`stack.py` 의 `PUBLIC`). 주소를 바꾸면 그 값과 `stack.py reset`.
+- 세션 한도는 터널이 붙인 `CF-Connecting-IP` 로 방문자마다 센다 (분당 5 번, IPv6 는 /64 묶음). 포트가 127.0.0.1 에만 있어 밖에서 이 머리글을 꾸밀 수 없다. 방문자 주소는 기록에 남기지 않는다.
+- 요청 글은 256 KB 까지. 모든 응답에 `X-Robots-Tag: noindex, nofollow`.
+- 세션 쿠키 `fh_s` 는 `Domain` 이 없어 이 주소에만 간다. 운영 주소의 쿠키와 섞이지 않는다.
+- 이 PC 나 터널이 꺼지면 Cloudflare 오류 쪽이 뜬다. 그때는 「영상으로 보기」 도 열리지 않는다.
 
 경로 값은 `FH_DEMO_ENV_FILE` (기본 `/home/jay/data/foothold-demo/stack.env`, 경로만) 에서 읽는다. 계정 비밀번호는 `~/.config/foothold-demo/accounts.env` (600) 에만 있고 도구는 출력하지 않는다.
 

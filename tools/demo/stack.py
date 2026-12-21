@@ -20,6 +20,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -52,8 +53,9 @@ S = settings()
 UNIT = 'fh-demo-api'
 # .env 에 꼭 있어야 하는 값 (local_up 은 .env 를 셸보다 앞세운다). 실명 · 실기 이름을 넣지 않는다.
 GATEWAY = os.environ.get('FH_DEMO_GATEWAY_PORT', '18960')
-# FH_WS_ORIGIN: 브라우저 WS 출처 = 게이트웨이 주소 (공개 주소를 붙이면 그 주소를 쉼표로 더한다, 팀장 결정)
-ENV_VALUES = {'FH_API_PORT': str(S['api']), 'FH_WS_ORIGIN': f'http://127.0.0.1:{GATEWAY}',
+# FH_WS_ORIGIN: 브라우저 WS 출처 = 이 PC 의 게이트웨이 주소와 공개 주소 (정확히 같을 때만 열린다)
+PUBLIC = 'https://demo.foothold-project.dev'
+ENV_VALUES = {'FH_API_PORT': str(S['api']), 'FH_WS_ORIGIN': f'http://127.0.0.1:{GATEWAY},{PUBLIC}',
               'FH_ORG_NAME': "'데모 조직'", 'FH_BOOTSTRAP_DISPLAY_NAME': "'데모 총괄'",
               'FH_SEED': '1', 'FH_ROBOT_INSTALLER_ENABLED': '0'}
 # 로봇마다 다른 시작 자리 (x, y, yaw): 「공정 순찰」 임무 경로 위의 지점. 없으면 셋이 월드 기본 자리에 겹쳐 선다
@@ -128,6 +130,10 @@ def up(demo=True):
     if stale.exists() and not Path('/proc/' + stale.read_text().split('\n', 1)[0].strip()).exists():
         stale.unlink()
     S['logs'].mkdir(parents=True, exist_ok=True)
+    api_log = S['logs'] / 'api.log'   # 늘 켜 두므로 한없이 자라지 않게: 50 MB 를 넘으면 앞 것 하나만 남긴다
+    if api_log.exists() and api_log.stat().st_size > 50_000_000:
+        api_log.replace(api_log.with_suffix('.log.1'))
+    subprocess.run(['systemctl', '--user', 'reset-failed', f'{UNIT}.scope'], capture_output=True)   # 죽은 scope 이름이 남아 있으면 못 띄운다
     env = {**os.environ, **S['sim'], 'FH_LOCAL_DATA': str(S['data']), 'FH_LOCAL_SECRETS': str(S['secrets']),
            'FH_SIM_SLOTS': S['slots'], 'FH_SIM_WORLD': S['world'], 'FH_SIM_MAX_PER_OWNER': S['slots'], 'FH_SIM_RUNTIME_SECONDS': '86400',
            'ORT_DISABLE_TELEMETRY': '1',
@@ -138,7 +144,7 @@ def up(demo=True):
     else:
         env.pop('FH_DEMO_MODE', None)
     started = time.monotonic()
-    with open(S['logs'] / 'api.log', 'ab') as out:
+    with open(api_log, 'ab') as out:
         subprocess.Popen(['systemd-run', '--user', '--slice=bg.slice', '--scope', f'--unit={UNIT}', '--quiet', '--',
                           S['python'], str(REPO / 'tools/local_up.py'), '--no-docker', '--sim', 'mujoco'],
                          cwd=REPO, env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
@@ -182,14 +188,9 @@ def reset():
     if not S['pristine'].exists():
         raise SystemExit('처음 상태 묶음이 없습니다 (snapshot 먼저)')
     started = time.monotonic()
-    flag = S['root'] / 'resetting'
-    flag.write_text(str(time.time()))
-    try:
-        down()
-        swap_in(S['pristine'], S['data'])
-        up(demo=True)
-    finally:
-        flag.unlink(missing_ok=True)
+    down()
+    swap_in(S['pristine'], S['data'])
+    up(demo=True)
     log(f'되돌리기 끝 {round(time.monotonic() - started, 1)} 초')
 
 
@@ -257,7 +258,19 @@ def status():
                       'pristine': S['pristine'].exists()}, ensure_ascii=False))
 
 
+@contextmanager
+def busy():
+    """올리고 되돌리는 동안의 표시. 게이트웨이는 이것이 있으면 기다리는 쪽을 보이고 스스로 되돌리지 않는다."""
+    flag = S['root'] / 'resetting'
+    flag.write_text(str(time.time()))
+    try:
+        yield
+    finally:
+        flag.unlink(missing_ok=True)
+
+
 if __name__ == '__main__':
     command = sys.argv[1] if len(sys.argv) > 1 else 'status'
-    {'up': lambda: up(demo='--plain' not in sys.argv), 'down': down, 'reset': reset, 'snapshot': snapshot,
-     'ensure': ensure, 'settle': settle, 'status': status}[command]()
+    with busy() if command in ('up', 'reset', 'snapshot') else nullcontext():
+        {'up': lambda: up(demo='--plain' not in sys.argv), 'down': down, 'reset': reset, 'snapshot': snapshot,
+         'ensure': ensure, 'settle': settle, 'status': status}[command]()
