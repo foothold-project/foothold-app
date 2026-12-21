@@ -7,6 +7,7 @@
   python3 tools/demo/stack.py reset          # 내림 → 데이터 폴더를 처음 상태 묶음으로 바꿔 끼움 → 올림 (게이트웨이가 30 분마다 부름)
   python3 tools/demo/stack.py snapshot       # 지금 데이터 폴더를 처음 상태 묶음으로 (내렸다 올림)
   python3 tools/demo/stack.py ensure         # 시뮬 로봇 FH_SIM_SLOTS 대가 다 떠 있게
+  python3 tools/demo/stack.py settle         # 방문자가 처음 보는 상태로 (일정을 오늘 · 지금 뒤로, 준비하며 생긴 사건 비움)
   python3 tools/demo/stack.py status
 경로 · 값은 셸 환경이나 FH_DEMO_ENV_FILE (기본 /home/jay/data/foothold-demo/stack.env, KEY=VALUE · 경로만) 에서 읽는다.
 비밀번호 · 키 값은 계정 파일 (600) 에만 있고 이 도구는 출력하지 않는다.
@@ -145,6 +146,7 @@ def up(demo=True):
     log(f'API 응답까지 {waited} 초 (데모 모드 {"켬" if demo else "끔"})')
     if demo:
         ensure()
+        settle(wait=True)
     log(f'올림 끝 {round(time.monotonic() - started, 1)} 초')
 
 
@@ -233,6 +235,24 @@ def ensure():
     # 로그아웃하지 않는다: system 세션은 2 분 뒤 끝나고, 로그아웃은 기록 탭에 줄을 남긴다
 
 
+def settle(wait=False):
+    """방문자가 처음 보는 상태: 오늘 일정은 지금부터 45~55 분 뒤 (체험 30 분 안에는 저절로 시작하지 않는다), 기록에는 예행 보고서만.
+
+    일정은 칸 사이 간격 · 길이를 그대로 두고 함께 옮긴다. 지난 칸을 그대로 두면 서버가 실행하거나 「시작 시간 초과」 를 남긴다 (scheduler.py).
+    로봇을 띄우고 붙는 동안의 사건 · 조종권 줄을 지운다. 예행 보고서는 mission_reports 라 남는다. 방문이 없을 때 게이트웨이가 5 분마다 부른다.
+    """
+    limit = time.monotonic() + 60
+    while wait and time.monotonic() < limit and int(psql(
+            "SELECT count(DISTINCT data->>'robot_id') FROM events WHERE code = 'SIM_ROBOT_REGISTERED' AND at > now() - interval '3 minutes'")) < int(S['slots']):
+        time.sleep(0.5)
+    psql("""BEGIN;
+UPDATE schedule_slots SET start_at = start_at + d.by, end_at = end_at + d.by, run_state = NULL, run_id = NULL, run_code = NULL, run_at = NULL
+  FROM (SELECT date_bin('10 minutes', now() + interval '55 minutes', timestamptz '2026-01-01') - min(start_at) AS by FROM schedule_slots) d;
+DELETE FROM notifications; DELETE FROM events; DELETE FROM lease_log;
+COMMIT""")
+    log('처음 상태: 일정 옮김 · 준비하며 생긴 사건 비움')
+
+
 def status():
     _, info = api('/demo')
     print(json.dumps({'api_pids': len(scope_pids()), 'demo': info, 'resetting': (S['root'] / 'resetting').exists(),
@@ -242,4 +262,4 @@ def status():
 if __name__ == '__main__':
     command = sys.argv[1] if len(sys.argv) > 1 else 'status'
     {'up': lambda: up(demo='--plain' not in sys.argv), 'down': down, 'reset': reset, 'snapshot': snapshot,
-     'ensure': ensure, 'status': status}[command]()
+     'ensure': ensure, 'settle': settle, 'status': status}[command]()

@@ -137,6 +137,7 @@ async function tick() {
     console.log(new Date().toTimeString().slice(0, 8), code === 0 ? '초기화 끝' : `초기화 실패 (${code}), 5 분 뒤 다시`);
   } else if (upstreamOk && !resetBusy && Date.now() - lastEnsure > 300_000) {
     lastEnsure = Date.now(); await run('ensure');
+    if (!(await getDemo())?.reset_at) await run('settle');   // 아직 아무도 안 왔으면 일정을 지금 뒤로 옮기고, 채우기가 남긴 로그인 줄을 지운다
   }
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
