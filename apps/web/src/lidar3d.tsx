@@ -521,15 +521,16 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       lift.from = lift.at; lift.to = to; lift.t0 = performance.now();
       if (!lift.raf) lift.raf = requestAnimationFrame(sinkStep);
     };
+    /** 로봇 모형을 카메라가 따라가는 그 자리(v.r)로. 카메라(place)를 새 자세로 옮길 때마다 함께 부른다: 판(500 ms)에서만 옮기면 카메라가 먼저 가서 로봇이 화면 아래로 튀었다(12/21) */
+    const seat = () => { const q = v.r; if (q) { bot.position.set(q.x, q.y, q.z); bot.rotation.z = q.yaw; el.dataset.l3Bot = [q.x, q.y].map((n) => Math.round(n * 10) / 10).join(); } };
     const load = () => {
       const c = cur.current, r = robotAt(), z0 = r?.z ?? 0;
       v.ver = c.ver;
       updateTrail(c, kind === 'points');
       edges(); refill();
-      bot.visible = !!r; el.dataset.l3Bot = r ? [r.x, r.y].map((n) => Math.round(n * 10) / 10).join() : 'none';
+      bot.visible = !!r; if (!r) el.dataset.l3Bot = 'none';
       calm(); lean(v.go2); level();
-      const q = v.r;
-      if (q) { bot.position.set(q.x, q.y, q.z); bot.rotation.z = q.yaw; }
+      const q = v.r; seat();
       if (place()) { if (p.b < 0) draw(); else v.dirty = true; }   // 따라감(chase · top) · 손댄 몫은 그대로
       pickZ = z0 + FLOOR_DZ;
       grid.position.set(Math.round(q?.x ?? 0), Math.round(q?.y ?? 0), pickZ + lift.at);
@@ -543,7 +544,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
       const size = el.clientWidth !== v.w || el.clientHeight !== v.h;
       if (size) fit();
       if (document.hidden || !onScreen || !el.clientWidth || !el.clientHeight) { v.dirty = true; return; }   // 안 보이면 버퍼도 그대로
-      if (!samePose(joints.current, v.raw)) { calm(); lean(v.go2); level(); place(); sink(); v.dirty = true; }   // 안 보이던 동안 온 자세
+      if (!samePose(joints.current, v.raw)) { calm(); lean(v.go2); level(); seat(); place(); sink(); v.dirty = true; }   // 안 보이던 동안 온 자세
       if (cur.current.ver !== v.ver) return load();
       if (updateTrail(cur.current, kind === 'points')) v.dirty = true;
       if (p.b >= 0 && !p.raf) return pump();
@@ -564,7 +565,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, like,
     };
     stance.current = () => {   // 새 관절·기울기 표본(약 10 Hz)마다 다리만 옮겨 한 번 그림 — 점·상자 버퍼는 그대로(나눠 채우는 중이면 그 프레임이 그림)
       if (samePose(joints.current, v.raw)) return sink();   // 같은 자세(빈 배열 포함)라도 격자 높이는 다시 판정
-      calm(); lean(v.go2); level(); place(); sink();
+      calm(); lean(v.go2); level(); seat(); place(); sink();
       if (p.b >= 0) v.dirty = true; else draw();
     };
     relook.current = (k) => {   // 점↔상자: 묶음만 새 모양으로 바꿔 처음부터 나눠 채운다(WebGL 그대로)
