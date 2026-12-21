@@ -5,6 +5,7 @@
 - POST /api/v1/demo/session  비밀번호 없이 공용 데모 계정 (FH_DEMO_USERNAME, OPERATOR) 의 웹 세션
 - 막음: 기체 등록 · 연결 · 파일 쓰기 · 계정 변경 · 비밀번호 로그인 (설계안 4 절) 은 403 DEMO_BLOCKED
 - 조종권: 방문자는 모두 같은 계정이라 로그인 세션으로 가른다. 다른 방문자의 조종은 가져올 수 없고, 떠나거나 2 분 입력이 없으면 풀린다 (Shared)
+- 정지: 사람이 누른 정지도 아무도 조종하지 않은 채 2 분이면 풀고 임무로 돌려보낸다. 데모에서만. 운영은 사람이 풀 때까지 그대로다 (Shared)
 - 임무 순찰: 떠 있는 시뮬 로봇은 모두 배정된 임무를 차례로, 끝나면 바로 다음 것을 수행한다 (Tour)
 초기화 자체는 이 서버 밖 (tools/demo) 이 데이터 폴더를 바꿔 끼워 한다. 여기서는 첫 시작 시각만 파일에 남긴다.
 """
@@ -26,6 +27,7 @@ from sqlalchemy import select
 from apps.contracts import models as C
 
 from .leases import PERIOD_END, Effect, LeaseError
+from .scheduler import AUTO_LATCH, rearm_relink
 
 log = logging.getLogger(__name__)
 PREFIX = '/api/v1'
@@ -200,14 +202,18 @@ class Shared:
     """한 데모를 여러 방문자가 함께 쓴다. 이 서버의 조종권 (Arbiter) · 일정기 인스턴스의 메서드만 감싼다 (운영 코드는 그대로).
 
     - 다른 방문자 (같은 계정, 다른 로그인 세션) 가 쥔 조종권은 가져오기 (handover) · 일정 칸 (preempt) 으로도 끊지 못한다. 정지는 누구나 누른다.
-    - 쥔 방문자가 떠났거나 (연결 끊김 GONE_S) 입력 없이 IDLE_S 가 지나면 조종권을 푼다."""
+    - 쥔 방문자가 떠났거나 (연결 끊김 GONE_S) 입력 없이 IDLE_S 가 지나면 조종권을 푼다.
+    - 시뮬 로봇의 사람 정지는 마지막 정지 · 조종 뒤 IDLE_S 동안 아무도 쥐지 않으면 푼다. 푸는 길은 일정기가 자동 잠금 (AUTO) 을
+      푸는 그 길이다: 멈춘 임무가 있으면 relink 로 이어 가고, 없으면 다음 칸의 시작이 푼다. 넘어짐 · 고장 잠금은 풀지 않는다."""
     IDLE_S, GONE_S = 120, 5   # GONE_S: 새로 고침한 같은 방문자가 다시 붙을 (Arbiter.rebind) 틈
 
     def __init__(self, sched):
         self.sched, self.rt = sched, sched.rt
         self.active, self.gone = {}, {}   # 로봇 -> 마지막으로 사람이 조종한 때 · (끊긴 연결, 처음 본 때)
         arbiter = self.rt.arbiter
-        take, unlock, unready = arbiter.take, arbiter.unlock, sched.unready
+        self.stopped, self.releasing = {}, set()   # 로봇 -> 마지막 정지를 누른 때 · 2 분이 지나 푸는 중인 로봇
+        take, unlock, stop = arbiter.take, arbiter.unlock, arbiter.stop
+        unready, self.latch_kind = sched.unready, sched.latch_kind
 
         def guarded_take(robot, actor, **kw):
             r = arbiter.robot(robot)
@@ -221,12 +227,22 @@ class Shared:
             self.touch(robot)
             return effects
 
+        def seen_stop(robot, actor, **kw):
+            self.stopped[robot] = self.rt.clock()
+            self.releasing.discard(robot)
+            return stop(robot, actor, **kw)
+
+        def demo_latch_kind(rid, peer):
+            kind = self.latch_kind(rid, peer)
+            return 'AUTO' if kind == 'USER' and rid in self.releasing and self.releasable(peer) else kind
+
         def guarded_unready(rid, preempt=False):
             if preempt and sched.user_holds(rid):
                 return 'SKIPPED', 'LEASE_HELD'
             return unready(rid, preempt=preempt)
 
-        arbiter.take, arbiter.unlock, sched.unready = guarded_take, seen_unlock, guarded_unready
+        arbiter.take, arbiter.unlock, arbiter.stop = guarded_take, seen_unlock, seen_stop
+        sched.unready, sched.latch_kind = guarded_unready, demo_latch_kind
         for name in ('send_action', 'send_posture', 'send_goal', 'send_gait', 'send_run'):
             setattr(self.rt, name, self.touching(getattr(self.rt, name)))
 
@@ -239,10 +255,54 @@ class Shared:
             return send(rid, *args, **kw)
         return sent
 
+    @staticmethod
+    def releasable(peer):
+        state = peer.state
+        return (peer.simulation and state.get('latch_reason') in AUTO_LATCH | {'USER_STOP'} and state.get('safety_reason') is None
+                and state.get('fallen') is not True and (state.get('robot_info') or {}).get('fallen') is not True)
+
+    def scheduled(self, rid, run_id):
+        from .models import ScheduleSlot
+        with self.sched.factory() as db:
+            return db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == self.sched.org_id, ScheduleSlot.robot_id == UUID(rid),
+                ScheduleSlot.run_id == UUID(run_id), ScheduleSlot.run_state == 'STARTED')) is not None
+
+    async def release_stops(self):
+        rt = self.rt
+        for rid, peer in list(rt.agents.items()):
+            if peer.state.get('latched') is False:
+                self.stopped.pop(rid, None)
+                self.releasing.discard(rid)
+                continue
+            r = rt.arbiter.robot(rid)
+            if (r.holder and r.holder.holder_type == 'USER') or r.request or (r.transfer and r.transfer.actor):   # 사람의 것만
+                self.releasing.discard(rid)
+                continue
+            if peer.closing or rid in self.releasing or self.latch_kind(rid, peer) != 'USER' or not self.releasable(peer):
+                continue
+            pressed = self.stopped.setdefault(rid, rt.clock())
+            if rt.clock() - max(pressed, self.active.get(rid, pressed)) < self.IDLE_S or (r.user_stop and r.stop_gen <= r.user_stop_gen):
+                continue
+            run = peer.state.get('reported_run') or {}
+            waiting = run.get('status') == 'PAUSED' and await asyncio.to_thread(self.scheduled, rid, str(run['run_id']))
+            if self.stopped.get(rid) != pressed or (r.holder and r.holder.holder_type == 'USER') or r.transfer:
+                continue   # 읽는 사이 누가 다시 정지했거나 조종을 시작했다
+            self.releasing.add(rid)
+            if r.user_stop:   # Arbiter.unlock 이 사람의 「조종 시작」 에 적는 것과 같은 값: 이 세대의 풀림 보고가 오면 정지가 끝난다
+                r.user_stop_release_gen = r.stop_gen
+            if waiting:
+                rt.__dict__.get('relink_rearmed', set()).discard(str(run['run_id']))   # 한 임무가 두 번 정지될 수 있다
+                rearm_relink(rt, rid, run['run_id'])
+            log.info('Demo stop on %s released after %s s without control', rid, self.IDLE_S)
+
     def tick(self):
         now, arbiter = self.rt.clock(), self.rt.arbiter
         for rid, r in list(arbiter.robots.items()):
             h = r.holder
+            slot = self.rt.scheduled_runs.get(rid)
+            if slot and h is not None and h.actor is None and h.holder_type == 'RUN':
+                # relink 는 이 표지를 새로 적으며 lease_id 를 빠뜨린다. 없으면 이어 간 임무를 화면에서 멈출 수 없다 (schedule_pause)
+                slot.setdefault('lease_id', h.lease_id)
             if h is None or h.actor is None or h.holder_type != 'USER':
                 self.gone.pop(rid, None)
                 continue
@@ -272,6 +332,7 @@ def install_tour(app):
     async def with_tour():
         try:
             shared.tick()
+            await shared.release_stops()
         except Exception:
             log.warning('Demo lease tick failed; retrying', exc_info=True)
         try:
