@@ -47,7 +47,7 @@ export function allowed(method, path, upgrade = false) {
 // 주소를 못 읽는 요청 (`//` 등) 은 null. 던지게 두면 한 번의 요청으로 게이트웨이가 죽는다 (12/21)
 const parseUrl = (raw) => { try { return new URL(raw, 'http://x'); } catch { return null; } };
 
-// 데모 세션 발급 한도: 방문자 주소마다 1 분에 5 번 (서버는 127.0.0.1 뒤라 주소를 모른다)
+// 데모 세션 발급 한도: 방문자 주소마다 1 분에 10 번. 한 회사에서 여럿이 함께 열 수 있다 (서버는 127.0.0.1 뒤라 주소를 모른다)
 // 이 포트는 127.0.0.1 에만 열려 있어 CF-Connecting-IP 는 이 PC 의 터널이 붙인 값이다. IPv6 는 한 회선이 쥔 /64 를 한 방문자로 본다
 export function visitor(req) {
   const ip = req.headers['cf-connecting-ip'];
@@ -62,7 +62,7 @@ function rateOk(who) {
   const now = Date.now();
   for (const [k, l] of hits) if (now - l.at(-1) >= 60_000) hits.delete(k);
   const list = (hits.get(who) || []).filter((t) => now - t < 60_000);
-  if (list.length >= 5) return false;
+  if (list.length >= 10) return false;
   list.push(now); hits.set(who, list); return true;
 }
 const BODY_MAX = 256 * 1024;   // 데모 화면이 보내는 가장 큰 글 (임무 저장) 도 수 KB

@@ -204,3 +204,42 @@ def test_tour_opens_the_next_mission_when_the_robot_is_free(client, seeded):
     assert a[2] == done and b[1] == done
     engine.dispose()
 
+
+def test_tour_keeps_going_across_seven_in_the_morning(client, seeded):
+    """운영일이 바뀌는 07:00 (서울) 을 걸쳐도: 걸친 칸은 끊기지 않고, 07:00 뒤 끝나면 일정기가 다음 임무를 바로 잡는다."""
+    from sqlalchemy import select
+    from sqlalchemy.orm import sessionmaker
+    from apps.server.fh_server.demo_mode import Tour
+    from apps.server.fh_server.models import ScheduleSlot
+    from apps.server.fh_server.scheduler import claim_due
+    from .test_run_relay import synthetic_assignment
+    first, second = synthetic_assignment(seeded), synthetic_assignment(seeded)
+    engine = create_engine(seeded['urls']['migrate'])
+    factory = sessionmaker(engine, expire_on_commit=False)
+    rid, seven = str(seeded['robots']['mine']), datetime(2026, 12, 21, 22, tzinfo=timezone.utc)
+    with DBSession(engine) as db:
+        db.get(Robot, seeded['robots']['mine']).simulation = True
+        db.commit()
+    tour = Tour(type('Sched', (), {'factory': staticmethod(factory), 'org_id': seeded['org']})())
+
+    def slot(assignment):
+        with DBSession(engine) as db:
+            return db.scalar(select(ScheduleSlot).where(ScheduleSlot.assignment_id == assignment['assignment_id']))
+
+    at = seven - timedelta(minutes=3)
+    tour.plan(rid, at, True)
+    assert [c['robot_id'] for c in claim_due(factory, seeded['org'], at)] == [rid]
+    with DBSession(engine) as db:
+        db.get(ScheduleSlot, slot(first).id).run_state = 'STARTED'
+        db.commit()
+    for n in range(-2, 4):   # 07:00 앞뒤 1 분마다: 도는 칸은 그대로, 새로 잡히는 것 없음
+        tour.plan(rid, seven + timedelta(minutes=n), False)
+        assert claim_due(factory, seeded['org'], seven + timedelta(minutes=n)) == []
+    assert slot(first).run_state == 'STARTED' and slot(first).end_at > seven + timedelta(minutes=3)
+    with DBSession(engine) as db:
+        db.get(ScheduleSlot, slot(first).id).run_state = 'DONE'
+        db.commit()
+    at = seven + timedelta(minutes=4)
+    tour.plan(rid, at, True)
+    assert [c['slot_id'] for c in claim_due(factory, seeded['org'], at)] == [slot(second).id]
+    engine.dispose()

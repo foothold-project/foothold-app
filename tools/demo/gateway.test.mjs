@@ -56,10 +56,10 @@ test('목록 밖은 404, 검색에 잡히지 않는 머리글, 큰 글은 413', 
 });
 
 test('세션 한도는 터널이 알려 준 방문자마다 따로', async () => {
-  for (let i = 0; i < 5; i++) assert.equal((await session('203.0.113.1')).status, 200);
+  for (let i = 0; i < 10; i++) assert.equal((await session('203.0.113.1')).status, 200);
   assert.equal((await session('203.0.113.1')).status, 429);
   assert.equal((await session('203.0.113.2')).status, 200);
-  for (let i = 0; i < 5; i++) assert.equal((await session(`2001:db8:0:1::${i + 1}`)).status, 200);
+  for (let i = 0; i < 10; i++) assert.equal((await session(`2001:db8:0:1::${i + 1}`)).status, 200);
   assert.equal((await session('2001:db8::1:9:9:9:9')).status, 429, '같은 /64');
   assert.equal((await session('2001:db8:0:2::1')).status, 200);
 });
