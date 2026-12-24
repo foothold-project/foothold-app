@@ -1,7 +1,7 @@
 // 채용 데모 조각: 말풍선 자리 (가리킨 요소 · 머리줄을 덮지 않음) · 로그인 두 판의 설명과 영상 링크
 import { afterEach, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { DemoStart, fillNames, find, groupNames, PHONE_STEPS, spot, STEPS, STOPPED } from '../demo';
+import { crewNames, DemoStart, fillNames, find, groupNames, PHONE_STEPS, spot, STEPS, STOPPED } from '../demo';
 
 const put = (cls: string, x: number, y: number, w: number, h: number) => {
   const e = document.createElement('div'); e.className = cls;
@@ -89,6 +89,11 @@ it('가이드 이름: 운영 사본은 실제 이름으로, 많으면 줄이고 
   expect(groupNames(['K-02', 'K-03'])).toBe('K-02 · K-03');
   const first = STEPS[0].text as (n: typeof NOW) => string;
   expect(fillNames(first(NOW), 'K-09', demos)).toContain('K-02 등 6 대 는 임무 중인 로봇입니다');
+  // 운영 사본 첫 화면: K-09 도 임무 중이면 7 대로 센다 (첫 화면 타일과 같음) · 임무 중이 아니면 6 대
+  expect(STEPS[0].crew).toBe(true);
+  expect(fillNames(first(NOW), 'K-09', crewNames(demos, 'K-09'))).toContain('K-02 등 7 대 는 임무 중인 로봇입니다');
+  expect(crewNames(demos, undefined)).toEqual(demos);
+  expect(crewNames(demos, 'K-02')).toEqual(demos);
   expect(fillNames(STEPS[1].text as string, 'K-09', demos)).toMatch(/^K-09 는 직접 조종해 볼 수 있는 로봇입니다/);
   expect(fillNames(STEPS[1].text as string, 'K-03', demos)).toMatch(/^K-03 은 /);
   const all = [...texts(STEPS), ...texts(PHONE_STEPS)].map((t) => fillNames(t, 'K-09', demos)).join('\n');
