@@ -7,6 +7,13 @@ import { createPortal } from 'react-dom';
 import { demoFeature } from './api';
 import { rt, useRt } from './rt';
 
+/** 데모 서버에서 막아 둔 일 (서버 demo_mode BLOCKED · 게이트웨이 허용 목록 밖). 단추는 숨기지 않고 회색 잠금 + 이유 한 줄 (팀장 취향) */
+export const demoLocked = () => demoFeature.get();
+export const DEMO_LOCK = {
+  account: '채용 데모에서는 계정 이름 · 비밀번호를 바꿀 수 없습니다',
+  users: '채용 데모에서는 사용자 추가 · 고치기를 막아 두었습니다. 이름은 바꾼 사본입니다',
+  robot: '채용 데모에서는 로봇 연결 끊기 · 삭제를 막아 두었습니다',
+} as const;
 export const demoMarker = () => typeof document !== 'undefined' && !!document.querySelector('meta[name="fh-demo"]');
 const VIDEO = 'https://foothold-project.vercel.app/hiring-demo#/video';   // 데모 PC 가 꺼져도 열리는 독립 호스팅 (foothold-site)
 
@@ -107,6 +114,26 @@ export const STEPS: Step[] = [
     text: LAST },
 ];
 
+/** 글의 로봇 이름은 지금 떠 있는 자료에서 채운다 (운영 사본 데모 H16 · mai 12/24 「가」). 글은 공개 데모 이름으로 적어 두고 바꿔 넣는다.
+ *  공개 데모 (데모 로봇 1 · 2, 시뮬 로봇 3) 에서는 글이 한 글자도 바뀌지 않는다. 셋 이상이면 「K-02 등 6 대」 처럼 줄인다 */
+const BOT = '시뮬 로봇 3', DEMOS = '데모 로봇 1 · 2';
+const batchim = (word: string) => {
+  const c = word.trim().slice(-1), code = c.charCodeAt(0) - 0xac00;
+  return code >= 0 && code < 11172 ? code % 28 !== 0 : /[013678LMNRlmnr]$/.test(c);   // 숫자는 읽는 소리 (영 · 일 · 삼 · 육 · 칠 · 팔)
+};
+const josa = (word: string, base: string) => (batchim(word) ? ({ 는: '은', 를: '을' } as Record<string, string>)[base] ?? base : ({ 은: '는', 을: '를' } as Record<string, string>)[base] ?? base);
+export function groupNames(names: string[]): string {
+  if (names.length >= 3) return `${names[0]} 등 ${names.length} 대`;
+  const parts = names.map((n) => /^(.*\S) (\d+)$/.exec(n));
+  if (names.length === 2 && parts[0] && parts[1] && parts[0][1] === parts[1][1]) return `${parts[0][1]} ${parts[0][2]} · ${parts[1][2]}`;
+  return names.join(' · ');
+}
+export function fillNames(text: string, bot?: string, demos?: string[]): string {
+  const put = (from: string, to: string | undefined) => (to ? (t: string) => t.replace(new RegExp(`${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: (은|는|을|를))?`, 'g'),
+    (_m, j?: string) => (j ? `${to} ${josa(to, j)}` : to)) : (t: string) => t);
+  return put(DEMOS, demos?.length ? groupNames(demos) : undefined)(put(BOT, bot)(text));
+}
+
 /** 폰 (조종 · 스캔 · 기록 범위) 은 폰 화면의 요소를 가리키는 따로 된 단계 */
 export const PHONE_STEPS: Step[] = [
   { hash: '#/home', sel: ['[data-p4-cell="fleet"]'],
@@ -141,7 +168,7 @@ export function spot(box: Box | null, W: number, H: number, keep?: string, insid
   return best;
 }
 
-type Bot = { id: string; simulation?: boolean; demo?: boolean };
+type Bot = { id: string; name?: string; simulation?: boolean; demo?: boolean };
 function useBots(on: boolean) {
   const [bots, setBots] = useState<Bot[]>([]);
   useEffect(() => {
@@ -197,7 +224,8 @@ function Guide({ steps, at, close }: { steps: Step[]; at: string | null; close: 
     {box && <div className="fh-demo-ring" aria-hidden style={{ left: box.x - 4, top: box.y - 4, width: box.w + 8, height: box.h + 8 }} />}
     <div ref={tip} className="fh-demo-tip" role="dialog" aria-label="데모 가이드" data-demo-tip={i + 1} style={{ left, top, width: W }}>
       <span className="mu2">{`${i + 1} / ${steps.length}`}</span>
-      <p>{typeof step.text === 'function' ? step.text({ at, busy, still: step.drive ? parked : stopped, mine: !!live?.lease, taken: live?.holder?.type === 'USER' && !live.lease }) : step.text}</p>
+      <p>{fillNames(typeof step.text === 'function' ? step.text({ at, busy, still: step.drive ? parked : stopped, mine: !!live?.lease, taken: live?.holder?.type === 'USER' && !live.lease }) : step.text,
+        mineBots[0]?.name, bots.filter((b) => b.demo).map((b) => b.name ?? '').filter(Boolean))}</p>
       {step.drive && busy && run && <div className="fh-demo-tip-row">
         <button type="button" className="btn pri" data-demo-stop-drive onClick={() => { if (rt.pauseRun(bot, run)) going.current = Date.now() + 10_000; }}>{STOP_AND_DRIVE}</button>
       </div>}

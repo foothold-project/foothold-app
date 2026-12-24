@@ -32,7 +32,11 @@ const READ = ['/demo', '/auth/session', '/me', '/robots(/.*)?', '/dashboard(/.*)
 const WRITE = ['/demo/session', '/auth/logout', `/robots/${ID}/(stop|stop-requests(/.*)?|lease(/.*)?|mode|gait|voice|precheck(/.*)?|mission(/.*)?|sim(/.*)?)`,
   '/missions(/.*)?', '/scenarios(/.*)?', '/schedule(/.*)?', '/assignments(/.*)?', '/runs(/.*)?', '/run-day(/.*)?', '/simulation(/.*)?',
   '/day-rehearsals?(/.*)?', '/rehearsals?(/.*)?', '/notifications(/.*)?', '/events(/.*)?', '/stop-requests(/.*)?', '/precheck(/.*)?',
-  '/estimates', '/mission-reports', `/floors/${ID}/zone-overlaps`];   // 셋은 apps/web/src/api.ts 와 대조해 더함 (예상 · 예행 보고서 저장 · 구역 겹침 계산)
+  '/estimates', '/mission-reports', `/floors/${ID}/zone-overlaps`,   // 셋은 apps/web/src/api.ts 와 대조해 더함 (예상 · 예행 보고서 저장 · 구역 겹침 계산)
+  // 운영 사본 데모 (H16): 지도 편집 · 현장 · 건물 · 층 · 지형 · 결재 · 휴지통 · 로봇 이름 (api.ts 의 쓰기 길과 대조). 실기 연결 · 등록 · 설치 · 계정 · 조직은 그대로 뺀다
+  `/sites(/${ID}(/(buildings|floors))?)?`, `/buildings/${ID}(/floors)?`, `/floors/${ID}(/map-versions)?`,
+  `/map-versions/${ID}/(meta|model|derived-upload|rollback)`, '/uploads', `/terrains/${ID}(/(restore|simulate))?`,
+  `/approvals/${ID}/(approve|reject|cancel)`, `/trash/${ID}/${ID}(/restore)?`, `/robots/${ID}`];
 const WS = ['/ws', `/robots/${ID}/drive-media/lidar`];
 const rx = (list) => new RegExp(`^/api/v1(?:${list.join('|')})/?$`);
 const READ_RX = rx(READ), WRITE_RX = rx(WRITE), WS_RX = rx(WS);

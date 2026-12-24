@@ -6,6 +6,7 @@
 import { en, useLang } from '../../lang';
 import { EN_ACTION } from '../../lang.en';
 import { RobotDemoIncident } from '../../demoIncidents';
+import { DEMO_LOCK, demoLocked } from '../../demo';
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as KEv, type PointerEvent as PEv, type ReactElement, type ReactNode } from 'react';
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
 import { api, demoFeature, fallbackText, voiceFeature } from '../../api';
@@ -1272,8 +1273,9 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
   //      링크는 실시간 metrics.link(LiveMetrics) 만 보기로
   const not = '내 담당 로봇만 설정을 바꿀 수 있습니다.';
   // 연결 끊기 · 다시 연결 · 보관 = 서버 ROBOT_WRITE(A9): 담당 운영자 또는 총괄 · 시뮬 · 데모 · 실기 같음. 막히면 서버 403 · 409 쉬운 글(robotFail)
-  const link = may, del = may;
-  const can = (k: 'cut' | 'delete' | 'reset') => (k === 'cut' ? link : k === 'delete' ? del : may), cant = (_k: 'cut' | 'delete' | 'reset') => not;
+  // 데모 서버는 연결 끊기 · 삭제를 막는다 (demo_mode BLOCKED): 숨기지 않고 같은 회색 잠금에 데모 까닭
+  const demoCut = may && demoLocked(), link = may && !demoCut, del = may && !demoCut;
+  const can = (k: 'cut' | 'delete' | 'reset') => (k === 'cut' ? link : k === 'delete' ? del : may), cant = (k: 'cut' | 'delete' | 'reset') => (demoCut && k !== 'reset' ? DEMO_LOCK.robot : not);
   const press = (k: 'cut' | 'delete' | 'reset') => (!can(k) ? why(cant(k)) : busy ? undefined : k === 'reset' ? (setResetErr(''), setResetShown(resetList), setResetAsk('ask')) : setAsk(k));
   // 「기본값으로 되돌리기」(팀장 12/02 16:38 설정 · 로봇 · 안전과 같은 단추 · 같은 자리 = 머리 줄 오른쪽): 이 로봇의 운용 값만(기본 걷기 모드 → START · 속도 한도 → 기본).
   //  이름 · 담당 · 운용 조 · 충전 자리 · 연결은 그대로. 실기 속도 한도는 조직 한도라 여기서 바꾸지 않음. 되돌리기 전에 바뀌는 값을 한 줄로 묻는다
@@ -1396,11 +1398,11 @@ function Settings({ c, r, head }: { c: Ctx; r: Robot; head?: ReactNode }) {
     }} />}
 <div className="smanage2" data-u4-manage data-u4-lock={!may || undefined}>
       {/* 드문 일은 맨 끝 작은 짝 단추 1:1(시안 v2) · 설명 한 줄. 담당 · 총괄이 아니면 숨기지 않고 회색 잠금 + 까닭 한 줄(Codex 19:19 3 절) */}
-      <span className="mu2 snote" data-u4-delete-note>{may ? DELETE_NOTE_V2 : not}</span>
-      {r.sim && r.disconnectedAt && <button type="button" className={link ? 'btns' : 'btns lkb'} aria-disabled={!link || busy || undefined} title={link ? undefined : not}
-        onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>{!link && <Lock />}다시 연결</button>}
-      <button type="button" className={link ? 'btns' : 'btns lkb'} aria-disabled={!link || busy || undefined} title={link ? undefined : not} onClick={() => press('cut')} data-u4-cut>{!link && <Lock />}연결 끊기</button>
-      <button type="button" className={del ? 'btns sdel' : 'btns lkb'} aria-disabled={!del || busy || undefined} title={del ? undefined : not} onClick={() => press('delete')} data-u4-delete>{!del && <Lock />}로봇 삭제</button>
+      <span className="mu2 snote" data-u4-delete-note>{demoCut ? DEMO_LOCK.robot : may ? DELETE_NOTE_V2 : not}</span>
+      {r.sim && r.disconnectedAt && <button type="button" className={link ? 'btns' : 'btns lkb'} aria-disabled={!link || busy || undefined} title={link ? undefined : cant('cut')}
+        onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(cant('cut')))} data-u4-reconnect>{!link && <Lock />}다시 연결</button>}
+      <button type="button" className={link ? 'btns' : 'btns lkb'} aria-disabled={!link || busy || undefined} title={link ? undefined : cant('cut')} onClick={() => press('cut')} data-u4-cut>{!link && <Lock />}연결 끊기</button>
+      <button type="button" className={del ? 'btns sdel' : 'btns lkb'} aria-disabled={!del || busy || undefined} title={del ? undefined : cant('delete')} onClick={() => press('delete')} data-u4-delete>{!del && <Lock />}로봇 삭제</button>
     </div>
     {ask && askOk && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }} data-u4-ask={ask}>{ask === 'cut'

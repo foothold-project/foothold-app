@@ -890,7 +890,8 @@ def create_app(settings: Settings | None = None):
     @app.get(prefix + '/users', response_model=C.UserList)
     def users(auth: Identity, db: DB, limit: Limit = 50, cursor: str | None = None):
         user = auth[0]
-        authorize(user, 'A')
+        # 채용 데모 (운영 사본): 방문자 (운영자) 도 이름 바꾼 사용자 목록을 읽는다. 고치기 · 추가는 demo_mode 가 막는다
+        authorize(user, 'O' if settings.demo_mode else 'A')
         return page(db, select(User).where(User.org_id == user.org_id, User.archived_at.is_(None)),
                     User, limit, cursor, user_object, users_with_last_seen)
 

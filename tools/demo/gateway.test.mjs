@@ -79,3 +79,15 @@ test('늦은 답 한 번은 503 이 아니다. 서버가 없어지면 503, 이�
   const page = await ask('/'); assert.equal(page.status, 503); assert.match(page.body, /foothold-project\.vercel\.app\/hiring-demo#\/video"[^>]*>영상으로 보기/);
   assert.ok(await until(() => /reset/.test(readFileSync(join(ROOT, 'calls'), 'utf8')), 20_000));
 });
+
+test('운영 사본 데모: 시뮬 범위 쓰기는 넘기고 실기 · 계정 · 조직 · 설치는 막는다', async () => {
+  const { allowed } = await import('./gateway.mjs');
+  for (const [m, p] of [['POST', '/api/v1/sites'], ['PATCH', '/api/v1/floors/f1'], ['POST', '/api/v1/buildings/b1/floors'],
+    ['POST', '/api/v1/floors/f1/map-versions'], ['PATCH', '/api/v1/map-versions/v1/meta'], ['POST', '/api/v1/uploads'],
+    ['PUT', '/api/v1/terrains/t1'], ['POST', '/api/v1/approvals/a1/approve'], ['POST', '/api/v1/trash/floor/f1/restore'],
+    ['PATCH', '/api/v1/robots/r1']]) assert.equal(allowed(m, p), true, `${m} ${p}`);
+  for (const [m, p] of [['POST', '/api/v1/robots'], ['POST', '/api/v1/robots/r1/connection'], ['POST', '/api/v1/pairing/claim'],
+    ['POST', '/api/v1/system/apps/agent/install'], ['PATCH', '/api/v1/me'], ['POST', '/api/v1/me/password'], ['POST', '/api/v1/users'],
+    ['PATCH', '/api/v1/org/settings'], ['POST', '/api/v1/floors/f1/voxel-maps'], ['POST', '/api/v1/robots/r1/slam/start'],
+    ['POST', '/api/v1/agent/robots/r1/ws']]) assert.equal(allowed(m, p), false, `${m} ${p}`);
+});

@@ -1,7 +1,7 @@
 // 채용 데모 조각: 말풍선 자리 (가리킨 요소 · 머리줄을 덮지 않음) · 로그인 두 판의 설명과 영상 링크
 import { afterEach, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { DemoStart, find, PHONE_STEPS, spot, STEPS, STOPPED } from '../demo';
+import { DemoStart, fillNames, find, groupNames, PHONE_STEPS, spot, STEPS, STOPPED } from '../demo';
 
 const put = (cls: string, x: number, y: number, w: number, h: number) => {
   const e = document.createElement('div'); e.className = cls;
@@ -71,4 +71,26 @@ it('정지로 선 로봇을 임무 중이라고 쓰지 않고, 정지 안내는 
   const step = STEPS[3].text as (n: { at: null; busy: boolean; mine: boolean; still?: boolean }) => string;
   expect(step({ at: null, busy: true, mine: false, still: true })).toContain('정지해 있습니다');
   expect(STOPPED).toContain('데모에서는 2 분 뒤'); expect(STOPPED).toContain('운영에서는 사람이 풀 때까지 유지');
+});
+
+const NOW = { at: '21:30', busy: true, mine: false };
+const texts = (steps: typeof STEPS) => steps.flatMap((s) => (typeof s.text === 'function'
+  ? [s.text(NOW), s.text({ ...NOW, still: true }), s.text({ ...NOW, taken: true }), s.text({ ...NOW, busy: false, mine: true })] : [s.text]));
+
+it('가이드 이름: 공개 데모 자료 (데모 로봇 1 · 2 · 시뮬 로봇 3) 에서는 글이 지금과 똑같다', () => {
+  for (const t of [...texts(STEPS), ...texts(PHONE_STEPS)]) expect(fillNames(t, '시뮬 로봇 3', ['데모 로봇 1', '데모 로봇 2'])).toBe(t);
+  for (const t of texts(STEPS)) expect(fillNames(t)).toBe(t);   // 로봇 목록을 아직 못 받았을 때
+  expect(groupNames(['데모 로봇 1', '데모 로봇 2'])).toBe('데모 로봇 1 · 2');
+});
+
+it('가이드 이름: 운영 사본은 실제 이름으로, 많으면 줄이고 조사를 맞춘다', () => {
+  const demos = ['K-02', 'K-03', 'K-04', 'K-05', 'K-06', 'K-07'];
+  expect(groupNames(demos)).toBe('K-02 등 6 대');
+  expect(groupNames(['K-02', 'K-03'])).toBe('K-02 · K-03');
+  const first = STEPS[0].text as (n: typeof NOW) => string;
+  expect(fillNames(first(NOW), 'K-09', demos)).toContain('K-02 등 6 대 는 임무 중인 로봇입니다');
+  expect(fillNames(STEPS[1].text as string, 'K-09', demos)).toMatch(/^K-09 는 직접 조종해 볼 수 있는 로봇입니다/);
+  expect(fillNames(STEPS[1].text as string, 'K-03', demos)).toMatch(/^K-03 은 /);
+  const all = [...texts(STEPS), ...texts(PHONE_STEPS)].map((t) => fillNames(t, 'K-09', demos)).join('\n');
+  expect(all).not.toMatch(/시뮬 로봇 3|데모 로봇 1/);
 });
