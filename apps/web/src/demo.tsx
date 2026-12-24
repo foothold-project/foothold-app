@@ -13,6 +13,7 @@ export const DEMO_LOCK = {
   account: '채용 데모에서는 계정 이름 · 비밀번호를 바꿀 수 없습니다',
   users: '채용 데모에서는 사용자 추가 · 고치기를 막아 두었습니다. 이름은 바꾼 사본입니다',
   robot: '채용 데모에서는 로봇 연결 끊기 · 삭제를 막아 두었습니다',
+  upload: '채용 데모에서는 파일을 올릴 수 없습니다. 구역 · 금지 구역 · 이름 편집은 됩니다',
 } as const;
 export const demoMarker = () => typeof document !== 'undefined' && !!document.querySelector('meta[name="fh-demo"]');
 const VIDEO = 'https://foothold-project.vercel.app/hiring-demo#/video';   // 데모 PC 가 꺼져도 열리는 독립 호스팅 (foothold-site)

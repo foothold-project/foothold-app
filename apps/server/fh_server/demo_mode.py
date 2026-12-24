@@ -45,9 +45,11 @@ BLOCKED = (
     (ANY, r'/pairing(/.*)?'),
     (ANY, r'/system/apps(/.*)?'),
     (ANY, r'/robot-installer(/.*)?'),
-    # 지도 판 쓰기 · 그림 올리기는 연다 (운영 사본 데모 H16: 지도 편집 · 현장 · 층 · 지형 · 결재 · 휴지통은 30 분마다 되돌린다).
-    # 로봇이 보내는 SLAM 묶음 (voxel-maps) 은 실기 길이라 막아 둔다
+    # 화면 안 지도 편집 (구역 · 금지 구역 · 이름 → 새 판) · 현장 · 층 · 지형 · 결재 · 휴지통은 연다 (30 분마다 되돌린다).
+    # 파일 본문을 받는 길 (그림 올리기 · 다듬은 그림 · 3D 파일 · 점군 묶음) 은 막는다 (팀장 12/24 21:21)
+    ({'POST'}, r'/uploads'),
     ({'POST'}, r'/floors/[^/]+/voxel-maps'),
+    ({'PUT', 'POST'}, r'/map-versions/[^/]+/(model|derived-upload)'),
     ({'PATCH'}, r'/me'),
     ({'POST'}, r'/me/password'),
     ({'POST', 'PUT', 'PATCH', 'DELETE'}, r'/users(/.*)?'),

@@ -190,6 +190,7 @@ export type Draft = { floor: string; base: MapVersion; f: MapFeatures; dirty: bo
 /** 보낸 저장 요청(B5) — 기다리는 사이 폰 틀로 내려갔다 돌아와도 같은 층·같은 기준 판 편집이 잠금·결과를 이어받는다 */
 export type Job = { floor: string; base: string; go?: string; wait: Promise<void>; done?: { ok: MapVersion } | { fail: ApiFail } };
 import { kept } from './keep';   // 남겨 둔 편집(11-29 keep.ts 로 · App 이 이 화면 없이 읽게)
+import { DEMO_LOCK, demoLocked } from '../demo';
 export { kept };
 loginResets.push(() => { kept.d = null; kept.job = null; });   // 로그인 화면이 되면 비움(session.tsx)
 addEventListener('beforeunload', (e) => { if (kept.d) { e.preventDefault(); e.returnValue = ''; } });
@@ -706,8 +707,8 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       <button type="button" className={`g dk tool${tool === 'terrain' ? ' on' : ''}`} aria-pressed={tool === 'terrain'} data-u7-tool="terrain" data-terrain-place disabled={lock} title={`지도를 누르면 ${tk.name}을 그 자리에 놓습니다`} onClick={() => pick(tool === 'terrain' ? 'pick' : 'terrain')}>{ic('<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>', 20)}지형 추가</button>
       <button type="button" className={`g dk tool${tool === 'object' ? ' on' : ''}`} aria-pressed={tool === 'object'} data-u7-tool="object" disabled={lock} onClick={() => pick(tool === 'object' ? 'pick' : 'object')}
         title="시뮬에만 있는 상자를 지도에 놓습니다 · 실측 그림은 그대로">{ic('<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>', 20)}물체 추가</button>
-      <button type="button" className={`g dk tool${tidy ? ' on' : ''}`} aria-pressed={!!tidy} disabled={lock || tidying || !v.upload_id} data-u7-tool="points" onClick={tidyUp}
-        title={tidy ? `떠 있는 점 ${tidy.removed} 지움 · 저장하면 새 버전` : '빈 곳에 떠 있는 작은 점을 지웁니다'}>{ic('<circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/>', 20)}{tidying ? '점 찾는 중' : '점 정리'}</button>
+      <button type="button" className={`g dk tool${tidy ? ' on' : ''}`} aria-pressed={!!tidy} disabled={lock || tidying || !v.upload_id || demoLocked()} data-u7-tool="points" onClick={tidyUp} data-demo-lock={demoLocked() || undefined}
+        title={demoLocked() ? DEMO_LOCK.upload : tidy ? `떠 있는 점 ${tidy.removed} 지움 · 저장하면 새 버전` : '빈 곳에 떠 있는 작은 점을 지웁니다'}>{ic('<circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/>', 20)}{tidying ? '점 찾는 중' : '점 정리'}</button>
       <div className={`g dk tool${tool === 'NO_GO' ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={tool === 'NO_GO'} data-u7-tool="nogo" onClick={() => pick(tool === 'NO_GO' ? 'pick' : 'NO_GO')}>{ic('<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>', 20)}금지 구역</div>
       <div className="mx-tools g dk u7-mini" role="toolbar" aria-label="편집 도구" aria-orientation="vertical">
           {TOOLS.map(([t, text], i) => <span key={t} style={{ display: 'contents' }}>{i === 1 && <hr />}

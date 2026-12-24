@@ -84,7 +84,8 @@ SAMPLES = [
     ('POST', '/api/v1/robots/r1/records/mark-now'), ('POST', '/api/v1/robots/r1/external-camera/start'),
     ('POST', '/api/v1/robots/r1/slam/start'), ('POST', '/api/v1/pairing/start'), ('GET', '/api/v1/pairing/wifi-networks'),
     ('GET', '/api/v1/system/apps/agent'), ('GET', '/api/v1/robot-installer/info'),
-    ('POST', '/api/v1/floors/f1/voxel-maps'),
+    ('POST', '/api/v1/floors/f1/voxel-maps'), ('POST', '/api/v1/uploads'),
+    ('PUT', '/api/v1/map-versions/v1/model'), ('POST', '/api/v1/map-versions/v1/derived-upload'),
     ('PATCH', '/api/v1/me'), ('POST', '/api/v1/me/password'),
     ('POST', '/api/v1/users'), ('PATCH', '/api/v1/users/u1'), ('DELETE', '/api/v1/users/u1/sessions/s1'),
     ('PATCH', '/api/v1/org/settings'), ('POST', '/api/v1/push/subscribe'), ('DELETE', '/api/v1/push/subscribe'),
@@ -107,8 +108,7 @@ def test_blocked_paths_are_403_even_with_a_session(demo, method, path):
 
 # 운영 사본 데모 (H16): 지도 편집 · 현장 · 건물 · 층 · 지형 · 결재 · 휴지통 · 로봇 이름은 서버가 막지 않는다 (권한은 평소 규칙대로)
 OPEN = [
-    ('POST', '/api/v1/uploads'), ('POST', '/api/v1/floors/f1/map-versions'), ('PUT', '/api/v1/map-versions/v1/model'),
-    ('PATCH', '/api/v1/map-versions/v1/meta'), ('POST', '/api/v1/map-versions/v1/rollback'), ('POST', '/api/v1/sites'),
+    ('POST', '/api/v1/floors/f1/map-versions'), ('PATCH', '/api/v1/map-versions/v1/meta'), ('POST', '/api/v1/map-versions/v1/rollback'), ('POST', '/api/v1/sites'),
     ('PATCH', '/api/v1/floors/f1'), ('PUT', '/api/v1/terrains/t1'), ('POST', '/api/v1/approvals/a1/approve'),
     ('POST', '/api/v1/trash/floor/f1/restore'), ('PATCH', '/api/v1/robots/r1'),
 ]
