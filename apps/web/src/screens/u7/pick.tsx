@@ -3,6 +3,7 @@
 // 스캔은 u7_6, 기존 층 올리기는 오른쪽 칸, 새 현장 3D 파일은 관리에서 등록과 함께 저장.
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { DEMO_LOCK, demoLocked } from '../../demo';
+import { Lock } from '../mapscen';
 import type { MapFloor, MapSite, MapVersion, TrashItem } from '../../../../contracts/ts';
 import { ApiFail, api } from '../../api';
 import { inApp } from '../../screens';
@@ -261,8 +262,8 @@ function AddPlace({ cloud: cloud0, cancel, done, close, again, onBusy }: { cloud
         <span className="u7-site-copy"><span translate={site.trim() ? 'no' : undefined}>{shown}</span><small>{placeCount(1, '층', lang)}</small></span><span className="mu2">0</span></div>
       <div className="frow on" data-add-preview-floor><ThArt /><div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b translate={name.trim() ? 'no' : undefined}>{floorShown}</b></div></div></div>
       {/* 「다음: 지도 스캔 또는 파일 올리기」 · 「로봇으로 스캔하거나 파일을 올릴 수 있습니다」 는 왼쪽 머리 글과 같은 말이라 뺌(R-01 · TABS 11/30) */}
-      <MapEmpty kind="site-registration" className="empty u7-site-preview-art" style={{}} title="첫 지도 만들기" why="로봇으로 스캔하거나 왼쪽에 지도 파일을 놓습니다">
-        <div className="row u7-empty-actions"><button type="button" className="btnp" disabled={busy || uncertain} data-add-scan onClick={() => void save(null, true)}>등록하고 스캔하기</button>
+      <MapEmpty kind="site-registration" className="empty u7-site-preview-art" style={{}} title="첫 지도 만들기" why={demoLocked() ? DEMO_LOCK.floor : '로봇으로 스캔하거나 왼쪽에 지도 파일을 놓습니다'}>
+        <div className="row u7-empty-actions"><button type="button" className="btnp" disabled={busy || uncertain} aria-disabled={demoLocked() || undefined} title={demoLocked() ? DEMO_LOCK.scan : undefined} data-add-scan data-demo-lock={demoLocked() || undefined} onClick={() => { if (!demoLocked()) void save(null, true); }}>{demoLocked() && <Lock />}등록하고 스캔하기</button>
           <button type="button" className="btns" disabled={busy || uncertain} data-add-later onClick={() => void save(null, false)}>나중에</button></div></MapEmpty>
     </section>}
   </>;

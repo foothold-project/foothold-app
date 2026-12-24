@@ -10,6 +10,7 @@ import { useLang } from '../../lang';
 import { IMAGE_MAX, TOO_BIG, YAML_MAX, imageType, upFail } from '../maps';
 import { demoOf, isUpload, isVersion, purposeOf, shape, type Place } from '../mapbase';
 import { DEMO_LOCK, demoLocked } from '../../demo';
+import { Lock } from '../mapscen';
 import { Thumb } from '../mapthumb';
 import { CloudPreview, readCloud, type CloudFile } from './cloud-preview';
 import { EmptyArt, ic } from './pick';
@@ -159,10 +160,10 @@ export function FloorFlow({ p, now, user, robots, admin, cancel, done, scan, clo
         <h2>새 지도 파일을 여기에 놓으세요</h2>
         <p className="mu2">{admin ? '3D 지도(.pcd .ply)나 그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.' : '그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.'}</p></>}{/* 지도 없는 층 = 그림 + 「지도 스캔」 · 「지도 올리기」 단추만(W171 · 빈 상태 글 금지 · 읽기 도구에는 칸 aria-label 「지도 없음」) */}
       <div className="row u7-drop-acts">
-        {canUpload && <button type="button" className={now ? 'btns' : 'btnp'} disabled={!!busy} data-scan-start onClick={scan}>{ic(18, SCAN)}지도 스캔</button>}
-        {canUpload && <button type="button" className={now ? 'btnp' : 'btns'} disabled={!!busy} aria-disabled={demoLocked() || undefined} title={demoLocked() ? DEMO_LOCK.upload : undefined} data-flow-pick data-demo-lock={demoLocked() || undefined} onClick={() => (demoLocked() ? setErr(DEMO_LOCK.upload) : fileIn.current?.click())}>{ic(16, UP)}지도 올리기</button>}
+        {canUpload && <button type="button" className={now ? 'btns' : 'btnp'} disabled={!!busy} aria-disabled={demoLocked() || undefined} title={demoLocked() ? DEMO_LOCK.scan : undefined} data-scan-start data-demo-lock={demoLocked() || undefined} onClick={() => (demoLocked() ? setErr(DEMO_LOCK.scan) : scan())}>{demoLocked() ? <Lock /> : ic(18, SCAN)}지도 스캔</button>}
+        {canUpload && <button type="button" className={now ? 'btnp' : 'btns'} disabled={!!busy} aria-disabled={demoLocked() || undefined} title={demoLocked() ? DEMO_LOCK.upload : undefined} data-flow-pick data-demo-lock={demoLocked() || undefined} onClick={() => (demoLocked() ? setErr(DEMO_LOCK.upload) : fileIn.current?.click())}>{demoLocked() ? <Lock /> : ic(16, UP)}지도 올리기</button>}
       </div>
-      {canUpload && demoLocked() && <p className="mu2" data-demo-lock-why>{DEMO_LOCK.upload}</p>}
+      {canUpload && demoLocked() && <p className="mu2" data-demo-lock-why>{DEMO_LOCK.floor}</p>}
       {busy && <p className="mu2" role="status" data-flow-busy>{busy}</p>}
     </div>}
     {err && <p role="alert" className="u7-register-error" data-flow-err>{err}</p>}

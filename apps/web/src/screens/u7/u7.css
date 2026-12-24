@@ -318,6 +318,8 @@
 .u7 .u7-drop h2{margin:0;font-size:20px}
 .u7 .u7-drop>p{font-size:13.5px;margin:0;max-width:520px;line-height:1.5}
 .u7 .u7-drop-acts{gap:10px;flex-wrap:wrap;justify-content:center;margin-top:8px}
+/* 채용 데모 잠금 (H18): 숨기지 않고 회색 + 자물쇠 · 값은 로봇 설정 잠금 .u4 .set .lkb 와 같음 */
+.u7 .u7-drop-acts [data-demo-lock],.u7 .u7-empty-actions [data-demo-lock]{display:inline-flex;align-items:center;justify-content:center;gap:6px;color:var(--mu2)!important;background:rgba(255,255,255,.03)!important;border-color:rgba(255,255,255,.08)!important;box-shadow:none!important;cursor:default}
 .u7 .u7-drop-acts button{height:46px;padding:0 18px;font-size:14px}
 .u7 .u7-drop-kinds{font-size:12px}
 .u7 .u7-flow-pair{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:14px}

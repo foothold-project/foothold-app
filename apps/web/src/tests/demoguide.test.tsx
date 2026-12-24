@@ -1,7 +1,7 @@
 // 채용 데모 조각: 말풍선 자리 (가리킨 요소 · 머리줄을 덮지 않음) · 로그인 두 판의 설명과 영상 링크
 import { afterEach, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { crewNames, DemoStart, fillNames, find, groupNames, PHONE_STEPS, spot, STEPS, STOPPED } from '../demo';
+import { crewOf, DemoStart, fillNames, find, groupNames, PHONE_STEPS, readCrew, spot, STEPS, STOPPED } from '../demo';
 
 const put = (cls: string, x: number, y: number, w: number, h: number) => {
   const e = document.createElement('div'); e.className = cls;
@@ -87,13 +87,27 @@ it('가이드 이름: 운영 사본은 실제 이름으로, 많으면 줄이고 
   const demos = ['K-02', 'K-03', 'K-04', 'K-05', 'K-06', 'K-07'];
   expect(groupNames(demos)).toBe('K-02 등 6 대');
   expect(groupNames(['K-02', 'K-03'])).toBe('K-02 · K-03');
-  const first = STEPS[0].text as (n: typeof NOW) => string;
+  const first = STEPS[0].text as (n: typeof NOW & { crew?: ReturnType<typeof crewOf> }) => string;
   expect(fillNames(first(NOW), 'K-09', demos)).toContain('K-02 등 6 대 는 임무 중인 로봇입니다');
-  // 운영 사본 첫 화면: K-09 도 임무 중이면 7 대로 센다 (첫 화면 타일과 같음) · 임무 중이 아니면 6 대
+  // 첫 글은 그 순간 관제 타일 배지에서 센다: 대기 로봇이 섞이면 임무 중인 로봇만 이름 · 대수에 넣고 나머지는 한 구절
   expect(STEPS[0].crew).toBe(true);
-  expect(fillNames(first(NOW), 'K-09', crewNames(demos, 'K-09'))).toContain('K-02 등 7 대 는 임무 중인 로봇입니다');
-  expect(crewNames(demos, undefined)).toEqual(demos);
-  expect(crewNames(demos, 'K-02')).toEqual(demos);
+  const tiles = [['K-03', 'run'], ['K-04', 'run'], ['K-05', 'paused'], ['K-06', 'run'], ['K-09', 'run'], ['K-02', 'idle'], ['K-07', 'charging']].map(([name, badge]) => ({ name, badge }));
+  const c = crewOf(tiles)!;
+  expect(c).toEqual({ run: ['K-03', 'K-04', 'K-05', 'K-06', 'K-09'], wait: 2 });
+  const mixed = fillNames(first({ ...NOW, crew: c }), 'K-09', c.run);
+  expect(mixed).toContain('K-03 등 5 대 는 임무 중인 로봇입니다. 나머지 2 대는 다음 임무를 기다리는 중입니다.');
+  expect(mixed).not.toMatch(/K-02|K-07|7 대/);
+  // 모두 임무 중이면 나머지 구절 없음 · 한 대만이면 이름과 조사 · 아무도 아니면 대수를 들지 않음 · 타일 전이면 대수 없는 글
+  const full = crewOf(tiles.map((t) => ({ ...t, badge: 'run' })))!;
+  expect(fillNames(first({ ...NOW, crew: full }), 'K-09', full.run)).toContain('K-03 등 7 대 는 임무 중인 로봇입니다. 임무를 수행하며');
+  const one = crewOf([{ name: 'K-03', badge: 'run' }, { name: 'K-02', badge: 'idle' }])!;
+  expect(fillNames(first({ ...NOW, crew: one }), 'K-09', one.run)).toContain('K-03 은 임무 중인 로봇입니다. 나머지 1 대는');
+  expect(first({ ...NOW, crew: crewOf([{ name: 'K-02', badge: 'idle' }]) })).toContain('지금은 로봇들이 다음 임무를 기다리는 중입니다');
+  expect(first({ ...NOW, crew: null })).not.toMatch(/\d+ 대|임무 중인/);
+  expect(crewOf([])).toBeNull();
+  const el = document.createElement('div');
+  el.innerHTML = '<div class="proto"><div class="tile" data-t="K-03"><span data-badge="run"></span></div><div class="tile" data-t="K-02"><span data-badge="idle"></span></div></div>';
+  expect(readCrew(el)).toEqual({ run: ['K-03'], wait: 1 });
   expect(fillNames(STEPS[1].text as string, 'K-09', demos)).toMatch(/^K-09 는 직접 조종해 볼 수 있는 로봇입니다/);
   expect(fillNames(STEPS[1].text as string, 'K-03', demos)).toMatch(/^K-03 은 /);
   const all = [...texts(STEPS), ...texts(PHONE_STEPS)].map((t) => fillNames(t, 'K-09', demos)).join('\n');
