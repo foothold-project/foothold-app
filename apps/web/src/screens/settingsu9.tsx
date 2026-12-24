@@ -22,6 +22,8 @@ import { VoiceModal, VOICE_DIRECT } from './voice-guide';
 import { useMicTest, useVoicePref, voicePref, VOICE_NO_SERVER } from '../voice';
 import { Crowd, Network, System, ONLY_ADMIN, LOG_LOADING, Pager, Why, accountEvents, grow, md, more, useLoad, useOrgSettings, when } from './field-settings';
 import { perWith } from './pageturn';
+import { DEMO_LOCK, demoLocked } from '../demo';
+import { Lock } from './mapscen';
 
 export { NO, netCheck, when } from './field-settings';
 
@@ -34,7 +36,7 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
   // 음성 명령은 왼쪽 항목이 없고 조작 › 음성 카드의 「음성 명령」 으로 들어간다(W54 · 팀장 11:32) → 그동안 조작을 고른 것으로
   const on = page === 'voice' ? 'controls' : page;
   const ni = (id: string) => ({ className: on === id ? 'ni on' : 'ni', id: `nav-${id}`, role: 'tab', 'aria-selected': on === id, tabIndex: on === id ? 0 : -1,
-    hidden: id === 'users' && !admin, onClick: () => setPage(id as Page) });
+    hidden: id === 'users' && !admin && !demoLocked(), onClick: () => setPage(id as Page) });
   // 고른 항목을 보이는 곳으로(좁은 창). 처음 열 때는 밀지 않는다
   const first = useRef(true);
   useEffect(() => { if (first.current) { first.current = false; return; } document.getElementById(`nav-${page}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [page]);
@@ -50,7 +52,7 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
   return <div className={`proto u9${light ? ' light' : ''}`} data-u9={at}>
     <Nav ni={ni} onKey={key} />
     {at === 'account' && <Account user={c.user} admin={admin} cancel={c.cancel} logout={c.logout} openPw={() => setPw(true)} setMe={c.setMe} />}
-    {at === 'users' && admin && <Users me={c.user} cancel={c.cancel} />}
+    {at === 'users' && (admin || demoLocked()) && <Users me={c.user} cancel={c.cancel} />}
     {at === 'network' && <Network admin={admin} cancel={c.cancel} online={c.online} total={c.total} />}
     {at === 'alerts' && <Alerts admin={admin} cancel={c.cancel} />}
     {at === 'display' && <Display admin={admin} cancel={c.cancel} />}
@@ -127,7 +129,7 @@ export const Nav = ({ ni, onKey }: { ni: (id: string) => object; onKey?: (e: Key
   <div {...ni('system')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></svg>시스템</div></div>;
 
 function Account({ user, admin, cancel, logout, openPw, setMe }: { user: User; admin: boolean; cancel?: AbortSignal; logout?: () => void; openPw: () => void; setMe: (u: ApiUser) => void }) {
-  const [naming, setNaming] = useState(false);
+  const [naming, setNaming] = useState(false), lock = demoLocked();
   const me = useLoad(() => api.me(cancel), [user.id]);
   const evs = useLoad(() => api.events(new URLSearchParams({ user_id: user.id, category: 'ACCOUNT', limit: '100' }), cancel), [user.id]);
   const mine = (evs.v?.items ?? []).filter((e) => e.code in ACT);
@@ -135,7 +137,7 @@ function Account({ user, admin, cancel, logout, openPw, setMe }: { user: User; a
   const [actPage, setActPage] = useState(0), acts = mine.slice(actPage * ACT_PER(), actPage * ACT_PER() + ACT_PER());
   return <>
   <div className="hd"><span className="ttl">계정</span>
-    <p>내 계정과 비밀번호. 로그인한 기기 목록은 총괄만 볼 수 있습니다.</p></div>
+    <p data-demo-lock={lock || undefined}>{lock ? DEMO_LOCK.account : '내 계정과 비밀번호. 로그인한 기기 목록은 총괄만 볼 수 있습니다.'}</p></div>
   <div className="pane" style={{left:"368px",top:"160px",width:"860px",height:"410px"}} aria-label="내 계정">
     <div className="ph"><span className="ttl">내 계정</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <div className="row" style={{gap:"18px",paddingBottom:"22px"}}><span style={{width:"72px",height:"72px",borderRadius:"22px",background:"linear-gradient(180deg,#34404f,#222a35)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:"24px",fontWeight:800,boxShadow:"inset 0 1px 0 rgba(255,255,255,.15),0 8px 20px rgba(0,0,0,.3)"}} data-u9-av translate="no">{initial(user.name)}</span>
@@ -144,10 +146,10 @@ function Account({ user, admin, cancel, logout, openPw, setMe }: { user: User; a
         <div className="mu2" style={{fontSize:"14px",fontWeight:600,marginTop:"6px"}} data-u9-me>{me.v?.username && <>아이디 {me.v.username}</>}{me.v?.username && login && ' '}{login && <>{me.v?.username ? '· 마지막 로그인' : '마지막 로그인'} {when(login.at, true)}</>}</div></div></div>
     <div className="rw"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
       <div>비밀번호<small data-u9-pw-at>{pwAt ? `${md(pwAt.at)} 에 바꿈` : ''}</small>{/* 값이 없으면 비움 · 글 없음(W179 · 5195 흐름 「서버에 값 없음」) */}</div>
-      <div className="r"><button type="button" className="btns sb" id="go-pw" onClick={openPw}><svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>비밀번호 바꾸기</button></div></div>
+      <div className="r"><button type="button" className="btns sb" id="go-pw" aria-disabled={lock || undefined} title={lock ? DEMO_LOCK.account : undefined} onClick={() => !lock && openPw()}><svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>비밀번호 바꾸기</button></div></div>
     <div className="rw"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></svg>
       <div>이름 표시<small>다른 사람 화면에는 「<span translate="no">{user.name}</span>」 로 보입니다</small></div>
-      <div className="r"><button type="button" className="btns sb" id="go-name" onClick={() => setNaming(true)}>이름 바꾸기</button></div></div>
+      <div className="r"><button type="button" className="btns sb" id="go-name" aria-disabled={lock || undefined} title={lock ? DEMO_LOCK.account : undefined} onClick={() => !lock && setNaming(true)}>{lock && <Lock />}이름 바꾸기</button></div></div>
     <div className="rw"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /></svg>
       <div>로그아웃<small>이 PC 에서만 로그아웃됩니다</small></div>
       <div className="r"><button type="button" className="btns sb" id="go-logout" onClick={logout} disabled={!logout}>로그아웃</button></div></div></div>
@@ -210,6 +212,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
   const [lockOpen, setLockOpen] = useState(false), [unlocking, setUnlocking] = useState('');
   const all = data.v?.users ?? [], locked = all.filter((u) => u.locked), live = all.filter((u) => !u.locked), hidden = locked.length, who = Object.fromEntries(all.map((u) => [u.id, u.display_name]));
   const showLocked = lockOpen && hidden > 0 && me.role === 'ORG_ADMIN', users = showLocked ? locked : live;
+  const ro = demoLocked();   // 데모: 이름 바꾼 사본을 읽기만 (고치기 · 추가는 서버 · 게이트웨이도 막는다)
   const unlock = async (u: ApiUser) => {
     if (unlocking) return;
     setUnlocking(u.id); setWhy('');
@@ -222,16 +225,16 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
   return <>
   <div className="hd"><span className="ttl">사용자와 권한</span><span className="only" style={{height:"26px",fontSize:"12.5px"}}>총괄만</span></div>
   <div className="pane" style={{left:"368px",top:"160px",width:"940px",height:"640px"}} aria-label="사용자">
-    <div className="ph"><span className="ttl">{showLocked ? '잠긴 계정' : '사용자'}</span>{hidden > 0 && !showLocked && <span className="mu2" style={{fontSize:"13px",fontWeight:600}} data-u9-locked-hidden>{`잠긴 계정 ${hidden} 개 숨김`}</span>}<span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={users.length} per={6} at={at} go={setAt} /><button type="button" className="btnp sb" onClick={() => setAdding(true)}><svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}}><path d="M5 12h14" /><path d="M12 5v14" /></svg>사용자 추가</button></span></div>
+    <div className="ph"><span className="ttl">{showLocked ? '잠긴 계정' : '사용자'}</span>{hidden > 0 && !showLocked && <span className="mu2" style={{fontSize:"13px",fontWeight:600}} data-u9-locked-hidden>{`잠긴 계정 ${hidden} 개 숨김`}</span>}<span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={users.length} per={6} at={at} go={setAt} /><button type="button" className="btnp sb" aria-disabled={ro || undefined} title={ro ? DEMO_LOCK.users : undefined} onClick={() => !ro && setAdding(true)} data-demo-lock={ro || undefined}>{ro ? <Lock /> : <svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}}><path d="M5 12h14" /><path d="M12 5v14" /></svg>}사용자 추가</button></span></div>
     {data.err && <Why alert>{data.err}</Why>}
     <table className="tbl"><tbody>
       <tr><th>이름</th><th>역할</th><th>아이디</th><th>담당 로봇</th><th>마지막 접속</th><th /></tr>
       {users.slice(at * 6, at * 6 + 6).map((u) => { const last = u.last_seen_at ?? seen[u.id]; return <tr key={u.id} data-u9-user aria-current={u.id === me.id || undefined}>
-        <td><button type="button" className="row" style={{gap:"12px"}} aria-label={`${u.display_name} 고치기`} onClick={() => { setSel(u.id); setWhy(''); }}><span className="av2" translate="no">{initial(u.display_name)}</span><span translate="no">{u.display_name}</span></button></td><td><span className={u.role === 'ORG_ADMIN' ? 'rp lead' : 'rp'}>{u.lease_site ? `${LEASE_SITE[u.lease_site]} 책임자` : ROLE[u.role]}</span></td><td className="m">{u.username}</td>
+        <td><button type="button" className="row" style={{gap:"12px"}} aria-label={`${u.display_name} 고치기`} aria-disabled={ro || undefined} title={ro ? DEMO_LOCK.users : undefined} onClick={() => { if (ro) return; setSel(u.id); setWhy(''); }}><span className="av2" translate="no">{initial(u.display_name)}</span><span translate="no">{u.display_name}</span></button></td><td><span className={u.role === 'ORG_ADMIN' ? 'rp lead' : 'rp'}>{u.lease_site ? `${LEASE_SITE[u.lease_site]} 책임자` : ROLE[u.role]}</span></td><td className="m">{u.username}</td>
         <td className="m">{u.robot_ids.length ? <span translate="no">{u.robot_ids.map((r) => data.v!.names[r] ?? r).join(' · ')}</span> : '0 대'}</td><td className="m">{last ? ago(last) : ''}</td>
-        <td style={{textAlign:"right"}}>{showLocked && <button type="button" className="btns sb" style={{display:"inline-flex",marginRight:"8px"}} disabled={!!unlocking} onClick={() => void unlock(u)} data-u9-unlock={u.id}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}} aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 9.9-1" /></svg>잠금 풀기</button>}{u.id !== me.id && <button type="button" className="btns sb" style={{display:"inline-flex"}} onClick={() => { setWhy(''); setReset(u); }} data-u9-reset={u.id}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>임시 비밀번호 다시 발급</button>}</td></tr>; })}</tbody></table>
+        <td style={{textAlign:"right"}}>{showLocked && <button type="button" className="btns sb" style={{display:"inline-flex",marginRight:"8px"}} disabled={!!unlocking} onClick={() => void unlock(u)} data-u9-unlock={u.id}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}} aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 9.9-1" /></svg>잠금 풀기</button>}{u.id !== me.id && <button type="button" className="btns sb" style={{display:"inline-flex"}} aria-disabled={ro || undefined} title={ro ? DEMO_LOCK.users : undefined} onClick={() => { if (ro) return; setWhy(''); setReset(u); }} data-u9-reset={u.id}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>임시 비밀번호 다시 발급</button>}</td></tr>; })}</tbody></table>
     {why ? <Why alert>{why}</Why>
-    : <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"18px",lineHeight:1.6}}>{showLocked ? LOCKED_NOTE : '임시 비밀번호는 12 자로 만들어 한 번만 보여 줍니다. 받은 사람은 처음 로그인할 때 바꿔야 합니다.'}</p>}
+    : <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"18px",lineHeight:1.6}}>{showLocked ? LOCKED_NOTE : ro ? DEMO_LOCK.users : '임시 비밀번호는 12 자로 만들어 한 번만 보여 줍니다. 받은 사람은 처음 로그인할 때 바꿔야 합니다.'}</p>}
     {hidden > 0 && me.role === 'ORG_ADMIN' && <button type="button" className="u9-locked-row" aria-expanded={showLocked} onClick={() => { setLockOpen(!showLocked); setAt(0); setWhy(''); }} data-u9-locked-row>
       <svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}} aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
       <span>{`잠긴 계정 ${hidden}`}</span><span className="mu2" style={{marginLeft:"auto",fontWeight:600}}>{showLocked ? '접기' : '펼치기'}</span>

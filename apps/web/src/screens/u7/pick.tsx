@@ -2,6 +2,8 @@
 // 고정 글 자리는 서버 나무(장소 · 건물 · 층) · 지도 판 값으로만. 서버에 없는 값(점 개수 · 내려받기)은 칸을 비우거나 그 칸을 뺀다.
 // 스캔은 u7_6, 기존 층 올리기는 오른쪽 칸, 새 현장 3D 파일은 관리에서 등록과 함께 저장.
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { DEMO_LOCK, demoLocked } from '../../demo';
+import { Lock } from '../mapscen';
 import type { MapFloor, MapSite, MapVersion, TrashItem } from '../../../../contracts/ts';
 import { ApiFail, api } from '../../api';
 import { inApp } from '../../screens';
@@ -136,6 +138,7 @@ function AddPlace({ cloud: cloud0, cancel, done, close, again, onBusy }: { cloud
   const fileInput = useRef<HTMLInputElement>(null), pending = useRef<AbortController>();
   useEffect(() => () => pending.current?.abort(), []);
   const pickFile = async (file: File) => {
+    if (demoLocked()) return;   // 데모: 파일 올리기는 서버 · 게이트웨이도 막는다 (칸은 회색 잠금 + 까닭)
     pending.current?.abort();
     const load = new AbortController(); pending.current = load;
     setReading(true); setFileErr('');
@@ -232,13 +235,14 @@ function AddPlace({ cloud: cloud0, cancel, done, close, again, onBusy }: { cloud
       <div className="u7-register-field"><span>지도 파일 (있으면)</span>
         <input ref={fileInput} type="file" accept=".pcd,.ply" className="u7-hide" tabIndex={-1} aria-label="3D 지도 파일" data-new-cloud-file
           onChange={(e) => { const file = e.currentTarget.files?.[0]; if (file) void pickFile(file); e.currentTarget.value = ''; }} />
-        <div className={`u7-drop${cloud ? ' on' : ''}${over ? ' over' : ''}`} role="button" tabIndex={busy ? -1 : 0} aria-disabled={busy || undefined} data-add-drop
+        <div className={`u7-drop${cloud ? ' on' : ''}${over ? ' over' : ''}`} role="button" tabIndex={busy ? -1 : 0} aria-disabled={busy || demoLocked() || undefined} title={demoLocked() ? DEMO_LOCK.upload : undefined} data-add-drop data-demo-lock={demoLocked() || undefined}
           onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
           onDrop={(e) => { e.preventDefault(); setOver(false); const file = e.dataTransfer.files?.[0]; if (file && !busy) void pickFile(file); }}
-          {...press(() => { if (!busy) fileInput.current?.click(); })}>
+          {...press(() => { if (!busy && !demoLocked()) fileInput.current?.click(); })}>
           {cloud ? <><span className="u7-drop-ic">{ic(26, CUBE)}</span><span className="u7-drop-copy"><b translate="no">{cloud.file.name}</b>
             <small>{`${(cloud.file.size / 1048576).toFixed(cloud.file.size < 10485760 ? 1 : 0)} MB · 3D 지도 · ${cloud.count.toLocaleString('ko-KR')} 점`}</small>
             <small className="u7-drop-ok">등록하면 이 층의 지도가 됩니다</small></span><span className="u7-drop-swap">바꾸기</span></>
+            : demoLocked() ? <><b>지도 파일 올리기 잠김</b><small>{DEMO_LOCK.upload}</small></>
             : <><b>{reading ? '파일을 읽는 중' : '지도 파일을 여기에 놓기'}</b><small>.pcd · .ply · 파일이 없어도 등록할 수 있습니다</small></>}
         </div></div>
       {fileErr && <p role="alert" className="u7-register-error">{fileErr}</p>}
@@ -258,8 +262,8 @@ function AddPlace({ cloud: cloud0, cancel, done, close, again, onBusy }: { cloud
         <span className="u7-site-copy"><span translate={site.trim() ? 'no' : undefined}>{shown}</span><small>{placeCount(1, '층', lang)}</small></span><span className="mu2">0</span></div>
       <div className="frow on" data-add-preview-floor><ThArt /><div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b translate={name.trim() ? 'no' : undefined}>{floorShown}</b></div></div></div>
       {/* 「다음: 지도 스캔 또는 파일 올리기」 · 「로봇으로 스캔하거나 파일을 올릴 수 있습니다」 는 왼쪽 머리 글과 같은 말이라 뺌(R-01 · TABS 11/30) */}
-      <MapEmpty kind="site-registration" className="empty u7-site-preview-art" style={{}} title="첫 지도 만들기" why="로봇으로 스캔하거나 왼쪽에 지도 파일을 놓습니다">
-        <div className="row u7-empty-actions"><button type="button" className="btnp" disabled={busy || uncertain} data-add-scan onClick={() => void save(null, true)}>등록하고 스캔하기</button>
+      <MapEmpty kind="site-registration" className="empty u7-site-preview-art" style={{}} title="첫 지도 만들기" why={demoLocked() ? DEMO_LOCK.floor : '로봇으로 스캔하거나 왼쪽에 지도 파일을 놓습니다'}>
+        <div className="row u7-empty-actions"><button type="button" className="btnp" disabled={busy || uncertain} aria-disabled={demoLocked() || undefined} title={demoLocked() ? DEMO_LOCK.scan : undefined} data-add-scan data-demo-lock={demoLocked() || undefined} onClick={() => { if (!demoLocked()) void save(null, true); }}>{demoLocked() && <Lock />}등록하고 스캔하기</button>
           <button type="button" className="btns" disabled={busy || uncertain} data-add-later onClick={() => void save(null, false)}>나중에</button></div></MapEmpty>
     </section>}
   </>;

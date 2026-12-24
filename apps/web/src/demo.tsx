@@ -7,6 +7,17 @@ import { createPortal } from 'react-dom';
 import { demoFeature } from './api';
 import { rt, useRt } from './rt';
 
+/** 데모 서버에서 막아 둔 일 (서버 demo_mode BLOCKED · 게이트웨이 허용 목록 밖). 단추는 숨기지 않고 회색 잠금 + 이유 한 줄 (팀장 취향) */
+export const demoLocked = () => demoFeature.get();
+export const DEMO_LOCK = {
+  account: '채용 데모에서는 계정 이름 · 비밀번호를 바꿀 수 없습니다',
+  users: '채용 데모에서는 사용자 추가 · 고치기를 막아 두었습니다. 이름은 바꾼 사본입니다',
+  robot: '채용 데모에서는 로봇 연결 끊기 · 삭제를 막아 두었습니다',
+  upload: '채용 데모에서는 파일을 올릴 수 없습니다. 구역 · 금지 구역 · 이름 편집은 됩니다',
+  // 지도 스캔: 데모 시뮬 로봇은 이 층에 시뮬이 없어 고를 로봇이 없고, 서버도 slam/start 를 막는다 (H18 에서 눌러 잼)
+  scan: '채용 데모에서는 지도 스캔을 할 수 없습니다. 스캔은 실제 로봇이 층을 돌며 만듭니다',
+  floor: '채용 데모에서는 지도 스캔과 파일 올리기를 할 수 없습니다. 구역 · 금지 구역 · 이름 편집은 됩니다',
+} as const;
 export const demoMarker = () => typeof document !== 'undefined' && !!document.querySelector('meta[name="fh-demo"]');
 const VIDEO = 'https://foothold-project.vercel.app/hiring-demo#/video';   // 데모 PC 가 꺼져도 열리는 독립 호스팅 (foothold-site)
 
@@ -71,9 +82,11 @@ export function DemoChrome({ phone }: { phone: boolean }) {
 
 export const GUIDE_SEEN = 'fh-demo.guide';
 /** 글에 넣는 지금 값: at = 되돌리는 시각, busy = 조종해 볼 로봇이 임무 중, mine = 지금 조종하는 중, taken = 다른 방문자가 조종하는 중, still = 사람이 누른 정지로 서 있음 (still 은 그 단계가 가리키는 로봇) */
-type Now = { at: string | null; busy: boolean; mine: boolean; taken?: boolean; still?: boolean };
+/** crew: 관제 타일에서 센 임무 중 · 나머지 (null = 타일이 아직 없음 → 대수를 말하지 않음, 없음 = 세지 않는 단계) */
+type Now = { at: string | null; busy: boolean; mine: boolean; taken?: boolean; still?: boolean; crew?: Crew | null };
 /** sel · keep 의 {bot} = 방문자가 조종해 볼 로봇 (시뮬 로봇 3) 의 id. bot: 이 단계는 로봇 탭에서 그 로봇을 고른 채 연다. drive: 임무 중이면 말풍선에 「임무 멈추고 조종하기」 를 둔다 */
-type Step = { hash: string; sel: string[]; text: string | ((now: Now) => string); keep?: string; inside?: boolean; bot?: boolean; drive?: boolean };
+/** crew: 이 단계 글의 「임무 중」 이름 · 대수를 그 순간 관제 타일 배지에서 센다 (readCrew · 되돌린 직후 시뮬이 하나씩 뜨는 동안에도 화면과 같은 수) */
+type Step = { hash: string; sel: string[]; text: string | ((now: Now) => string); keep?: string; inside?: boolean; bot?: boolean; drive?: boolean; crew?: boolean };
 /** 마지막 단계: 되돌리는 시각을 글 안에 넣는다 (머리줄 글은 앱 알림이 뜨는 동안 숨는다) */
 const LAST = ({ at }: Now) => `로봇이 하는 임무와 방금 하신 조작이 이 목록에 기록으로 남습니다. 이 체험 환경은 ${at ? `${at} 에` : '30 분마다'} 처음 상태로 돌아가고, 그때 이 기록도 지워집니다. 처음부터 다시 보려면 「가이드」 를 누르세요.`;
 const KEYS = 'W · S 는 앞뒤, A · D 는 돌기, 정지는 Space 이고 언제나 먼저입니다.';
@@ -86,9 +99,11 @@ export const STOP_AND_DRIVE = '임무 멈추고 조종하기';
 /** 말풍선은 머리줄과 가리킨 요소를 덮지 않는다. keep: 함께 비킬 요소. inside: 가리킨 요소가 화면을 거의 다 차지해 그 안의 빈 곳 (keep 밖) 에 놓는다.
  *  설계안 6 절 초안을 실제 화면 요소에 맞춘 단계. sel 은 앞에서부터 처음 보이는 요소를 가리킨다 */
 export const STEPS: Step[] = [
-  { hash: '#/control', sel: ['.proto .wall[aria-label="로봇 타일"]', '[data-sum]'], keep: '.proto .tile', inside: true,
-    text: ({ still }) => still ? '여러 대를 한 화면에서 봅니다. 지금은 정지한 로봇이 있습니다. 로봇마다 배터리 · 상태를 여기서 볼 수 있습니다. 다른 방문자의 로봇도 함께 보입니다.'
-      : '여러 대를 한 화면에서 봅니다. 데모 로봇 1 · 2 는 임무 중인 로봇입니다. 임무를 수행하며 움직이는 모습과 배터리 · 상태를 여기서 볼 수 있습니다. 다른 방문자의 로봇도 함께 보입니다.' },
+  { hash: '#/control', sel: ['.proto .wall[aria-label="로봇 타일"]', '[data-sum]'], keep: '.proto .tile', inside: true, crew: true,
+    text: ({ still, crew }) => still ? '여러 대를 한 화면에서 봅니다. 지금은 정지한 로봇이 있습니다. 로봇마다 배터리 · 상태를 여기서 볼 수 있습니다. 다른 방문자의 로봇도 함께 보입니다.'
+      : crew === null ? '여러 대를 한 화면에서 봅니다. 로봇마다 배터리 · 상태를 여기서 볼 수 있습니다. 다른 방문자의 로봇도 함께 보입니다.'
+      : crew && !crew.run.length ? '여러 대를 한 화면에서 봅니다. 지금은 로봇들이 다음 임무를 기다리는 중입니다. 로봇마다 배터리 · 상태를 여기서 볼 수 있습니다. 다른 방문자의 로봇도 함께 보입니다.'
+      : `여러 대를 한 화면에서 봅니다. 데모 로봇 1 · 2 는 임무 중인 로봇입니다.${crew?.wait ? ` 나머지 ${crew.wait} 대는 다음 임무를 기다리는 중입니다.` : ''} 임무를 수행하며 움직이는 모습과 배터리 · 상태를 여기서 볼 수 있습니다. 다른 방문자의 로봇도 함께 보입니다.` },
   { hash: '#/control', sel: ['.proto .tile.sim'], keep: '.proto .tile',
     text: '시뮬 로봇 3 은 직접 조종해 볼 수 있는 로봇입니다. 타일을 두 번 누르면 로봇 탭에서 열립니다. 조종은 다음 단계들에서 해 봅니다.' },
   { hash: '#/fleet', sel: ['[data-u4-metrics]', '.views[aria-label="로봇 보기"]'], bot: true,
@@ -106,6 +121,36 @@ export const STEPS: Step[] = [
   { hash: '#/history', sel: ['.u8-rows [data-ev]', '[data-tile]'],
     text: LAST },
 ];
+
+/** 글의 로봇 이름은 지금 떠 있는 자료에서 채운다 (운영 사본 데모 H16 · mai 12/24 「가」). 글은 공개 데모 이름으로 적어 두고 바꿔 넣는다.
+ *  공개 데모 (데모 로봇 1 · 2, 시뮬 로봇 3) 에서는 글이 한 글자도 바뀌지 않는다. 셋 이상이면 「K-02 등 6 대」 처럼 줄인다 */
+const BOT = '시뮬 로봇 3', DEMOS = '데모 로봇 1 · 2';
+const batchim = (word: string) => {
+  const c = word.trim().slice(-1), code = c.charCodeAt(0) - 0xac00;
+  return code >= 0 && code < 11172 ? code % 28 !== 0 : /[013678LMNRlmnr]$/.test(c);   // 숫자는 읽는 소리 (영 · 일 · 삼 · 육 · 칠 · 팔)
+};
+const josa = (word: string, base: string) => (batchim(word) ? ({ 는: '은', 를: '을' } as Record<string, string>)[base] ?? base : ({ 은: '는', 을: '를' } as Record<string, string>)[base] ?? base);
+export function groupNames(names: string[]): string {
+  if (names.length >= 3) return `${names[0]} 등 ${names.length} 대`;
+  const parts = names.map((n) => /^(.*\S) (\d+)$/.exec(n));
+  if (names.length === 2 && parts[0] && parts[1] && parts[0][1] === parts[1][1]) return `${parts[0][1]} ${parts[0][2]} · ${parts[1][2]}`;
+  return names.join(' · ');
+}
+export function fillNames(text: string, bot?: string, demos?: string[]): string {
+  const put = (from: string, to: string | undefined) => (to ? (t: string) => t.replace(new RegExp(`${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: (은|는|을|를))?`, 'g'),
+    (_m, j?: string) => (j ? `${to} ${josa(to, j)}` : to)) : (t: string) => t);
+  return put(DEMOS, demos?.length ? groupNames(demos) : undefined)(put(BOT, bot)(text));
+}
+
+/** 관제 첫 화면의 임무 중 · 그 밖: run = 배지가 임무 중 · 임무 멈춤인 로봇 이름 (머리줄 「임무 중」 수와 같은 셈, 화면 차례), wait = 나머지 대수 */
+export type Crew = { run: string[]; wait: number };
+export function crewOf(tiles: { name: string; badge: string | null }[]): Crew | null {
+  if (!tiles.length) return null;
+  const run = tiles.filter((t) => t.badge === 'run' || t.badge === 'paused').map((t) => t.name);
+  return { run, wait: tiles.length - run.length };
+}
+/** 지금 화면에 그려진 관제 타일 (이름 data-t · 배지 data-badge) 을 읽는다. 타일이 아직 없으면 null */
+export const readCrew = (root: ParentNode = document) => crewOf([...root.querySelectorAll<HTMLElement>('.proto .tile[data-t]')].map((e) => ({ name: e.dataset.t ?? '', badge: e.querySelector<HTMLElement>('[data-badge]')?.dataset.badge ?? null })));
 
 /** 폰 (조종 · 스캔 · 기록 범위) 은 폰 화면의 요소를 가리키는 따로 된 단계 */
 export const PHONE_STEPS: Step[] = [
@@ -141,7 +186,7 @@ export function spot(box: Box | null, W: number, H: number, keep?: string, insid
   return best;
 }
 
-type Bot = { id: string; simulation?: boolean; demo?: boolean };
+type Bot = { id: string; name?: string; simulation?: boolean; demo?: boolean };
 function useBots(on: boolean) {
   const [bots, setBots] = useState<Bot[]>([]);
   useEffect(() => {
@@ -161,7 +206,7 @@ function useStopped(bots: Bot[]) {
 
 function Guide({ steps, at, close }: { steps: Step[]; at: string | null; close: () => void }) {
   const [i, setI] = useState(() => Number(sessionStorage.getItem(GUIDE_SEEN + '.step')) || 0);
-  const [box, setBox] = useState<Box | null>(null);
+  const [box, setBox] = useState<Box | null>(null), [crew, setCrew] = useState<Crew | null>(null);
   const step = steps[Math.min(i, steps.length - 1)], bots = useBots(true);
   // 방문자가 조종해 볼 로봇 = 데모 표시가 없는 시뮬 로봇 (시뮬 로봇 3)
   const mineBots = bots.filter((b) => !b.demo).slice(0, 1), bot = mineBots[0]?.id ?? '';
@@ -181,6 +226,7 @@ function Guide({ steps, at, close }: { steps: Step[]; at: string | null; close: 
       if (go && go.getAttribute('aria-disabled') !== 'true') { going.current = 0; go.click(); }
       else if (going.current && Date.now() > going.current) going.current = 0;
       const e = find(step.sel.map((x) => x.replace('{bot}', bot))); setBox(e ? rectOf(e) : null);
+      if (step.crew) { const c = readCrew(), k = c ? `${c.run.join(',')}|${c.wait}` : ''; setCrew((o) => ((o ? `${o.run.join(',')}|${o.wait}` : '') === k ? o : c)); }
     };
     place();
     const t = setInterval(place, 400);
@@ -197,7 +243,8 @@ function Guide({ steps, at, close }: { steps: Step[]; at: string | null; close: 
     {box && <div className="fh-demo-ring" aria-hidden style={{ left: box.x - 4, top: box.y - 4, width: box.w + 8, height: box.h + 8 }} />}
     <div ref={tip} className="fh-demo-tip" role="dialog" aria-label="데모 가이드" data-demo-tip={i + 1} style={{ left, top, width: W }}>
       <span className="mu2">{`${i + 1} / ${steps.length}`}</span>
-      <p>{typeof step.text === 'function' ? step.text({ at, busy, still: step.drive ? parked : stopped, mine: !!live?.lease, taken: live?.holder?.type === 'USER' && !live.lease }) : step.text}</p>
+      <p>{fillNames(typeof step.text === 'function' ? step.text({ at, busy, still: step.drive ? parked : stopped, mine: !!live?.lease, taken: live?.holder?.type === 'USER' && !live.lease, crew: step.crew ? crew : undefined }) : step.text,
+        mineBots[0]?.name, step.crew && crew?.run.length ? crew.run : bots.filter((b) => b.demo).map((b) => b.name ?? '').filter(Boolean))}</p>
       {step.drive && busy && run && <div className="fh-demo-tip-row">
         <button type="button" className="btn pri" data-demo-stop-drive onClick={() => { if (rt.pauseRun(bot, run)) going.current = Date.now() + 10_000; }}>{STOP_AND_DRIVE}</button>
       </div>}

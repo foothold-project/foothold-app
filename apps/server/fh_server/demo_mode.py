@@ -3,7 +3,8 @@
 꺼져 있으면 이 파일의 어떤 경로 · 미들웨어도 앱에 붙지 않는다 (GET /api/v1/demo 404).
 - GET  /api/v1/demo          인증 없음. 데모 서버인지, 다음 초기화 시각 (첫 「데모 시작」 + 주기)
 - POST /api/v1/demo/session  비밀번호 없이 공용 데모 계정 (FH_DEMO_USERNAME, OPERATOR) 의 웹 세션
-- 막음: 기체 등록 · 연결 · 파일 쓰기 · 계정 변경 · 비밀번호 로그인 (설계안 4 절) 은 403 DEMO_BLOCKED
+- 막음: 기체 등록 · 연결 · SLAM 올리기 · 계정 변경 · 조직 설정 · 비밀번호 로그인 은 403 DEMO_BLOCKED.
+  지도 편집 · 현장 · 건물 · 층 · 지형 · 결재 · 휴지통 · 로봇 이름은 연다 (시뮬 범위, 30 분마다 되돌림)
 - 조종권: 방문자는 모두 같은 계정이라 로그인 세션으로 가른다. 다른 방문자의 조종은 가져올 수 없고, 떠나거나 2 분 입력이 없으면 풀린다 (Shared)
 - 정지: 사람이 누른 정지도 아무도 조종하지 않은 채 2 분이면 풀고 임무로 돌려보낸다. 데모에서만. 운영은 사람이 풀 때까지 그대로다 (Shared)
 - 임무 순찰: 떠 있는 시뮬 로봇은 모두 배정된 임무를 차례로, 끝나면 바로 다음 것을 수행한다 (Tour)
@@ -44,9 +45,11 @@ BLOCKED = (
     (ANY, r'/pairing(/.*)?'),
     (ANY, r'/system/apps(/.*)?'),
     (ANY, r'/robot-installer(/.*)?'),
+    # 화면 안 지도 편집 (구역 · 금지 구역 · 이름 → 새 판) · 현장 · 층 · 지형 · 결재 · 휴지통은 연다 (30 분마다 되돌린다).
+    # 파일 본문을 받는 길 (그림 올리기 · 다듬은 그림 · 3D 파일 · 점군 묶음) 은 막는다 (팀장 12/24 21:21)
     ({'POST'}, r'/uploads'),
-    ({'POST'}, r'/floors/[^/]+/(map-versions|voxel-maps)'),
-    ({'POST', 'PUT', 'PATCH', 'DELETE'}, r'/map-versions/.+'),
+    ({'POST'}, r'/floors/[^/]+/voxel-maps'),
+    ({'PUT', 'POST'}, r'/map-versions/[^/]+/(model|derived-upload)'),
     ({'PATCH'}, r'/me'),
     ({'POST'}, r'/me/password'),
     ({'POST', 'PUT', 'PATCH', 'DELETE'}, r'/users(/.*)?'),

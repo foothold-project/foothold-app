@@ -45,19 +45,24 @@ def settings():
         'slots': get('FH_SIM_SLOTS', '3'),
         'world': get('FH_SIM_WORLD', 'factory_site/f1'),   # 「공장 터」. 층까지 적어야 서버가 승인 지도를 묶어 보내고 키 · 스틱으로 걷는다 (simulation.py bindings)
         'period': get('FH_DEMO_PERIOD_SECONDS', '1800'),
+        'unit': get('FH_DEMO_UNIT', 'fh-demo-api'),   # 두 번째 스택 (운영 사본) 은 다른 이름 · 포트로 띄운다
+        'gateway': get('FH_DEMO_GATEWAY_PORT', '18960'),
+        # 운영 사본 스택: 띄울 로봇을 이름으로 (쉼표). 비우면 시뮬 슬롯 차례대로. 이름으로 띄우면 슬롯 밖 로봇도 띄우므로 동적 칸을 연다
+        'seed': get('FH_DEMO_SEED', '1'),   # 운영 사본은 0: 사본 자료를 그대로 쓰고 저장소 시드 (계정 · 월드 지도) 를 섞지 않는다
+        'robots': [name.strip() for name in get('FH_DEMO_ROBOTS', '').split(',') if name.strip()],
         'sim': {key: get(key) for key in ('FH_SIM_SRC', 'FH_SIM_ORT_NODE', 'FH_SIM_POLICY_DIR') if get(key)},
     }
 
 
 S = settings()
-UNIT = 'fh-demo-api'
+UNIT = S['unit']
 # .env 에 꼭 있어야 하는 값 (local_up 은 .env 를 셸보다 앞세운다). 실명 · 실기 이름을 넣지 않는다.
-GATEWAY = os.environ.get('FH_DEMO_GATEWAY_PORT', '18960')
+GATEWAY = S['gateway']
 # FH_WS_ORIGIN: 브라우저 WS 출처 = 이 PC 의 게이트웨이 주소와 공개 주소 (정확히 같을 때만 열린다)
 PUBLIC = 'https://demo.foothold-project.dev'
 ENV_VALUES = {'FH_API_PORT': str(S['api']), 'FH_WS_ORIGIN': f'http://127.0.0.1:{GATEWAY},{PUBLIC}',
               'FH_ORG_NAME': "'데모 조직'", 'FH_BOOTSTRAP_DISPLAY_NAME': "'데모 총괄'",
-              'FH_SEED': '1', 'FH_ROBOT_INSTALLER_ENABLED': '0'}
+              'FH_SEED': S['seed'], 'FH_ROBOT_INSTALLER_ENABLED': '0'}
 # 로봇마다 다른 시작 자리 (x, y, yaw): 「공정 순찰」 임무 경로 위의 지점. 없으면 셋이 월드 기본 자리에 겹쳐 선다
 STARTS = {'factory_site/f1': [(350.0, -284.5, 0.0), (475.0, -209.0, 0.0), (310.0, -130.0, 1.57)]}
 DEMO_USER, DEMO_NAME = 'local-demo-operator-3', '데모 방문자'
@@ -136,6 +141,7 @@ def up(demo=True):
     subprocess.run(['systemctl', '--user', 'reset-failed', f'{UNIT}.scope'], capture_output=True)   # 죽은 scope 이름이 남아 있으면 못 띄운다
     env = {**os.environ, **S['sim'], 'FH_LOCAL_DATA': str(S['data']), 'FH_LOCAL_SECRETS': str(S['secrets']),
            'FH_SIM_SLOTS': S['slots'], 'FH_SIM_WORLD': S['world'], 'FH_SIM_MAX_PER_OWNER': S['slots'], 'FH_SIM_RUNTIME_SECONDS': '86400',
+           **({'FH_SIM_MAX_ROBOTS': str(len(S['robots'])), 'FH_SIM_MAX_PER_OWNER': str(len(S['robots']))} if S['robots'] else {}),
            'ORT_DISABLE_TELEMETRY': '1',
            'PATH': str(Path(__file__).resolve().parent / 'bin') + os.pathsep + os.environ.get('PATH', os.defpath)}   # 시뮬 카메라 Chrome 의 바깥 연결 막기
     if demo:
@@ -224,17 +230,32 @@ def ensure():
         log('시뮬 월드 목록 실패'); return
     have = {item['robot_id'] for item in (running or {}).get('items', [])}
     world = worlds['worlds'][0]['id']
-    slots = worlds.get('slots', [])
+    slots, starts = worlds.get('slots', []), STARTS.get(world, [])
+    if S['robots']:
+        slots, starts = named_robots()
     for n, slot in enumerate(slots):
         if slot not in have:
             # 앞 슬롯은 demo=True: 그 월드의 현장이 지도 · 임무 탭에 보이는 데모 로봇 (maps.py site.demo).
             # 마지막 슬롯은 demo=False 시뮬 로봇: 「하루 모의 실행」 은 시뮬 로봇으로만 돈다 (missionsu6run rehearsalSims). 모두 simulation=True
             body = {'world_id': world, 'robot_id': slot, 'demo': n < len(slots) - 1}
-            if n < len(STARTS.get(world, [])):
-                body['start'] = dict(zip(('x', 'y', 'yaw'), STARTS[world][n]))
+            if n < len(starts) and starts[n] is not None:
+                body['start'] = dict(zip(('x', 'y', 'yaw'), starts[n]))
             status, _ = api('/simulation/robots', 'POST', body, headers=head, timeout=120)
             log('시뮬 로봇 시작', slot[:8], status)
     # 로그아웃하지 않는다: system 세션은 2 분 뒤 끝나고, 로그아웃은 기록 탭에 줄을 남긴다
+
+
+def named_robots():
+    """FH_DEMO_ROBOTS 의 이름 차례대로 (로봇 id, 시작 자리). 시작 자리는 그 로봇의 충전 자리 (없으면 월드 기본 자리)."""
+    names = S['robots']
+    rows = psql("SELECT name, id, coalesce(charge_pose->>'x', ''), coalesce(charge_pose->>'y', ''), coalesce(charge_pose->>'yaw', '0') "
+                "FROM robots WHERE simulation AND archived_at IS NULL AND name IN (" + ','.join("'" + n.replace("'", "''") + "'" for n in names) + ")")
+    found = {name: rest for name, *rest in (line.split('|') for line in rows.splitlines())}
+    missing = [n for n in names if n not in found]
+    if missing:
+        raise SystemExit(f'FH_DEMO_ROBOTS 에 적은 로봇이 없습니다: {missing}')
+    pick = [found[n] for n in names]
+    return [rid for rid, *_ in pick], [(float(x), float(y), float(yaw)) if x and y else None for _, x, y, yaw in pick]
 
 
 def settle(wait=False):
@@ -244,7 +265,7 @@ def settle(wait=False):
     예행 보고서는 mission_reports 라 남는다. 방문이 없을 때 게이트웨이가 5 분마다 부른다.
     """
     limit = time.monotonic() + 30
-    while wait and time.monotonic() < limit and int(psql("SELECT count(*) FROM robots WHERE sim_state = 'ACTIVE'")) < int(S['slots']):
+    while wait and time.monotonic() < limit and int(psql("SELECT count(*) FROM robots WHERE sim_state = 'ACTIVE'")) < (len(S['robots']) or int(S['slots'])):
         time.sleep(0.5)
     psql("""BEGIN;
 DELETE FROM notifications; DELETE FROM events WHERE category <> 'RUN'; DELETE FROM lease_log;
