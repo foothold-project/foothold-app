@@ -2010,6 +2010,7 @@ export const EN: Record<string, string> = {
   "스캔 둔 채 이동": "Leave with the scan running",
   "스캔 기록을 확인하는 중": "Checking scan records",
   "지도 파일 올리기": "Upload map file",
+  "지도 파일 올리기 잠김": "Map file upload locked",
 };
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
 const en0 = (t: string) => EN[t.trim()] ?? t;
