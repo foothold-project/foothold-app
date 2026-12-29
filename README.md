@@ -236,12 +236,12 @@ Jetson 설치 순서는 [apps/agent/installer/INSTALL-KO.md](apps/agent/installe
 
 | 이름 | 포지션 | 맡은 일 |
 |---|---|---|
-| 오흥재 (팀장) | Physical AI Robotics Lead | 팀 총괄 · START 보행 정책 학습 · 실기 Go2 X 통합 |
+| 오흥재 (팀장) | Physical AI Robotics Lead | 팀 총괄 · START 보행 정책 학습 · 실기 Go2 X 통합 · 관제 앱 (웹 · 서버 · 로봇 연결) 재구현과 통합 |
 | 임석헌 | Robot Learning Engineer | AME-2 사족보행 이식 · 험지 정책 학습 |
 | 오현민 | Robot Operations Engineer | 로봇 관제 · 연결 · 앱 시뮬 통합 시스템 개발 |
 | 이민우 | Autonomous Navigation Engineer | 라이다 기반 자율 주행 (Point-LIO · SLAM · Nav2 · A*) |
 
-역할 근거는 [팀 구성 문서](https://github.com/foothold-project/foothold-lab/blob/main/deliverables/final/team-roles.md) 입니다.
+역할 근거는 [팀 구성 문서](https://github.com/foothold-project/foothold-lab/blob/main/deliverables/final/team-roles.md) 이고, 관제 앱 재구현과 통합은 이 저장소의 커밋 이력에 있습니다.
 
 - 최종 발표 (12/10): [발표 덱 html](https://foothold-project.vercel.app/assets/final-deck-1210/deck.html) · [안내 쪽](https://foothold-project.vercel.app/deliverable-final-presentation.html) · [최종 보고서 (강화학습 실험 종합 보고서 PDF)](https://foothold-project.vercel.app/assets/deliverables/final-07-rl-experiment-report.pdf) · [전체 산출물](https://foothold-project.vercel.app/deliverables.html)
 - 앱 설계 문서: [docs/spec/](docs/spec/) (구조 · API · DB · 정책 어댑터)
