@@ -236,12 +236,12 @@ Other `<work folder>/...` paths are test-data locations or evidence notes in com
 
 | Name | Position | Role |
 |---|---|---|
-| Oh Heungjae (오흥재), team lead | Physical AI Robotics Lead | Team lead · START gait policy training · real Go2 X integration |
+| Oh Heungjae (오흥재), team lead | Physical AI Robotics Lead | Team lead · START gait policy training · real Go2 X integration · control app (web, server, robot connection) reimplementation and integration |
 | Lim Seokheon (임석헌) | Robot Learning Engineer | AME-2 port to the quadruped · rough-terrain policy training |
 | Oh Hyeonmin (오현민) | Robot Operations Engineer | Robot control · connectivity · app and simulation integration |
 | Lee Minwoo (이민우) | Autonomous Navigation Engineer | LiDAR-based autonomy (Point-LIO · SLAM · Nav2 · A*) |
 
-Roles follow the [team document](https://github.com/foothold-project/foothold-lab/blob/main/deliverables/final/team-roles.md) (Korean).
+Roles follow the [team document](https://github.com/foothold-project/foothold-lab/blob/main/deliverables/final/team-roles.md) (Korean); the control app reimplementation and integration are in this repository's commit history.
 
 - Final presentation (12/10): [deck](https://foothold-project.vercel.app/assets/final-deck-1210/deck.html) · [overview page](https://foothold-project.vercel.app/deliverable-final-presentation.html) · [final report (RL experiment report, PDF)](https://foothold-project.vercel.app/assets/deliverables/final-07-rl-experiment-report.pdf) · [all deliverables](https://foothold-project.vercel.app/deliverables.html) (Korean)
 - App design documents: [docs/spec/](docs/spec/) (architecture · API · database · policy adapter, Korean)
